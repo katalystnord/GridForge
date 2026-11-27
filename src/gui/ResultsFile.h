@@ -34,6 +34,9 @@ public:
 
     int timeCount() const { return static_cast<int>(m_times.size()); }
     double time(int k) const { return m_times.at(k); }
+    // What time point k is, where its time does not say ("buckling mode 1,
+    // factor 10813.54"), from results.json beside the file; else empty.
+    QString name(int k) const { return k < int(m_names.size()) ? m_names.at(size_t(k)) : QString(); }
     QStringList fields() const { return m_fields; }
     // The field to show first: plastic strain, else von Mises stress, else
     // the first offered.
@@ -56,6 +59,7 @@ private:
     QString m_path;
     vtkSmartPointer<vtkHDFReader> m_reader;
     std::vector<double> m_times;
+    std::vector<QString> m_names;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
 };

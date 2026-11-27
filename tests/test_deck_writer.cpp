@@ -346,6 +346,10 @@ CASE(a_buckling_step_is_written_as_ccxs_buckle_with_its_modes)
             "loads": [{"group": "Pulled", "force": {"x": -1}}]}])").array();
     }, &error);
     CHECK(error == "step Buckle: buckling with Steel, which is plastic, is not checked yet; ccx's buckling is linear");
+    deckWith([](QJsonObject &o) {
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Buckle", "kind": "buckle"}])").array();
+    }, &error);
+    CHECK(error == "step Buckle: a buckling step needs a load, the one it finds the factors of");
 }
 
 CASE(a_foam_of_one_term_is_written_as_two_the_second_zero)

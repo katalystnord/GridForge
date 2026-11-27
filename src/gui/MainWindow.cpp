@@ -396,8 +396,8 @@ void MainWindow::buildActions()
     connect(m_addMaterial, &QAction::triggered, this, &MainWindow::showMaterialForm);
     m_addStep = studyMenu->addAction(tr("Add Step..."));
     m_addStep->setObjectName(QStringLiteral("addStep"));
-    m_addStep->setToolTip(tr("A static step after the last; what a step changes stays for the next, unless it "
-                             "replaces what came before"));
+    m_addStep->setToolTip(tr("A static or buckling step after the last; what a step changes stays for the next, "
+                             "unless it replaces what came before"));
     connect(m_addStep, &QAction::triggered, this, &MainWindow::showStepForm);
     m_addContact = studyMenu->addAction(tr("Add Contact..."));
     m_addContact->setObjectName(QStringLiteral("addContact"));
@@ -2315,18 +2315,31 @@ void MainWindow::showStepForm()
     auto *name = new QLineEdit(proposed, m_properties);
     name->setObjectName(QStringLiteral("stepName"));
     m_propertyForm->addRow(tr("Name"), name);
-    auto *about = new QLabel(tr("Static, after the last step. What it sets stays for the steps after it; its "
-                                "Properties say whether it replaces what came before."),
-                             m_properties);
+    auto *kind = new QComboBox(m_properties);
+    kind->setObjectName(QStringLiteral("stepKind"));
+    kind->addItem(tr("Static"), QStringLiteral("static"));
+    kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
+    m_propertyForm->addRow(tr("Kind"), kind);
+    auto *about = new QLabel(m_properties);
     about->setWordWrap(true);
     m_propertyForm->addRow(about);
+    auto explain = [about, kind] {
+        about->setText(kind->currentData().toString() == "buckle"
+                           ? tr("Buckling, after the last step and the last of all: the factors its own loads are "
+                                "multiplied by to buckle, and each mode's shape. The supports hold in it; earlier "
+                                "loads are no part of it.")
+                           : tr("Static, after the last step. What it sets stays for the steps after it; its "
+                                "Properties say whether it replaces what came before."));
+    };
+    explain();
+    connect(kind, &QComboBox::currentIndexChanged, this, explain);
     auto *apply = new QPushButton(icon("pqApply"), tr("Add step"), m_properties);
     apply->setObjectName(QStringLiteral("applyStep"));
     m_propertyForm->addRow(apply);
-    auto add = [this, name] {
+    auto add = [this, name, kind] {
         const QString named = name->text().trimmed();
         QString error;
-        if (!core::addStep(m_study.folder, named, &error)) {
+        if (!core::addStep(m_study.folder, named, &error, kind->currentData().toString())) {
             say(tr("Cannot add the step: %1").arg(error), Tone::Problem);
             return;
         }
@@ -2496,9 +2509,19 @@ bool MainWindow::showResults(const QString &resultsFile)
         m_colourBy->setCurrentText(m_results.preferredField());
     }
     m_increment = m_results.timeCount() - 1;
+    // Buckling: the first mode, the one that matters, rather than the last.
+    for (int k = 0; k < m_results.timeCount(); ++k)
+        if (m_results.name(k).startsWith("buckling mode 1,")) {
+            m_increment = k;
+            break;
+        }
     m_layouts->setCurrentIndex(1);
     showIncrement(m_increment);
     updateActions();
+    // A mode's size is arbitrary (ccx scales each to its own): drawn so it
+    // shows, as Auto would.
+    if (m_results.name(m_increment).contains("mode") && m_deform->value() == 1 && m_results.canDeform())
+        m_autoDeform->trigger();
     runComparisons(resultsFile);
     return true;
 }
@@ -2589,15 +2612,22 @@ void MainWindow::showIncrement(int k)
     m_scalarBar->SetTitle(field.toUtf8().constData());
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
+    const QString name = m_results.name(m_increment);
+    // A mode's shape has no size of its own: never "true scale".
+    const bool mode = name.contains("mode");
     const QString shape = !m_results.canDeform() ? tr("undeformed (no displacements)")
                           : deform == 0          ? tr("undeformed")
+                          : mode                 ? tr("drawn \u00d7%1, a mode's size is arbitrary").arg(deform)
                           : deform == 1          ? tr("true scale")
                                                  : tr("deformed \u00d7%1").arg(deform);
-    m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
-                              .arg(m_increment + 1)
-                              .arg(m_results.timeCount())
-                              .arg(m_results.time(m_increment))
-                              .arg(shape));
+    if (name.isEmpty())
+        m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
+                                  .arg(m_increment + 1)
+                                  .arg(m_results.timeCount())
+                                  .arg(m_results.time(m_increment))
+                                  .arg(shape));
+    else
+        m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(m_increment + 1).arg(m_results.timeCount()).arg(shape));
     showLayer(m_layouts->currentIndex());
     updateActions();
 }

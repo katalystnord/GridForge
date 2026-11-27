@@ -751,6 +751,78 @@ private slots:
         qunsetenv("FAKE_CCX_JOB");
     }
 
+    void a_buckling_step_is_added_solved_and_its_modes_named()
+    {
+        // The column of column-buckle: steel, fixed at its base, meshed as
+        // the fixture was (5 mm, quadratic, no thin-wall rule).
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/column-buckle");
+        qputenv("FAKE_CCX_JOB", "buckle");
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("column");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/column.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Column", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Base", {5}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Top", {6}, &error));
+        QVERIFY(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}, {}, &error));
+        QVERIFY(gf::core::assignMaterial(study, "Column", "Steel", &error));
+        QVERIFY(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Base"}, {"fixed", true}}, &error).isEmpty());
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        // Study, Add Step, Buckling.
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *kind = props->findChild<QComboBox *>("stepKind");
+        QVERIFY(kind);
+        kind->setCurrentText("Buckling");
+        props->findChild<QLineEdit *>("stepName")->setText("Buckle");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-buckle-step.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *item = findItem(tree, "Buckle");
+        QVERIFY(item && tree->currentItem() == item);
+        QCOMPARE(item->text(1), QString("buckling, 1 mode"));
+        // Its modes in Properties, and nothing else of a step's.
+        props = w.findChild<QWidget *>("properties");
+        auto *modes = props->findChild<QLineEdit *>("edit:modes");
+        QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial"));
+        modes->setText("3");
+        emit modes->textEdited("3");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QCOMPARE(findItem(tree, "Buckle")->text(1), QString("buckling, 3 modes"));
+        // Its load; the static step made with the study taken out.
+        QVERIFY(!gf::core::addItem(study, "step:1", QJsonObject{{"group", "Top"}, {"force", QJsonObject{{"z", -1}}}},
+                                   &error).isEmpty());
+        QVERIFY2(gf::core::deleteStep(study, 0, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        // The first mode shown, by its name, never "true scale".
+        const QString label = w.findChild<QLabel *>("incrementLabel")->text().trimmed();
+        QVERIFY2(label.startsWith("buckling mode 1, factor 10813.54 (2 of 4), "), qPrintable(label));
+        QVERIFY2(label.contains("a mode's size is arbitrary"), qPrintable(label));
+        QVERIFY(w.findChild<QDoubleSpinBox *>("deformFactor")->value() > 1);  // drawn so it shows
+        if (!screenshot.isEmpty()) {
+            w.resize(1500, 950);
+            w.findChild<QComboBox *>("colourBy")->setCurrentText("DISP (magnitude)");
+            QTest::qWait(500);
+            w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-buckle-mode.png");
+        }
+        // The next time point is the second mode.
+        w.findChild<QAction *>("nextIncrement")->trigger();
+        QVERIFY(w.findChild<QLabel *>("incrementLabel")->text().contains("buckling mode 2, factor 10813.65 (3 of 4)"));
+        qunsetenv("FAKE_CCX_JOB");
+    }
+
     void a_foam_is_added_by_its_terms_and_edited_in_properties()
     {
         MainWindow w;

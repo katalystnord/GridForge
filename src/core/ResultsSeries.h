@@ -18,6 +18,9 @@ namespace gf::core {
 struct TimePoint {
     double time = 0;
     vtkSmartPointer<vtkUnstructuredGrid> grid;
+    // What it is, where its time alone does not say: "buckling mode 1,
+    // factor 10813.54". Empty for an increment of a step.
+    QString name;
 };
 
 // A named part of the model, from the solver's deck: a node set by its

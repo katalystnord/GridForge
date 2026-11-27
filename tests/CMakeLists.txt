@@ -234,6 +234,13 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # frd coordinate check, made a unit of each coordinate's sixth digit for
 # the 200 mm column, was red for every box at half a unit: ccx makes each
 # coordinate a float before writing it (frd.c).
+# Buckling in the window: the core cases (addStep of a kind, the modes in
+# Properties) red before they built; the set-up's load-less step red
+# while still refused; the column's time point names red before
+# FrdToVtk named them; the adapter case and the walkthrough red with the
+# names left out of results.json (the label then said "increment 4 of 4,
+# time 95786.1, true scale"); the walkthrough's Auto red while the action
+# was still disabled when the results were shown.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

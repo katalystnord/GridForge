@@ -290,6 +290,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             "the supports from the start are written again, as OP=NEW drops them too\n")
                         .arg(step.name);
         const bool buckle = step.kind == "buckle";
+        if (buckle && step.loads.empty())
+            fault(QString("step %1: a buckling step needs a load, the one it finds the factors of").arg(step.name));
         if (buckle && !largeName.isEmpty())
             fault(QString("step %1: buckling with %2, which %3, is not checked yet; ccx's buckling is linear")
                       .arg(step.name, largeName, largeWhy));

@@ -296,8 +296,6 @@ Setup read(const QJsonObject &o)
                 fault(where + ".nonlinear geometry", "a buckling step is linear; large displacements cannot be on");
             if (st["replace"].toBool())
                 fault(where + ".replace", "a buckling step takes only its own loads already");
-            if (st["loads"].toArray().isEmpty())
-                fault(where, "a buckling step needs a load, the one it finds the factors of");
             if (i + 1 < steps.size())
                 fault(where, "a buckling step is the last step; after one, ccx keeps its loads and drops those "
                              "before it");

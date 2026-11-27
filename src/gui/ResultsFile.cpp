@@ -71,6 +71,15 @@ bool ResultsFile::open(const QString &path, QString *error)
                                       : QJsonArray();
         m_times.push_back(listed.size() == 1 ? listed.at(0).toDouble() : 0.0);
     }
+    m_names.clear();
+    {
+        QFile report(QFileInfo(path).absoluteDir().filePath("results.json"));
+        if (report.open(QIODevice::ReadOnly))
+            for (const QJsonValue &n : QJsonDocument::fromJson(report.readAll()).object()["time point names"].toArray())
+                m_names.push_back(n.toString());
+        if (m_names.size() != m_times.size())
+            m_names.clear();  // not one per time point: not trusted
+    }
     m_reader->UpdateTimeStep(m_times.front());
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)

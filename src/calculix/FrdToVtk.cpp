@@ -238,6 +238,7 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
 
     // One time point per output increment, in the order the file holds them.
     bool derived = false, contactParts = false;
+    int modes = 0;
     for (const FrdDataset &d : frd.datasets) {
         if (series.points.empty() || series.points.back().grid->GetFieldData()
                                              ->GetArray("frd step")->GetTuple1(0) != d.step) {
@@ -255,6 +256,12 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
             step->InsertNextValue(d.step);
             fd->AddArray(step);
             t.grid->SetFieldData(fd);
+            // ccx's buckling (ICTYPE 4, frdheader.c): the static solution
+            // under the step's load (value 0), then each mode, its value
+            // the buckling factor.
+            if (d.analysisType == 4)
+                t.name = d.value == 0 ? QString("static, under the buckling load")
+                                      : QString("buckling mode %1, factor %2").arg(++modes).arg(d.value, 0, 'g', 7);
             series.points.push_back(t);
         }
         vtkUnstructuredGrid *g = series.points.back().grid;

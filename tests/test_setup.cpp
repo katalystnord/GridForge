@@ -341,8 +341,8 @@ CASE(a_buckling_step_is_read_and_checked)
           == "steps[0].modes: 1.5; a buckling step finds 1 or more modes, a whole number");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "modes": 2, )") + load + "}]").constData())
           == "steps[0].modes: only a buckling step has modes");
-    CHECK(refused(R"([{"name": "B", "kind": "buckle"}])")
-          == "steps[0]: a buckling step needs a load, the one it finds the factors of");
+    // Without a load yet: read (added, then loaded), refused by the deck.
+    CHECK(refused(R"([{"name": "B", "kind": "buckle"}])").isEmpty());
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "increments": {"initial": 0.1}, )") + load + "}]").constData())
           == "steps[0].increments: a buckling step has none; ccx finds its factors in one go");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "nonlinear geometry": true, )") + load + "}]").constData())

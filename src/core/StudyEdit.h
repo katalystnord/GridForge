@@ -14,7 +14,8 @@
 //   "material:<name>"    YoungsModulus, PoissonRatio, Density (given in the
 //                        study; none: from the card); a hyperfoam: mu1,
 //                        alpha1, nu1, ... for each of its terms, Density
-//   "step:<i>"           initial, period, min, max (its increments; none:
+//   "step:<i>"           a buckling step: modes; another: initial,
+//                        period, min, max (its increments; none:
 //                        the solver's own); replace (0 no, 1 yes);
 //                        nonlinear geometry (0 off, 1 on; none: automatic)
 //                        (renamed, moved and deleted by renameStep, moveStep
@@ -77,10 +78,11 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
                  const QString &card, QString *error);
 
-// Adds a static analysis step after the last (study spec 4.5), with no
-// loads and the last step's outputs. False with *error, the file kept,
-// for no name or a name taken.
-bool addStep(const QString &folder, const QString &name, QString *error);
+// Adds an analysis step after the last (study spec 4.5), static or
+// "buckle", with no loads and the last step's outputs. False with *error,
+// the file kept, for no name, a name taken, another kind, or a step the
+// study would refuse there (nothing after a buckling step).
+bool addStep(const QString &folder, const QString &name, QString *error, const QString &kind = "static");
 
 // The step at `index` (as "step:<index>") renamed, less spaces at either
 // end; moved to `to`, the others closing up around it; or deleted, with

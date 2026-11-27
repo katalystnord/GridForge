@@ -351,7 +351,8 @@ step; the loads of the steps before it are neither scaled nor a preload
 (a 1000 N static step before it left the factor for its own 1 N as it
 was); after it, ccx keeps its loads and drops the earlier ones, which is
 not what "what a step changes stays" would say, so a buckling step is
-the last step. It needs a load; it takes no increments, no large
+the last step. It needs a load (refused when the deck is written, so the
+step can be added first and loaded after); it takes no increments, no large
 displacements and no `replace`; its materials are elastic (a plastic
 material or a hyperfoam is refused: not checked yet). Its results are
 the static solution under its load, then each mode, its time the

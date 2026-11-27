@@ -152,6 +152,9 @@ CASE(ccx_took_the_mesh_as_written)
 {
     const ResultsSeries s = results();
     CHECK(s.points.size() == static_cast<size_t>(now->increments));
+    if (QString(dir) != "column-buckle")
+        for (const gf::core::TimePoint &t : s.points)
+            CHECK(t.name.isEmpty());  // an increment needs no name beyond its time
     if (s.points.empty())
         return;
     vtkUnstructuredGrid *g = s.points.front().grid;
@@ -473,6 +476,10 @@ CASE(the_column_buckles_as_euler_says)
     CHECK(s.points.size() == 4);
     if (s.points.size() != 4)
         return;
+    // Each time point named for what it is (the .frd's ICTYPE 4).
+    CHECK(s.points[0].name == "static, under the buckling load");
+    CHECK(s.points[1].name == "buckling mode 1, factor 10813.54");
+    CHECK(s.points[3].name == "buckling mode 3, factor 95786.14");
     vtkUnstructuredGrid *g = s.points[1].grid;
     vtkIdType base = -1, middle = -1, top = -1;
     for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {

@@ -65,9 +65,10 @@ const QString fixtures = GF_FIXTURES;
 // A fixture's job (box-setup's unless named), written into `folder`;
 // `change` may alter its set-up first.
 bool makeJob(const QString &folder, const QString &fixture = "box-setup",
-             const std::function<void(QJsonObject &)> &change = {})
+             const std::function<void(QJsonObject &)> &change = {}, const QString &job = "tension",
+             const QString &geometry = "box.step", int throughWall = 2)
 {
-    QFile f(fixtures + "/calculix/" + fixture + "/tension.json");
+    QFile f(fixtures + "/calculix/" + fixture + "/" + job + ".json");
     if (!f.open(QIODevice::ReadOnly))
         return false;
     QJsonObject json = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject();
@@ -76,7 +77,9 @@ bool makeJob(const QString &folder, const QString &fixture = "box-setup",
     QString error;
     Setup setup = readSetup(json, &error);
     fillFromCards(setup, fixtures, &error);
-    ResultsSeries mesh = gf::mesh::meshStep(fixtures + "/step/box.step", {5, 2}, &error);
+    gf::mesh::Recipe recipe{5, 2};
+    recipe.throughWall = throughWall;
+    ResultsSeries mesh = gf::mesh::meshStep(fixtures + "/step/" + geometry, recipe, &error);
     gf::mesh::addGroupSets(mesh, setup, &error);
     return writeSolveJob(folder, "structural.static", setup, json, fixtures, mesh, &error);
 }
@@ -87,12 +90,14 @@ struct Run {
     QStringList notJson;
 };
 
-Run run(const QString &job, const QString &ccx, const QString &fail = {}, const QString &from = "box-setup")
+Run run(const QString &job, const QString &ccx, const QString &fail = {}, const QString &from = "box-setup",
+        const QString &fixtureJob = "tension")
 {
     QProcess p;
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("GF_CCX", ccx);
     env.insert("FAKE_CCX_FROM", fixtures + "/calculix/" + from);
+    env.insert("FAKE_CCX_JOB", fixtureJob);
     if (!fail.isEmpty())
         env.insert("FAKE_CCX_FAIL", fail);
     p.setProcessEnvironment(env);
@@ -284,6 +289,29 @@ CASE(a_plastic_block_is_included_from_where_ccx_runs)
     CHECK(text.contains("*INCLUDE, INPUT=../materials/Steel-plastic.inp\n"));
     CHECK(QFileInfo(QDir(dir.path()).filePath("work/../materials/Steel-plastic.inp")).isFile());
     CHECK(text.contains("*STEP, NLGEOM"));
+}
+
+CASE(a_buckling_run_names_its_modes_in_its_report)
+{
+    // results.json says what each time point is (toolkits spec 4): the
+    // static solution, then each mode with its buckling factor.
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-buckle", {}, "buckle", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-buckle", "buckle");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject j = QJsonDocument::fromJson(f.readAll()).object();
+    CHECK(j["time points"].toArray().size() == 4);
+    CHECK(j["time point names"].toArray()
+          == QJsonArray({"static, under the buckling load", "buckling mode 1, factor 10813.54",
+                         "buckling mode 2, factor 10813.65", "buckling mode 3, factor 95786.14"}));
+    // An increment needs none: box-setup's report has no such list.
+    QTemporaryDir plain;
+    makeJob(plain.path());
+    run(plain.path(), fake);
+    QFile g(QDir(plain.path()).filePath("results/results.json"));
+    CHECK(g.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(g.readAll()).object().contains("time point names"));
 }
 
 CASE(a_foam_reaches_the_deck_through_the_job)

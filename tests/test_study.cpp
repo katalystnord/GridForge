@@ -482,6 +482,20 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(f.open(QIODevice::ReadOnly));
     const QJsonObject release = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject()["steps"].toArray()[1].toObject();
     CHECK(!release.contains("replace") && !release.contains("nonlinear geometry") && !release.contains("increments"));
+    // A buckling step: added last, offering its modes alone.
+    CHECK(addStep(folder, "Buckle", &error, "buckle") && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 3 && s.setup.steps[2].kind == "buckle" && s.setup.steps[2].modes == 1);
+    const auto buckleFields = editableFields(s, "step:2");
+    CHECK(buckleFields.size() == 1 && buckleFields[0].name == "modes" && buckleFields[0].label == "Modes"
+          && buckleFields[0].value == 1.0 && buckleFields[0].unit.isEmpty());
+    CHECK(editStudy(folder, "step:2", {{"modes", 3.0}}, &error) && error.isEmpty());
+    CHECK(readStudy(folder, &error).setup.steps[2].modes == 3);
+    CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
+    CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
+    CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static or buckle, not modal");
+    CHECK(deleteStep(folder, 2, &error));
     // Refused as the study is read; a step not there.
     CHECK(!editStudy(folder, "step:1", {{"initial", -1.0}}, &error) && error.startsWith("setup.steps[1].increments"));
     CHECK(!editStudy(folder, "step:7", {{"initial", 1.0}}, &error) && error == "nothing to edit at step:7");

@@ -213,9 +213,14 @@ int main(int argc, char *argv[])
     for (const QString &line : results.provenance)
         provenance.append(line);
     QJsonArray times;  // also in the .vtkhdf; listed here for readers that drop a single one
-    for (const gf::core::TimePoint &t : results.points)
+    QJsonArray names;  // what each is, where its time does not say (buckling modes)
+    bool anyName = false;
+    for (const gf::core::TimePoint &t : results.points) {
         times.append(t.time);
-    const QJsonObject report{{"format", "gridforge-results"},
+        names.append(t.name);
+        anyName = anyName || !t.name.isEmpty();
+    }
+    QJsonObject report{{"format", "gridforge-results"},
                              {"version", "1.0"},
                              {"toolkit", "calculix"},
                              {"toolkit_version", gf::core::applicationVersion()},
@@ -226,6 +231,8 @@ int main(int argc, char *argv[])
                              {"time points", times},
                              {"notes", QJsonArray::fromStringList(notes)},
                              {"provenance", provenance}};
+    if (anyName)
+        report["time point names"] = names;
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
     for (const QString &note : notes)

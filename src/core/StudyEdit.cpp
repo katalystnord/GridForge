@@ -128,6 +128,11 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.steps.size())) {
             const AnalysisStep &st = study.setup.steps[i];
+            if (st.kind == "buckle") {
+                // How many buckling factors; nothing else is a buckling step's.
+                out.push_back({"modes", "Modes", {}, double(st.modes), {}});
+                return out;
+            }
             const QString own = "the solver's own";
             out.push_back({"initial", "First increment", "s", st.increments.initial, own});
             out.push_back({"period", "Step time", "s", st.increments.period, "1"});
@@ -264,8 +269,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             return fail("nothing to edit at " + key);
         QJsonObject step = steps[i].toObject();
         QJsonObject increments = step["increments"].toObject();
+        const bool buckle = step["kind"].toString() == "buckle";
         for (const auto &[name, value] : edit) {
-            if (name == "initial" || name == "period" || name == "min" || name == "max") {
+            if (buckle != (name == "modes"))
+                return fail(QString("%1 has no %2 to edit").arg(key, name));
+            if (name == "modes") {
+                if (value)
+                    step["modes"] = *value;
+                else
+                    step.remove("modes");
+            } else if (name == "initial" || name == "period" || name == "min" || name == "max") {
                 if (value)
                     increments[name] = *value;
                 else
@@ -597,7 +610,7 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         error);
 }
 
-bool addStep(const QString &folder, const QString &name, QString *error)
+bool addStep(const QString &folder, const QString &name, QString *error, const QString &kind)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -607,6 +620,8 @@ bool addStep(const QString &folder, const QString &name, QString *error)
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
+    if (kind != "static" && kind != "buckle")
+        return refuse(QString("a step is static or buckle, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named)
@@ -617,7 +632,7 @@ bool addStep(const QString &folder, const QString &name, QString *error)
             QJsonObject root = study;
             QJsonObject setup = root["setup"].toObject();
             QJsonArray steps = setup["steps"].toArray();
-            QJsonObject step{{"name", named}, {"kind", "static"}};
+            QJsonObject step{{"name", named}, {"kind", kind}};
             if (!steps.isEmpty() && steps.last().toObject().contains("output"))
                 step["output"] = steps.last().toObject()["output"];
             steps.append(step);
