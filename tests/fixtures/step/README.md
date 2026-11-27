@@ -12,10 +12,11 @@ any mesher.
 | `plate.step` | a plate 20 x 10 x 1.5 mm at the origin | 300 mm3; top and bottom 1.5 mm apart, the sides 10 and 20 mm from the side opposite |
 | `ball.step` | a ball of radius 10 mm at the origin: one face, a seam and two poles | 4188.790 mm3; its surface closes |
 | `openbox.brep` | a 10 mm cube without its top face (z = 10), its open shell made a solid | a fault: four edges at z = 10 border one face each |
+| `boxhole.step` | `box.step` with a 4 mm round hole through it along z, at x 5, y 10 | 6000 - 120 pi mm3; the box's faces x = 0, x = 10, y = 0, y = 20 unchanged but numbered 1, 6, 2, 4; z = 0 and z = 30 pierced (200 - 4 pi mm2) |
 | `column.step` | a column 10 x 10 mm square, 200 mm tall, standing on the origin (base face 5 at z = 0, top face 6 at z = 200) | 20000 mm3; I = 833.33 mm4 about either axis |
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step` and `column.step` come from the `.geo` files through Gmsh
+`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step` and `boxhole.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

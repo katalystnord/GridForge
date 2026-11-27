@@ -260,6 +260,17 @@ David approving the shape):
   saying what the face was and what it is now. The window says so before
   a solve is tried, and offers to keep the faces as they are now, which
   signs them again.
+- **The same face, numbered anew** (added 2026-11-27): when exactly one
+  face of the new geometry matches a face's signature (kind, area and
+  centre, as above), it is that face under another number, which is a
+  finding, not a guess. The window says so and offers to follow the group
+  there (the group's faces renumbered, each keeping its signature); it
+  never moves a group unasked, and when every changed face of a group is
+  found so it does not offer "keep them as they are now", which would put
+  the group on whatever face has the old number. A face that none or
+  several faces match (two blocks meshed apart have two at their contact)
+  is said as before. Study, Replace Geometry brings in the new file
+  (copied into `inputs/`, the old one kept, never written over).
 
 ### 4.3 Materials
 

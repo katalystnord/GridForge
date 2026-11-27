@@ -197,6 +197,12 @@ directions, coloured by kind, the selected one in ember.
 
 - Several steps, contact pairs, large deformation, increment control;
   geometry swap keeping assignments.
+  Geometry swap (2026-11-27): Study, Replace Geometry (the old file kept);
+  each group's faces checked on the new one by their signatures, and a
+  face exactly one new face matches offered to follow to its new number
+  (study spec 4.2), so the materials, supports and loads that name the
+  group keep it. Not yet: faces that changed (a face cut by a new hole)
+  are still picked again by hand.
   Started 2026-11-27: steps added from the window (Study, Add Step), each
   step's increments, whether it replaces what came before and its large
   displacements (automatic, off or on) set in Properties; replacing steps

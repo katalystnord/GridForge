@@ -912,6 +912,115 @@ bool signGroup(const QString &folder, const QString &name, const std::map<int, F
         error);
 }
 
+bool replaceGeometry(const QString &folder, const QString &geometry, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    const QFileInfo part(geometry);
+    const QString suffix = part.suffix().toLower();
+    if (!part.isFile())
+        return refuse("cannot read " + geometry);
+    if (suffix != "step" && suffix != "stp" && suffix != "brep")
+        return refuse(part.fileName() + " is not a geometry GridForge meshes (STEP or a FreeCAD .brep)");
+    // Into inputs/: the same file is taken as it is; another of that name
+    // goes beside it, numbered, so nothing is written over (tenet 10).
+    const QDir dir(folder);
+    if (!dir.mkpath("inputs"))
+        return refuse("cannot make " + dir.filePath("inputs"));
+    auto contents = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray bytes = contents(geometry);
+    QString name = part.fileName();
+    for (int n = 2; QFile::exists(dir.filePath("inputs/" + name)) && contents(dir.filePath("inputs/" + name)) != bytes; ++n)
+        name = QString("%1-%2.%3").arg(part.completeBaseName()).arg(n).arg(part.suffix());
+    if (!QFile::exists(dir.filePath("inputs/" + name)) && !QFile::copy(geometry, dir.filePath("inputs/" + name)))
+        return refuse("cannot copy " + geometry + " into " + dir.filePath("inputs"));
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonArray steps = root["steps"].toArray();
+            // The input the mesh takes its geometry from.
+            QString id;
+            for (const QJsonValue &v : steps) {
+                const QJsonObject s = v.toObject();
+                if (s["kind"].toString() != "mesh")
+                    continue;
+                const QJsonValue link = s["inputs"].toObject()["geometry"];
+                id = (link.isArray() ? link.toArray().at(0).toString() : link.toString()).section('.', 0, 0);
+                break;
+            }
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject s = steps[i].toObject();
+                if (s["id"].toString() == id && s["kind"].toString() == "input") {
+                    s["file"] = "inputs/" + name;
+                    steps[i] = s;
+                    root["steps"] = steps;
+                    return root;
+                }
+            }
+            if (e)
+                *e = "the study's mesh takes its geometry from no input";
+            return QJsonObject();
+        },
+        error);
+}
+
+bool moveGroupFaces(const QString &folder, const QString &name, const std::map<int, int> &moved, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            auto fail = [&](const QString &why) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            };
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonObject groups = setup["groups"].toObject();
+            if (!groups.contains(name))
+                return fail(QString("there is no group named %1").arg(name));
+            QJsonObject group = groups[name].toObject();
+            std::set<int> faces;
+            for (const QJsonValue &f : group["faces"].toArray())
+                faces.insert(f.toInt());
+            for (const auto &[from, to] : moved)
+                if (!faces.count(from))
+                    return fail(QString("group %1 has no face %2").arg(name).arg(from));
+            // Each face to its new number, its signature with it: the same
+            // face, numbered anew.
+            const QJsonObject was = group["signatures"].toObject();
+            QJsonObject signatures;
+            std::set<int> now;
+            for (int f : faces) {
+                const auto at = moved.find(f);
+                const int to = at == moved.end() ? f : at->second;
+                now.insert(to);
+                if (was.contains(QString::number(f)))
+                    signatures[QString::number(to)] = was[QString::number(f)];
+            }
+            QJsonArray list;
+            for (int f : now)
+                list.append(f);
+            group["faces"] = list;
+            if (signatures.isEmpty())
+                group.remove("signatures");
+            else
+                group["signatures"] = signatures;
+            groups[name] = group;
+            setup["groups"] = groups;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
 bool addFaceGroup(const QString &folder, const QString &name, const std::vector<int> &faces, QString *error,
                   const std::map<int, FaceSignature> &signatures)
 {

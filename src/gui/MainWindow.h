@@ -106,6 +106,9 @@ public:
     // FreeCAD's .brep, with its group file if beside it), opened; its
     // mesh size suggested from the part's size.
     bool newStudy(const QString &geometry, const QString &folder);
+    // Study, Replace Geometry: the new file in the study's place (the old
+    // kept), meshed, and each group's faces checked on it.
+    bool replaceGeometry(const QString &geometry);
 
     static double autoDeform(double modelSize, double largestDisplacement);
 
@@ -263,6 +266,7 @@ private:
     QAction *m_addMaterial = nullptr;
     QAction *m_addStep = nullptr;
     QAction *m_addContact = nullptr;
+    QAction *m_replaceGeometry = nullptr;
     QLabel *m_increments = nullptr;
     QAction *m_openParaView = nullptr;
     QAction *m_rescale = nullptr;

@@ -120,6 +120,19 @@ bool assignMaterial(const QString &folder, const QString &group, const QString &
 bool signGroup(const QString &folder, const QString &name, const std::map<int, FaceSignature> &signatures,
                QString *error);
 
+// A new geometry (STEP or .brep) in place of the study's: copied into
+// inputs/ (the same file taken as it is; another of that name put beside
+// it, numbered, never over it), and the mesh's geometry input made to
+// name it. The old file stays (tenet 10); the groups are checked on the
+// new mesh (study spec 4.2). False with *error, the study kept, for a file
+// that cannot be read or is no geometry.
+bool replaceGeometry(const QString &folder, const QString &geometry, QString *error);
+
+// A group's faces followed to their new numbers (old -> new, from
+// gf::mesh::followFaces): the same faces, each keeping its signature.
+// False with *error, the file kept, for no such group or a face it lacks.
+bool moveGroupFaces(const QString &folder, const QString &name, const std::map<int, int> &moved, QString *error);
+
 // Adds a group of the geometry's faces (numbered from 1, as gf_mesh's
 // Face<n> sets) to <folder>/study.json, named as given less spaces at
 // either end. False with *error (and the file unchanged) without a name,

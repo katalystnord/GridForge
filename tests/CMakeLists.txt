@@ -246,6 +246,12 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # 0 and the reaction 0 against 210 and 21000, red; restored. The study's
 # tied choice red at three fields; the walkthrough red with Tied not
 # connected to the form.
+# Geometry swap: followFaces written first, red before it built; with a
+# face followed where two faces match (">= 1" for "== 1"), the twoboxes
+# case red. moveGroupFaces and replaceGeometry red before they built. The
+# walkthrough red without the follow offer; it first showed Pulled the
+# old "keep them as they are now" advice beside it, which would have put
+# the group on the y = 0 face: taken out where every face is found.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

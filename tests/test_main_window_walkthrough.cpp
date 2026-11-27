@@ -7,6 +7,8 @@
 
 #include "core/Study.h"
 #include "core/StudyEdit.h"
+#include "mesh/Mesher.h"
+#include "mesh/Surface.h"
 #include "gui/CurvePlot.h"
 #include "gui/MainWindow.h"
 #include "gui/Style.h"
@@ -860,6 +862,65 @@ private slots:
         w.findChild<QAction *>("nextIncrement")->trigger();
         QVERIFY(w.findChild<QLabel *>("incrementLabel")->text().contains("buckling mode 2, factor 10813.65 (3 of 4)"));
         qunsetenv("FAKE_CCX_JOB");
+    }
+
+    void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
+    {
+        // box-tension's groups, signed on the box; the box then replaced by
+        // the box with a hole (boxhole.step): Back (x = 0) is face 1 still,
+        // Pulled (x = 10) face 6 now, Side (y = 0) face 2 now; Bottom
+        // (z = 0) is pierced, not the face it was.
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QString error;
+        const gf::core::ResultsSeries box =
+            gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 1}, &error);
+        for (const auto &[name, face] : {std::pair{"Back", 1}, std::pair{"Pulled", 2}, std::pair{"Side", 3},
+                                         std::pair{"Bottom", 5}})
+            QVERIFY(gf::core::signGroup(study, name, {{face, *gf::mesh::faceSignature(box, face)}}, &error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(w.findChild<QAction *>("replaceGeometry")->isEnabled());
+        QVERIFY(w.replaceGeometry(QString(GF_FIXTURES) + "/step/boxhole.step"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(QFile::exists(study + "/box.step") && QFile::exists(study + "/inputs/boxhole.step"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY_WITH_TIMEOUT(findItem(tree, "Pulled")->text(1).contains("its faces changed"), 10000);
+        QVERIFY(!findItem(tree, "Back")->text(1).contains("changed"));
+        QVERIFY(!w.findChild<QAction *>("run")->isEnabled());  // not solved on faces that changed
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QVERIFY(messages->toPlainText().contains("Group Pulled: the same faces, numbered anew on this geometry (face 2 is "
+                                                 "face 6 now): follow them in the group's Properties"));
+        QVERIFY(!messages->toPlainText().contains("group \"Pulled\": face 2 is not the face"));  // never "keep them"
+        QVERIFY(messages->toPlainText().contains("group \"Bottom\": face 5 is not the face the group was made on"));
+        // Pulled: followed, when asked.
+        tree->setCurrentItem(findItem(tree, "Pulled"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *same = props->findChild<QLabel *>("facesFollow");
+        QVERIFY(same && same->text().contains("face 2 is face 6 now"));
+        // Not "keep them as they are now": that would put Pulled on y = 0.
+        auto *keep = props->findChild<QPushButton *>("keepFaces");
+        QVERIFY(!props->findChild<QLabel *>("facesChanged") && (!keep || !keep->isVisibleTo(props)));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            for (auto *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(props))
+                    area->ensureWidgetVisible(props->findChild<QPushButton *>("followFaces"));
+            QTest::qWait(100);
+            w.grab().save(screenshot.chopped(4) + "-follow.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("followFaces"), Qt::LeftButton);
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.setup.group("Pulled")->faces, std::vector<int>({6}));
+        QVERIFY(s.setup.group("Pulled")->signatures.count(6));
+        QVERIFY(!findItem(tree, "Pulled")->text(1).contains("changed"));
+        // Bottom: no face of the new geometry is the one it was; nothing
+        // offered but to keep the faces as they are now, or pick again.
+        tree->setCurrentItem(findItem(tree, "Bottom"));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(!props->findChild<QPushButton *>("followFaces") && props->findChild<QPushButton *>("keepFaces"));
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()

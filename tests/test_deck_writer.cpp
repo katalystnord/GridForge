@@ -9,6 +9,7 @@
 #include "core/Setup.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
+#include "mesh/Surface.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -195,6 +197,52 @@ CASE(a_face_that_is_no_longer_what_its_group_was_made_on_is_said_never_guessed)
     CHECK(error.startsWith("group \"Back\": face 1 is not the face the group was made on: it was a plane of 606 mm2"));
     CHECK(deckWith(signedAs("plane", 600, 0.01), &error).isEmpty());
     CHECK(error.contains("it was a plane of 600 mm2 at (0.01, 10, 15)"));
+}
+
+CASE(a_face_that_is_the_same_face_numbered_anew_is_found_where_it_is)
+{
+    // The box's groups, signed on the box, on the box with a hole
+    // (boxhole.step): x = 10 (face 2) and y = 0 (face 3) are the same
+    // faces there, numbered 6 and 2; x = 0 stays face 1; z = 0 (face 5) is
+    // pierced, not the face it was, and no face of the new geometry is.
+    const ResultsSeries box = mesh("box.step"), holed = mesh("boxhole.step");
+    auto signedOn = [&](const QString &name, std::vector<int> faces) {
+        gf::core::Group g{name, faces, {}, {}};
+        for (int f : faces)
+            g.signatures[f] = *gf::mesh::faceSignature(box, f);
+        return g;
+    };
+    using gf::mesh::followFaces;
+    const auto back = followFaces(signedOn("Back", {1}), holed);
+    CHECK(back.moved.empty() && back.lost.empty());
+    const auto pulled = followFaces(signedOn("Pulled", {2, 3}), holed);
+    CHECK(pulled.moved == (std::map<int, int>{{2, 6}, {3, 2}}) && pulled.lost.empty());
+    const auto bottom = followFaces(signedOn("Bottom", {5, 2}), holed);
+    CHECK(bottom.moved == (std::map<int, int>{{2, 6}}) && bottom.lost == std::vector<int>({5}));
+    // A face whose signature two faces of the new geometry match is not
+    // followed: said, never guessed. (The box's z = 0 and z = 30 are the
+    // same plane of 200 mm2 but for their centres; here, one signed with
+    // its centre between them matches neither.)
+    gf::core::Group between{"Between", {5}, {}, {}};
+    between.signatures[5] = *gf::mesh::faceSignature(box, 5);
+    between.signatures[5].centre[2] = 15;
+    const auto nowhere = followFaces(between, box);
+    CHECK(nowhere.moved.empty() && nowhere.lost == std::vector<int>({5}));
+    // Two faces of the geometry that are the same face but for their
+    // solids: the two boxes meshed apart, faces 2 and 7 at x = 10. Face 3
+    // signed as face 2 was matches both: not followed.
+    gf::mesh::Recipe apart{5, 2};
+    apart.apart = true;
+    QString error;
+    const ResultsSeries blocks = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", apart, &error);
+    gf::core::Group twice{"Twice", {3}, {}, {}};
+    twice.signatures[3] = *gf::mesh::faceSignature(blocks, 2);
+    CHECK(gf::core::sameFace(twice.signatures[3], *gf::mesh::faceSignature(blocks, 7)));
+    const auto ambiguous = followFaces(twice, blocks);
+    CHECK(ambiguous.moved.empty() && ambiguous.lost == std::vector<int>({3}));
+    // A group without signatures has nothing to follow.
+    const auto bare = followFaces(gf::core::Group{"Bare", {2}, {}, {}}, holed);
+    CHECK(bare.moved.empty() && bare.lost.empty());
 }
 
 CASE(the_specs_example_gives_the_hand_written_deck)

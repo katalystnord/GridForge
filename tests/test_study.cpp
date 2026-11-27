@@ -681,6 +681,53 @@ CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)
     CHECK(supportHolds && pullGone && ownForce);
 }
 
+CASE(a_groups_faces_follow_to_their_new_numbers_signatures_and_all)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    const FaceSignature a{"plane", 600, {10, 10, 15}}, b{"plane", 300, {5, 0, 15}};
+    CHECK(addFaceGroup(folder, "Pulled", {2, 3}, &error, {{2, a}, {3, b}}));
+    // The same faces, numbered 6 and 2 now (a new geometry, study spec 4.2).
+    CHECK(moveGroupFaces(folder, "Pulled", {{2, 6}, {3, 2}}, &error) && error.isEmpty());
+    const Study s = readStudy(folder, &error);
+    const Group *g = s.setup.group("Pulled");
+    CHECK(g && g->faces == std::vector<int>({2, 6}));
+    CHECK(g && g->signatures.size() == 2 && g->signatures.count(6) && g->signatures.at(6).area == 600
+          && g->signatures.count(2) && g->signatures.at(2).area == 300);
+    CHECK(!moveGroupFaces(folder, "Pulled", {{9, 1}}, &error) && error == "group Pulled has no face 9");
+    CHECK(!moveGroupFaces(folder, "Nobody", {{2, 1}}, &error) && error == "there is no group named Nobody");
+}
+
+CASE(a_new_geometry_takes_the_place_of_the_old_which_is_kept)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    const QString fixtures = QString(GF_FIXTURES) + "/step/";
+    QString error;
+    // The mesh's geometry input now names the new file, copied into
+    // inputs/; the old one stays where it was (tenet 10).
+    CHECK(replaceGeometry(folder, fixtures + "boxhole.step", &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.step("part") && s.step("part")->file == "inputs/boxhole.step");
+    CHECK(QFile::exists(folder + "/inputs/boxhole.step") && QFile::exists(folder + "/dogbone.step"));
+    // Again, the same file: taken as it is, no copy beside it.
+    CHECK(replaceGeometry(folder, fixtures + "boxhole.step", &error));
+    CHECK(readStudy(folder, &error).step("part")->file == "inputs/boxhole.step");
+    CHECK(!QFile::exists(folder + "/inputs/boxhole-2.step"));
+    // Another file of the same name: beside it, never over it.
+    QTemporaryDir other;
+    CHECK(QFile::copy(fixtures + "box.step", other.filePath("boxhole.step")));
+    CHECK(replaceGeometry(folder, other.filePath("boxhole.step"), &error));
+    CHECK(readStudy(folder, &error).step("part")->file == "inputs/boxhole-2.step");
+    QFile kept(folder + "/inputs/boxhole.step"), fresh(fixtures + "boxhole.step");
+    CHECK(kept.open(QIODevice::ReadOnly) && fresh.open(QIODevice::ReadOnly) && kept.readAll() == fresh.readAll());
+    // Refused: no such file; not a geometry.
+    CHECK(!replaceGeometry(folder, fixtures + "none.step", &error) && error.startsWith("cannot read"));
+    CHECK(!replaceGeometry(folder, fixtures + "README.md", &error)
+          && error == "README.md is not a geometry GridForge meshes (STEP or a FreeCAD .brep)");
+}
+
 CASE(a_foam_is_added_by_its_terms)
 {
     QTemporaryDir dir;

@@ -387,6 +387,17 @@ void MainWindow::buildActions()
     for (QDockWidget *d : findChildren<QDockWidget *>())
         view->addAction(d->toggleViewAction());
     QMenu *studyMenu = menuBar()->addMenu(tr("&Study"));
+    m_replaceGeometry = studyMenu->addAction(tr("Replace Geometry..."));
+    m_replaceGeometry->setObjectName(QStringLiteral("replaceGeometry"));
+    m_replaceGeometry->setToolTip(tr("A new version of the part in place of this one; the old file is kept, and each "
+                                     "group's faces are checked on the new one"));
+    connect(m_replaceGeometry, &QAction::triggered, this, [this] {
+        const QString geometry = QFileDialog::getOpenFileName(this, tr("The new geometry"), m_study.folder,
+                                                              tr("Geometry (*.step *.stp *.brep *.brp)"));
+        if (!geometry.isEmpty())
+            replaceGeometry(geometry);
+    });
+    studyMenu->addSeparator();
     m_addFreecadGroups = studyMenu->addAction(tr("Add Groups From FreeCAD"));
     m_addFreecadGroups->setObjectName(QStringLiteral("addFreecadGroups"));
     m_addFreecadGroups->setToolTip(tr("The groups named in FreeCAD, from the group file beside the geometry"));
@@ -1302,6 +1313,7 @@ void MainWindow::updateActions()
     m_addFreecadGroups->setEnabled(meshed && !freecadGroupsFile().isEmpty());
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
     m_addStep->setEnabled(!m_study.folder.isEmpty());
+    m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running()
                             && !m_study.stepsOf("solve").empty());
@@ -1846,15 +1858,59 @@ void MainWindow::showGroupEditing(const QString &group)
     if (const core::Group *g = m_study.setup.group(group)) {
         const QString changed = mesh::faceChange(*g, m_mesh, m_study.setup.units);
         if (!changed.isEmpty()) {
-            auto *why = new QLabel(changed, m_properties);
-            why->setObjectName(QStringLiteral("facesChanged"));
-            why->setWordWrap(true);
-            QPalette p = why->palette();
-            p.setColor(QPalette::WindowText, toneColour(Tone::Problem));
-            why->setPalette(p);
-            m_propertyForm->addRow(tr("Faces"), why);
+            // The same faces, numbered anew on this geometry (exactly one
+            // face matches each one's signature): offered, never done
+            // unasked. When every changed face is found so, keeping the
+            // faces "as they are now" would put the group on whatever face
+            // has its old number: not offered then.
+            const mesh::FaceFollowing following = mesh::followFaces(*g, m_mesh);
+            const bool allFound = !following.moved.empty() && following.lost.empty();
+            if (!allFound) {
+                auto *why = new QLabel(changed, m_properties);
+                why->setObjectName(QStringLiteral("facesChanged"));
+                why->setWordWrap(true);
+                QPalette p = why->palette();
+                p.setColor(QPalette::WindowText, toneColour(Tone::Problem));
+                why->setPalette(p);
+                m_propertyForm->addRow(tr("Faces"), why);
+            }
+            if (!following.moved.empty()) {
+                QStringList moves;
+                for (const auto &[from, to] : following.moved)
+                    moves << tr("face %1 is face %2 now").arg(from).arg(to);
+                auto *same = new QLabel(tr("The same faces, numbered anew: %1 (kind, area and centre as they were)")
+                                            .arg(moves.join(", ")),
+                                        m_properties);
+                same->setObjectName(QStringLiteral("facesFollow"));
+                same->setWordWrap(true);
+                m_propertyForm->addRow(QString(), same);
+                auto *follow = new QPushButton(icon("pqApply"), tr("Follow them to their new numbers"), m_properties);
+                follow->setObjectName(QStringLiteral("followFaces"));
+                m_propertyForm->addRow(follow);
+                const std::map<int, int> moved = following.moved;
+                connect(follow, &QPushButton::clicked, this, [this, group, moved] {
+                    QString error;
+                    if (!core::moveGroupFaces(m_study.folder, group, moved, &error)) {
+                        say(tr("Cannot follow the faces: %1").arg(error), Tone::Problem);
+                        return;
+                    }
+                    QStringList moves;
+                    for (const auto &[from, to] : moved)
+                        moves << tr("%1 to %2").arg(from).arg(to);
+                    say(tr("Group %1 followed its faces to their new numbers: %2").arg(group, moves.join(", ")), Tone::Done);
+                    openStudy(m_study.folder);
+                    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+                        if ((*it)->data(0, Qt::UserRole).toString() == "group:" + group) {
+                            m_tree->setCurrentItem(*it);
+                            break;
+                        }
+                });
+            }
             auto *keep = new QPushButton(icon("pqApply"), tr("Keep the faces as they are now"), m_properties);
             keep->setObjectName(QStringLiteral("keepFaces"));
+            keep->setVisible(!allFound);
+            if (allFound)
+                keep->setEnabled(false);
             keep->setToolTip(tr("Sign the group's faces again as the geometry has them now"));
             m_propertyForm->addRow(keep);
             const std::vector<int> faces = g->faces;
@@ -1930,7 +1986,20 @@ void MainWindow::checkGroups()
             continue;
         if (m_changedGroup.isEmpty())
             m_changedGroup = g.name;
-        say(changed, Tone::Problem);
+        // Every face changed found again, the same face numbered anew: said
+        // so, not "keep them as they are now", which would put the group on
+        // whatever face has its old number.
+        if (const mesh::FaceFollowing f = mesh::followFaces(g, m_mesh); !f.moved.empty() && f.lost.empty()) {
+            QStringList moves;
+            for (const auto &[from, to] : f.moved)
+                moves << tr("face %1 is face %2 now").arg(from).arg(to);
+            say(tr("Group %1: the same faces, numbered anew on this geometry (%2): follow them in the group's "
+                   "Properties")
+                    .arg(g.name, moves.join(", ")),
+                Tone::Warning);
+        } else {
+            say(changed, Tone::Problem);
+        }
         for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
             if ((*it)->data(0, Qt::UserRole).toString() == "group:" + g.name) {
                 (*it)->setText(1, tr("%1; its faces changed").arg((*it)->text(1)));
@@ -1939,6 +2008,19 @@ void MainWindow::checkGroups()
             }
     }
     updateActions();
+}
+
+bool MainWindow::replaceGeometry(const QString &geometry)
+{
+    QString error;
+    if (!core::replaceGeometry(m_study.folder, geometry, &error)) {
+        say(tr("Cannot replace the geometry: %1").arg(error), Tone::Problem);
+        return false;
+    }
+    say(tr("Geometry replaced by %1, the old file kept; meshing it, and checking each group's faces on it")
+            .arg(QFileInfo(geometry).fileName()),
+        Tone::Done);
+    return openStudy(m_study.folder);
 }
 
 bool MainWindow::newStudy(const QString &geometry, const QString &folder)

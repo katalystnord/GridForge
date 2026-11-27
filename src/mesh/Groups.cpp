@@ -2,6 +2,7 @@
 
 #include "mesh/Surface.h"
 
+#include <optional>
 #include <set>
 
 namespace gf::mesh {
@@ -41,6 +42,30 @@ QString faceChange(const gf::core::Group &group, const gf::core::ResultsSeries &
                 .arg(gf::core::describeFace(was, length), gf::core::describeFace(*now, length));
     }
     return {};
+}
+
+FaceFollowing followFaces(const gf::core::Group &group, const gf::core::ResultsSeries &mesh)
+{
+    FaceFollowing out;
+    const int faces = count(mesh, "Face");
+    std::vector<std::optional<gf::core::FaceSignature>> now(size_t(faces) + 1);
+    for (int g = 1; g <= faces; ++g)
+        now[size_t(g)] = faceSignature(mesh, g);
+    for (const auto &[f, was] : group.signatures) {
+        if (f >= 1 && f <= faces && now[size_t(f)] && gf::core::sameFace(was, *now[size_t(f)]))
+            continue;  // still the face it was
+        if (f >= 1 && f <= faces && !now[size_t(f)])
+            continue;  // a mesh that does not measure its faces: nothing to say
+        std::vector<int> matches;
+        for (int g = 1; g <= faces; ++g)
+            if (now[size_t(g)] && gf::core::sameFace(was, *now[size_t(g)]))
+                matches.push_back(g);
+        if (matches.size() == 1)
+            out.moved[f] = matches.front();
+        else
+            out.lost.push_back(f);
+    }
+    return out;
 }
 
 bool addGroupSets(gf::core::ResultsSeries &mesh, const gf::core::Setup &setup, QString *error)
