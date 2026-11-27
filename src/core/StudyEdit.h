@@ -7,7 +7,7 @@
 //   "mesh:<step>"        maxSize, order, throughWall; apart (0 joined,
 //                        1 kept apart; none: automatic, apart with contact)
 //   "contact:<i>"        stiffness, friction, stick slope (none:
-//                        frictionless, ccx's own)
+//                        frictionless, ccx's own); tied (0 no, 1 yes)
 //   "load:<s>:<k>"       a displacement or force: x, y, z (none: free / no
 //                        component); a pressure: pressure; gravity: x, y, z
 //   "support:<i>"        a displacement support: x, y, z

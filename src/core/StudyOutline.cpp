@@ -177,9 +177,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         OutlineItem contact{"Contact", {}, "contacts", "contacts", {}};
         for (size_t i = 0; i < setup.contacts.size(); ++i) {
             const Contact &c = setup.contacts[i];
-            const QString detail = QString("face to face, %1 %2/%3, %4")
-                                       .arg(number(c.stiffness), u.stress, u.length,
-                                            c.friction ? "friction " + number(*c.friction) : QString("frictionless"));
+            const QString detail = c.tied ? QString("face to face, tied, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
+                                          : QString("face to face, %1 %2/%3, %4")
+                                                .arg(number(c.stiffness), u.stress, u.length,
+                                                     c.friction ? "friction " + number(*c.friction) : QString("frictionless"));
             contact.children.push_back(
                 {c.dependent + " against " + c.independent, detail, "contact", QString("contact:%1").arg(i), {}});
         }

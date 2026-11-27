@@ -396,6 +396,21 @@ CASE(a_contact_pair_is_read_and_checked)
           == "contact[0].stick slope: given without friction");
     CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "friction": 0.1, "stick slope": 0}])")
           == "contact[0].stick slope: 0; a stress per length of slip, above 0");
+    // Tied: holding in tension too; a stick slope, no friction (ccx 2.23
+    // stops without the one; the other means nothing to tied faces).
+    o["contact"] = json(R"({"c": [{"between": ["Back", "Side"], "stiffness": 1e6, "tied": true,
+                                   "stick slope": 2e5}]})")["c"];
+    const Setup tied = readSetup(o, &error);
+    CHECK(error.isEmpty() && tied.contacts.size() == 1 && tied.contacts[0].tied
+          && tied.contacts[0].stickSlope == 2e5 && !s.contacts[0].tied);
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "tied": true}])")
+          == "contact[0].stick slope: none; tied faces need it (ccx stops without it), the shear stress per length "
+             "of slip");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "tied": true, "stick slope": 1,
+                                   "friction": 0.2}])")
+          == "contact[0].friction: tied faces do not slide; a friction coefficient means nothing to them");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "tied": "yes"}])")
+          == "contact[0].tied: true or false");
 }
 
 CASE(a_foams_terms_are_read_and_checked)

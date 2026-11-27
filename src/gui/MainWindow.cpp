@@ -19,6 +19,7 @@
 #include "mesh/Quality.h"
 
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
@@ -877,6 +878,28 @@ void MainWindow::showContactForm()
     friction->setObjectName(QStringLiteral("contactFriction"));
     friction->setPlaceholderText(tr("frictionless"));
     m_propertyForm->addRow(tr("Friction coefficient"), friction);
+    // Tied: held together in tension too, and sideways by a stick slope
+    // (ccx needs one for tied faces; friction means nothing to them).
+    auto *tied = new QCheckBox(tr("Tied: held together, pulled as well as pushed"), m_properties);
+    tied->setObjectName(QStringLiteral("contactTied"));
+    m_propertyForm->addRow(QString(), tied);
+    auto *stick = new QLineEdit(m_properties);
+    stick->setObjectName(QStringLiteral("contactStickSlope"));
+    stick->setToolTip(tr("The shear stress per length the tied faces slip by; as stiff as the stiffness holds them "
+                         "sideways as firmly as across"));
+    m_propertyForm->addRow(tr("Stick slope (%1)").arg(perLength), stick);
+    auto setRowVisible = [this](QWidget *field, bool on) {
+        field->setVisible(on);
+        if (QWidget *label = m_propertyForm->labelForField(field))
+            label->setVisible(on);
+    };
+    setRowVisible(stick, false);
+    connect(tied, &QCheckBox::toggled, this, [=](bool on) {
+        setRowVisible(friction, !on);
+        setRowVisible(stick, on);
+        if (on && stick->text().isEmpty())
+            stick->setText(stiffness->text());
+    });
     auto *about = new QLabel(tr("Face to face. The mesh keeps solids that touch apart, a face each, so each side "
                                 "has its own surface: mesh again, and pick each side's faces for its group."),
                              m_properties);
@@ -885,7 +908,7 @@ void MainWindow::showContactForm()
     auto *apply = new QPushButton(icon("pqApply"), tr("Add contact"), m_properties);
     apply->setObjectName(QStringLiteral("applyContact"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, stiffness, friction] {
+    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, stiffness, friction, tied, stick] {
         bool ok = false;
         core::Contact c;
         c.dependent = dependent->currentText();
@@ -895,7 +918,14 @@ void MainWindow::showContactForm()
             say(tr("Cannot add the contact: the stiffness is a number"), Tone::Problem);
             return;
         }
-        if (!friction->text().trimmed().isEmpty()) {
+        c.tied = tied->isChecked();
+        if (c.tied) {
+            c.stickSlope = stick->text().trimmed().toDouble(&ok);
+            if (!ok) {
+                say(tr("Cannot add the contact: tied faces need a stick slope, a number"), Tone::Problem);
+                return;
+            }
+        } else if (!friction->text().trimmed().isEmpty()) {
             c.friction = friction->text().trimmed().toDouble(&ok);
             if (!ok) {
                 say(tr("Cannot add the contact: the friction coefficient is a number, or blank"), Tone::Problem);

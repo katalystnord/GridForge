@@ -14,6 +14,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
@@ -703,6 +704,44 @@ private slots:
         QTest::mouseClick(props->findChild<QPushButton *>("removeContact"), Qt::LeftButton);
         QVERIFY(gf::core::readStudy(study, &error).setup.contacts.empty());
         QVERIFY(!findItem(tree, "Left contact against Right contact"));
+    }
+
+    void a_tied_contact_asks_for_its_stick_slope_not_friction()
+    {
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("blocks");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"apart", 1.0}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Left contact", {2}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Right contact", {7}, &error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addContact")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *friction = props->findChild<QLineEdit *>("contactFriction");
+        auto *stick = props->findChild<QLineEdit *>("contactStickSlope");
+        auto *tied = props->findChild<QCheckBox *>("contactTied");
+        QVERIFY(friction && stick && tied);
+        QTest::qWait(50);  // a form's rows are shown by a queued call (QLayout)
+        QVERIFY(friction->isVisible() && !stick->isVisible());
+        props->findChild<QLineEdit *>("contactStiffness")->setText("210000");
+        tied->setChecked(true);
+        // Tied: the stick slope in place of friction, as stiff as across.
+        QVERIFY(!friction->isVisible() && stick->isVisible());
+        QCOMPARE(stick->text(), QString("210000"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-tied.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty() && s.setup.contacts.size() == 1, qPrintable(error));
+        QVERIFY(s.setup.contacts[0].tied && s.setup.contacts[0].stickSlope == 210000.0 && !s.setup.contacts[0].friction);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QCOMPARE(findItem(tree, "Left contact against Right contact")->text(1), QString("face to face, tied, 210000 MPa/mm"));
     }
 
     void the_contact_pressure_is_shown_after_a_solve()

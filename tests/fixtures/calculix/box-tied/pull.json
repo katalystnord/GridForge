@@ -1,0 +1,101 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Blocks": {
+        "solids": [
+          1,
+          2
+        ]
+      },
+      "End": {
+        "faces": [
+          1
+        ]
+      },
+      "Side": {
+        "faces": [
+          3,
+          9
+        ]
+      },
+      "Bottom": {
+        "faces": [
+          5,
+          11
+        ]
+      },
+      "Left contact": {
+        "faces": [
+          2
+        ]
+      },
+      "Right contact": {
+        "faces": [
+          7
+        ]
+      },
+      "Pulled": {
+        "faces": [
+          8
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3
+        }
+      }
+    },
+    "assign": {
+      "Blocks": "Steel"
+    },
+    "supports": [
+      {
+        "group": "End",
+        "symmetry": true
+      },
+      {
+        "group": "Side",
+        "symmetry": true
+      },
+      {
+        "group": "Bottom",
+        "symmetry": true
+      }
+    ],
+    "contact": [
+      {
+        "between": [
+          "Left contact",
+          "Right contact"
+        ],
+        "stiffness": 210000,
+        "tied": true,
+        "stick slope": 210000
+      }
+    ],
+    "steps": [
+      {
+        "name": "Pull",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Pulled",
+            "displacement": {
+              "x": 0.021
+            }
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "contact"
+        ]
+      }
+    ]
+  }
+}

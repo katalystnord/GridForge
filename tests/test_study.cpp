@@ -576,11 +576,12 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     QStringList names;
     for (const EditableField &f : fields)
         names << f.name;
-    CHECK(names == QStringList({"stiffness", "friction", "stick slope"}));
-    if (fields.size() == 3) {
+    CHECK(names == QStringList({"stiffness", "friction", "stick slope", "tied"}));
+    if (fields.size() == 4) {
         CHECK(fields[0].label == "Stiffness" && fields[0].unit == "MPa/mm" && fields[0].value == 210000.0);
         CHECK(fields[1].label == "Friction coefficient" && !fields[1].value && fields[1].hint == "frictionless");
         CHECK(fields[2].label == "Stick slope" && fields[2].unit == "MPa/mm" && fields[2].hint == "ccx's own");
+        CHECK(fields[3].label == "Tied" && fields[3].value == 0.0 && fields[3].choices == QStringList({"no", "yes"}));
     }
     CHECK(editStudy(folder, "contact:0", {{"friction", 0.2}, {"stiffness", 1e5}}, &error) && error.isEmpty());
     s = readStudy(folder, &error);
@@ -589,6 +590,30 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(!editStudy(folder, "contact:0", {{"friction", std::nullopt}, {"stick slope", 5.0}}, &error)
           && error == "setup.contact[0].stick slope: given without friction");
     CHECK(!editStudy(folder, "contact:3", {{"friction", 0.1}}, &error) && error == "nothing to edit at contact:3");
+
+    // Tied: said in the tree, offered as a choice; tied needs the stick
+    // slope and takes no friction, as the study is read.
+    CHECK(!editStudy(folder, "contact:0", {{"tied", 1.0}}, &error)
+          && error == "setup.contact[0].friction: tied faces do not slide; a friction coefficient means nothing to them");
+    CHECK(editStudy(folder, "contact:0", {{"tied", 1.0}, {"friction", std::nullopt}, {"stick slope", 1e5}}, &error)
+          && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.contacts[0].tied && s.setup.contacts[0].stickSlope == 1e5);
+    CHECK(lines(studyOutline(s)).contains("  Tip against Fixed grip | face to face, tied, 100000 MPa/mm"));
+    const auto tiedFields = editableFields(s, "contact:0");
+    CHECK(tiedFields.size() == 4 && tiedFields[3].name == "tied" && tiedFields[3].label == "Tied"
+          && tiedFields[3].choices == QStringList({"no", "yes"}) && tiedFields[3].value == 1.0);
+    CHECK(!editStudy(folder, "contact:0", {{"tied", 2.0}}, &error) && error == "tied is one of 0 (no), 1 (yes)");
+    CHECK(editStudy(folder, "contact:0", {{"tied", 0.0}, {"friction", 0.2}}, &error) && error.isEmpty());
+    {
+        QFile f(folder + "/study.json");
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QJsonObject pair = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject()["contact"].toArray()[0].toObject();
+        CHECK(!pair.contains("tied"));  // untied is the default, not written
+    }
+    CHECK(addContact(folder, Contact{"Tip", "Fixed grip", 1e5, {}, 1e4, true}, &error) && error.isEmpty());
+    CHECK(readStudy(folder, &error).setup.contacts.at(1).tied);
+    CHECK(removeContact(folder, 1, &error));
 
     // A group renamed is renamed in the pair; one in use is not deleted.
     CHECK(renameGroup(folder, "Fixed grip", "Held grip", &error));

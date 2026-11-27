@@ -398,6 +398,16 @@ Setup read(const QJsonObject &o)
             if (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0))
                 fault(where + ".stiffness", c["stiffness"].toVariant().toString() + "; " + perOverclosure);
             contact.stiffness = c["stiffness"].toDouble();
+            if (c.contains("tied")) {
+                if (!c["tied"].isBool())
+                    fault(where + ".tied", "true or false");
+                contact.tied = c["tied"].toBool();
+            }
+            if (contact.tied && c.contains("friction"))
+                fault(where + ".friction", "tied faces do not slide; a friction coefficient means nothing to them");
+            if (contact.tied && !c.contains("stick slope"))
+                fault(where + ".stick slope", "none; tied faces need it (ccx stops without it), the shear stress per "
+                                              "length of slip");
             if (c.contains("friction")) {
                 if (!c["friction"].isDouble() || !(c["friction"].toDouble() > 0))
                     fault(where + ".friction", c["friction"].toVariant().toString()
@@ -405,7 +415,7 @@ Setup read(const QJsonObject &o)
                 contact.friction = c["friction"].toDouble();
             }
             if (c.contains("stick slope")) {
-                if (!contact.friction)
+                if (!contact.friction && !contact.tied)
                     fault(where + ".stick slope", "given without friction");
                 if (!c["stick slope"].isDouble() || !(c["stick slope"].toDouble() > 0))
                     fault(where + ".stick slope",

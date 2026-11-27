@@ -165,6 +165,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             out.push_back({"stiffness", "Stiffness", perLength, c.stiffness, {}});
             out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});
             out.push_back({"stick slope", "Stick slope", perLength, c.stickSlope, "ccx's own"});
+            out.push_back({"tied", "Tied", {}, c.tied ? 1.0 : 0.0, {}, {"no", "yes"}});
         }
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
@@ -312,10 +313,26 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         const int i = p[1].toInt();
         if (i < 0 || i >= pairs.size())
             return fail("nothing to edit at " + key);
-        const auto changed = apply(pairs[i].toObject(), {"stiffness", "friction", "stick slope"});
-        if (!changed)
-            return {};
-        pairs[i] = *changed;
+        Edit numbers = edit;
+        QJsonObject pair = pairs[i].toObject();
+        if (const auto t = numbers.find("tied"); t != numbers.end()) {
+            if (!t->second || (*t->second != 0 && *t->second != 1))
+                return fail("tied is one of 0 (no), 1 (yes)");
+            if (*t->second == 1)
+                pair["tied"] = true;
+            else
+                pair.remove("tied");  // untied is the default
+            numbers.erase(t);
+        }
+        for (const auto &[name, value] : numbers) {
+            if (name != "stiffness" && name != "friction" && name != "stick slope")
+                return fail(QString("%1 has no %2 to edit").arg(key, name));
+            if (value)
+                pair[name] = *value;
+            else
+                pair.remove(name);
+        }
+        pairs[i] = pair;
         setup["contact"] = pairs;
         root["setup"] = setup;
         return root;
@@ -744,6 +761,8 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
                 pair["friction"] = *contact.friction;
             if (contact.stickSlope)
                 pair["stick slope"] = *contact.stickSlope;
+            if (contact.tied)
+                pair["tied"] = true;
             QJsonArray pairs = setup["contact"].toArray();
             pairs.append(pair);
             setup["contact"] = pairs;

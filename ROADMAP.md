@@ -209,8 +209,10 @@ directions, coloured by kind, the selected one in ember.
   removed from the window (Study, Add Contact). Solved to the hand answer
   (fixture box-contact: two blocks and a contact spring in series), the
   contact pressure and gap in the results too (CPRESS, COPEN), coloured
-  by in the window. Not yet: node-to-surface and mortar contact, tied
-  contact, a contact that changes in a later step.
+  by in the window. Tied contact (fixture box-tied: the blocks pulled
+  apart through it, +210 MPa as by hand), Tied in Add Contact and
+  Properties. Not yet: node-to-surface and mortar contact, a contact that
+  changes in a later step.
 
 ## Phase 5: Measured against predicted (M)
 

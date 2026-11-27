@@ -110,6 +110,9 @@ struct Contact {
     double stiffness = 0;            // pressure per length of overclosure
     std::optional<double> friction;    // the coefficient; none: frictionless
     std::optional<double> stickSlope;  // stress per length of slip; none: ccx's own
+    // Tied (ccx's PRESSURE-OVERCLOSURE=TIED): held together in tension as in
+    // pressure, and sideways by the stick slope, which it then needs.
+    bool tied = false;
 };
 
 struct Setup {

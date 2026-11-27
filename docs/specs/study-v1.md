@@ -442,7 +442,15 @@ TYPE=SURFACE TO SURFACE`).
 | `between` | two groups of faces, the dependent (ccx's slave) first; for face to face ccx says the order does not matter |
 | `stiffness` | the contact pressure per length the faces have gone into each other (MPa/mm in mm-N-s): ccx's linear pressure-overclosure, truly bilinear for face to face (no pressure while apart). ccx advises 5 to 50 times Young's modulus; stiffer is nearer hard contact and harder to solve. Required, above 0 |
 | `friction` | the friction coefficient, above 0; absent: frictionless (no `*FRICTION`) |
-| `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction; absent: ccx's own (Young's modulus over 2) |
+| `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction or tied; absent: ccx's own (Young's modulus over 2) |
+| `tied` | true: the faces held together, pulled as well as pushed (ccx's `PRESSURE-OVERCLOSURE=TIED`, face to face only): needs `stick slope`, takes no `friction`; absent: false (added 2026-11-27) |
+
+Tied, ccx 2.23 stops without a stick slope ("a stick slope using the
+*FRICTION card is mandatory") and refuses a friction coefficient of 0
+(frictions.f), while the manual says the coefficient means nothing to
+tied faces: the deck writes `*FRICTION` with 1 and the stick slope, and
+says why (`fixtures/calculix/box-tied`: the blocks tied and pulled apart
+give +210 MPa; untied, they come apart and carry nothing).
 
 Each group becomes a `*SURFACE` of its element faces on the outside of
 the mesh. Where two solids touch, the mesh joins them by default and the

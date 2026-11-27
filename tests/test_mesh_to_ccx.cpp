@@ -15,6 +15,7 @@
 //               increments: see its README.
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
+//   box-tied    the same blocks, the contact tied, pulled apart.
 //   column-buckle a 10 x 10 x 200 mm column fixed at its base, buckling
 //               under a load on its top: Euler's, and the shapes by hand.
 //   box-contact two blocks side by side (twoboxes.step, meshed apart),
@@ -108,6 +109,8 @@ const Fixture fixtures[] = {
     // A column buckling (README): no reaction asked for; the static
     // solution under the load, then three modes. Meshed at 5 mm without
     // the thin-wall rule, which would mesh the whole column at 3.3.
+    // The same blocks tied, pulled apart: in tension through the contact.
+    {"box-tied", "pull", true, false, "Face8", 0, 21000, 1, "twoboxes.step", 51, 167, 2000},
     {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
@@ -372,13 +375,15 @@ CASE(each_replacing_step_holds_its_own_load_alone)
 
 CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
 {
-    if (QString(dir) != "box-contact")
+    if (QString(dir) != "box-contact" && QString(dir) != "box-tied")
         return;
-    // 10 mm of steel, the contact, 10 mm more, pushed 0.021 mm: s =
-    // -0.021 / (20 / 210000 + 1 / 210000) = -210 MPa, uniaxial in each
-    // block. The contact closes by s / K = 0.001 mm, so the second block
-    // starts 0.001 further on: ux = s / E x in the first, s / E x - 0.001
-    // in the second; uy = -nu s / E y, uz likewise, in both.
+    // 10 mm of steel, the contact, 10 mm more, pushed 0.021 mm (box-tied:
+    // tied, and pulled): s = -+0.021 / (20 / 210000 + 1 / 210000) = -+210
+    // MPa, uniaxial in each block. The contact gives by s / K = -+0.001 mm,
+    // so the second block starts that much further on: ux = s / E x in
+    // the first, s / E x + s / K in the second; uy = -nu s / E y, uz
+    // likewise, in both.
+    const bool pulled = QString(dir) == "box-tied";
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));
     const InpSet *second = sets.find("Solid2", true);
@@ -392,7 +397,7 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
     if (!stress || !u || !ids)
         return;
     const std::set<int> inSecond(second->ids.begin(), second->ids.end());
-    const double sxx = -210, e = sxx / 210000, closed = 0.001;
+    const double sxx = pulled ? 210 : -210, e = sxx / 210000, gives = sxx / 210000;  // K = E here
     double worstX = 0, others = 0, moved = 0;
     int secondNodes = 0;
     for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
@@ -402,14 +407,15 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
         const bool two = inSecond.count(static_cast<int>(ids->GetTuple1(p))) > 0;
         secondNodes += two ? 1 : 0;
         const auto x = gf::test::point(g, p);
-        moved = std::max({moved, std::abs(u->GetComponent(p, 0) - (e * x[0] - (two ? closed : 0))),
+        moved = std::max({moved, std::abs(u->GetComponent(p, 0) - (e * x[0] + (two ? gives : 0))),
                           std::abs(u->GetComponent(p, 1) + 0.3 * e * x[1]),
                           std::abs(u->GetComponent(p, 2) + 0.3 * e * x[2])});
     }
     CHECK(secondNodes > 0 && secondNodes < g->GetNumberOfPoints());
     // The contact results, at the dependent side's nodes (Left contact,
-    // Face2) and nowhere else: the pressure s, the gap -s / K (ccx's COPEN
-    // is negative where the faces have gone into each other). Read as the
+    // Face2) and nowhere else: the pressure -s, the gap s / K (ccx's COPEN
+    // is negative where the faces have gone into each other; tied and
+    // pulled, they open, and the pressure is a pull). Read as the
     // .frd's CONTACT block, and as CPRESS and COPEN on their own.
     const InpSet *dependent = sets.find("Left_contact", true);
     vtkDataArray *pressure = g->GetPointData()->GetArray("CPRESS"), *gap = g->GetPointData()->GetArray("COPEN");
@@ -422,8 +428,8 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
         for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
             const bool on = onDependent.count(static_cast<int>(ids->GetTuple1(p))) > 0;
             pressed += on ? 1 : 0;
-            offPressure = std::max(offPressure, std::abs(pressure->GetTuple1(p) - (on ? 210 : 0)));
-            offGap = std::max(offGap, std::abs(gap->GetTuple1(p) - (on ? -0.001 : 0)));
+            offPressure = std::max(offPressure, std::abs(pressure->GetTuple1(p) - (on ? -sxx : 0)));
+            offGap = std::max(offGap, std::abs(gap->GetTuple1(p) - (on ? gives : 0)));
         }
         CHECK(pressed == 21 && offPressure < 1e-4 * 210 && offGap < 5e-9);
         if (!(offPressure < 1e-4 * 210 && offGap < 5e-9))

@@ -241,6 +241,11 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # names left out of results.json (the label then said "increment 4 of 4,
 # time 95786.1, true scale"); the walkthrough's Auto red while the action
 # was still disabled when the results were shown.
+# Tied contact: the set-up and deck cases red before they built (no
+# tied); box-tied solved again untied (LINEAR): the blocks came apart, sxx
+# 0 and the reaction 0 against 210 and 21000, red; restored. The study's
+# tied choice red at three fields; the walkthrough red with Tied not
+# connected to the form.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

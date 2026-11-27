@@ -693,6 +693,27 @@ CASE(contact_results_are_asked_for_as_ccxs_contact_file)
                    "contact");
 }
 
+CASE(tied_contact_is_written_with_the_friction_card_ccx_needs)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    const Setup s = setup(twoBoxesInContact(
+        touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6, "tied": true, "stick slope": 2e5})"));
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    const QString deck = analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck);
+    const int at = b.indexOf("*SURFACE INTERACTION, NAME=Contact1");
+    CHECK(at > 0 && b.value(at + 1) == "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TIED" && b.value(at + 2) == "1e+06"
+          && b.value(at + 3) == "*FRICTION" && b.value(at + 4) == "1, 2e+05"
+          && b.value(at + 5) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=SURFACE TO SURFACE");
+    CHECK(deck.split('\n').contains("** contact 1: Left face (dependent) against Right face (independent), "
+                                    "face to face, tied: pressure 1e+06 per length of overclosure or opening, "
+                                    "stick slope 2e+05; the friction coefficient (1) means nothing when tied, "
+                                    "but ccx's *FRICTION needs one"));
+}
+
 CASE(contact_on_solids_joined_where_they_touch_is_refused)
 {
     // Joined, the boxes share one face at x = 10: inside the mesh, with no

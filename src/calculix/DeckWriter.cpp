@@ -253,18 +253,28 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const gf::core::Contact &c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
             const QString interaction = QString("Contact%1").arg(pair);
-            QString said = QString("** contact %1: %2 (dependent) against %3 (independent), face to face: pressure %4 "
-                                   "per length of overclosure")
+            QString said = QString("** contact %1: %2 (dependent) against %3 (independent), face to face%4: pressure %5 "
+                                   "per length of overclosure%6")
                                .arg(pair)
-                               .arg(c.dependent, c.independent, inpNumber(c.stiffness));
-            if (c.friction)
+                               .arg(c.dependent, c.independent, c.tied ? QString(", tied") : QString(),
+                                    inpNumber(c.stiffness), c.tied ? QString(" or opening") : QString());
+            if (c.tied)
+                said += ", stick slope " + inpNumber(*c.stickSlope)
+                        + "; the friction coefficient (1) means nothing when tied, but ccx's *FRICTION needs one";
+            else if (c.friction)
                 said += ", friction " + inpNumber(*c.friction);
-            if (c.stickSlope)
+            if (c.stickSlope && !c.tied)
                 said += ", stick slope " + inpNumber(*c.stickSlope);
             deck += said + "\n" + surface(c.dependent, pair) + surface(c.independent, pair);
-            deck += QString("*SURFACE INTERACTION, NAME=%1\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR\n%2\n")
-                        .arg(interaction, inpNumber(c.stiffness));
-            if (c.friction)
+            deck += QString("*SURFACE INTERACTION, NAME=%1\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=%2\n%3\n")
+                        .arg(interaction, c.tied ? QString("TIED") : QString("LINEAR"), inpNumber(c.stiffness));
+            // Tied: ccx 2.23 stops without a stick slope on *FRICTION, and
+            // refuses a coefficient of 0 (frictions.f); the coefficient
+            // itself is irrelevant to tied faces (the manual's *SURFACE
+            // BEHAVIOR).
+            if (c.tied)
+                deck += "*FRICTION\n1, " + inpNumber(*c.stickSlope) + "\n";
+            else if (c.friction)
                 deck += "*FRICTION\n" + inpNumber(*c.friction)
                         + (c.stickSlope ? ", " + inpNumber(*c.stickSlope) : QString()) + "\n";
             deck += QString("*CONTACT PAIR, INTERACTION=%1, TYPE=SURFACE TO SURFACE\n%2, %3\n")
