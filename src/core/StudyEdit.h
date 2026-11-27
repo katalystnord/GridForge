@@ -14,6 +14,8 @@
 //   "step:<i>"           initial, period, min, max (its increments; none:
 //                        the solver's own); replace (0 no, 1 yes);
 //                        nonlinear geometry (0 off, 1 on; none: automatic)
+//                        (renamed, moved and deleted by renameStep, moveStep
+//                        and deleteStep)
 
 #include "core/Study.h"
 
@@ -76,6 +78,16 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
 // loads and the last step's outputs. False with *error, the file kept,
 // for no name or a name taken.
 bool addStep(const QString &folder, const QString &name, QString *error);
+
+// The step at `index` (as "step:<index>") renamed, less spaces at either
+// end; moved to `to`, the others closing up around it; or deleted, with
+// its own loads and supports. What a step sets stays for the steps after
+// it, so a move or a delete changes what the later steps hold. False with
+// *error, the file kept, for no step there, no name, a name another step
+// has, a place out of range, or the last step left.
+bool renameStep(const QString &folder, int index, const QString &name, QString *error);
+bool moveStep(const QString &folder, int index, int to, QString *error);
+bool deleteStep(const QString &folder, int index, QString *error);
 
 // Adds a hyperfoam (study spec 4.3) by its terms, in the study's units.
 // False with *error, the file kept, for a name taken or terms the study

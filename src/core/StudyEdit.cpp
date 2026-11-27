@@ -581,6 +581,94 @@ bool addStep(const QString &folder, const QString &name, QString *error)
         error);
 }
 
+namespace {
+
+// The study's steps changed by `change` (given them and *error; false to
+// refuse), after checking there is a step at `index`.
+bool changeSteps(const QString &folder, int index, const std::function<bool(QJsonArray &, QString *)> &change,
+                 QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonArray steps = setup["steps"].toArray();
+            if (index < 0 || index >= steps.size()) {
+                if (e)
+                    *e = QString("nothing at step:%1").arg(index);
+                return QJsonObject();
+            }
+            if (!change(steps, e))
+                return QJsonObject();
+            setup["steps"] = steps;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+} // namespace
+
+bool renameStep(const QString &folder, int index, const QString &name, QString *error)
+{
+    const QString named = name.trimmed();
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *e) {
+            if (named.isEmpty()) {
+                if (e)
+                    *e = "a step needs a name";
+                return false;
+            }
+            for (int k = 0; k < steps.size(); ++k)
+                if (k != index && steps[k].toObject()["name"].toString() == named) {
+                    if (e)
+                        *e = QString("there is a step named %1 already").arg(named);
+                    return false;
+                }
+            QJsonObject step = steps[index].toObject();
+            step["name"] = named;
+            steps[index] = step;
+            return true;
+        },
+        error);
+}
+
+bool moveStep(const QString &folder, int index, int to, QString *error)
+{
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *e) {
+            if (to < 0 || to >= steps.size()) {
+                if (e)
+                    *e = QString("step:%1 cannot move to %2: the steps are 0 to %3").arg(index).arg(to).arg(steps.size() - 1);
+                return false;
+            }
+            const QJsonValue step = steps[index];
+            steps.removeAt(index);
+            steps.insert(to, step);
+            return true;
+        },
+        error);
+}
+
+bool deleteStep(const QString &folder, int index, QString *error)
+{
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *e) {
+            if (steps.size() == 1) {
+                if (e)
+                    *e = "a study needs at least one step";
+                return false;
+            }
+            steps.removeAt(index);
+            return true;
+        },
+        error);
+}
+
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
                      QString *error)
 {

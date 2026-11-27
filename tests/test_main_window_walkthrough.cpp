@@ -586,6 +586,60 @@ private slots:
         QCOMPARE(findItem(tree, "Release")->text(1), QString("static, replaces what came before"));
     }
 
+    void a_step_is_renamed_moved_and_deleted_in_properties()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QString error;
+        QVERIFY(gf::core::addStep(study, "Release", &error));
+        QVERIFY(w.openStudy(study));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto names = [&] {
+            QStringList out;
+            for (const gf::core::AnalysisStep &st : gf::core::readStudy(study, &error).setup.steps)
+                out << st.name;
+            return out;
+        };
+        // The last step: renamed, then moved earlier, and selected where it is.
+        tree->setCurrentItem(findItem(tree, "Release"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *later = props->findChild<QPushButton *>("stepLater");
+        QVERIFY(later && !later->isEnabled() && props->findChild<QPushButton *>("stepEarlier")->isEnabled());
+        auto *name = props->findChild<QLineEdit *>("stepRename");
+        QVERIFY(name);
+        name->setText("Unload");
+        QTest::mouseClick(props->findChild<QPushButton *>("renameStep"), Qt::LeftButton);
+        QCOMPARE(names(), QStringList({"Pull", "Unload"}));
+        QTreeWidgetItem *item = findItem(tree, "Unload");
+        QVERIFY(item && tree->currentItem() == item);
+        props = w.findChild<QWidget *>("properties");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            for (auto *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(props))
+                    area->ensureWidgetVisible(props->findChild<QPushButton *>("deleteStep"));
+            QTest::qWait(100);
+            w.grab().save(screenshot.chopped(4) + "-step-edit.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("stepEarlier"), Qt::LeftButton);
+        QCOMPARE(names(), QStringList({"Unload", "Pull"}));
+        QCOMPARE(tree->currentItem(), findItem(tree, "Unload"));
+        QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toString(), QString("step:0"));
+        // Pull deleted, with its load; the one step left cannot be.
+        tree->setCurrentItem(findItem(tree, "Pull"));
+        props = w.findChild<QWidget *>("properties");
+        QTest::mouseClick(props->findChild<QPushButton *>("deleteStep"), Qt::LeftButton);
+        QCOMPARE(names(), QStringList({"Unload"}));
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Step Pull deleted, with its 1 load"));
+        tree->setCurrentItem(findItem(tree, "Unload"));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(!props->findChild<QPushButton *>("deleteStep")->isEnabled());
+    }
+
     void a_foam_is_added_by_its_terms_and_edited_in_properties()
     {
         MainWindow w;

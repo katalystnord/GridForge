@@ -487,6 +487,50 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:1", {{"replace", 2.0}}, &error) && error == "replace is one of 0 (no), 1 (yes)");
 }
 
+CASE(a_step_is_renamed_moved_and_deleted_with_its_loads)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    CHECK(addStep(folder, "Hold", &error) && addStep(folder, "Release", &error));
+    auto names = [&] {
+        QStringList out;
+        for (const AnalysisStep &st : readStudy(folder, &error).setup.steps)
+            out << st.name;
+        return out;
+    };
+    CHECK(names() == QStringList({"Pull", "Hold", "Release"}));
+    const size_t pullLoads = readStudy(folder, &error).setup.steps[0].loads.size();
+    CHECK(pullLoads > 0);
+
+    // Renamed, less spaces at either end; not to nothing or a name taken.
+    CHECK(renameStep(folder, 1, " Dwell ", &error) && error.isEmpty());
+    CHECK(names() == QStringList({"Pull", "Dwell", "Release"}));
+    CHECK(!renameStep(folder, 1, "Pull", &error) && error == "there is a step named Pull already");
+    CHECK(!renameStep(folder, 1, "  ", &error) && error == "a step needs a name");
+    CHECK(renameStep(folder, 1, "Dwell", &error));  // its own name: nothing to change
+    CHECK(!renameStep(folder, 3, "Late", &error) && error == "nothing at step:3");
+
+    // Moved, its loads with it.
+    CHECK(moveStep(folder, 0, 2, &error) && error.isEmpty());
+    CHECK(names() == QStringList({"Dwell", "Release", "Pull"}));
+    CHECK(readStudy(folder, &error).setup.steps[2].loads.size() == pullLoads);
+    CHECK(moveStep(folder, 2, 1, &error));
+    CHECK(names() == QStringList({"Dwell", "Pull", "Release"}));
+    CHECK(!moveStep(folder, 1, 3, &error) && error == "step:1 cannot move to 3: the steps are 0 to 2");
+    CHECK(!moveStep(folder, -1, 0, &error) && error == "nothing at step:-1");
+
+    // Deleted, its loads with it; never the last one left.
+    CHECK(deleteStep(folder, 1, &error) && error.isEmpty());
+    CHECK(names() == QStringList({"Dwell", "Release"}));
+    const Study s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].loads.empty() && s.setup.steps[1].loads.empty());
+    CHECK(deleteStep(folder, 0, &error));
+    CHECK(!deleteStep(folder, 0, &error) && error == "a study needs at least one step");
+    CHECK(names() == QStringList({"Release"}));
+    CHECK(!deleteStep(folder, 4, &error) && error == "nothing at step:4");
+}
+
 CASE(a_foam_is_added_by_its_terms)
 {
     QTemporaryDir dir;

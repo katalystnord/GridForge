@@ -51,6 +51,7 @@
 #include <cmath>
 #include <array>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabBar>
 #include <QToolBar>
 #include <QTreeWidget>
@@ -809,6 +810,99 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     }
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyEdits);
     connect(reset, &QPushButton::clicked, this, [this] { showProperties(m_tree->currentItem()); });
+    if (m_editKey.startsWith("step:"))
+        showStepEditing(m_editKey.mid(5).toInt());
+}
+
+void MainWindow::showStepEditing(int index)
+{
+    // A step renamed, moved among the others, or deleted with its loads.
+    const int count = int(m_study.setup.steps.size());
+    if (index < 0 || index >= count)
+        return;
+    const core::AnalysisStep step = m_study.setup.steps[index];
+    auto *name = new QLineEdit(step.name, m_properties);
+    name->setObjectName(QStringLiteral("stepRename"));
+    m_propertyForm->addRow(tr("New name"), name);
+    auto *buttons = new QWidget(m_properties);
+    auto *row = new QHBoxLayout(buttons);
+    row->setContentsMargins(0, 6, 0, 6);
+    auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
+    rename->setObjectName(QStringLiteral("renameStep"));
+    auto *up = new QPushButton(style()->standardIcon(QStyle::SP_ArrowUp), tr("Earlier"), buttons);
+    up->setObjectName(QStringLiteral("stepEarlier"));
+    up->setToolTip(tr("Before the step above it; what a step sets stays for the steps after it"));
+    up->setEnabled(index > 0);
+    auto *down = new QPushButton(style()->standardIcon(QStyle::SP_ArrowDown), tr("Later"), buttons);
+    down->setObjectName(QStringLiteral("stepLater"));
+    down->setToolTip(tr("After the step below it; what a step sets stays for the steps after it"));
+    down->setEnabled(index + 1 < count);
+    auto *remove = new QPushButton(icon("pqDelete"), tr("Delete step"), buttons);
+    remove->setObjectName(QStringLiteral("deleteStep"));
+    remove->setToolTip(count > 1 ? tr("The step and its own loads and supports") : tr("A study needs at least one step"));
+    remove->setEnabled(count > 1);
+    row->addWidget(rename);
+    row->addWidget(up);
+    row->addWidget(down);
+    row->addWidget(remove);
+    row->addStretch();
+    m_propertyForm->addRow(buttons);
+
+    // The study opened again, and the step selected where it is now.
+    auto reopenAt = [this](int at) {
+        openStudy(m_study.folder);
+        const QString key = QString("step:%1").arg(at);
+        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == key) {
+                m_tree->setCurrentItem(*it);
+                break;
+            }
+    };
+    auto doRename = [this, name, index, step, reopenAt] {
+        const QString to = name->text().trimmed();
+        if (to == step.name)
+            return;
+        QString error;
+        if (!core::renameStep(m_study.folder, index, to, &error)) {
+            say(tr("Cannot rename %1: %2").arg(step.name, error), Tone::Problem);
+            return;
+        }
+        say(tr("Step %1 renamed %2").arg(step.name, to), Tone::Done);
+        reopenAt(index);
+    };
+    connect(rename, &QPushButton::clicked, this, doRename);
+    connect(name, &QLineEdit::returnPressed, this, doRename);
+    auto doMove = [this, index, step, reopenAt](int to) {
+        QString error;
+        if (!core::moveStep(m_study.folder, index, to, &error)) {
+            say(tr("Cannot move %1: %2").arg(step.name, error), Tone::Problem);
+            return;
+        }
+        say(tr("Step %1 moved to place %2 of %3; what it sets now stays from there on")
+                .arg(step.name)
+                .arg(to + 1)
+                .arg(m_study.setup.steps.size()),
+            Tone::Done);
+        reopenAt(to);
+    };
+    connect(up, &QPushButton::clicked, this, [doMove, index] { doMove(index - 1); });
+    connect(down, &QPushButton::clicked, this, [doMove, index] { doMove(index + 1); });
+    connect(remove, &QPushButton::clicked, this, [this, index, step] {
+        QString error;
+        if (!core::deleteStep(m_study.folder, index, &error)) {
+            say(tr("Cannot delete %1: %2").arg(step.name, error), Tone::Problem);
+            return;
+        }
+        QStringList own;
+        if (const size_t n = step.loads.size())
+            own << (n == 1 ? tr("1 load") : tr("%1 loads").arg(n));
+        if (const size_t n = step.supports.size())
+            own << (n == 1 ? tr("1 support") : tr("%1 supports").arg(n));
+        say(own.isEmpty() ? tr("Step %1 deleted").arg(step.name)
+                          : tr("Step %1 deleted, with its %2").arg(step.name, own.join(tr(" and "))),
+            Tone::Done);
+        openStudy(m_study.folder);
+    });
 }
 
 void MainWindow::startMeshing()

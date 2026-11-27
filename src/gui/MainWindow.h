@@ -181,6 +181,7 @@ private:
     // assigned to a group of solids).
     void showMaterialForm();
     void showStepForm();
+    void showStepEditing(int index);
     // Measured against predicted: a test's curve (TenSense's .vtp) beside
     // the run shown, plotted in its dock, said, and kept in the run's folder.
     void showCompareForm(const QString &id = {});

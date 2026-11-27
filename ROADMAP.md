@@ -200,8 +200,8 @@ directions, coloured by kind, the selected one in ember.
   Started 2026-11-27: steps added from the window (Study, Add Step), each
   step's increments, whether it replaces what came before and its large
   displacements (automatic, off or on) set in Properties; replacing steps
-  written to ccx (fixture box-replace). Not yet: renaming, reordering or
-  deleting a step in the window.
+  written to ccx (fixture box-replace); a step renamed, moved earlier or
+  later, or deleted with its own loads and supports, from its Properties.
 
 ## Phase 5: Measured against predicted (M)
 
