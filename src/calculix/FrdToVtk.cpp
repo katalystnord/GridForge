@@ -154,6 +154,25 @@ void addDerivedStresses(vtkUnstructuredGrid *g, vtkDataArray *stress)
     g->GetPointData()->AddArray(principal);
 }
 
+// ccx's contact results (*CONTACT FILE: CDIS, CSTR) come as one block of
+// six, CONTACT: COPEN, CSLIP1, CSLIP2, CPRESS, CSHEAR1, CSHEAR2. The two a
+// person looks at first, the pressure and the gap, each on its own under
+// ccx's name, to colour by (the window takes one or three components).
+bool addContactParts(vtkUnstructuredGrid *g, vtkDataArray *contact)
+{
+    if (contact->GetNumberOfComponents() != 6)
+        return false;
+    for (const auto &[name, c] : {std::pair{"COPEN", 0}, std::pair{"CPRESS", 3}}) {
+        vtkNew<vtkDoubleArray> part;
+        part->SetName(name);
+        part->SetNumberOfTuples(contact->GetNumberOfTuples());
+        for (vtkIdType p = 0; p < contact->GetNumberOfTuples(); ++p)
+            part->SetValue(p, contact->GetComponent(p, c));
+        g->GetPointData()->AddArray(part);
+    }
+    return true;
+}
+
 } // namespace
 
 ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error)
@@ -218,7 +237,7 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
                                   gf::core::applicationBuild());
 
     // One time point per output increment, in the order the file holds them.
-    bool derived = false;
+    bool derived = false, contactParts = false;
     for (const FrdDataset &d : frd.datasets) {
         if (series.points.empty() || series.points.back().grid->GetFieldData()
                                              ->GetArray("frd step")->GetTuple1(0) != d.step) {
@@ -245,10 +264,14 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
             addDerivedStresses(g, a);
             derived = true;
         }
+        if (d.name == "CONTACT")
+            contactParts = addContactParts(g, a) || contactParts;
     }
     if (derived)
         series.provenance << QString("derived by GridForge: %1, %2, from STRESS")
                                  .arg(kVonMises, kPrincipal);
+    if (contactParts)
+        series.provenance << "copied by GridForge: COPEN and CPRESS, each on its own, from CONTACT";
 
     vtkNew<vtkStringArray> provenance;
     provenance->SetName("provenance");

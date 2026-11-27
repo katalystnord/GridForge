@@ -732,6 +732,18 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
             QJsonArray pairs = setup["contact"].toArray();
             pairs.append(pair);
             setup["contact"] = pairs;
+            // Each step asks for the contact results (the gap, the pressure).
+            QJsonArray steps = setup["steps"].toArray();
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject step = steps[i].toObject();
+                QJsonArray output = step["output"].toArray();
+                if (!output.contains("contact")) {
+                    output.append("contact");
+                    step["output"] = output;
+                    steps[i] = step;
+                }
+            }
+            setup["steps"] = steps;
             root["setup"] = setup;
             return root;
         },
@@ -752,9 +764,22 @@ bool removeContact(const QString &folder, int index, QString *error)
                 return QJsonObject();
             }
             pairs.removeAt(index);
-            if (pairs.isEmpty())
+            if (pairs.isEmpty()) {
                 setup.remove("contact");
-            else
+                // No contact left to ask results of.
+                QJsonArray steps = setup["steps"].toArray();
+                for (int i = 0; i < steps.size(); ++i) {
+                    QJsonObject step = steps[i].toObject();
+                    QJsonArray output = step["output"].toArray();
+                    for (int k = output.size() - 1; k >= 0; --k)
+                        if (output[k].toString() == "contact")
+                            output.removeAt(k);
+                    if (step.contains("output"))
+                        step["output"] = output;
+                    steps[i] = step;
+                }
+                setup["steps"] = steps;
+            } else
                 setup["contact"] = pairs;
             root["setup"] = setup;
             return root;

@@ -25,7 +25,7 @@
     "steps": [
       {"name": "Push", "kind": "static",
        "loads": [{"group": "Pressed", "displacement": {"x": -0.021}}],
-       "output": ["displacement", "reaction", "stress"]}
+       "output": ["displacement", "reaction", "stress", "contact"]}
     ]
   }
 }

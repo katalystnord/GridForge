@@ -1,4 +1,4 @@
-** written by GridForge 0.0.1 (build bbf53c563a03-dirty)
+** written by GridForge 0.0.1 (build e3333dddebc0-dirty)
 ** units: mm-N-s (lengths mm, forces N, stresses MPa)
 ** material Steel: YoungsModulus 210000 (entered in the study), PoissonRatio 0.3 (entered in the study)
 *INCLUDE, INPUT=mesh.inp
@@ -39,4 +39,6 @@ Pressed, 1, 1, -0.021
 U, RF
 *EL FILE
 S
+*CONTACT FILE
+CDIS, CSTR
 *END STEP

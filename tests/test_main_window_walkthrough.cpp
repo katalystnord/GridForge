@@ -45,7 +45,10 @@
 #include <QTreeWidget>
 #include <QVTKOpenGLNativeWidget.h>
 
+#include <vtkActor.h>
 #include <vtkActor2DCollection.h>
+#include <vtkActorCollection.h>
+#include <vtkMapper.h>
 #include <vtkCamera.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
@@ -84,6 +87,7 @@ void stand_in_ccx(bool slow)
 {
     qputenv("GF_CCX", QByteArray(GF_FIXTURES) + "/fake-ccx/ccx");
     qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-setup");
+    qunsetenv("FAKE_CCX_JOB");
     if (slow)
         qputenv("FAKE_CCX_SLOW", "1");
     else
@@ -699,6 +703,52 @@ private slots:
         QTest::mouseClick(props->findChild<QPushButton *>("removeContact"), Qt::LeftButton);
         QVERIFY(gf::core::readStudy(study, &error).setup.contacts.empty());
         QVERIFY(!findItem(tree, "Left contact against Right contact"));
+    }
+
+    void the_contact_pressure_is_shown_after_a_solve()
+    {
+        // The two blocks of box-contact, its set-up as it is, solved by
+        // ccx's own files for it (210 MPa on the dependent face).
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-contact");
+        qputenv("FAKE_CCX_JOB", "push");
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("blocks");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error), qPrintable(error));
+        QFile setupFile(QString(GF_FIXTURES) + "/calculix/box-contact/push.json"), studyFile(study + "/study.json");
+        QVERIFY(setupFile.open(QIODevice::ReadOnly) && studyFile.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(studyFile.readAll()).object();
+        root["setup"] = QJsonDocument::fromJson(setupFile.readAll()).object()["setup"];
+        studyFile.close();
+        QVERIFY(studyFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        studyFile.write(QJsonDocument(root).toJson());
+        studyFile.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        auto *colourBy = w.findChild<QComboBox *>("colourBy");
+        QVERIFY(colourBy->findText("CPRESS") >= 0 && colourBy->findText("COPEN") >= 0);
+        colourBy->setCurrentText("CPRESS");
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 1);
+        auto *actor = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
+        QVERIFY(actor && actor->GetMapper());
+        const double *range = actor->GetMapper()->GetScalarRange();
+        QVERIFY2(std::abs(range[0]) < 1e-9 && std::abs(range[1] - 210) < 0.021,
+                 qPrintable(QString("%1 to %2").arg(range[0]).arg(range[1])));
+        if (!screenshot.isEmpty()) {
+            w.resize(1500, 950);
+            QTest::qWait(500);
+            view->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-contact-pressure.png");
+        }
+        qunsetenv("FAKE_CCX_JOB");
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()

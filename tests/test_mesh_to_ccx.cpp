@@ -391,6 +391,28 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
                           std::abs(u->GetComponent(p, 2) + 0.3 * e * x[2])});
     }
     CHECK(secondNodes > 0 && secondNodes < g->GetNumberOfPoints());
+    // The contact results, at the dependent side's nodes (Left contact,
+    // Face2) and nowhere else: the pressure s, the gap -s / K (ccx's COPEN
+    // is negative where the faces have gone into each other). Read as the
+    // .frd's CONTACT block, and as CPRESS and COPEN on their own.
+    const InpSet *dependent = sets.find("Left_contact", true);
+    vtkDataArray *pressure = g->GetPointData()->GetArray("CPRESS"), *gap = g->GetPointData()->GetArray("COPEN");
+    vtkDataArray *contact = g->GetPointData()->GetArray("CONTACT");
+    CHECK(dependent && pressure && gap && contact && contact->GetNumberOfComponents() == 6);
+    if (dependent && pressure && gap) {
+        const std::set<int> onDependent(dependent->ids.begin(), dependent->ids.end());
+        double offPressure = 0, offGap = 0;
+        int pressed = 0;
+        for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+            const bool on = onDependent.count(static_cast<int>(ids->GetTuple1(p))) > 0;
+            pressed += on ? 1 : 0;
+            offPressure = std::max(offPressure, std::abs(pressure->GetTuple1(p) - (on ? 210 : 0)));
+            offGap = std::max(offGap, std::abs(gap->GetTuple1(p) - (on ? -0.001 : 0)));
+        }
+        CHECK(pressed == 21 && offPressure < 1e-4 * 210 && offGap < 5e-9);
+        if (!(offPressure < 1e-4 * 210 && offGap < 5e-9))
+            std::printf("  (contact pressure off by %.3g, gap by %.3g)\n", offPressure, offGap);
+    }
     // As the tension fixtures: the stress to 1e-4 of itself, the movement
     // to the .frd's six digits (5e-8 at 0.01 mm).
     CHECK(worstX < 1e-4 * 210 && others < 1e-3 && moved < 5e-8);

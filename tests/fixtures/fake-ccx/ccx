@@ -2,7 +2,8 @@
 # Stands in for ccx in the adapter's tests, so they run where ccx is not
 # installed. Called as ccx is (ccx -i JOB, in the job's work folder), it
 # replays what ccx 2.23 really wrote for the fixture in $FAKE_CCX_FROM
-# (its job "tension"): the log on standard output, then .sta, .cvg and
+# (its job $FAKE_CCX_JOB, "tension" if unset): the log on standard output,
+# then .sta, .cvg and
 # .frd under the job name asked for. With FAKE_CCX_FAIL set it fails as
 # ccx does on a bad deck: an *ERROR line and a non-zero exit (or, with
 # FAKE_CCX_FAIL=quiet, exit 0).
@@ -11,6 +12,7 @@ set -eu
 job=$2
 [ -f "$job.inp" ] || { echo "fake ccx: no $job.inp" >&2; exit 2; }
 from=${FAKE_CCX_FROM:?FAKE_CCX_FROM must name a fixture folder}
+fixture=${FAKE_CCX_JOB:-tension}
 if [ -n "${FAKE_CCX_FAIL:-}" ]; then
     echo " *ERROR reading *MATERIAL. Card image:"
     echo "        *MATERIAL"
@@ -23,9 +25,9 @@ cat "$from/ccx.log"
 # FAKE_CCX_SLOW: the first increment written, then a long wait, as ccx
 # deep in a long solve (to be cancelled).
 if [ -n "${FAKE_CCX_SLOW:-}" ]; then
-    head -3 "$from/tension.sta" > "$job.sta"
+    head -3 "$from/$fixture.sta" > "$job.sta"
     exec sleep 60  # nothing after this runs: the slow mode is only ever cancelled
 fi
-cp "$from/tension.sta" "$job.sta"
-cp "$from/tension.cvg" "$job.cvg"
-cp "$from/tension.frd" "$job.frd"
+cp "$from/$fixture.sta" "$job.sta"
+cp "$from/$fixture.cvg" "$job.cvg"
+cp "$from/$fixture.frd" "$job.frd"

@@ -3,7 +3,9 @@
 // CalculiX results (.frd) as grids for ParaView. Each solver dataset keeps
 // its own name and component names (DISP with D1 D2 D3, STRESS with SXX ...
 // SZX); what GridForge computes from them is added beside them, named
-// "(derived)". Element types are mapped to VTK cells only once a fixture
+// "(derived)". The contact block (CONTACT, six components) is also given
+// as COPEN and CPRESS on their own, copied, for colouring by one value.
+// Element types are mapped to VTK cells only once a fixture
 // has shown the node order is right; others are refused by name.
 
 #include "calculix/FrdReader.h"

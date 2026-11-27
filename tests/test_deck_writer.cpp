@@ -306,7 +306,7 @@ CASE(an_output_not_known_is_refused)
         o["steps"] = steps;
     }, &error);
     CHECK(error == "step Pull: output \"vorticity\" is not one of displacement, reaction, stress, strain, "
-                   "plastic strain");
+                   "plastic strain, contact");
 }
 
 CASE(a_plastic_material_is_included_and_turns_on_large_displacements)
@@ -635,6 +635,33 @@ CASE(a_contact_pair_is_written_face_to_face_between_the_groups_surfaces)
     CHECK(error.isEmpty() && pat > 0 && pb.value(pat + 2) == "5e+05"
           && pb.value(pat + 3) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=SURFACE TO SURFACE"
           && !pb.contains("*FRICTION"));
+}
+
+CASE(contact_results_are_asked_for_as_ccxs_contact_file)
+{
+    // Output "contact": the gap and the pressure at the dependent side's
+    // nodes (*CONTACT FILE: CDIS, CSTR); refused without contact.
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    QJsonObject o = twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6})");
+    o["steps"] = QJsonArray{QJsonObject{{"name", "Push"}, {"kind", "static"},
+                                        {"output", QJsonArray{"displacement", "contact"}}}};
+    Setup s = setup(o);
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    const QStringList b = body(analysisInp(s, m, "mesh.inp", &error));
+    CHECK(error.isEmpty());
+    const int at = b.indexOf("*CONTACT FILE");
+    CHECK(at > 0 && b.value(at + 1) == "CDIS, CSTR" && b.contains("*NODE FILE") && b.value(b.indexOf("*NODE FILE") + 1) == "U");
+    o.remove("contact");
+    s = setup(o);
+    analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error == "step Push: output \"contact\" asks for contact results, and the set-up has no contact");
+    o["steps"] = QJsonArray{QJsonObject{{"name", "Push"}, {"kind", "static"}, {"output", QJsonArray{"heat"}}}};
+    s = setup(o);
+    analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error == "step Push: output \"heat\" is not one of displacement, reaction, stress, strain, plastic strain, "
+                   "contact");
 }
 
 CASE(contact_on_solids_joined_where_they_touch_is_refused)

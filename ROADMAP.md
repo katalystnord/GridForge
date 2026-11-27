@@ -207,9 +207,10 @@ directions, coloured by kind, the selected one in ember.
   4.9); the mesher keeps touching solids apart for it (a face each, nodes
   of their own), by itself when the set-up has contact; added, edited and
   removed from the window (Study, Add Contact). Solved to the hand answer
-  (fixture box-contact: two blocks and a contact spring in series). Not
-  yet: contact output (pressure, gap) in the results, node-to-surface and
-  mortar contact, tied contact, a contact that changes in a later step.
+  (fixture box-contact: two blocks and a contact spring in series), the
+  contact pressure and gap in the results too (CPRESS, COPEN), coloured
+  by in the window. Not yet: node-to-surface and mortar contact, tied
+  contact, a contact that changes in a later step.
 
 ## Phase 5: Measured against predicted (M)
 

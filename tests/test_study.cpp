@@ -549,6 +549,8 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(got.contains("  Tip against Fixed grip | face to face, 210000 MPa/mm, frictionless"));
     CHECK(got.indexOf("Contact") > got.indexOf("Supports | in every step") && got.indexOf("Contact") < got.indexOf("Steps"));
     CHECK(got.contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic, solids kept apart for contact"));
+    // Every step now asks for the contact results.
+    CHECK(s.setup.steps[0].output.contains("contact"));
     // Refused as the study is read.
     CHECK(!addContact(folder, Contact{"Pulled grip", "Dogbone", 1, {}, {}}, &error)
           && error == "setup.contact[1].between: contact is between faces; group \"Dogbone\" has none");
@@ -594,6 +596,7 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(removeContact(folder, 0, &error) && error.isEmpty());
     s = readStudy(folder, &error);
     CHECK(s.setup.contacts.empty() && !lines(studyOutline(s)).contains("Contact"));
+    CHECK(!s.setup.steps[0].output.contains("contact"));  // nothing to ask for
     CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic"));
     CHECK(!removeContact(folder, 0, &error) && error == "nothing at contact:0");
     QFile f(folder + "/study.json");

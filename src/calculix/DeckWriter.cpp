@@ -394,11 +394,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
         QStringList node, element;
+        bool contactOut = false;
         for (const QString &o : step.output) {
+            if (o == "contact") {
+                // The gap and the pressure, at the dependent side's nodes.
+                if (setup.contacts.empty())
+                    fault(QString("step %1: output \"contact\" asks for contact results, and the set-up has no "
+                                  "contact")
+                              .arg(step.name));
+                contactOut = true;
+                continue;
+            }
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain")
+                              "plastic strain, contact")
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }
@@ -406,6 +416,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*NODE FILE\n" + node.join(", ") + "\n";
         if (!element.isEmpty())
             deck += "*EL FILE\n" + element.join(", ") + "\n";
+        if (contactOut)
+            deck += "*CONTACT FILE\nCDIS, CSTR\n";
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
         deck += "*END STEP\n";

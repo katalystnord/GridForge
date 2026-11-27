@@ -222,6 +222,11 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # box-contact solved again with K 105000 for 210000: the stress (off by
 # 9.55 MPa) and the reaction (-20045 N) red; restored by solving the kept
 # deck again. The walkthrough red with Add Contact not connected.
+# Contact results: the deck case written first, red (output "contact"
+# refused as unknown); the fixture's CPRESS and COPEN case red before the
+# split from CONTACT, and red again with it left out, as was the window's
+# colour-by walkthrough; the study case red before a pair added asked
+# every step for contact.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

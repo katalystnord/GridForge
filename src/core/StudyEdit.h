@@ -92,8 +92,10 @@ bool renameStep(const QString &folder, int index, const QString &name, QString *
 bool moveStep(const QString &folder, int index, int to, QString *error);
 bool deleteStep(const QString &folder, int index, QString *error);
 
-// A contact pair (study spec 4.9) added after the others, or the one at
-// `index` taken out (the list with it, when it was the last). False with
+// A contact pair (study spec 4.9) added after the others, every step then
+// asking for the contact results; or the one at `index` taken out (the
+// list with it, and the steps' contact results, when it was the last).
+// False with
 // *error, the file kept, for a pair the study would refuse or no pair
 // there.
 bool addContact(const QString &folder, const Contact &contact, QString *error);

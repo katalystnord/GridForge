@@ -25,10 +25,15 @@ unit area between them, all in series:
 | ux at x = 20 | -0.021 mm (given) | -0.021 |
 | reaction on Pressed (100 mm2) | -21000 N | -21000.0 |
 | uy, uz | -nu s / E y, likewise z, in both | |
+| CPRESS on Face2's 21 nodes, 0 elsewhere | 210 MPa | 210 |
+| COPEN there (negative: gone into) | -0.001 mm | -0.001 |
 
 Face to face, ccx's linear pressure-overclosure is truly bilinear (no
 pressure while apart, c0 = 0: the manual's "Face-to-Face Penalty
 Contact"), so the spring is exact and the answer holds at every node.
+
+The contact results are at the dependent side's nodes only, as the
+manual's *CONTACT FILE says.
 
 Written whole by GridForge (`gf-study deck push.json
 ../../step/twoboxes.step --size 5 --order 2`; the set-up has contact, so

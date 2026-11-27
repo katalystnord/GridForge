@@ -329,7 +329,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
-| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, ... |
+| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
 What a step changes **stays** for the following steps, as in CalculiX,
@@ -436,6 +436,12 @@ mesh step says `"apart": false`, and then the deck is refused for that
 group, saying so. A mesh made with `"apart": true` beforehand numbers the
 faces as contact will need them, which is how groups for contact are
 picked in the window.
+
+The step output `contact` asks ccx for the contact results (`*CONTACT
+FILE`, `CDIS, CSTR`): at the dependent side's nodes, the gap (COPEN,
+negative where the faces have gone into each other), the slip, the
+pressure (CPRESS) and the shear. A contact pair added from the window
+asks every step for them; the last one taken out takes them out again.
 
 Checked by `fixtures/calculix/box-contact`: two 10 mm blocks of steel in
 series with a contact between them, pushed 0.021 mm, give -210 MPa and
