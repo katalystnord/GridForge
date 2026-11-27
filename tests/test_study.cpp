@@ -569,7 +569,7 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(!addContact(folder, Contact{"Pulled grip", "Dogbone", 1, {}, {}}, &error)
           && error == "setup.contact[1].between: contact is between faces; group \"Dogbone\" has none");
     CHECK(!addContact(folder, Contact{"Pulled grip", "Fixed grip", 0, {}, {}}, &error)
-          && error.startsWith("setup.contact[1].stiffness: 0;"));
+          && error.startsWith("setup.contact[1].stiffness: none;"));
 
     // Its stiffness, friction and stick slope in Properties.
     const auto fields = editableFields(s, "contact:0");
@@ -614,6 +614,23 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(addContact(folder, Contact{"Tip", "Fixed grip", 1e5, {}, 1e4, true}, &error) && error.isEmpty());
     CHECK(readStudy(folder, &error).setup.contacts.at(1).tied);
     CHECK(removeContact(folder, 1, &error));
+
+    // Mortar: hard without a stiffness, offering the stiffness alone.
+    {
+        QTemporaryDir other;
+        const QString f2 = copyDogbone(other);
+        CHECK(addFaceGroup(f2, "Tip", {3}, &error));
+        Contact m{"Tip", "Fixed grip", 0, {}, {}, false, true};
+        CHECK(addContact(f2, m, &error) && error.isEmpty());
+        const Study ms = readStudy(f2, &error);
+        CHECK(ms.setup.contacts.size() == 1 && ms.setup.contacts[0].mortar && ms.setup.contacts[0].stiffness == 0);
+        CHECK(lines(studyOutline(ms)).contains("  Tip against Fixed grip | mortar, hard"));
+        const auto mf = editableFields(ms, "contact:0");
+        CHECK(mf.size() == 1 && mf[0].name == "stiffness" && !mf[0].value && mf[0].hint == "hard");
+        CHECK(editStudy(f2, "contact:0", {{"stiffness", 2e5}}, &error) && error.isEmpty());
+        CHECK(lines(studyOutline(readStudy(f2, &error))).contains("  Tip against Fixed grip | mortar, 200000 MPa/mm"));
+        CHECK(!editStudy(f2, "contact:0", {{"friction", 0.2}}, &error) && error == "contact:0 has no friction to edit");
+    }
 
     // A group renamed is renamed in the pair; one in use is not deleted.
     CHECK(renameGroup(folder, "Fixed grip", "Held grip", &error));

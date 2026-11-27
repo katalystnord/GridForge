@@ -1,0 +1,99 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Blocks": {
+        "solids": [
+          1,
+          2
+        ]
+      },
+      "End": {
+        "faces": [
+          1
+        ]
+      },
+      "Side": {
+        "faces": [
+          3,
+          9
+        ]
+      },
+      "Bottom": {
+        "faces": [
+          5,
+          11
+        ]
+      },
+      "Left contact": {
+        "faces": [
+          2
+        ]
+      },
+      "Right contact": {
+        "faces": [
+          7
+        ]
+      },
+      "Pressed": {
+        "faces": [
+          8
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3
+        }
+      }
+    },
+    "assign": {
+      "Blocks": "Steel"
+    },
+    "supports": [
+      {
+        "group": "End",
+        "symmetry": true
+      },
+      {
+        "group": "Side",
+        "symmetry": true
+      },
+      {
+        "group": "Bottom",
+        "symmetry": true
+      }
+    ],
+    "contact": [
+      {
+        "between": [
+          "Left contact",
+          "Right contact"
+        ],
+        "method": "mortar"
+      }
+    ],
+    "steps": [
+      {
+        "name": "Push",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Pressed",
+            "displacement": {
+              "x": -0.021
+            }
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "contact"
+        ]
+      }
+    ]
+  }
+}

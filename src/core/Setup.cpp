@@ -399,12 +399,28 @@ Setup read(const QJsonObject &o)
             }
             if (contact.dependent == contact.independent)
                 fault(where + ".between", QString("\"%1\" twice; contact is between two groups").arg(contact.dependent));
+            if (c.contains("method")) {
+                const QString method = c["method"].toString();
+                if (method != "face to face" && method != "mortar")
+                    fault(where + ".method",
+                          QString("\"%1\" is not one of face to face, mortar").arg(c["method"].toVariant().toString()));
+                contact.mortar = method == "mortar";
+            }
+            // ccx takes one kind of contact in a deck (its *CONTACT PAIR).
+            if (!s.contacts.empty() && s.contacts.front().mortar != contact.mortar)
+                fault(where + ".method", QString("%1, where contact 1 is %2; ccx takes one kind of contact in a deck")
+                                             .arg(contact.mortar ? "mortar" : "face to face",
+                                                  s.contacts.front().mortar ? "mortar" : "face to face"));
             const QString perOverclosure = "the contact pressure per length of overclosure, above 0";
-            if (!c.contains("stiffness"))
+            if (!c.contains("stiffness") && !contact.mortar)
                 fault(where + ".stiffness", "none; " + perOverclosure);
-            if (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0))
+            if (c.contains("stiffness") && (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0)))
                 fault(where + ".stiffness", c["stiffness"].toVariant().toString() + "; " + perOverclosure);
-            contact.stiffness = c["stiffness"].toDouble();
+            contact.stiffness = c["stiffness"].toDouble(0);
+            if (contact.mortar && c["tied"].toBool())
+                fault(where + ".tied", "ccx ties faces face to face only, not by mortar");
+            if (contact.mortar && c.contains("friction"))
+                fault(where + ".friction", "with mortar contact, not checked yet");
             if (c.contains("tied")) {
                 if (!c["tied"].isBool())
                     fault(where + ".tied", "true or false");

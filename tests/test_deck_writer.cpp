@@ -772,6 +772,30 @@ CASE(tied_contact_is_written_with_the_friction_card_ccx_needs)
                                     "but ccx's *FRICTION needs one"));
 }
 
+CASE(mortar_contact_is_hard_without_a_stiffness)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    QString error;
+    const Setup hard = setup(twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "method": "mortar"})"));
+    CHECK(gf::mesh::addGroupSets(m, hard, &error));
+    const QString deck = analysisInp(hard, m, "mesh.inp", &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck);
+    const int at = b.indexOf("*SURFACE INTERACTION, NAME=Contact1");
+    CHECK(at > 0 && b.value(at + 1) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=MORTAR"
+          && b.value(at + 2) == "Left_face, Right_face");
+    CHECK(deck.split('\n').contains("** contact 1: Left face (dependent) against Right face (independent), mortar, "
+                                    "hard: no surface behavior, so none goes into the other (ccx then warns of no "
+                                    "elastic constants for Contact1, an interaction it keeps among its materials)"));
+    const Setup soft = setup(twoBoxesInContact(
+        touching, R"({"between": ["Left face", "Right face"], "method": "mortar", "stiffness": 2e5})"));
+    const QStringList sb = body(analysisInp(soft, m, "mesh.inp", &error));
+    const int sat = sb.indexOf("*SURFACE INTERACTION, NAME=Contact1");
+    CHECK(error.isEmpty() && sat > 0 && sb.value(sat + 1) == "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR"
+          && sb.value(sat + 2) == "2e+05" && sb.value(sat + 3) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=MORTAR");
+}
+
 CASE(contact_on_solids_joined_where_they_touch_is_refused)
 {
     // Joined, the boxes share one face at x = 10: inside the mesh, with no

@@ -746,6 +746,45 @@ private slots:
         QCOMPARE(findItem(tree, "Left contact against Right contact")->text(1), QString("face to face, tied, 210000 MPa/mm"));
     }
 
+    void a_mortar_contact_is_hard_without_a_stiffness()
+    {
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("blocks");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"apart", 1.0}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Left contact", {2}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Right contact", {7}, &error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addContact")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *method = props->findChild<QComboBox *>("contactMethod");
+        auto *stiffness = props->findChild<QLineEdit *>("contactStiffness");
+        QVERIFY(method && stiffness);
+        props->findChild<QLineEdit *>("contactFriction")->setText("0.3");
+        method->setCurrentText("Mortar");
+        QTest::qWait(50);  // a form's rows are shown by a queued call (QLayout)
+        // Mortar: no friction, no tie; blank stiffness is hard.
+        QVERIFY(!props->findChild<QLineEdit *>("contactFriction")->isVisible());
+        QVERIFY(!props->findChild<QCheckBox *>("contactTied")->isVisible());
+        QVERIFY(stiffness->text().isEmpty() && stiffness->placeholderText().startsWith("hard"));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-mortar.png");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty() && s.setup.contacts.size() == 1, qPrintable(error));
+        QVERIFY(s.setup.contacts[0].mortar && s.setup.contacts[0].stiffness == 0 && !s.setup.contacts[0].friction);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QCOMPARE(findItem(tree, "Left contact against Right contact")->text(1), QString("mortar, hard"));
+        // A second pair is offered as mortar: ccx takes one kind in a deck.
+        w.findChild<QAction *>("addContact")->trigger();
+        props = w.findChild<QWidget *>("properties");
+        QCOMPARE(props->findChild<QComboBox *>("contactMethod")->currentText(), QString("Mortar"));
+    }
+
     void the_contact_pressure_is_shown_after_a_solve()
     {
         // The two blocks of box-contact, its set-up as it is, solved by

@@ -458,6 +458,7 @@ TYPE=SURFACE TO SURFACE`).
 | `stiffness` | the contact pressure per length the faces have gone into each other (MPa/mm in mm-N-s): ccx's linear pressure-overclosure, truly bilinear for face to face (no pressure while apart). ccx advises 5 to 50 times Young's modulus; stiffer is nearer hard contact and harder to solve. Required, above 0 |
 | `friction` | the friction coefficient, above 0; absent: frictionless (no `*FRICTION`) |
 | `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction or tied; absent: ccx's own (Young's modulus over 2) |
+| `method` | `face to face` (absent: ccx's face-to-face penalty contact, `TYPE=SURFACE TO SURFACE`) or `mortar` (`TYPE=MORTAR`): with no `stiffness`, hard, none going into the other (no `*SURFACE BEHAVIOR`, as the manual has it); with one, linear as face to face. Mortar takes no `friction` (not checked yet) and is not `tied` (ccx ties face to face only). Every pair of a set-up has the same method: ccx takes one kind of contact in a deck (added 2026-11-27) |
 | `tied` | true: the faces held together, pulled as well as pushed (ccx's `PRESSURE-OVERCLOSURE=TIED`, face to face only): needs `stick slope`, takes no `friction`; absent: false (added 2026-11-27) |
 
 Tied, ccx 2.23 stops without a stick slope ("a stick slope using the
@@ -481,6 +482,11 @@ FILE`, `CDIS, CSTR`): at the dependent side's nodes, the gap (COPEN,
 negative where the faces have gone into each other), the slip, the
 pressure (CPRESS) and the shear. A contact pair added from the window
 asks every step for them; the last one taken out takes them out again.
+
+Hard mortar contact is checked by `fixtures/calculix/box-mortar`: the
+same blocks pushed through it give -0.021 E / 20 = -220.5 MPa, no spring
+between them. ccx then warns that no elastic constants were given for
+the interaction, which it keeps among its materials; the deck says so.
 
 Checked by `fixtures/calculix/box-contact`: two 10 mm blocks of steel in
 series with a contact between them, pushed 0.021 mm, give -210 MPa and

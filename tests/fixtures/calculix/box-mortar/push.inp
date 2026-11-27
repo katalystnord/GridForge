@@ -1,0 +1,42 @@
+** written by GridForge 0.0.1 (build 0910ba351138-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: YoungsModulus 210000 (entered in the study), PoissonRatio 0.3 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*ELASTIC
+210000, 0.3
+*SOLID SECTION, ELSET=Blocks, MATERIAL=Steel
+** contact 1: Left contact (dependent) against Right contact (independent), mortar, hard: no surface behavior, so none goes into the other (ccx then warns of no elastic constants for Contact1, an interaction it keeps among its materials)
+*SURFACE, NAME=Left_contact, TYPE=ELEMENT
+10, S1
+11, S2
+12, S1
+13, S1
+19, S2
+22, S2
+*SURFACE, NAME=Right_contact, TYPE=ELEMENT
+25, S2
+27, S2
+28, S2
+30, S1
+42, S1
+48, S1
+*SURFACE INTERACTION, NAME=Contact1
+*CONTACT PAIR, INTERACTION=Contact1, TYPE=MORTAR
+Left_contact, Right_contact
+*BOUNDARY
+End, 1, 1, 0
+Side, 2, 2, 0
+Bottom, 3, 3, 0
+** step Push
+*STEP
+*STATIC
+*BOUNDARY
+Pressed, 1, 1, -0.021
+*NODE FILE
+U, RF
+*EL FILE
+S
+*CONTACT FILE
+CDIS, CSTR
+*END STEP

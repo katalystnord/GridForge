@@ -420,6 +420,21 @@ CASE(a_contact_pair_is_read_and_checked)
           == "contact[0].friction: tied faces do not slide; a friction coefficient means nothing to them");
     CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "tied": "yes"}])")
           == "contact[0].tied: true or false");
+    // Mortar (ccx's TYPE=MORTAR): hard without a stiffness.
+    o["contact"] = json(R"({"c": [{"between": ["Back", "Side"], "method": "mortar"},
+                                  {"between": ["Bottom", "Pulled"], "method": "mortar", "stiffness": 2e5}]})")["c"];
+    const Setup mortar = readSetup(o, &error);
+    CHECK(error.isEmpty() && mortar.contacts.size() == 2 && mortar.contacts[0].mortar && mortar.contacts[0].stiffness == 0
+          && mortar.contacts[1].stiffness == 2e5 && !s.contacts[0].mortar);
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "method": "glue"}])")
+          == "contact[0].method: \"glue\" is not one of face to face, mortar");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "method": "mortar", "tied": true, "stick slope": 1}])")
+          == "contact[0].tied: ccx ties faces face to face only, not by mortar");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "method": "mortar", "friction": 0.2}])")
+          == "contact[0].friction: with mortar contact, not checked yet");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "method": "mortar"},
+                                   {"between": ["Bottom", "Pulled"], "stiffness": 1}])")
+          == "contact[1].method: face to face, where contact 1 is mortar; ccx takes one kind of contact in a deck");
 }
 
 CASE(a_foams_terms_are_read_and_checked)

@@ -164,6 +164,12 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         if (i >= 0 && i < int(study.setup.contacts.size())) {
             const Contact &c = study.setup.contacts[i];
             const QString perLength = u.stress + "/" + u.length;
+            if (c.mortar) {
+                // Mortar: hard without a stiffness; nothing else of a pair's.
+                out.push_back({"stiffness", "Stiffness", perLength,
+                               c.stiffness > 0 ? std::optional<double>(c.stiffness) : std::nullopt, "hard"});
+                return out;
+            }
             out.push_back({"stiffness", "Stiffness", perLength, c.stiffness, {}});
             out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});
             out.push_back({"stick slope", "Stick slope", perLength, c.stickSlope, "ccx's own"});
@@ -333,8 +339,9 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 pair.remove("tied");  // untied is the default
             numbers.erase(t);
         }
+        const bool mortar = pair.value("method").toString() == "mortar";
         for (const auto &[name, value] : numbers) {
-            if (name != "stiffness" && name != "friction" && name != "stick slope")
+            if (name != "stiffness" && (mortar || (name != "friction" && name != "stick slope")))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (value)
                 pair[name] = *value;
@@ -764,8 +771,11 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
         [&](const QJsonObject &study, QString *) {
             QJsonObject root = study;
             QJsonObject setup = root["setup"].toObject();
-            QJsonObject pair{{"between", QJsonArray{contact.dependent, contact.independent}},
-                             {"stiffness", contact.stiffness}};
+            QJsonObject pair{{"between", QJsonArray{contact.dependent, contact.independent}}};
+            if (contact.stiffness > 0)
+                pair["stiffness"] = contact.stiffness;
+            if (contact.mortar)
+                pair["method"] = "mortar";
             if (contact.friction)
                 pair["friction"] = *contact.friction;
             if (contact.stickSlope)

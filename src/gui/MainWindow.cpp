@@ -872,6 +872,15 @@ void MainWindow::showContactForm()
         independent->setCurrentIndex(1);
     m_propertyForm->addRow(tr("Faces"), dependent);
     m_propertyForm->addRow(tr("Against"), independent);
+    // Face to face (penalty: a stiffness, friction, tied) or mortar (hard
+    // without a stiffness): ccx takes one kind in a deck.
+    auto *method = new QComboBox(m_properties);
+    method->setObjectName(QStringLiteral("contactMethod"));
+    method->addItem(tr("Face to face"), QStringLiteral("face to face"));
+    method->addItem(tr("Mortar"), QStringLiteral("mortar"));
+    if (!m_study.setup.contacts.empty())
+        method->setCurrentIndex(m_study.setup.contacts.front().mortar ? 1 : 0);
+    m_propertyForm->addRow(tr("Method"), method);
     const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
     const QString perLength = metres ? "Pa/m" : "MPa/mm";
     // Proposed: 50 times the first Young's modulus given in the study, ccx's
@@ -905,13 +914,26 @@ void MainWindow::showContactForm()
             label->setVisible(on);
     };
     setRowVisible(stick, false);
+    connect(method, &QComboBox::currentIndexChanged, this, [=] {
+        const bool mortar = method->currentData().toString() == "mortar";
+        if (mortar) {
+            tied->setChecked(false);
+            friction->clear();
+            stiffness->clear();
+            stiffness->setPlaceholderText(tr("hard: none goes into the other"));
+        } else {
+            stiffness->setPlaceholderText({});
+        }
+        setRowVisible(friction, !mortar);
+        tied->setVisible(!mortar);
+    });
     connect(tied, &QCheckBox::toggled, this, [=](bool on) {
         setRowVisible(friction, !on);
         setRowVisible(stick, on);
         if (on && stick->text().isEmpty())
             stick->setText(stiffness->text());
     });
-    auto *about = new QLabel(tr("Face to face. The mesh keeps solids that touch apart, a face each, so each side "
+    auto *about = new QLabel(tr("The mesh keeps solids that touch apart, a face each, so each side "
                                 "has its own surface: mesh again, and pick each side's faces for its group."),
                              m_properties);
     about->setWordWrap(true);
@@ -919,13 +941,14 @@ void MainWindow::showContactForm()
     auto *apply = new QPushButton(icon("pqApply"), tr("Add contact"), m_properties);
     apply->setObjectName(QStringLiteral("applyContact"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, stiffness, friction, tied, stick] {
+    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, method, stiffness, friction, tied, stick] {
         bool ok = false;
         core::Contact c;
         c.dependent = dependent->currentText();
         c.independent = independent->currentText();
-        c.stiffness = stiffness->text().trimmed().toDouble(&ok);
-        if (!ok) {
+        c.mortar = method->currentData().toString() == "mortar";
+        c.stiffness = c.mortar && stiffness->text().trimmed().isEmpty() ? 0 : stiffness->text().trimmed().toDouble(&ok);
+        if (!ok && !(c.mortar && stiffness->text().trimmed().isEmpty())) {
             say(tr("Cannot add the contact: the stiffness is a number"), Tone::Problem);
             return;
         }

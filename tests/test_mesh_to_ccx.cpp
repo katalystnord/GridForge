@@ -15,6 +15,7 @@
 //               increments: see its README.
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
+//   box-mortar  the same blocks pushed through hard (mortar) contact.
 //   column-preload the column pressed with 5000 N first, then buckled on
 //               that preload: the factors 5000 less.
 //   box-tied    the same blocks, the contact tied, pulled apart.
@@ -113,6 +114,8 @@ const Fixture fixtures[] = {
     // the thin-wall rule, which would mesh the whole column at 3.3.
     // The same blocks tied, pulled apart: in tension through the contact.
     {"box-tied", "pull", true, false, "Face8", 0, 21000, 1, "twoboxes.step", 51, 167, 2000},
+    // The same blocks pushed through hard (mortar) contact: no spring.
+    {"box-mortar", "push", true, false, "Face8", 0, -22050, 1, "twoboxes.step", 51, 167, 2000},
     {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     // The same column pressed with 5000 N, then buckled on that preload:
     // the static step's increment, then the buckling step's four.
@@ -380,7 +383,7 @@ CASE(each_replacing_step_holds_its_own_load_alone)
 
 CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
 {
-    if (QString(dir) != "box-contact" && QString(dir) != "box-tied")
+    if (QString(dir) != "box-contact" && QString(dir) != "box-tied" && QString(dir) != "box-mortar")
         return;
     // 10 mm of steel, the contact, 10 mm more, pushed 0.021 mm (box-tied:
     // tied, and pulled): s = -+0.021 / (20 / 210000 + 1 / 210000) = -+210
@@ -389,6 +392,9 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
     // the first, s / E x + s / K in the second; uy = -nu s / E y, uz
     // likewise, in both.
     const bool pulled = QString(dir) == "box-tied";
+    // Hard (box-mortar): no spring between the blocks, so s = -0.021 E / 20
+    // = -220.5 MPa, and they meet without either going into the other.
+    const bool hard = QString(dir) == "box-mortar";
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));
     const InpSet *second = sets.find("Solid2", true);
@@ -402,7 +408,8 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
     if (!stress || !u || !ids)
         return;
     const std::set<int> inSecond(second->ids.begin(), second->ids.end());
-    const double sxx = pulled ? 210 : -210, e = sxx / 210000, gives = sxx / 210000;  // K = E here
+    const double sxx = hard ? -220.5 : pulled ? 210 : -210, e = sxx / 210000;
+    const double gives = hard ? 0 : sxx / 210000;  // s / K, K = E here
     double worstX = 0, others = 0, moved = 0;
     int secondNodes = 0;
     for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {

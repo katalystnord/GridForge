@@ -256,6 +256,12 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # preload); the study's case red (one field, earlier loads dropped);
 # column-preload solved again without PERTURBATION: mode 1 at 10813.54
 # where 5813.5 is due, red; restored.
+# Mortar contact: the set-up and deck cases red before they built (no
+# mortar); box-mortar solved again with a linear behavior (K 210000): sxx
+# -210 and the reaction -21000 against -220.5 and -22050, red; restored.
+# The study case found QJsonObject's operator[] adding "method": null to
+# a pair (every later edit refused): red, fixed by value(). The
+# walkthrough red with Method not connected.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

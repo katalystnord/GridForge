@@ -217,8 +217,10 @@ directions, coloured by kind, the selected one in ember.
   contact pressure and gap in the results too (CPRESS, COPEN), coloured
   by in the window. Tied contact (fixture box-tied: the blocks pulled
   apart through it, +210 MPa as by hand), Tied in Add Contact and
-  Properties. Not yet: node-to-surface and mortar contact, a contact that
-  changes in a later step.
+  Properties. Mortar contact, hard without a stiffness (fixture
+  box-mortar: -220.5 MPa, the blocks meeting exactly), Method in Add
+  Contact. Not yet: node-to-surface contact, friction with mortar, a
+  contact that changes in a later step.
 
 ## Phase 5: Measured against predicted (M)
 

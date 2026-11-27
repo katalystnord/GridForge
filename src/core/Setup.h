@@ -116,6 +116,9 @@ struct Contact {
     // Tied (ccx's PRESSURE-OVERCLOSURE=TIED): held together in tension as in
     // pressure, and sideways by the stick slope, which it then needs.
     bool tied = false;
+    // Mortar (ccx's TYPE=MORTAR) rather than face-to-face penalty: hard,
+    // none going into the other, when no stiffness is given (0 here).
+    bool mortar = false;
 };
 
 struct Setup {

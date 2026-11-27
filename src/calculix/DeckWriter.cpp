@@ -253,6 +253,26 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const gf::core::Contact &c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
             const QString interaction = QString("Contact%1").arg(pair);
+            if (c.mortar) {
+                // Mortar: hard with no surface behavior (the manual's
+                // *SURFACE BEHAVIOR), linear with a stiffness.
+                deck += QString("** contact %1: %2 (dependent) against %3 (independent), mortar, %4\n")
+                            .arg(pair)
+                            .arg(c.dependent, c.independent,
+                                 c.stiffness > 0
+                                     ? QString("pressure %1 per length of overclosure").arg(inpNumber(c.stiffness))
+                                     : QString("hard: no surface behavior, so none goes into the other (ccx then "
+                                               "warns of no elastic constants for %1, an interaction it keeps among "
+                                               "its materials)")
+                                           .arg(interaction));
+                deck += surface(c.dependent, pair) + surface(c.independent, pair);
+                deck += QString("*SURFACE INTERACTION, NAME=%1\n").arg(interaction);
+                if (c.stiffness > 0)
+                    deck += "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR\n" + inpNumber(c.stiffness) + "\n";
+                deck += QString("*CONTACT PAIR, INTERACTION=%1, TYPE=MORTAR\n%2, %3\n")
+                            .arg(interaction, inpName(c.dependent), inpName(c.independent));
+                continue;
+            }
             QString said = QString("** contact %1: %2 (dependent) against %3 (independent), face to face%4: pressure %5 "
                                    "per length of overclosure%6")
                                .arg(pair)
