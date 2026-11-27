@@ -209,8 +209,9 @@ directions, coloured by kind, the selected one in ember.
   A second TENSTAND test (file 01) predicted from file 06's analysis:
   within 0.69 %. In the window: Study, Compare with a Test, the curves
   plotted in their own dock, the comparison kept in the run's folder.
-  Next: the comparison kept in study.json, so it is run again with the
-  study; a test of another shape predicted; SurView's strain fields.
+  The comparison kept in study.json as a step of its own, run again with
+  every solve (2026-11-19). Next: a test of another shape predicted;
+  SurView's strain fields (SurView writes no field file yet).
 
 ## Theme: foams and cellular materials (David, 2026-11-18)
 
@@ -223,6 +224,14 @@ fitted to. Steps seen so far:
   checked in its source), held to the block's own hand answer. Foams that
   crush for good (no "crushable foam" model in ccx) need another model
   or solver.
+  Done 2026-11-27: a hyperfoam of 1 to 3 terms in the study (spec 4.3),
+  written to the deck, carried through the job, shown and edited in
+  Properties; the box crushed to a stretch of 0.7 matches the hand answer
+  at every node (fixture box-foam). Found: ccx 2.23's N=1 has no
+  stiffness and stops without a message; one term is written as N=2
+  with a zero second term. Not yet: adding a foam from the window's Add
+  material form (study.json by hand for now); fitting the terms to a
+  measured compression test.
 - Buckling, for compression of slender parts and struts.
 - A foam's own structure from a 3D scan (micro-CT) to a mesh of a small
   cube of it, for what the walls and fibres do: meshing that geometry is

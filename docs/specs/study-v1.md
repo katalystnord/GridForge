@@ -288,6 +288,29 @@ refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.
 
+**Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
+given by its terms, 1 to 3, in the study's units, with no elastic values
+and no plastic block (a density may be given, from the study or a card):
+
+```json
+"Foam": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}]}
+```
+
+Each term adds 2 mu / alpha^2 (l1^alpha + l2^alpha + l3^alpha - 3 +
+(J^(-alpha beta) - 1) / beta), beta = nu / (1 - 2 nu), to the strain
+energy: ccx's `*HYPERFOAM`, as Abaqus's. Read and refused by name: not 1
+to 3 terms, a term without mu, alpha or nu, alpha 0 (it divides), nu not
+above -1 and below 0.5, the mu adding up to 0 or less (their sum is the
+foam's initial shear modulus), and a Young's modulus, Poisson's ratio or
+plastic block beside the terms. A step with a foam has large
+displacements; one turning them off is refused, as ccx turns them on
+regardless.
+
+ccx 2.23's `*HYPERFOAM, N=1` has no stiffness (its foam stress is
+computed only for N=2 and N=3), so one term is written to ccx as N=2
+with a second term of mu 0, and the deck says so
+(`tests/fixtures/calculix/box-foam/README.md`).
+
 ### 4.4 Assigning materials
 
 `"assign"` gives each group of solids its material. Every solid has

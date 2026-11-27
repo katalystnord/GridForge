@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
 
@@ -56,6 +57,12 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
             source[key] = from;
         out["values"] = values;
         out["source"] = source;
+        if (!m.hyperfoam.empty()) {
+            QJsonArray terms;
+            for (const FoamTerm &t : m.hyperfoam)
+                terms.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
+            out["hyperfoam"] = terms;
+        }
         if (!m.plastic.isEmpty()) {
             const QString inJob = "materials/" + fileName(m.name) + "-plastic.inp";
             QFile::remove(job.filePath(inJob));

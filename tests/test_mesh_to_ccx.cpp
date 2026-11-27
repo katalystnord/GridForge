@@ -11,6 +11,8 @@
 //               reaction is the weight, rho g V = 7.9e-9 * 9810 * 6000 N;
 //   box-plastic the box pulled 0.5 mm (stretch 1.05) in TenSense's measured
 //               steel, past yield, in 50 increments: see its README.
+//   box-foam    the box crushed 3 mm (stretch 0.7) in a hyperfoam, in 10
+//               increments: see its README.
 // Uniaxial tension, so the answer is known by hand at every node
 // (box-gfmesh/tension.inp says how), and all must give it.
 
@@ -74,15 +76,18 @@ struct Fixture {
     const char *held;      // the face whose reaction is summed
     int dof;               // 0, 1, 2
     double reaction;       // N
+    int increments;        // in the .frd
 };
 const double weight = 7.9e-9 * 9810 * 6000;
 const Fixture fixtures[] = {
-    {"box-gfmesh", "tension", false, true, "Face2", 0, 126000},
-    {"box-setup", "tension", true, true, "Face2", 0, 126000},
-    {"box-pressure", "pressure", true, true, "Face1", 0, -126000},
-    {"box-force", "force", true, true, "Face1", 0, -126000},
-    {"box-gravity", "gravity", true, false, "Face6", 2, weight},
-    {"box-plastic", "tension", true, false, "Face1", 0, 0},
+    {"box-gfmesh", "tension", false, true, "Face2", 0, 126000, 1},
+    {"box-setup", "tension", true, true, "Face2", 0, 126000, 1},
+    {"box-pressure", "pressure", true, true, "Face1", 0, -126000, 1},
+    {"box-force", "force", true, true, "Face1", 0, -126000, 1},
+    {"box-gravity", "gravity", true, false, "Face6", 2, weight, 1},
+    {"box-plastic", "tension", true, false, "Face1", 0, 0, 50},
+    // The foam's nominal stress by hand (README) on the box's 600 mm2.
+    {"box-foam", "compression", true, false, "Face2", 0, -0.0702070912 * 600, 10},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -95,7 +100,7 @@ ResultsSeries results()
     QString e;
     ResultsSeries r = toSeries(readFrd(job(".frd")), QString(now->job) + ".frd", &e);
     if (!e.isEmpty())
-        std::printf("  (%s/tension.frd: %s)\n", dir, qPrintable(e));
+        std::printf("  (%s/%s.frd: %s)\n", dir, now->job, qPrintable(e));
     return r;
 }
 
@@ -110,7 +115,7 @@ QStringList fileLines(const QString &path)
 CASE(ccx_took_the_mesh_as_written)
 {
     const ResultsSeries s = results();
-    CHECK(s.points.size() == (QString(dir) == "box-plastic" ? 50u : 1u));
+    CHECK(s.points.size() == static_cast<size_t>(now->increments));
     if (s.points.empty())
         return;
     vtkUnstructuredGrid *g = s.points.front().grid;
@@ -246,6 +251,43 @@ CASE(the_plastic_box_follows_the_measured_curve_everywhere)
         std::printf("  (sxx %.4f, off the curve by %.4f)\n", sMax, offCurve);
 }
 
+CASE(the_foam_block_is_crushed_as_by_hand)
+{
+    if (QString(dir) != "box-foam")
+        return;
+    // Uniaxial compression of a one-term hyperfoam (mu 0.164 MPa, alpha
+    // 8.88, nu 0.1), the sides free: with no lateral stress the energy
+    // gives l2 = l3 = l1^-nu, here 0.7^-0.1 = 1.0363112099, and the Cauchy
+    // stress 2 mu / (alpha J) (l1^alpha - J^(-alpha beta)), J = l1 l2 l3:
+    // sxx = -0.0653733270 MPa (worked in the README).
+    const ResultsSeries s = results();
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *g = s.points.back().grid;
+    vtkDataArray *stress = g->GetPointData()->GetArray("STRESS"), *u = g->GetPointData()->GetArray("DISP");
+    CHECK(stress && u);
+    if (!stress || !u)
+        return;
+    double worstX = 0, others = 0, moved = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        worstX = std::max(worstX, std::abs(stress->GetComponent(p, 0) + 0.0653733270));
+        for (int k = 1; k < 6; ++k)
+            others = std::max(others, std::abs(stress->GetComponent(p, k)));
+        const auto x = gf::test::point(g, p);
+        moved = std::max({moved, std::abs(u->GetComponent(p, 0) + 0.3 * x[0]),
+                          std::abs(u->GetComponent(p, 1) - 0.0363112099 * x[1]),
+                          std::abs(u->GetComponent(p, 2) - 0.0363112099 * x[2])});
+    }
+    // The stress to 1e-4 of itself, as the other fixtures: ccx writes it at
+    // the nodes extrapolated from the integration points (6.3e-7 MPa off
+    // here, 1e-5 of it). The displacements to the .frd's six digits: up
+    // to 3 mm and positions up to 30 mm, 5e-6 and 0.036 times 5e-5.
+    CHECK(worstX < 0.0653733270e-4 && others < 1e-7);
+    CHECK(moved < 1e-5);
+    if (worstX >= 0.0653733270e-4 || others >= 1e-7 || moved >= 1e-5)
+        std::printf("  (sxx off by %.3g, others %.3g, moved off by %.3g)\n", worstX, others, moved);
+}
+
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic")
@@ -256,7 +298,7 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
     CHECK(sets.ok() && face2);
     if (s.points.empty() || !face2)
         return;
-    vtkUnstructuredGrid *g = s.points.front().grid;
+    vtkUnstructuredGrid *g = s.points.back().grid;
     vtkDataArray *force = g->GetPointData()->GetArray("FORC");
     vtkDataArray *ids = g->GetPointData()->GetArray("node id");
     CHECK(force && ids);

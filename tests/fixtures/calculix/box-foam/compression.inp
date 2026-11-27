@@ -1,0 +1,24 @@
+** written by GridForge 0.0.1 (build 3bdf3b33228c-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Foam: a hyperfoam of 1 term, written as N=2 with a second term of mu 0: ccx 2.23 gives N=1 no stiffness
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Foam
+*HYPERFOAM, N=2
+0.164, 8.88, 0, 1, 0.1, 0
+*SOLID SECTION, ELSET=Foam_part, MATERIAL=Foam
+*BOUNDARY
+Back, 1, 1, 0
+Side, 2, 2, 0
+Bottom, 3, 3, 0
+** step Crush
+** step Crush: large displacements (NLGEOM), turned on by itself: Foam is a hyperfoam
+*STEP, NLGEOM, INC=100000
+*STATIC
+0.1, 1, 1e-05, 0.1
+*BOUNDARY
+Pulled, 1, 1, -3
+*NODE FILE
+U, RF
+*EL FILE
+S, E
+*END STEP

@@ -158,38 +158,67 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 ? "** units: mm-N-s (lengths mm, forces N, stresses MPa)\n"
                 : "** units: m-N-s (lengths m, forces N, stresses Pa)\n";
     QString materials;
-    bool anyPlastic = false;
-    QString plasticName;
+    // The first material in use that needs large displacements, and why
+    // (a plastic one, or a hyperfoam, which ccx solves with them on anyway).
+    QString largeName, largeWhy, foamName;
     for (const gf::core::Material &m : setup.materials) {
+        bool used = false;
+        for (const auto &[group, material] : setup.assign)
+            used = used || material == m.name;
+        const bool foam = !m.hyperfoam.empty();
         QStringList given;
         for (const char *key : {"YoungsModulus", "PoissonRatio", "Density"})
-            if (m.values.count(key)) {
+            if (m.values.count(key) && (!foam || QString(key) == "Density")) {
                 const auto source = m.source.find(key);
                 given << QString("%1 %2 (%3)")
                              .arg(key, inpNumber(m.values.at(key)),
                                   source != m.source.end() ? source->second : QString("entered in the study"));
             }
-        for (const char *key : {"YoungsModulus", "PoissonRatio"})
-            if (!m.values.count(key))
-                fault(m.card.isEmpty()
-                          ? QString("material %1: no %2 given in the study, and it has no card").arg(m.name, key)
-                          : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
+        if (!foam)
+            for (const char *key : {"YoungsModulus", "PoissonRatio"})
+                if (!m.values.count(key))
+                    fault(m.card.isEmpty()
+                              ? QString("material %1: no %2 given in the study, and it has no card").arg(m.name, key)
+                              : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
-        materials += QString("*MATERIAL, NAME=%1\n*ELASTIC\n%2, %3\n")
-                         .arg(inpName(m.name), inpNumber(m.values.at("YoungsModulus")),
-                              inpNumber(m.values.at("PoissonRatio")));
+        materials += QString("*MATERIAL, NAME=%1\n").arg(inpName(m.name));
+        if (foam) {
+            // ccx reads mu1, alpha1, mu2, alpha2, [mu3, alpha3,] nu1, nu2,
+            // [nu3 on a line of its own] (hyperfoams.f). Its N=1 has no
+            // stiffness in ccx 2.23 (rubber.f computes a foam's stress only
+            // for kode < -15, and N=1 is -15), so one term is written as two,
+            // the second with mu 0: the same energy.
+            std::vector<gf::core::FoamTerm> terms = m.hyperfoam;
+            if (terms.size() == 1) {
+                terms.push_back({0, 1, 0});
+                text += QString("** material %1: a hyperfoam of 1 term, written as N=2 with a second term of mu 0: "
+                                "ccx 2.23 gives N=1 no stiffness\n")
+                            .arg(m.name);
+            }
+            QStringList first, nus;
+            for (const gf::core::FoamTerm &t : terms) {
+                first << inpNumber(t.mu) << inpNumber(t.alpha);
+                nus << inpNumber(t.nu);
+            }
+            materials += QString("*HYPERFOAM, N=%1\n").arg(terms.size());
+            if (terms.size() == 2)
+                materials += (first + nus).join(", ") + "\n";
+            else
+                materials += (first + nus.mid(0, 2)).join(", ") + "\n" + nus[2] + "\n";
+        } else {
+            materials += QString("*ELASTIC\n%1, %2\n")
+                             .arg(inpNumber(m.values.at("YoungsModulus")), inpNumber(m.values.at("PoissonRatio")));
+        }
         if (m.values.count("Density"))
             materials += QString("*DENSITY\n%1\n").arg(inpNumber(m.values.at("Density")));
-        if (!m.plastic.isEmpty()) {
+        if (!m.plastic.isEmpty())
             materials += QString("*INCLUDE, INPUT=%1\n").arg(m.plastic);
-            bool used = false;
-            for (const auto &[group, material] : setup.assign)
-                used = used || material == m.name;
-            if (used && !anyPlastic) {
-                anyPlastic = true;
-                plasticName = m.name;
-            }
+        if (used && foam && foamName.isEmpty())
+            foamName = m.name;
+        if (used && largeName.isEmpty() && (foam || !m.plastic.isEmpty())) {
+            largeName = m.name;
+            largeWhy = foam ? "is a hyperfoam" : "is plastic";
         }
     }
 
@@ -212,10 +241,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (step.replace)
             fault(QString("step %1: replacing what came before is not written yet").arg(step.name));
         deck += QString("** step %1\n").arg(step.name);
-        const bool nlgeom = step.nonlinearGeometry.value_or(anyPlastic);
+        if (step.nonlinearGeometry == false && !foamName.isEmpty())
+            fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
+                          "with them on")
+                      .arg(step.name, foamName));
+        const bool nlgeom = step.nonlinearGeometry.value_or(!largeName.isEmpty());
         if (nlgeom && !step.nonlinearGeometry)
-            deck += QString("** step %1: large displacements (NLGEOM), turned on by itself: %2 is plastic\n")
-                        .arg(step.name, plasticName);
+            deck += QString("** step %1: large displacements (NLGEOM), turned on by itself: %2 %3\n")
+                        .arg(step.name, largeName, largeWhy);
         // Increments given: the *STATIC data line, and room for ccx to take
         // the smallest over the whole period (it stops a step at 100
         // increments unless told; its own smallest is 1e-5 of the period).

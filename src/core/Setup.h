@@ -34,10 +34,20 @@ struct Group {
     std::map<int, FaceSignature> signatures;
 };
 
+// One term of a hyperfoam's strain energy (study spec 4.3): Ogden's foam,
+// as Abaqus and ccx take it, 2 mu / alpha^2 (l1^alpha + l2^alpha +
+// l3^alpha - 3 + (J^(-alpha beta) - 1) / beta), beta = nu / (1 - 2 nu).
+struct FoamTerm {
+    double mu = 0, alpha = 0, nu = 0;
+};
+
 struct Material {
     QString name;
     QString card;     // a FreeCAD .FCMat in the study, or empty
     QString plastic;  // TenSense's *PLASTIC block in the study, or empty
+    // A hyperfoam's terms, 1 to 3, in the study's units; empty for an
+    // elastic material. A foam's stiffness is all here (no elastic values).
+    std::vector<FoamTerm> hyperfoam;
     // Values given in the study itself, by FreeCAD's property names
     // ("YoungsModulus", "PoissonRatio", "Density"), in the study's units.
     // They fill or replace the card's, and are recorded as entered by hand.

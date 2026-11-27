@@ -9,7 +9,8 @@
 //                        component); a pressure: pressure; gravity: x, y, z
 //   "support:<i>"        a displacement support: x, y, z
 //   "material:<name>"    YoungsModulus, PoissonRatio, Density (given in the
-//                        study; none: from the card)
+//                        study; none: from the card); a hyperfoam: mu1,
+//                        alpha1, nu1, ... for each of its terms, Density
 
 #include "core/Study.h"
 

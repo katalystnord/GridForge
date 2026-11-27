@@ -323,6 +323,78 @@ CASE(a_plastic_material_is_included_and_turns_on_large_displacements)
     CHECK(l.contains("** step Pull: large displacements (NLGEOM), turned on by itself: Steel is plastic"));
 }
 
+CASE(a_foam_of_one_term_is_written_as_two_the_second_zero)
+{
+    // ccx 2.23 gives *HYPERFOAM, N=1 no stiffness (rubber.f computes the
+    // foam's stress only for kode < -15, and N=1 is -15): it stops with
+    // exit 255 and no message. N=2 with a second term of mu 0 is the same
+    // foam, and solves to the hand answer (fixture box-foam).
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}]}})").object();
+    }, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    const QStringList b = body(deck), l = deck.split('\n');
+    const int at = b.indexOf("*HYPERFOAM, N=2");
+    CHECK(at > 0 && b.value(at - 1) == "*MATERIAL, NAME=Steel" && b.value(at + 1) == "0.164, 8.88, 0, 1, 0.1, 0"
+          && b.value(at + 2).startsWith("*SOLID SECTION"));
+    CHECK(!b.contains("*ELASTIC"));
+    CHECK(l.contains("** material Steel: a hyperfoam of 1 term, written as N=2 with a second term of mu 0: "
+                     "ccx 2.23 gives N=1 no stiffness"));
+    // ccx turns large displacements on for a foam itself; the deck says so.
+    CHECK(b.contains("*STEP, NLGEOM"));
+    CHECK(l.contains("** step Pull: large displacements (NLGEOM), turned on by itself: Steel is a hyperfoam"));
+}
+
+CASE(a_foam_of_three_terms_is_written_on_ccxs_two_lines)
+{
+    // mu1, alpha1, mu2, alpha2, mu3, alpha3, nu1, nu2, then nu3: as
+    // hyperfoams.f reads them, and as ccx 2.23 solved a block to its hand
+    // answer with three different nu (2026-11-27, test notes in box-foam).
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"hyperfoam": [
+            {"mu": 0.164, "alpha": 8.88, "nu": 0.1}, {"mu": 0.02, "alpha": -2.5, "nu": 0.25},
+            {"mu": 0.05, "alpha": 4, "nu": 0}]}})").object();
+    }, &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck);
+    const int at = b.indexOf("*HYPERFOAM, N=3");
+    CHECK(at > 0 && b.value(at + 1) == "0.164, 8.88, 0.02, -2.5, 0.05, 4, 0.1, 0.25" && b.value(at + 2) == "0");
+}
+
+CASE(a_foam_with_density_has_it_written)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}],
+            "values": {"Density": 3e-11}}})").object();
+    }, &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck);
+    const int at = b.indexOf("*DENSITY");
+    CHECK(at > 0 && b.value(at + 1) == "3e-11");
+}
+
+CASE(a_foam_in_a_step_with_large_displacements_off_is_refused)
+{
+    // ccx turns them on for a hyperfoam whatever the step says
+    // (hyperfoams.f), so a step saying off would not be what ran.
+    QString error;
+    deckWith([](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}]}})").object();
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject st = steps[0].toObject();
+        st["nonlinear geometry"] = false;
+        steps[0] = st;
+        o["steps"] = steps;
+    }, &error);
+    CHECK(error == "step Pull: large displacements turned off, but Steel is a hyperfoam, which ccx always "
+                   "solves with them on");
+}
+
 CASE(a_step_may_keep_large_displacements_off)
 {
     QString error;

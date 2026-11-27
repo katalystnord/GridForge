@@ -132,13 +132,18 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     }
 
     OutlineItem materials{"Materials", {}, "materials", "materials", {}};
-    bool anyPlastic = false;
+    bool anyPlastic = false;  // or a hyperfoam: either turns on large displacements
     for (const Material &m : setup.materials) {
         QStringList detail;
         detail << (m.card.isEmpty() ? QString("values in the study") : "card " + QFileInfo(m.card).fileName());
         if (!m.plastic.isEmpty()) {
             detail << "plastic";
             anyPlastic = true;
+        }
+        if (!m.hyperfoam.empty()) {
+            detail << (m.hyperfoam.size() == 1 ? QString("hyperfoam of 1 term")
+                                               : QString("hyperfoam of %1 terms").arg(m.hyperfoam.size()));
+            anyPlastic = true;  // large displacements, as for a plastic material
         }
         materials.children.push_back({m.name, detail.join(", "), "material", "material:" + m.name, {}});
     }

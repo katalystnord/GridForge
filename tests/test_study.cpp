@@ -429,6 +429,55 @@ CASE(an_edit_is_written_to_the_study_and_read_back)
     CHECK(s.setup.material("Measured steel")->values.at("YoungsModulus") == 205000);
 }
 
+CASE(a_foams_terms_are_offered_and_edited)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QFile f(QDir(folder).filePath("study.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonObject setup = root["setup"].toObject(), materials = setup["materials"].toObject();
+    materials["Measured steel"] = QJsonDocument::fromJson(R"({"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1},
+        {"mu": 0.02, "alpha": -2.5, "nu": 0}]})").object();
+    setup["materials"] = materials;
+    root["setup"] = setup;
+    CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(root).toJson()) > 0);
+    f.close();
+
+    QString error;
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+    // In the tree: the foam, and its steps with large displacements (ccx
+    // solves a foam with them on).
+    const QStringList tree = lines(studyOutline(s));
+    CHECK(tree.contains("  Measured steel | values in the study, hyperfoam of 2 terms"));
+    CHECK(tree.contains("  Pull | static, large displacements"));
+    // Each term's mu, alpha and nu, then the density; no Young's modulus.
+    const auto fields = editableFields(s, "material:Measured steel");
+    QStringList names;
+    for (const EditableField &e : fields)
+        names << e.name;
+    CHECK(names == QStringList({"mu1", "alpha1", "nu1", "mu2", "alpha2", "nu2", "Density"}));
+    CHECK(fields.size() == 7 && fields[0].label == "mu, term 1" && fields[0].unit == "MPa" && fields[0].value == 0.164);
+    CHECK(fields.size() == 7 && fields[4].label == "alpha, term 2" && fields[4].unit.isEmpty()
+          && fields[4].value == -2.5);
+    CHECK(fields.size() == 7 && fields[5].label == "nu, term 2" && fields[5].value == 0.0);
+
+    CHECK(editStudy(folder, "material:Measured steel", {{"alpha2", -3.0}, {"Density", 3e-11}}, &error));
+    s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Measured steel");
+    CHECK(error.isEmpty() && m && m->hyperfoam.size() == 2 && m->hyperfoam[1].alpha == -3
+          && m->hyperfoam[0].mu == 0.164 && m->values.at("Density") == 3e-11);
+    // Not a term it has, nor an elastic value; checked as the study is.
+    CHECK(!editStudy(folder, "material:Measured steel", {{"mu3", 1.0}}, &error)
+          && error == "material:Measured steel has no mu3 to edit");
+    CHECK(!editStudy(folder, "material:Measured steel", {{"YoungsModulus", 1.0}}, &error)
+          && error == "material:Measured steel has no YoungsModulus to edit");
+    CHECK(!editStudy(folder, "material:Measured steel", {{"nu1", 0.5}}, &error)
+          && error == "setup.materials.Measured steel.hyperfoam[0].nu: 0.5; a Poisson's ratio lies above -1 and below 0.5");
+}
+
 CASE(an_edit_the_study_cannot_take_is_refused_and_the_file_kept)
 {
     QTemporaryDir dir;

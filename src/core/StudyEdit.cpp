@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 
 #include <algorithm>
@@ -118,9 +119,21 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
             const QString card = m->card.isEmpty() ? QString("none given") : QString("from its card");
+            // A foam's stiffness is its terms (study spec 4.3): mu1, alpha1,
+            // nu1, ... in place of Young's modulus and Poisson's ratio.
+            for (size_t i = 0; i < m->hyperfoam.size(); ++i) {
+                const FoamTerm &t = m->hyperfoam[i];
+                const QString n = QString::number(i + 1);
+                out.push_back({"mu" + n, "mu, term " + n, u.stress, t.mu, {}});
+                out.push_back({"alpha" + n, "alpha, term " + n, {}, t.alpha, {}});
+                out.push_back({"nu" + n, "nu, term " + n, {}, t.nu, {}});
+            }
+            const bool foam = !m->hyperfoam.empty();
             for (const auto &[name, label, unit] :
                  {std::tuple{"YoungsModulus", "Young's modulus", u.stress}, std::tuple{"PoissonRatio", "Poisson's ratio", QString()},
                   std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")}}) {
+                if (foam && QString(name) != "Density")
+                    continue;
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
                                card});
@@ -226,6 +239,44 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         if (!materials.contains(name))
             return fail("nothing to edit at " + key);
         QJsonObject m = materials[name].toObject();
+        if (m.contains("hyperfoam")) {
+            // A foam: its terms by name (mu1, alpha1, nu1, ...), and its density.
+            QJsonArray terms = m["hyperfoam"].toArray();
+            Edit values;
+            for (const auto &[field, value] : edit) {
+                const QRegularExpressionMatch at =
+                    QRegularExpression("^(mu|alpha|nu)([1-9])$").match(field);
+                const int i = at.hasMatch() ? at.captured(2).toInt() - 1 : -1;
+                if (field == "Density") {
+                    values[field] = value;
+                } else if (i >= 0 && i < terms.size()) {
+                    QJsonObject t = terms[i].toObject();
+                    if (value)
+                        t[at.captured(1)] = *value;
+                    else
+                        t.remove(at.captured(1));
+                    terms[i] = t;
+                } else {
+                    return fail(QString("%1 has no %2 to edit").arg(key, field));
+                }
+            }
+            m["hyperfoam"] = terms;
+            QJsonObject v = m["values"].toObject();
+            for (const auto &[field, value] : values) {
+                if (value)
+                    v[field] = *value;
+                else
+                    v.remove(field);
+            }
+            if (v.isEmpty())
+                m.remove("values");
+            else
+                m["values"] = v;
+            materials[name] = m;
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        }
         const auto changed = apply(m["values"].toObject(), {"YoungsModulus", "PoissonRatio", "Density"});
         if (!changed)
             return {};

@@ -286,6 +286,24 @@ CASE(a_plastic_block_is_included_from_where_ccx_runs)
     CHECK(text.contains("*STEP, NLGEOM"));
 }
 
+CASE(a_foam_reaches_the_deck_through_the_job)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "box-setup", [](QJsonObject &o) {
+        QJsonObject materials = o["materials"].toObject(), steel = materials["Steel"].toObject();
+        steel.remove("card");
+        steel.remove("values");
+        steel["hyperfoam"] = QJsonArray{QJsonObject{{"mu", 0.164}, {"alpha", 8.88}, {"nu", 0.1}}};
+        materials["Steel"] = steel;
+        o["materials"] = materials;
+    }));
+    run(dir.path(), fake);
+    QFile deck(QDir(dir.path()).filePath("work/job.inp"));
+    CHECK(deck.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(deck.readAll());
+    CHECK(text.contains("*HYPERFOAM, N=2\n0.164, 8.88, 0, 1, 0.1, 0\n"));
+}
+
 // Starts `program args` with the stand-in ccx made slow; returns once a
 // line holding `ready` has been printed (or 20 s have passed).
 struct Slow {

@@ -149,6 +149,51 @@ Support support(const Setup &s, const QJsonObject &o, const QString &where)
     return out;
 }
 
+// A material's "hyperfoam" (study spec 4.3): 1 to 3 terms, each with its
+// mu, alpha and nu. Its stiffness is all in them, so it takes no elastic
+// values and no plastic block; a density may be given.
+std::vector<FoamTerm> foamTerms(const QJsonObject &m, const QString &where)
+{
+    const QString at = where + ".hyperfoam";
+    if (!m["hyperfoam"].isArray())
+        fault(at, "a list of terms, each with mu, alpha and nu");
+    const QJsonArray terms = m["hyperfoam"].toArray();
+    if (terms.size() < 1 || terms.size() > 3)
+        fault(at, QString("1 to 3 terms, not %1").arg(terms.size()));
+    std::vector<FoamTerm> out;
+    double shear = 0;
+    for (int i = 0; i < terms.size(); ++i) {
+        const QString here = QString("%1[%2]").arg(at).arg(i);
+        if (!terms[i].isObject())
+            fault(at, "a list of terms, each with mu, alpha and nu");
+        const QJsonObject t = terms[i].toObject();
+        auto value = [&](const char *key) {
+            if (!t.contains(key))
+                fault(here, QString("no %1").arg(key));
+            if (!t[key].isDouble())
+                fault(here + "." + key, "not a number");
+            return t[key].toDouble();
+        };
+        FoamTerm term{value("mu"), value("alpha"), value("nu")};
+        if (term.alpha == 0)
+            fault(here + ".alpha", "0, and alpha divides the energy; it cannot be 0");
+        if (!(term.nu > -1 && term.nu < 0.5))
+            fault(here + ".nu", QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(term.nu));
+        shear += term.mu;
+        out.push_back(term);
+    }
+    // At small strains the energy's shear modulus is the sum of the mu.
+    if (!(shear > 0))
+        fault(at, QString("the terms' mu add up to %1, the foam's initial shear modulus; it must be above 0")
+                      .arg(shear));
+    for (const char *key : {"YoungsModulus", "PoissonRatio"})
+        if (m["values"].toObject().contains(key))
+            fault(where + ".values." + key, "a foam's stiffness is in its hyperfoam terms");
+    if (m.contains("plastic"))
+        fault(where, "a hyperfoam takes no plastic block");
+    return out;
+}
+
 Setup read(const QJsonObject &o)
 {
     Setup s;
@@ -189,6 +234,8 @@ Setup read(const QJsonObject &o)
         const QJsonObject source = m["source"].toObject();
         for (auto v = source.begin(); v != source.end(); ++v)
             material.source[v.key()] = v.value().toString();
+        if (m.contains("hyperfoam"))
+            material.hyperfoam = foamTerms(m, where);
         s.materials.push_back(material);
     }
 

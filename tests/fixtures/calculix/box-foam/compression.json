@@ -1,0 +1,84 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Back": {
+        "faces": [
+          1
+        ]
+      },
+      "Side": {
+        "faces": [
+          3
+        ]
+      },
+      "Bottom": {
+        "faces": [
+          5
+        ]
+      },
+      "Pulled": {
+        "faces": [
+          2
+        ]
+      },
+      "Foam part": {
+        "solids": [
+          1
+        ]
+      }
+    },
+    "materials": {
+      "Foam": {
+        "hyperfoam": [
+          {
+            "mu": 0.164,
+            "alpha": 8.88,
+            "nu": 0.1
+          }
+        ]
+      }
+    },
+    "assign": {
+      "Foam part": "Foam"
+    },
+    "supports": [
+      {
+        "group": "Back",
+        "symmetry": true
+      },
+      {
+        "group": "Side",
+        "symmetry": true
+      },
+      {
+        "group": "Bottom",
+        "symmetry": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Crush",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Pulled",
+            "displacement": {
+              "x": -3
+            }
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "strain"
+        ],
+        "increments": {
+          "initial": 0.1,
+          "max": 0.1
+        }
+      }
+    ]
+  }
+}

@@ -312,6 +312,58 @@ CASE(a_solid_given_two_materials_is_refused)
     CHECK(error == "assign: solid 1 is in \"Also steel\" and \"Steel part\", both given a material");
 }
 
+CASE(a_foams_terms_are_read_and_checked)
+{
+    QJsonObject o = json(example);
+    o["materials"] = json(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1},
+                                                      {"mu": -0.02, "alpha": -2.5, "nu": 0}]}})");
+    QString error;
+    const gf::core::Setup s = readSetup(o, &error);
+    CHECK(error.isEmpty());
+    const gf::core::Material *m = s.material("Steel");
+    CHECK(m && m->hyperfoam.size() == 2);
+    if (m && m->hyperfoam.size() == 2) {
+        CHECK(m->hyperfoam[0].mu == 0.164 && m->hyperfoam[0].alpha == 8.88 && m->hyperfoam[0].nu == 0.1);
+        CHECK(m->hyperfoam[1].mu == -0.02 && m->hyperfoam[1].alpha == -2.5 && m->hyperfoam[1].nu == 0);
+    }
+
+    const char *term = "{\"mu\": 0.164, \"alpha\": 8.88, \"nu\": 0.1}";
+    CHECK(errorWith("materials.Steel.hyperfoam", "[]") == "materials.Steel.hyperfoam: 1 to 3 terms, not 0");
+    CHECK(errorWith("materials.Steel.hyperfoam", (QByteArray("[") + term + "," + term + "," + term + "," + term
+                                                  + "]").constData())
+          == "materials.Steel.hyperfoam: 1 to 3 terms, not 4");
+    CHECK(errorWith("materials.Steel.hyperfoam", "{\"mu\": 1}")
+          == "materials.Steel.hyperfoam: a list of terms, each with mu, alpha and nu");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": 0.164, \"nu\": 0.1}]")
+          == "materials.Steel.hyperfoam[0]: no alpha");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": \"soft\", \"alpha\": 8.88, \"nu\": 0.1}]")
+          == "materials.Steel.hyperfoam[0].mu: not a number");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": 0.164, \"alpha\": 0, \"nu\": 0.1}]")
+          == "materials.Steel.hyperfoam[0].alpha: 0, and alpha divides the energy; it cannot be 0");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": 0.164, \"alpha\": 8.88, \"nu\": 0.5}]")
+          == "materials.Steel.hyperfoam[0].nu: 0.5; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": 0.164, \"alpha\": 8.88, \"nu\": -1}]")
+          == "materials.Steel.hyperfoam[0].nu: -1; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.hyperfoam", "[{\"mu\": -0.1, \"alpha\": 8.88, \"nu\": 0.1}]")
+          == "materials.Steel.hyperfoam: the terms' mu add up to -0.1, the foam's initial shear modulus; "
+             "it must be above 0");
+
+    // Its stiffness is in its terms, so no elastic values and no plastic block.
+    o["materials"] = json(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}],
+                               "values": {"YoungsModulus": 1}}})");
+    readSetup(o, &error);
+    CHECK(error == "materials.Steel.values.YoungsModulus: a foam's stiffness is in its hyperfoam terms");
+    o["materials"] = json(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}],
+                               "plastic": "inputs/S355-plastic.inp"}})");
+    readSetup(o, &error);
+    CHECK(error == "materials.Steel: a hyperfoam takes no plastic block");
+    // A density may be given, for gravity.
+    o["materials"] = json(R"({"Steel": {"hyperfoam": [{"mu": 0.164, "alpha": 8.88, "nu": 0.1}],
+                               "values": {"Density": 3e-11}}})");
+    readSetup(o, &error);
+    CHECK(error.isEmpty());
+}
+
 CASE(a_loads_direction_is_read_and_checked_against_its_numbers)
 {
     QJsonObject o = json(example);
