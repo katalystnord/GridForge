@@ -69,6 +69,7 @@
   <file alias="pqZPlus.svg">paraview/pqZPlus.svg</file>
   <file alias="pqZoomToData.svg">paraview/pqZoomToData.svg</file>
   <file alias="FEM_Analysis.svg">freecad/FEM_Analysis.svg</file>
+  <file alias="FEM_ConstraintContact.svg">freecad/FEM_ConstraintContact.svg</file>
   <file alias="FEM_ConstraintDisplacement.svg">freecad/FEM_ConstraintDisplacement.svg</file>
   <file alias="FEM_ConstraintFixed.svg">freecad/FEM_ConstraintFixed.svg</file>
   <file alias="FEM_ConstraintForce.svg">freecad/FEM_ConstraintForce.svg</file>

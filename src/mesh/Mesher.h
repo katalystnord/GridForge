@@ -16,8 +16,8 @@
 //                         OpenCASCADE's order of the faces once joined.
 //
 // Solids that touch are joined first: the face they share is one face,
-// meshed once, its nodes in both solids. Solids that overlap are refused,
-// naming the two.
+// meshed once, its nodes in both solids (unless the recipe keeps them
+// apart, for contact). Solids that overlap are refused, naming the two.
 
 #include "core/ResultsSeries.h"
 
@@ -45,10 +45,14 @@ struct Recipe {
     // at that size, grading out to the rest. From study.json's "refine",
     // its groups resolved to their faces (core::meshParameters).
     std::map<int, double> faceSizes;
+    // Touching solids kept apart, for contact: each meshed as it is, the
+    // face where two touch a face of each, with nodes of its own. Solids
+    // that overlap are refused all the same.
+    bool apart = false;
 };
 
 // A mesh step's parameters as study.json keeps them ("maxSize", "order",
-// "throughWall", "finer", and "faceSizes": [[face, size], ...] as
+// "throughWall", "finer", "apart", and "faceSizes": [[face, size], ...] as
 // core::meshParameters resolves "refine"), what is not given left at its
 // default.
 Recipe recipeFrom(const QJsonObject &parameters);

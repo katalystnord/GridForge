@@ -202,6 +202,14 @@ directions, coloured by kind, the selected one in ember.
   displacements (automatic, off or on) set in Properties; replacing steps
   written to ccx (fixture box-replace); a step renamed, moved earlier or
   later, or deleted with its own loads and supports, from its Properties.
+  Contact pairs (2026-11-27): ccx's face-to-face penalty contact between
+  two groups of faces, with a stiffness and friction if any (study spec
+  4.9); the mesher keeps touching solids apart for it (a face each, nodes
+  of their own), by itself when the set-up has contact; added, edited and
+  removed from the window (Study, Add Contact). Solved to the hand answer
+  (fixture box-contact: two blocks and a contact spring in series). Not
+  yet: contact output (pressure, gap) in the results, node-to-surface and
+  mortar contact, tied contact, a contact that changes in a later step.
 
 ## Phase 5: Measured against predicted (M)
 

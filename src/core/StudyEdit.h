@@ -4,7 +4,10 @@
 // gives them): what can be edited for an item, and the edit written to
 // study.json, checked as readStudy checks it.
 //
-//   "mesh:<step>"        maxSize, order
+//   "mesh:<step>"        maxSize, order, throughWall; apart (0 joined,
+//                        1 kept apart; none: automatic, apart with contact)
+//   "contact:<i>"        stiffness, friction, stick slope (none:
+//                        frictionless, ccx's own)
 //   "load:<s>:<k>"       a displacement or force: x, y, z (none: free / no
 //                        component); a pressure: pressure; gravity: x, y, z
 //   "support:<i>"        a displacement support: x, y, z
@@ -88,6 +91,13 @@ bool addStep(const QString &folder, const QString &name, QString *error);
 bool renameStep(const QString &folder, int index, const QString &name, QString *error);
 bool moveStep(const QString &folder, int index, int to, QString *error);
 bool deleteStep(const QString &folder, int index, QString *error);
+
+// A contact pair (study spec 4.9) added after the others, or the one at
+// `index` taken out (the list with it, when it was the last). False with
+// *error, the file kept, for a pair the study would refuse or no pair
+// there.
+bool addContact(const QString &folder, const Contact &contact, QString *error);
+bool removeContact(const QString &folder, int index, QString *error);
 
 // Adds a hyperfoam (study spec 4.3) by its terms, in the study's units.
 // False with *error, the file kept, for a name taken or terms the study

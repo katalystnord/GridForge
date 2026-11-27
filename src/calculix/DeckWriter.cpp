@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
 
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
@@ -225,6 +226,51 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
         deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
+
+    // Contact, face to face (ccx's SURFACE TO SURFACE penalty): each group
+    // a surface of its outer element faces, written once; a linear
+    // pressure-overclosure, its slope the stiffness; friction if given.
+    if (!setup.contacts.empty()) {
+        vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
+        std::set<QString> surfaces;
+        auto surface = [&](const QString &group, int pair) {
+            if (!surfaces.insert(group).second)
+                return QString();
+            const std::vector<OuterFace> faces = outerFaces(mesh, group);
+            if (faces.empty())
+                fault(QString("contact %1: group \"%2\" has no face on the outside of the mesh; where solids "
+                              "touch, contact needs them meshed apart")
+                          .arg(pair)
+                          .arg(group));
+            QString out = QString("*SURFACE, NAME=%1, TYPE=ELEMENT\n").arg(inpName(group));
+            for (const OuterFace &f : faces)
+                out += QString("%1, S%2\n")
+                           .arg(elementIds ? static_cast<long long>(elementIds->GetTuple1(f.cell)) : f.cell + 1)
+                           .arg(f.side);
+            return out;
+        };
+        for (size_t i = 0; i < setup.contacts.size(); ++i) {
+            const gf::core::Contact &c = setup.contacts[i];
+            const int pair = static_cast<int>(i + 1);
+            const QString interaction = QString("Contact%1").arg(pair);
+            QString said = QString("** contact %1: %2 (dependent) against %3 (independent), face to face: pressure %4 "
+                                   "per length of overclosure")
+                               .arg(pair)
+                               .arg(c.dependent, c.independent, inpNumber(c.stiffness));
+            if (c.friction)
+                said += ", friction " + inpNumber(*c.friction);
+            if (c.stickSlope)
+                said += ", stick slope " + inpNumber(*c.stickSlope);
+            deck += said + "\n" + surface(c.dependent, pair) + surface(c.independent, pair);
+            deck += QString("*SURFACE INTERACTION, NAME=%1\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR\n%2\n")
+                        .arg(interaction, inpNumber(c.stiffness));
+            if (c.friction)
+                deck += "*FRICTION\n" + inpNumber(*c.friction)
+                        + (c.stickSlope ? ", " + inpNumber(*c.stickSlope) : QString()) + "\n";
+            deck += QString("*CONTACT PAIR, INTERACTION=%1, TYPE=SURFACE TO SURFACE\n%2, %3\n")
+                        .arg(interaction, inpName(c.dependent), inpName(c.independent));
+        }
+    }
 
     if (!setup.supports.empty()) {
         deck += "*BOUNDARY\n";

@@ -394,12 +394,13 @@ CASE(what_can_be_edited_is_offered_with_its_value_and_unit)
     QString error;
     const Study s = readStudy(dogbone, &error);
     auto fields = editableFields(s, "mesh:mesh");
-    CHECK(fields.size() == 3 && fields[0].name == "maxSize" && fields[0].label == "Largest element"
+    CHECK(fields.size() == 4 && fields[0].name == "maxSize" && fields[0].label == "Largest element"
           && fields[0].unit == "mm" && fields[0].value == 3.0);
-    CHECK(fields.size() == 3 && fields[1].name == "order" && fields[1].value == 2.0);
+    CHECK(fields.size() == 4 && fields[1].name == "order" && fields[1].value == 2.0);
     // Not given in the study: blank, saying the default.
-    CHECK(fields.size() == 3 && fields[2].name == "throughWall" && fields[2].label == "Elements through a wall"
+    CHECK(fields.size() == 4 && fields[2].name == "throughWall" && fields[2].label == "Elements through a wall"
           && !fields[2].value && fields[2].hint == "2");
+    CHECK(fields.size() == 4 && fields[3].name == "apart" && !fields[3].value && fields[3].hint == "automatic: joined");
     fields = editableFields(s, "load:0:0");  // Displacement: Pulled grip, x 1.5, y 0, z 0
     CHECK(fields.size() == 3 && fields[0].name == "x" && fields[0].value == 1.5 && fields[0].unit == "mm");
     CHECK(fields.size() == 3 && fields[2].name == "z" && fields[2].value == 0.0);
@@ -529,6 +530,74 @@ CASE(a_step_is_renamed_moved_and_deleted_with_its_loads)
     CHECK(!deleteStep(folder, 0, &error) && error == "a study needs at least one step");
     CHECK(names() == QStringList({"Release"}));
     CHECK(!deleteStep(folder, 4, &error) && error == "nothing at step:4");
+}
+
+CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    // Added between two groups of faces, frictionless; shown after the
+    // supports; the mesh then keeps touching solids apart by itself.
+    CHECK(addFaceGroup(folder, "Tip", {3}, &error));
+    Contact c{"Tip", "Fixed grip", 210000, {}, {}};
+    CHECK(addContact(folder, c, &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.contacts.size() == 1);
+    QStringList got = lines(studyOutline(s));
+    CHECK(got.contains("Contact"));
+    CHECK(got.contains("  Tip against Fixed grip | face to face, 210000 MPa/mm, frictionless"));
+    CHECK(got.indexOf("Contact") > got.indexOf("Supports | in every step") && got.indexOf("Contact") < got.indexOf("Steps"));
+    CHECK(got.contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic, solids kept apart for contact"));
+    // Refused as the study is read.
+    CHECK(!addContact(folder, Contact{"Pulled grip", "Dogbone", 1, {}, {}}, &error)
+          && error == "setup.contact[1].between: contact is between faces; group \"Dogbone\" has none");
+    CHECK(!addContact(folder, Contact{"Pulled grip", "Fixed grip", 0, {}, {}}, &error)
+          && error.startsWith("setup.contact[1].stiffness: 0;"));
+
+    // Its stiffness, friction and stick slope in Properties.
+    const auto fields = editableFields(s, "contact:0");
+    QStringList names;
+    for (const EditableField &f : fields)
+        names << f.name;
+    CHECK(names == QStringList({"stiffness", "friction", "stick slope"}));
+    if (fields.size() == 3) {
+        CHECK(fields[0].label == "Stiffness" && fields[0].unit == "MPa/mm" && fields[0].value == 210000.0);
+        CHECK(fields[1].label == "Friction coefficient" && !fields[1].value && fields[1].hint == "frictionless");
+        CHECK(fields[2].label == "Stick slope" && fields[2].unit == "MPa/mm" && fields[2].hint == "ccx's own");
+    }
+    CHECK(editStudy(folder, "contact:0", {{"friction", 0.2}, {"stiffness", 1e5}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.contacts[0].friction == 0.2 && s.setup.contacts[0].stiffness == 1e5);
+    CHECK(lines(studyOutline(s)).contains("  Tip against Fixed grip | face to face, 100000 MPa/mm, friction 0.2"));
+    CHECK(!editStudy(folder, "contact:0", {{"friction", std::nullopt}, {"stick slope", 5.0}}, &error)
+          && error == "setup.contact[0].stick slope: given without friction");
+    CHECK(!editStudy(folder, "contact:3", {{"friction", 0.1}}, &error) && error == "nothing to edit at contact:3");
+
+    // A group renamed is renamed in the pair; one in use is not deleted.
+    CHECK(renameGroup(folder, "Fixed grip", "Held grip", &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.contacts[0].independent == "Held grip");
+    CHECK(!deleteGroup(folder, "Tip", &error) && error == "Tip is used by contact 1; take that out first");
+
+    // Joined by hand: said so in the tree, and left to the deck to refuse.
+    CHECK(editStudy(folder, "mesh:mesh", {{"apart", 0.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic, solids joined"));
+    const auto mesh = editableFields(s, "mesh:mesh");
+    CHECK(mesh.size() == 4 && mesh[3].name == "apart" && mesh[3].label == "Solids that touch"
+          && mesh[3].choices == QStringList({"joined", "kept apart"}) && mesh[3].value == 0.0
+          && mesh[3].hint == "automatic: kept apart, for contact");
+    CHECK(editStudy(folder, "mesh:mesh", {{"apart", std::nullopt}}, &error));
+
+    // Taken out: the section goes with the last pair.
+    CHECK(removeContact(folder, 0, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.contacts.empty() && !lines(studyOutline(s)).contains("Contact"));
+    CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic"));
+    CHECK(!removeContact(folder, 0, &error) && error == "nothing at contact:0");
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject().contains("contact"));
 }
 
 CASE(a_foam_is_added_by_its_terms)

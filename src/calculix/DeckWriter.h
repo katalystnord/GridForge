@@ -10,6 +10,8 @@
 //   *MATERIAL, NAME=<name>   *ELASTIC (E, nu), *DENSITY, the plastic block
 //                            by *INCLUDE
 //   *SOLID SECTION           each group of solids with its material
+//   *SURFACE, *SURFACE INTERACTION, *SURFACE BEHAVIOR, *FRICTION,
+//   *CONTACT PAIR            each contact pair, face to face (penalty)
 //   *BOUNDARY                the supports from the start
 //   *STEP[, NLGEOM]          each analysis step: *STATIC, its supports and
 //     ...                    displacement loads as *BOUNDARY, forces as
@@ -28,7 +30,8 @@
 // Young's modulus or Poisson's ratio; symmetry on a face not normal to x,
 // y or z; an output not known; gravity on a material without density; a
 // force or pressure on a group with no face on the outside; a hyperfoam in
-// a step with large displacements turned off.
+// a step with large displacements turned off; a contact group with no
+// face on the outside of the mesh (solids joined where they touch).
 
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"

@@ -312,6 +312,47 @@ CASE(a_solid_given_two_materials_is_refused)
     CHECK(error == "assign: solid 1 is in \"Also steel\" and \"Steel part\", both given a material");
 }
 
+CASE(a_contact_pair_is_read_and_checked)
+{
+    // Two groups of faces that may touch (study spec 4.9): the first the
+    // dependent, the second the independent; a stiffness; friction if any.
+    QJsonObject o = json(example);
+    o["contact"] = json(R"({"c": [{"between": ["Back", "Side"], "stiffness": 1e6},
+                                  {"between": ["Bottom", "Pulled"], "stiffness": 2e5, "friction": 0.2,
+                                   "stick slope": 1000}]})")["c"];
+    QString error;
+    const Setup s = readSetup(o, &error);
+    CHECK(error.isEmpty());
+    CHECK(s.contacts.size() == 2);
+    if (s.contacts.size() == 2) {
+        CHECK(s.contacts[0].dependent == "Back" && s.contacts[0].independent == "Side"
+              && s.contacts[0].stiffness == 1e6 && !s.contacts[0].friction && !s.contacts[0].stickSlope);
+        CHECK(s.contacts[1].friction == 0.2 && s.contacts[1].stickSlope == 1000.0);
+    }
+    // Contact needs the solids meshed apart: the mesher is told so.
+    CHECK(meshParameters(QJsonObject{{"maxSize", 2}}, s, &error)["apart"] == true && error.isEmpty());
+    CHECK(!meshParameters(QJsonObject{{"maxSize", 2}}, readSetup(json(example), &error), &error).contains("apart"));
+    CHECK(errorWith("contact", "{}") == "contact: a list of pairs, each between two groups of faces");
+    CHECK(errorWith("contact", R"([{"between": ["Back"], "stiffness": 1}])")
+          == "contact[0].between: two groups of faces, the dependent first");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Top"], "stiffness": 1}])")
+          == "contact[0].between: no group \"Top\"");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Steel part"], "stiffness": 1}])")
+          == "contact[0].between: contact is between faces; group \"Steel part\" has none");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Back"], "stiffness": 1}])")
+          == "contact[0].between: \"Back\" twice; contact is between two groups");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"]}])")
+          == "contact[0].stiffness: none; the contact pressure per length of overclosure, above 0");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": -1}])")
+          == "contact[0].stiffness: -1; the contact pressure per length of overclosure, above 0");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "friction": 0}])")
+          == "contact[0].friction: 0; a friction coefficient above 0, or none for frictionless");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "stick slope": 5}])")
+          == "contact[0].stick slope: given without friction");
+    CHECK(errorWith("contact", R"([{"between": ["Back", "Side"], "stiffness": 1, "friction": 0.1, "stick slope": 0}])")
+          == "contact[0].stick slope: 0; a stress per length of slip, above 0");
+}
+
 CASE(a_foams_terms_are_read_and_checked)
 {
     QJsonObject o = json(example);

@@ -418,6 +418,62 @@ CASE(touching_solids_share_their_nodes_where_they_touch)
     }
 }
 
+CASE(touching_solids_kept_apart_have_a_face_and_nodes_each_where_they_touch)
+{
+    // For contact: the two boxes meshed as they are, not joined. Twelve
+    // faces, two of them at x = 10 (one each), and no node in both
+    // solids; the same places twice on the contact face.
+    for (int order : {1, 2}) {
+        Recipe recipe{2, order};
+        recipe.apart = true;
+        QString error;
+        const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", recipe, &error);
+        CHECK(error.isEmpty());
+        vtkUnstructuredGrid *g = grid(s);
+        CHECK(g);
+        if (!g)
+            continue;
+        CHECK(setOf(s, "Face12", true) && !setOf(s, "Face13", true));
+        CHECK(relative(enclosedVolume(g), 2000) < 1e-12);
+        CHECK(misplacedCells(g) == 0);
+        const NamedSet *one = setOf(s, "Solid1", true), *two = setOf(s, "Solid2", true);
+        CHECK(one && two);
+        if (!one || !two)
+            continue;
+        std::vector<vtkIdType> both;
+        std::set_intersection(one->members.begin(), one->members.end(), two->members.begin(),
+                              two->members.end(), std::back_inserter(both));
+        CHECK(both.empty());
+        CHECK(one->members.size() + two->members.size() == static_cast<size_t>(g->GetNumberOfPoints()));
+        std::vector<int> contact;
+        for (int f = 1; f <= 12; ++f) {
+            const NamedSet *face = setOf(s, QString("Face%1").arg(f), true);
+            bool on = face && !face->members.empty();
+            for (vtkIdType p : face ? face->members : std::vector<vtkIdType>{})
+                on = on && std::abs(point(g, p)[0] - 10) < 1e-12;
+            if (on)
+                contact.push_back(f);
+        }
+        CHECK(contact.size() == 2);
+        if (contact.size() != 2)
+            continue;
+        const NamedSet *a = setOf(s, QString("Face%1").arg(contact[0]), true);
+        const NamedSet *b = setOf(s, QString("Face%1").arg(contact[1]), true);
+        std::set<vtkIdType> inOne(one->members.begin(), one->members.end());
+        CHECK(std::all_of(a->members.begin(), a->members.end(), [&](vtkIdType p) { return inOne.count(p); }));
+        CHECK(std::none_of(b->members.begin(), b->members.end(), [&](vtkIdType p) { return inOne.count(p); }));
+    }
+    // Overlapping solids are still refused, apart or not.
+    Recipe recipe{2, 1};
+    recipe.apart = true;
+    QString error;
+    meshStep(QString(GF_FIXTURES) + "/step/overlapping.step", recipe, &error);
+    CHECK(error.startsWith("solids 1 and 2 of overlapping.step overlap"));
+    // From the study's mesh step.
+    CHECK(recipeFrom(QJsonObject{{"maxSize", 2}, {"apart", true}}).apart);
+    CHECK(!recipeFrom(QJsonObject{{"maxSize", 2}}).apart);
+}
+
 CASE(the_face_two_solids_share_is_one_face_set)
 {
     const ResultsSeries s = mesh("twoboxes.step", 2, 1);

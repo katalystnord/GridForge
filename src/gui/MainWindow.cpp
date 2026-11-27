@@ -126,6 +126,8 @@ QIcon iconFor(const core::OutlineItem &item)
         return icon("pqVcrPlay");
     if (item.kind == "geometry")
         return icon("pqOpen");
+    if (item.kind == "contact" || item.kind == "contacts")
+        return icon("FEM_ConstraintContact");
     if (t.startsWith("Fixed"))
         return icon("FEM_ConstraintFixed");
     if (t.startsWith("Force"))
@@ -397,6 +399,11 @@ void MainWindow::buildActions()
     m_addStep->setToolTip(tr("A static step after the last; what a step changes stays for the next, unless it "
                              "replaces what came before"));
     connect(m_addStep, &QAction::triggered, this, &MainWindow::showStepForm);
+    m_addContact = studyMenu->addAction(tr("Add Contact..."));
+    m_addContact->setObjectName(QStringLiteral("addContact"));
+    m_addContact->setToolTip(tr("Two groups of faces that may touch, face to face; the mesh then keeps touching "
+                                "solids apart"));
+    connect(m_addContact, &QAction::triggered, this, &MainWindow::showContactForm);
     studyMenu->addSeparator();
     m_compareTest = studyMenu->addAction(tr("Compare with a Test..."));
     m_compareTest->setObjectName(QStringLiteral("compareTest"));
@@ -812,6 +819,104 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     connect(reset, &QPushButton::clicked, this, [this] { showProperties(m_tree->currentItem()); });
     if (m_editKey.startsWith("step:"))
         showStepEditing(m_editKey.mid(5).toInt());
+    if (m_editKey.startsWith("contact:")) {
+        const int index = m_editKey.mid(8).toInt();
+        auto *remove = new QPushButton(icon("pqDelete"), tr("Remove contact"), m_properties);
+        remove->setObjectName(QStringLiteral("removeContact"));
+        m_propertyForm->addRow(remove);
+        connect(remove, &QPushButton::clicked, this, [this, index] {
+            QString error;
+            const core::Contact c = m_study.setup.contacts.at(index);
+            if (!core::removeContact(m_study.folder, index, &error)) {
+                say(tr("Cannot remove the contact: %1").arg(error), Tone::Problem);
+                return;
+            }
+            say(tr("Contact between %1 and %2 removed").arg(c.dependent, c.independent), Tone::Done);
+            openStudy(m_study.folder);
+        });
+    }
+}
+
+void MainWindow::showContactForm()
+{
+    endEdgePick();
+    while (m_propertyForm->count() > 0) {
+        QLayoutItem *row = m_propertyForm->takeAt(0);
+        delete row->widget();
+        delete row;
+    }
+    // Two groups of faces; ccx's face-to-face penalty contact between them.
+    QStringList faceGroups;
+    for (const core::Group &g : m_study.setup.groups)
+        if (!g.faces.empty())
+            faceGroups << g.name;
+    auto *dependent = new QComboBox(m_properties);
+    dependent->setObjectName(QStringLiteral("contactDependent"));
+    dependent->addItems(faceGroups);
+    auto *independent = new QComboBox(m_properties);
+    independent->setObjectName(QStringLiteral("contactIndependent"));
+    independent->addItems(faceGroups);
+    if (faceGroups.size() > 1)
+        independent->setCurrentIndex(1);
+    m_propertyForm->addRow(tr("Faces"), dependent);
+    m_propertyForm->addRow(tr("Against"), independent);
+    const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
+    const QString perLength = metres ? "Pa/m" : "MPa/mm";
+    // Proposed: 50 times the first Young's modulus given in the study, ccx's
+    // own rule for its penalty (5 to 50 times), per unit length.
+    QString proposed;
+    for (const core::Material &m : m_study.setup.materials)
+        if (const auto e = m.values.find("YoungsModulus"); e != m.values.end() && proposed.isEmpty())
+            proposed = QString::number(50 * e->second, 'g', 12);
+    auto *stiffness = new QLineEdit(proposed, m_properties);
+    stiffness->setObjectName(QStringLiteral("contactStiffness"));
+    stiffness->setToolTip(tr("Contact pressure per length the faces go into each other; ccx advises 5 to 50 "
+                             "times Young's modulus. Stiffer is closer to hard contact, and harder to solve."));
+    m_propertyForm->addRow(tr("Stiffness (%1)").arg(perLength), stiffness);
+    auto *friction = new QLineEdit(m_properties);
+    friction->setObjectName(QStringLiteral("contactFriction"));
+    friction->setPlaceholderText(tr("frictionless"));
+    m_propertyForm->addRow(tr("Friction coefficient"), friction);
+    auto *about = new QLabel(tr("Face to face. The mesh keeps solids that touch apart, a face each, so each side "
+                                "has its own surface: mesh again, and pick each side's faces for its group."),
+                             m_properties);
+    about->setWordWrap(true);
+    m_propertyForm->addRow(about);
+    auto *apply = new QPushButton(icon("pqApply"), tr("Add contact"), m_properties);
+    apply->setObjectName(QStringLiteral("applyContact"));
+    m_propertyForm->addRow(apply);
+    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, stiffness, friction] {
+        bool ok = false;
+        core::Contact c;
+        c.dependent = dependent->currentText();
+        c.independent = independent->currentText();
+        c.stiffness = stiffness->text().trimmed().toDouble(&ok);
+        if (!ok) {
+            say(tr("Cannot add the contact: the stiffness is a number"), Tone::Problem);
+            return;
+        }
+        if (!friction->text().trimmed().isEmpty()) {
+            c.friction = friction->text().trimmed().toDouble(&ok);
+            if (!ok) {
+                say(tr("Cannot add the contact: the friction coefficient is a number, or blank"), Tone::Problem);
+                return;
+            }
+        }
+        QString error;
+        if (!core::addContact(m_study.folder, c, &error)) {
+            say(tr("Cannot add the contact: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(tr("Contact between %1 and %2 added; the mesh keeps touching solids apart").arg(c.dependent, c.independent),
+            Tone::Done);
+        openStudy(m_study.folder);
+        const QString key = QString("contact:%1").arg(m_study.setup.contacts.size() - 1);
+        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == key) {
+                m_tree->setCurrentItem(*it);
+                break;
+            }
+    });
 }
 
 void MainWindow::showStepEditing(int index)
@@ -1167,6 +1272,7 @@ void MainWindow::updateActions()
     m_addFreecadGroups->setEnabled(meshed && !freecadGroupsFile().isEmpty());
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
     m_addStep->setEnabled(!m_study.folder.isEmpty());
+    m_addContact->setEnabled(!m_study.folder.isEmpty());
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running()
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_runner.running() || m_meshRun.running());

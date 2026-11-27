@@ -559,6 +559,105 @@ CASE(a_load_on_a_face_inside_the_mesh_is_refused)
     }
 }
 
+// The two boxes meshed apart (or joined): the faces at x = 10, the first
+// solid's first.
+ResultsSeries twoBoxes(bool apart, std::vector<int> *touching)
+{
+    gf::mesh::Recipe recipe{5, 2};
+    recipe.apart = apart;
+    QString error;
+    ResultsSeries m = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", recipe, &error);
+    for (int f = 1; setOf(m, QString("Face%1").arg(f), true); ++f) {
+        bool on = true;
+        for (vtkIdType p : setOf(m, QString("Face%1").arg(f), true)->members) {
+            double x[3];
+            m.points.front().grid->GetPoint(p, x);
+            on = on && std::abs(x[0] - 10) < 1e-9;
+        }
+        if (on)
+            touching->push_back(f);
+    }
+    return m;
+}
+
+QJsonObject twoBoxesInContact(const std::vector<int> &touching, const char *contact)
+{
+    QJsonObject o = json(example);
+    o["groups"] = QJsonObject{{"Both", QJsonObject{{"solids", QJsonArray{1, 2}}}},
+                              {"Left face", QJsonObject{{"faces", QJsonArray{touching.front()}}}},
+                              {"Right face", QJsonObject{{"faces", QJsonArray{touching.back()}}}}};
+    o["assign"] = QJsonObject{{"Both", "Steel"}};
+    o["supports"] = QJsonArray{};
+    o["steps"] = QJsonArray{QJsonObject{{"name", "Push"}, {"kind", "static"}}};
+    o["contact"] = QJsonDocument::fromJson(QByteArray("[") + contact + "]").array();
+    return o;
+}
+
+CASE(a_contact_pair_is_written_face_to_face_between_the_groups_surfaces)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    CHECK(touching.size() == 2);
+    if (touching.size() != 2)
+        return;
+    const Setup s = setup(twoBoxesInContact(
+        touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6, "friction": 0.2, "stick slope": 1000})"));
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    const QString deck = analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck);
+    // Each surface the outer element faces of its group, by ccx's face
+    // number; the interaction linear, its slope the stiffness; the pair
+    // face to face, the dependent first; all before the first step.
+    const QStringList left = block(deck, "*SURFACE, NAME=Left_face, TYPE=ELEMENT");
+    const QStringList right = block(deck, "*SURFACE, NAME=Right_face, TYPE=ELEMENT");
+    CHECK(!left.isEmpty() && !right.isEmpty());
+    bool shaped = true;
+    for (const QString &line : left + right)
+        shaped = shaped && QRegularExpression("^\\d+, S[1-4]$").match(line).hasMatch();
+    CHECK(shaped);
+    // 10 x 10 mm faces, each element face on one side only.
+    CHECK(left.size() == int(std::set<QString>(left.begin(), left.end()).size()));
+    const int at = b.indexOf("*SURFACE INTERACTION, NAME=Contact1");
+    CHECK(at > 0 && b.value(at + 1) == "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR" && b.value(at + 2) == "1e+06"
+          && b.value(at + 3) == "*FRICTION" && b.value(at + 4) == "0.2, 1000"
+          && b.value(at + 5) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=SURFACE TO SURFACE"
+          && b.value(at + 6) == "Left_face, Right_face");
+    CHECK(at < b.indexOf("*STEP"));
+    CHECK(deck.split('\n').contains("** contact 1: Left face (dependent) against Right face (independent), "
+                                    "face to face: pressure 1e+06 per length of overclosure, friction 0.2, "
+                                    "stick slope 1000"));
+    // Frictionless: no *FRICTION card.
+    const Setup plain = setup(twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 5e5})"));
+    const QStringList pb = body(analysisInp(plain, m, "mesh.inp", &error));
+    const int pat = pb.indexOf("*SURFACE INTERACTION, NAME=Contact1");
+    CHECK(error.isEmpty() && pat > 0 && pb.value(pat + 2) == "5e+05"
+          && pb.value(pat + 3) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=SURFACE TO SURFACE"
+          && !pb.contains("*FRICTION"));
+}
+
+CASE(contact_on_solids_joined_where_they_touch_is_refused)
+{
+    // Joined, the boxes share one face at x = 10: inside the mesh, with no
+    // surface to touch with.
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(false, &touching);
+    CHECK(touching.size() == 1);
+    if (touching.empty())
+        return;
+    QJsonObject o = twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6})");
+    o["groups"] = QJsonObject{{"Both", QJsonObject{{"solids", QJsonArray{1, 2}}}},
+                              {"Left face", QJsonObject{{"faces", QJsonArray{touching.front()}}}},
+                              {"Right face", QJsonObject{{"faces", QJsonArray{1}}}}};
+    const Setup s = setup(o);
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error == "contact 1: group \"Left face\" has no face on the outside of the mesh; where solids touch, "
+                   "contact needs them meshed apart");
+}
+
 CASE(increments_are_written_on_the_static_line)
 {
     QString error;

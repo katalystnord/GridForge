@@ -8,7 +8,8 @@
 //
 // Version 1 here: supports (fixed, displacement, symmetry) and static
 // steps with loads: a given displacement, a total force or a pressure on
-// a group of faces, gravity on the solids (all, or a group's).
+// a group of faces, gravity on the solids (all, or a group's); contact
+// pairs between groups of faces.
 
 #include "core/Direction.h"
 #include "core/FaceSignature.h"
@@ -98,6 +99,17 @@ struct AnalysisStep {
     bool replace = false;
 };
 
+// Two groups of faces that may touch (study spec 4.9), as ccx's
+// face-to-face penalty contact: pressure is the stiffness times how far
+// one surface has gone into the other; frictionless unless a friction
+// coefficient is given.
+struct Contact {
+    QString dependent, independent;  // ccx's slave and master surfaces
+    double stiffness = 0;            // pressure per length of overclosure
+    std::optional<double> friction;    // the coefficient; none: frictionless
+    std::optional<double> stickSlope;  // stress per length of slip; none: ccx's own
+};
+
 struct Setup {
     Units units = Units::MillimetreNewtonSecond;
     std::vector<Group> groups;
@@ -105,6 +117,7 @@ struct Setup {
     std::map<QString, QString> assign;  // group of solids -> material
     std::vector<Support> supports;      // from the start
     std::vector<AnalysisStep> steps;
+    std::vector<Contact> contacts;
 
     const Group *group(const QString &name) const;
     const Material *material(const QString &name) const;
@@ -117,7 +130,9 @@ Setup readSetup(const QJsonObject &setup, QString *error);
 // A GridForge mesh step's parameters as the mesher takes them: its
 // "refine" (a group of faces -> its largest element there, study spec
 // 2.1) turned into "faceSizes", [[face, size], ...] by face, the smaller
-// size where groups share a face. On a fault, an empty object and *error.
+// size where groups share a face; and "apart" when the set-up has contact,
+// which needs the touching solids meshed apart. On a fault, an empty
+// object and *error.
 QJsonObject meshParameters(const QJsonObject &parameters, const Setup &setup, QString *error);
 
 } // namespace gf::core

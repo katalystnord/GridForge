@@ -370,6 +370,7 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.order = parameters["order"].toInt(r.order);
     r.throughWall = parameters["throughWall"].toInt(r.throughWall);
     r.finer = parameters["finer"].toDouble(r.finer);
+    r.apart = parameters["apart"].toBool(r.apart);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     return r;
@@ -431,6 +432,14 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         joined = join(shape, file);
         if (!joined.error.isEmpty())
             return fail(joined.error);
+        if (recipe.apart) {
+            // Joined only to find solids that overlap; meshed as they are.
+            joined = Joined{};
+            joined.shape = shape;
+            TopExp::MapShapes(shape, TopAbs_SOLID, joined.solids);
+            for (int k = 1; k <= joined.solids.Extent(); ++k)
+                joined.origin.push_back(k);
+        }
         // Thin walls: a face whose wall is thinner than throughWall
         // largest elements is given its thickness over throughWall as its
         // largest element, through Netgen's own shape properties (as its
@@ -769,7 +778,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                                             *thickest / (recipe.throughWall + 1) / recipe.finer))
                                  .arg(recipe.throughWall);
     }
-    if (fileSolids > 1)
+    if (fileSolids > 1 && recipe.apart)
+        series.provenance << QString("kept apart: %1, each meshed as it is, for contact")
+                                 .arg(plural(fileSolids, "solid", "solids"));
+    else if (fileSolids > 1)
         series.provenance << QString("joined: %1, sharing %2")
                                  .arg(plural(fileSolids, "solid", "solids"),
                                       plural(joined.sharedFaces, "face", "faces"));

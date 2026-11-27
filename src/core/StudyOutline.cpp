@@ -123,6 +123,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             const QJsonObject refine = m->parameters["refine"].toObject();
             if (!refine.isEmpty())
                 detail += ", finer on " + refine.keys().join(", ");
+            if (m->parameters.contains("apart"))
+                detail += m->parameters["apart"].toBool() ? ", solids kept apart" : ", solids joined";
+            else if (!setup.contacts.empty())
+                detail += ", solids kept apart for contact";
             for (auto it = refine.begin(); it != refine.end(); ++it)
                 finer[it.key()] = it.value().toDouble();
         } else {
@@ -167,6 +171,19 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         for (size_t i = 0; i < setup.supports.size(); ++i)
             supports.children.push_back(support(setup.supports[i], u, QString("support:%1").arg(i)));
         out.push_back(supports);
+    }
+
+    if (!setup.contacts.empty()) {
+        OutlineItem contact{"Contact", {}, "contacts", "contacts", {}};
+        for (size_t i = 0; i < setup.contacts.size(); ++i) {
+            const Contact &c = setup.contacts[i];
+            const QString detail = QString("face to face, %1 %2/%3, %4")
+                                       .arg(number(c.stiffness), u.stress, u.length,
+                                            c.friction ? "friction " + number(*c.friction) : QString("frictionless"));
+            contact.children.push_back(
+                {c.dependent + " against " + c.independent, detail, "contact", QString("contact:%1").arg(i), {}});
+        }
+        out.push_back(contact);
     }
 
     OutlineItem steps{"Steps", {}, "steps", "steps", {}};

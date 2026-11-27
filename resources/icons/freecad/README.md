@@ -7,4 +7,5 @@ and materials look as FreeCAD users know them (David, 2026-11-17).
 Licence: FreeCAD's LGPL-2.1 (`LICENSE` here, as FreeCAD ships it); each
 icon's own SVG metadata says "FreeCAD LGPL2+" (checked for every file here).
 Creators named in the files: Przemo Firszt and others (see each file's
-`dc:creator`).
+`dc:creator`). `FEM_ConstraintContact.svg` added 2026-11-27 from the same
+commit (its creators: vdwalts, Alexander Gryson).

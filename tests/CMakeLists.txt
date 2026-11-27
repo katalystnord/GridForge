@@ -214,6 +214,14 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # A step renamed, moved and deleted (renameStep, moveStep, deleteStep):
 # the core case written first against stubs, red (20 failures); the
 # walkthrough red with the step's buttons left out of Properties.
+# NEGATIVE CHECKS, 2026-11-27, contact: the mesher case written first,
+# red with the solids joined (11 faces, shared nodes); the set-up, deck
+# and study cases written first, red (they did not build: no contacts, no
+# Recipe::apart, no addContact). Deleting any group was then refused
+# (QJsonObject's operator[] added a null "contact"): red, fixed by value().
+# box-contact solved again with K 105000 for 210000: the stress (off by
+# 9.55 MPa) and the reaction (-20045 N) red; restored by solving the kept
+# deck again. The walkthrough red with Add Contact not connected.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

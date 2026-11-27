@@ -15,6 +15,9 @@
 //               increments: see its README.
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
+//   box-contact two blocks side by side (twoboxes.step, meshed apart),
+//               face-to-face contact between them, the far end pushed:
+//               two lengths of steel and a contact spring in series.
 // Uniaxial tension, so the answer is known by hand at every node
 // (box-gfmesh/tension.inp says how), and all must give it.
 
@@ -39,6 +42,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <vector>
 
 using namespace gf::calculix;
@@ -79,6 +83,9 @@ struct Fixture {
     int dof;               // 0, 1, 2
     double reaction;       // N
     int increments;        // in the .frd
+    const char *geometry = "box.step";  // in fixtures/step
+    int cells = 229, nodes = 508;       // quadratic tetrahedra and their nodes
+    double volume = 6000;               // mm3
 };
 const double weight = 7.9e-9 * 9810 * 6000;
 const Fixture fixtures[] = {
@@ -92,6 +99,9 @@ const Fixture fixtures[] = {
     {"box-foam", "compression", true, false, "Face2", 0, -0.0702070912 * 600, 10},
     // The last step's force alone, on the face held.
     {"box-replace", "steps", true, false, "Face1", 0, -31500, 3},
+    // Two blocks in series, a contact spring between them (README): the
+    // pressed end's reaction.
+    {"box-contact", "push", true, false, "Face8", 0, -21000, 1, "twoboxes.step", 51, 167, 2000},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -106,6 +116,20 @@ ResultsSeries results()
     if (!e.isEmpty())
         std::printf("  (%s/%s.frd: %s)\n", dir, now->job, qPrintable(e));
     return r;
+}
+
+// The fixture's geometry meshed today as the fixture's was: quadratic, at
+// 5 mm, the solids kept apart if its set-up has contact.
+ResultsSeries meshToday(QString *error)
+{
+    gf::mesh::Recipe recipe{5, 2};
+    if (now->fromSetup) {
+        QFile f(job(".json"));
+        if (f.open(QIODevice::ReadOnly))
+            recipe.apart = !gf::core::readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), error)
+                                .contacts.empty();
+    }
+    return gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/" + now->geometry, recipe, error);
 }
 
 QStringList fileLines(const QString &path)
@@ -123,16 +147,17 @@ CASE(ccx_took_the_mesh_as_written)
     if (s.points.empty())
         return;
     vtkUnstructuredGrid *g = s.points.front().grid;
-    // The 229 quadratic tetrahedra and 508 nodes of mesh.inp, in place.
-    CHECK(g->GetNumberOfCells() == 229 && g->GetNumberOfPoints() == 508);
+    // The quadratic tetrahedra and nodes of mesh.inp (the box's 229 and
+    // 508), in place.
+    CHECK(g->GetNumberOfCells() == now->cells && g->GetNumberOfPoints() == now->nodes);
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
         CHECK(g->GetCellType(c) == VTK_QUADRATIC_TETRA);
-    CHECK(std::abs(gf::test::enclosedVolume(g) - 6000) < 1e-9);
+    CHECK(std::abs(gf::test::enclosedVolume(g) - now->volume) < 1e-9);
     // Each node where GridForge put it, to the six digits the .frd keeps,
     // under the id the deck gave it.
     QString error;
-    const ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 2}, &error);
-    CHECK(!mesh.points.empty() && mesh.points.front().grid->GetNumberOfPoints() == 508);
+    const ResultsSeries mesh = meshToday(&error);
+    CHECK(!mesh.points.empty() && mesh.points.front().grid->GetNumberOfPoints() == now->nodes);
     if (mesh.points.empty())
         return;
     vtkUnstructuredGrid *m = mesh.points.front().grid;
@@ -329,6 +354,50 @@ CASE(each_replacing_step_holds_its_own_load_alone)
     }
 }
 
+CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
+{
+    if (QString(dir) != "box-contact")
+        return;
+    // 10 mm of steel, the contact, 10 mm more, pushed 0.021 mm: s =
+    // -0.021 / (20 / 210000 + 1 / 210000) = -210 MPa, uniaxial in each
+    // block. The contact closes by s / K = 0.001 mm, so the second block
+    // starts 0.001 further on: ux = s / E x in the first, s / E x - 0.001
+    // in the second; uy = -nu s / E y, uz likewise, in both.
+    const ResultsSeries s = results();
+    const InpSets sets = readInpSets(fixture("mesh.inp"));
+    const InpSet *second = sets.find("Solid2", true);
+    CHECK(s.points.size() == 1 && sets.ok() && second);
+    if (s.points.empty() || !second)
+        return;
+    vtkUnstructuredGrid *g = s.points.front().grid;
+    vtkDataArray *stress = g->GetPointData()->GetArray("STRESS"), *u = g->GetPointData()->GetArray("DISP");
+    vtkDataArray *ids = g->GetPointData()->GetArray("node id");
+    CHECK(stress && u && ids);
+    if (!stress || !u || !ids)
+        return;
+    const std::set<int> inSecond(second->ids.begin(), second->ids.end());
+    const double sxx = -210, e = sxx / 210000, closed = 0.001;
+    double worstX = 0, others = 0, moved = 0;
+    int secondNodes = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        worstX = std::max(worstX, std::abs(stress->GetComponent(p, 0) - sxx));
+        for (int c = 1; c < 6; ++c)
+            others = std::max(others, std::abs(stress->GetComponent(p, c)));
+        const bool two = inSecond.count(static_cast<int>(ids->GetTuple1(p))) > 0;
+        secondNodes += two ? 1 : 0;
+        const auto x = gf::test::point(g, p);
+        moved = std::max({moved, std::abs(u->GetComponent(p, 0) - (e * x[0] - (two ? closed : 0))),
+                          std::abs(u->GetComponent(p, 1) + 0.3 * e * x[1]),
+                          std::abs(u->GetComponent(p, 2) + 0.3 * e * x[2])});
+    }
+    CHECK(secondNodes > 0 && secondNodes < g->GetNumberOfPoints());
+    // As the tension fixtures: the stress to 1e-4 of itself, the movement
+    // to the .frd's six digits (5e-8 at 0.01 mm).
+    CHECK(worstX < 1e-4 * 210 && others < 1e-3 && moved < 5e-8);
+    if (!(worstX < 1e-4 * 210 && others < 1e-3 && moved < 5e-8))
+        std::printf("  (sxx off by %.3g, others %.3g, moved off by %.3g)\n", worstX, others, moved);
+}
+
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic")
@@ -388,7 +457,7 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
     // same geometry and recipe must still give it, line for line, all but
     // the first (the build that wrote it).
     QString error;
-    ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 2}, &error);
+    ResultsSeries mesh = meshToday(&error);
     CHECK(error.isEmpty());
     if (now->fromSetup) {
         // Here the deck is GridForge's too, from the set-up beside it.

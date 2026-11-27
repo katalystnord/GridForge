@@ -172,10 +172,11 @@ bool throughWallOnto(gf::mesh::Recipe &recipe, const QString &throughWall)
 }
 
 int mesh(const QString &input, const QString &size, const QString &order, const QString &throughWall,
-         const QString &outDir, bool pvd, bool inp)
+         const QString &outDir, bool pvd, bool inp, bool apart)
 {
     bool sizeOk = false, orderOk = false;
     gf::mesh::Recipe recipe{size.toDouble(&sizeOk), order.isEmpty() ? 1 : order.toInt(&orderOk)};
+    recipe.apart = apart;
     if (!throughWallOnto(recipe, throughWall))
         return 1;
     if (!sizeOk) {
@@ -342,6 +343,7 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
         return false;
     }
     recipe.finer = finer;
+    recipe.apart = !setup->contacts.empty();  // contact needs the solids apart (core::meshParameters)
     if (!refineOption.isEmpty()) {
         const QJsonObject resolved = gf::core::meshParameters(QJsonObject{{"refine", refineOption}}, *setup, &error);
         if (!error.isEmpty()) {
@@ -708,6 +710,10 @@ int main(int argc, char *argv[])
                                                      "over N + 1, where that is finer than --size.",
                                      "N");
     parser.addOption(wallOpt);
+    const QCommandLineOption apartOpt("apart", "mesh: touching solids kept apart, each meshed as it is, the "
+                                               "face where two touch a face of each (for contact). deck and "
+                                               "solve keep them apart when the set-up has contact.");
+    parser.addOption(apartOpt);
     const QCommandLineOption recipeOpt("recipe", "mesh-worker: the mesh step's parameters, as study.json "
                                                  "keeps them (JSON).", "JSON");
     parser.addOption(recipeOpt);
@@ -778,7 +784,7 @@ int main(int argc, char *argv[])
         return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "mesh")
         return mesh(args[1], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt), parser.value(outOpt),
-                    parser.isSet(pvdOpt), parser.isSet(inpOpt));
+                    parser.isSet(pvdOpt), parser.isSet(inpOpt), parser.isSet(apartOpt));
     if (args.size() == 2 && args[0] == "convert")
         return convert(args[1], parser.value(outOpt), parser.value(deckOpt),
                        parser.isSet(pvdOpt));

@@ -640,6 +640,67 @@ private slots:
         QVERIFY(!props->findChild<QPushButton *>("deleteStep")->isEnabled());
     }
 
+    void a_contact_is_added_between_two_blocks_edited_and_removed()
+    {
+        // The two boxes, meshed apart (a face each at x = 10), a group on
+        // each side of where they touch.
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("blocks");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"apart", 1.0}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Left contact", {2}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Right contact", {7}, &error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *add = w.findChild<QAction *>("addContact");
+        QVERIFY(add && add->isEnabled());
+        add->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *dependent = props->findChild<QComboBox *>("contactDependent");
+        auto *independent = props->findChild<QComboBox *>("contactIndependent");
+        auto *stiffness = props->findChild<QLineEdit *>("contactStiffness");
+        QVERIFY(dependent && independent && stiffness);
+        QCOMPARE(dependent->currentText(), QString("Left contact"));
+        QCOMPARE(independent->currentText(), QString("Right contact"));
+        stiffness->setText("210000");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-contact.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(s.setup.contacts.size(), size_t(1));
+        QCOMPARE(s.setup.contacts[0].stiffness, 210000.0);
+        QVERIFY(!s.setup.contacts[0].friction);
+        // Selected in the tree, its numbers in Properties.
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *item = findItem(tree, "Left contact against Right contact");
+        QVERIFY(item && tree->currentItem() == item);
+        QCOMPARE(item->text(1), QString("face to face, 210000 MPa/mm, frictionless"));
+        props = w.findChild<QWidget *>("properties");
+        auto *friction = props->findChild<QLineEdit *>("edit:friction");
+        QVERIFY(friction && friction->placeholderText() == "frictionless");
+        friction->setText("0.2");
+        emit friction->textEdited("0.2");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        s = gf::core::readStudy(study, &error);
+        QVERIFY(s.setup.contacts.size() == 1 && s.setup.contacts[0].friction == 0.2);
+        // Taken out again.
+        tree->setCurrentItem(findItem(tree, "Left contact against Right contact"));
+        props = w.findChild<QWidget *>("properties");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-contact-edit.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("removeContact"), Qt::LeftButton);
+        QVERIFY(gf::core::readStudy(study, &error).setup.contacts.empty());
+        QVERIFY(!findItem(tree, "Left contact against Right contact"));
+    }
+
     void a_foam_is_added_by_its_terms_and_edited_in_properties()
     {
         MainWindow w;

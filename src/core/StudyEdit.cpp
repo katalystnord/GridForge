@@ -89,6 +89,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             out.push_back({"maxSize", "Largest element", u.length, number(s->parameters["maxSize"]), {}});
             out.push_back({"order", "Order (1 or 2)", {}, number(s->parameters["order"]), "1"});
             out.push_back({"throughWall", "Elements through a wall", {}, number(s->parameters["throughWall"]), "2"});
+            // Touching solids joined (one face between them), or kept apart
+            // (a face each, for contact); automatic: apart with contact.
+            std::optional<double> apart;
+            if (s->parameters.contains("apart"))
+                apart = s->parameters["apart"].toBool() ? 1.0 : 0.0;
+            out.push_back({"apart", "Solids that touch", {}, apart,
+                           study.setup.contacts.empty() ? "automatic: joined" : "automatic: kept apart, for contact",
+                           {"joined", "kept apart"}});
         }
     } else if (p.value(0) == "load" && p.size() == 3) {
         const int i = p[1].toInt(), k = p[2].toInt();
@@ -143,6 +151,15 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             if (st.nonlinearGeometry)
                 large = *st.nonlinearGeometry ? 1.0 : 0.0;
             out.push_back({"nonlinear geometry", "Large displacements", {}, large, automatic, {"off", "on"}});
+        }
+    } else if (p.value(0) == "contact" && p.size() == 2) {
+        const int i = p[1].toInt();
+        if (i >= 0 && i < int(study.setup.contacts.size())) {
+            const Contact &c = study.setup.contacts[i];
+            const QString perLength = u.stress + "/" + u.length;
+            out.push_back({"stiffness", "Stiffness", perLength, c.stiffness, {}});
+            out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});
+            out.push_back({"stick slope", "Stick slope", perLength, c.stickSlope, "ccx's own"});
         }
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
@@ -201,9 +218,26 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             QJsonObject s = steps[i].toObject();
             if (s["id"].toString() != p.value(1) || s["kind"].toString() != "mesh")
                 continue;
-            const auto params = apply(s["parameters"].toObject(), {"maxSize", "order", "throughWall"});
-            if (!params)
-                return {};
+            QJsonObject given = s["parameters"].toObject();
+            Edit rest = edit;
+            if (const auto a = rest.find("apart"); a != rest.end()) {
+                if (a->second && *a->second != 0 && *a->second != 1)
+                    return fail("apart is one of 0 (joined), 1 (kept apart), or none (automatic)");
+                if (a->second)
+                    given["apart"] = *a->second == 1;
+                else
+                    given.remove("apart");
+                rest.erase(a);
+            }
+            std::optional<QJsonObject> params = given;
+            for (const auto &[name, value] : rest) {
+                if (name != "maxSize" && name != "order" && name != "throughWall")
+                    return fail(QString("%1 has no %2 to edit").arg(key, name));
+                if (value)
+                    (*params)[name] = *value;
+                else
+                    params->remove(name);
+            }
             if (!((*params)["maxSize"].toDouble() > 0))
                 return fail("the largest element must be above 0");
             const int order = (*params)["order"].toInt(1);
@@ -257,6 +291,19 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             step["increments"] = increments;
         steps[i] = step;
         setup["steps"] = steps;
+        root["setup"] = setup;
+        return root;
+    }
+    if (p.value(0) == "contact" && p.size() == 2) {
+        QJsonArray pairs = setup["contact"].toArray();
+        const int i = p[1].toInt();
+        if (i < 0 || i >= pairs.size())
+            return fail("nothing to edit at " + key);
+        const auto changed = apply(pairs[i].toObject(), {"stiffness", "friction", "stick slope"});
+        if (!changed)
+            return {};
+        pairs[i] = *changed;
+        setup["contact"] = pairs;
         root["setup"] = setup;
         return root;
     }
@@ -669,6 +716,52 @@ bool deleteStep(const QString &folder, int index, QString *error)
         error);
 }
 
+bool addContact(const QString &folder, const Contact &contact, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonObject pair{{"between", QJsonArray{contact.dependent, contact.independent}},
+                             {"stiffness", contact.stiffness}};
+            if (contact.friction)
+                pair["friction"] = *contact.friction;
+            if (contact.stickSlope)
+                pair["stick slope"] = *contact.stickSlope;
+            QJsonArray pairs = setup["contact"].toArray();
+            pairs.append(pair);
+            setup["contact"] = pairs;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+bool removeContact(const QString &folder, int index, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonArray pairs = setup["contact"].toArray();
+            if (index < 0 || index >= pairs.size()) {
+                if (e)
+                    *e = QString("nothing at contact:%1").arg(index);
+                return QJsonObject();
+            }
+            pairs.removeAt(index);
+            if (pairs.isEmpty())
+                setup.remove("contact");
+            else
+                setup["contact"] = pairs;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
                      QString *error)
 {
@@ -902,6 +995,19 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 setup["assign"] = assign;
             }
             eachUse(setup, from, [&](const QString &, QJsonObject &item) { item["group"] = named; });
+            if (setup.contains("contact")) {
+                QJsonArray pairs = setup["contact"].toArray();
+                for (int i = 0; i < pairs.size(); ++i) {
+                    QJsonObject pair = pairs[i].toObject();
+                    QJsonArray between = pair["between"].toArray();
+                    for (int k = 0; k < between.size(); ++k)
+                        if (between[k].toString() == from)
+                            between[k] = named;
+                    pair["between"] = between;
+                    pairs[i] = pair;
+                }
+                setup["contact"] = pairs;
+            }
             root["setup"] = setup;
             eachRefine(root, [&](QJsonObject &refine) {
                 if (refine.contains(from))
@@ -938,6 +1044,10 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
                 if (usedBy.isEmpty() && refine.contains(name))
                     usedBy = "the mesh's finer size";
             });
+            const QJsonArray pairs = setup.value("contact").toArray();
+            for (int i = 0; usedBy.isEmpty() && i < pairs.size(); ++i)
+                if (pairs[i].toObject()["between"].toArray().contains(name))
+                    usedBy = QString("contact %1").arg(i + 1);
             if (!usedBy.isEmpty())
                 return fail(QString("%1 is used by %2; take that out first").arg(name, usedBy));
             groups.remove(name);

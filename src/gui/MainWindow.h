@@ -182,6 +182,7 @@ private:
     void showMaterialForm();
     void showStepForm();
     void showStepEditing(int index);
+    void showContactForm();
     // Measured against predicted: a test's curve (TenSense's .vtp) beside
     // the run shown, plotted in its dock, said, and kept in the run's folder.
     void showCompareForm(const QString &id = {});
@@ -261,6 +262,7 @@ private:
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr;
     QAction *m_addStep = nullptr;
+    QAction *m_addContact = nullptr;
     QLabel *m_increments = nullptr;
     QAction *m_openParaView = nullptr;
     QAction *m_rescale = nullptr;

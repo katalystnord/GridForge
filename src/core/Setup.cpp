@@ -346,6 +346,50 @@ Setup read(const QJsonObject &o)
             step.raw << v.toString();
         s.steps.push_back(step);
     }
+
+    if (o.contains("contact")) {
+        if (!o["contact"].isArray())
+            fault("contact", "a list of pairs, each between two groups of faces");
+        const QJsonArray pairs = o["contact"].toArray();
+        for (int i = 0; i < pairs.size(); ++i) {
+            const QString where = QString("contact[%1]").arg(i);
+            const QJsonObject c = pairs[i].toObject();
+            const QJsonArray between = c["between"].toArray();
+            if (between.size() != 2 || !between[0].isString() || !between[1].isString())
+                fault(where + ".between", "two groups of faces, the dependent first");
+            Contact contact{between[0].toString(), between[1].toString(), 0, {}, {}};
+            for (const QString &name : {contact.dependent, contact.independent}) {
+                const Group *g = s.group(name);
+                if (!g)
+                    fault(where + ".between", QString("no group \"%1\"").arg(name));
+                if (g->faces.empty())
+                    fault(where + ".between", QString("contact is between faces; group \"%1\" has none").arg(name));
+            }
+            if (contact.dependent == contact.independent)
+                fault(where + ".between", QString("\"%1\" twice; contact is between two groups").arg(contact.dependent));
+            const QString perOverclosure = "the contact pressure per length of overclosure, above 0";
+            if (!c.contains("stiffness"))
+                fault(where + ".stiffness", "none; " + perOverclosure);
+            if (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0))
+                fault(where + ".stiffness", c["stiffness"].toVariant().toString() + "; " + perOverclosure);
+            contact.stiffness = c["stiffness"].toDouble();
+            if (c.contains("friction")) {
+                if (!c["friction"].isDouble() || !(c["friction"].toDouble() > 0))
+                    fault(where + ".friction", c["friction"].toVariant().toString()
+                                                   + "; a friction coefficient above 0, or none for frictionless");
+                contact.friction = c["friction"].toDouble();
+            }
+            if (c.contains("stick slope")) {
+                if (!contact.friction)
+                    fault(where + ".stick slope", "given without friction");
+                if (!c["stick slope"].isDouble() || !(c["stick slope"].toDouble() > 0))
+                    fault(where + ".stick slope",
+                          c["stick slope"].toVariant().toString() + "; a stress per length of slip, above 0");
+                contact.stickSlope = c["stick slope"].toDouble();
+            }
+            s.contacts.push_back(contact);
+        }
+    }
     return s;
 }
 
@@ -365,10 +409,15 @@ Setup readSetup(const QJsonObject &setup, QString *error)
     }
 }
 
-QJsonObject meshParameters(const QJsonObject &parameters, const Setup &setup, QString *error)
+QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString *error)
 {
     if (error)
         error->clear();
+    // Contact needs a surface on each side, so the solids are kept apart,
+    // unless the mesh step says otherwise (and the deck then refuses).
+    QJsonObject parameters = given;
+    if (!setup.contacts.empty() && !parameters.contains("apart"))
+        parameters["apart"] = true;
     if (!parameters.contains("refine"))
         return parameters;
     auto fail = [&](const QString &why) {

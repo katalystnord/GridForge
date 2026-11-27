@@ -74,6 +74,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
 | `refine` | groups of faces meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A face in two such groups takes the smaller (added 2026-11-18) | none |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s) divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
+| `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
 A thin wall is a face at least four times as wide (the root of its area)
 as the wall behind it is thick, measured from the face along its inward
@@ -406,6 +407,39 @@ The set-up above, with the box and Steel-Generic's values replaced by
 `fixtures/calculix/box-gfmesh/tension.inp` did: the same displacements,
 stresses and the 126000 N reaction. (Not the same text: the hand deck
 names faces by number; the written one by group.)
+
+### 4.9 Contact (added 2026-11-27)
+
+Two groups of faces that may touch, under `"contact"`: a list of pairs,
+each written as ccx's face-to-face penalty contact (`*CONTACT PAIR,
+TYPE=SURFACE TO SURFACE`).
+
+```json
+"contact": [
+  {"between": ["Left contact", "Right contact"], "stiffness": 210000,
+   "friction": 0.2, "stick slope": 1000}
+]
+```
+
+| field | meaning |
+|---|---|
+| `between` | two groups of faces, the dependent (ccx's slave) first; for face to face ccx says the order does not matter |
+| `stiffness` | the contact pressure per length the faces have gone into each other (MPa/mm in mm-N-s): ccx's linear pressure-overclosure, truly bilinear for face to face (no pressure while apart). ccx advises 5 to 50 times Young's modulus; stiffer is nearer hard contact and harder to solve. Required, above 0 |
+| `friction` | the friction coefficient, above 0; absent: frictionless (no `*FRICTION`) |
+| `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction; absent: ccx's own (Young's modulus over 2) |
+
+Each group becomes a `*SURFACE` of its element faces on the outside of
+the mesh. Where two solids touch, the mesh joins them by default and the
+face between them is inside: so with contact in the set-up the mesh keeps
+touching solids **apart** (a face each, nodes of its own), unless the
+mesh step says `"apart": false`, and then the deck is refused for that
+group, saying so. A mesh made with `"apart": true` beforehand numbers the
+faces as contact will need them, which is how groups for contact are
+picked in the window.
+
+Checked by `fixtures/calculix/box-contact`: two 10 mm blocks of steel in
+series with a contact between them, pushed 0.021 mm, give -210 MPa and
+an overclosure of 0.001 mm, by hand.
 
 ## 5. Settled with the approval (2026-11-17)
 
