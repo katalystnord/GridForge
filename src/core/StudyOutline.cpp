@@ -175,6 +175,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         QString detail = st.kind;
         if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";
+        if (st.replace)
+            detail += ", replaces what came before";
         OutlineItem item{st.name, detail, "step", QString("step:%1").arg(i), {}};
         for (size_t k = 0; k < st.supports.size(); ++k)
             item.children.push_back(support(st.supports[k], u, QString("support:%1:%2").arg(i).arg(k)));

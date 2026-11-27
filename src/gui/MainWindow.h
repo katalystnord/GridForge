@@ -180,6 +180,7 @@ private:
     // Study, Add Material: its form in Properties (a FreeCAD card or values,
     // assigned to a group of solids).
     void showMaterialForm();
+    void showStepForm();
     // Measured against predicted: a test's curve (TenSense's .vtp) beside
     // the run shown, plotted in its dock, said, and kept in the run's folder.
     void showCompareForm(const QString &id = {});
@@ -258,6 +259,7 @@ private:
     QAction *m_autoDeform = nullptr;
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr;
+    QAction *m_addStep = nullptr;
     QLabel *m_increments = nullptr;
     QAction *m_openParaView = nullptr;
     QAction *m_rescale = nullptr;

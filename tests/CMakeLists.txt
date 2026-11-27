@@ -208,6 +208,9 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # first, red (refused). box-replace passed at once, so solved again with
 # step 2's *CLOAD without OP=NEW (step 2 at 315 MPa, off by 210: red) and
 # step 3's *DLOAD without it (157.5, off by 105: red); restored.
+# Steps from the window (addStep, a step's Properties): the core case
+# written first, red (it did not build: no addStep, no choices); the tree's
+# "replaces what came before" red; the walkthrough red (no Add Step).
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

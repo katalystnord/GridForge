@@ -11,11 +11,15 @@
 //   "material:<name>"    YoungsModulus, PoissonRatio, Density (given in the
 //                        study; none: from the card); a hyperfoam: mu1,
 //                        alpha1, nu1, ... for each of its terms, Density
+//   "step:<i>"           initial, period, min, max (its increments; none:
+//                        the solver's own); replace (0 no, 1 yes);
+//                        nonlinear geometry (0 off, 1 on; none: automatic)
 
 #include "core/Study.h"
 
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 
@@ -31,6 +35,9 @@ struct EditableField {
     QString unit;                 // in the study's units: "mm", "N", "MPa", "" for none
     std::optional<double> value;  // as the study gives it now; none: not given
     QString hint;                 // shown when none is given ("200000 MPa in Steel-Generic.FCMat", "free")
+    // A choice in place of a number: the value is the chosen one's index,
+    // none the default, which `hint` names ("automatic: on, ...").
+    QStringList choices;
 };
 
 std::vector<EditableField> editableFields(const Study &study, const QString &key);
@@ -64,6 +71,11 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 // for a name taken or a material with neither a card nor Young's modulus.
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
                  const QString &card, QString *error);
+
+// Adds a static analysis step after the last (study spec 4.5), with no
+// loads and the last step's outputs. False with *error, the file kept,
+// for no name or a name taken.
+bool addStep(const QString &folder, const QString &name, QString *error);
 
 // Adds a hyperfoam (study spec 4.3) by its terms, in the study's units.
 // False with *error, the file kept, for a name taken or terms the study

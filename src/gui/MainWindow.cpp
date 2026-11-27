@@ -391,6 +391,11 @@ void MainWindow::buildActions()
     m_addMaterial->setObjectName(QStringLiteral("addMaterial"));
     m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, or a hyperfoam by its terms, for a group of solids"));
     connect(m_addMaterial, &QAction::triggered, this, &MainWindow::showMaterialForm);
+    m_addStep = studyMenu->addAction(tr("Add Step..."));
+    m_addStep->setObjectName(QStringLiteral("addStep"));
+    m_addStep->setToolTip(tr("A static step after the last; what a step changes stays for the next, unless it "
+                             "replaces what came before"));
+    connect(m_addStep, &QAction::triggered, this, &MainWindow::showStepForm);
     studyMenu->addSeparator();
     m_compareTest = studyMenu->addAction(tr("Compare with a Test..."));
     m_compareTest->setObjectName(QStringLiteral("compareTest"));
@@ -776,6 +781,23 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         reset->setEnabled(true);
     };
     for (const core::EditableField &f : fields) {
+        const QString label = f.unit.isEmpty() ? f.label : QString("%1 (%2)").arg(f.label, f.unit);
+        if (!f.choices.isEmpty()) {
+            // A choice: the default first when there is one (no value), named
+            // by its hint; each item's data its value.
+            auto *box = new QComboBox(m_properties);
+            box->setObjectName("edit:" + f.name);
+            if (!f.hint.isEmpty())
+                box->addItem(f.hint, QVariant());
+            for (int k = 0; k < f.choices.size(); ++k)
+                box->addItem(f.choices[k], double(k));
+            const int at = f.value ? box->findData(*f.value) : 0;
+            box->setCurrentIndex(std::max(0, at));
+            box->setProperty("given", box->currentIndex());
+            connect(box, &QComboBox::currentIndexChanged, this, changed);
+            m_propertyForm->addRow(label, box);
+            continue;
+        }
         auto *edit = new QLineEdit(m_properties);
         edit->setObjectName("edit:" + f.name);
         edit->setText(f.value ? QString::number(*f.value, 'g', 12) : QString());
@@ -783,7 +805,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         edit->setProperty("given", edit->text());
         connect(edit, &QLineEdit::textEdited, this, changed);
         connect(edit, &QLineEdit::returnPressed, this, &MainWindow::applyEdits);
-        m_propertyForm->addRow(f.unit.isEmpty() ? f.label : QString("%1 (%2)").arg(f.label, f.unit), edit);
+        m_propertyForm->addRow(label, edit);
     }
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyEdits);
     connect(reset, &QPushButton::clicked, this, [this] { showProperties(m_tree->currentItem()); });
@@ -987,6 +1009,12 @@ void MainWindow::applyEdits()
         }
         edit[name] = v;
     }
+    for (QComboBox *b : m_properties->findChildren<QComboBox *>()) {
+        if (!b->objectName().startsWith("edit:") || b->currentIndex() == b->property("given").toInt())
+            continue;
+        const QVariant v = b->currentData();
+        edit[b->objectName().mid(5)] = v.isValid() ? std::optional<double>(v.toDouble()) : std::nullopt;
+    }
     if (edit.empty())
         return;
     QString error;
@@ -1044,6 +1072,7 @@ void MainWindow::updateActions()
     const bool meshed = !m_mesh.points.empty();
     m_addFreecadGroups->setEnabled(meshed && !freecadGroupsFile().isEmpty());
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
+    m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running()
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_runner.running() || m_meshRun.running());
@@ -2063,6 +2092,57 @@ void MainWindow::showMaterialForm()
         openStudy(m_study.folder);
     });
     name->setFocus();
+}
+
+void MainWindow::showStepForm()
+{
+    endEdgePick();
+    while (m_propertyForm->count() > 0) {
+        QLayoutItem *row = m_propertyForm->takeAt(0);
+        delete row->widget();
+        delete row;
+    }
+    // A name not taken, to keep or change.
+    QString proposed;
+    for (int n = int(m_study.setup.steps.size()) + 1; proposed.isEmpty(); ++n) {
+        const QString candidate = tr("Step %1").arg(n);
+        bool taken = false;
+        for (const core::AnalysisStep &st : m_study.setup.steps)
+            taken = taken || st.name == candidate;
+        if (!taken)
+            proposed = candidate;
+    }
+    auto *name = new QLineEdit(proposed, m_properties);
+    name->setObjectName(QStringLiteral("stepName"));
+    m_propertyForm->addRow(tr("Name"), name);
+    auto *about = new QLabel(tr("Static, after the last step. What it sets stays for the steps after it; its "
+                                "Properties say whether it replaces what came before."),
+                             m_properties);
+    about->setWordWrap(true);
+    m_propertyForm->addRow(about);
+    auto *apply = new QPushButton(icon("pqApply"), tr("Add step"), m_properties);
+    apply->setObjectName(QStringLiteral("applyStep"));
+    m_propertyForm->addRow(apply);
+    auto add = [this, name] {
+        const QString named = name->text().trimmed();
+        QString error;
+        if (!core::addStep(m_study.folder, named, &error)) {
+            say(tr("Cannot add the step: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(tr("Step %1 added, after the last").arg(named), Tone::Done);
+        openStudy(m_study.folder);
+        const QString key = QString("step:%1").arg(m_study.setup.steps.size() - 1);
+        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == key) {
+                m_tree->setCurrentItem(*it);
+                break;
+            }
+    };
+    connect(apply, &QPushButton::clicked, this, add);
+    connect(name, &QLineEdit::returnPressed, this, add);
+    name->setFocus();
+    name->selectAll();
 }
 
 void MainWindow::makeGroup()

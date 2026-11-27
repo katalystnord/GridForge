@@ -116,6 +116,34 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             if (!s.fixed && !s.symmetry)
                 xyz(s.displacement, u.length, "free");
         }
+    } else if (p.value(0) == "step" && p.size() == 2) {
+        const int i = p[1].toInt();
+        if (i >= 0 && i < int(study.setup.steps.size())) {
+            const AnalysisStep &st = study.setup.steps[i];
+            const QString own = "the solver's own";
+            out.push_back({"initial", "First increment", "s", st.increments.initial, own});
+            out.push_back({"period", "Step time", "s", st.increments.period, "1"});
+            out.push_back({"min", "Smallest increment", "s", st.increments.min, own});
+            out.push_back({"max", "Largest increment", "s", st.increments.max, own});
+            out.push_back({"replace", "Replaces what came before", {}, st.replace ? 1.0 : 0.0, {}, {"no", "yes"}});
+            // Automatic: on when a material in use is plastic or a hyperfoam,
+            // as the deck writes it.
+            QString automatic = "automatic: off";
+            for (const Material &m : study.setup.materials) {
+                bool used = false;
+                for (const auto &[group, material] : study.setup.assign)
+                    used = used || material == m.name;
+                if (used && (!m.plastic.isEmpty() || !m.hyperfoam.empty())) {
+                    automatic = QString("automatic: on, %1 is %2")
+                                    .arg(m.name, m.hyperfoam.empty() ? QString("plastic") : QString("a hyperfoam"));
+                    break;
+                }
+            }
+            std::optional<double> large;
+            if (st.nonlinearGeometry)
+                large = *st.nonlinearGeometry ? 1.0 : 0.0;
+            out.push_back({"nonlinear geometry", "Large displacements", {}, large, automatic, {"off", "on"}});
+        }
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
             const QString card = m->card.isEmpty() ? QString("none given") : QString("from its card");
@@ -195,6 +223,43 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
     }
 
     QJsonObject setup = root["setup"].toObject();
+    if (p.value(0) == "step" && p.size() == 2) {
+        QJsonArray steps = setup["steps"].toArray();
+        const int i = p[1].toInt();
+        if (i < 0 || i >= steps.size())
+            return fail("nothing to edit at " + key);
+        QJsonObject step = steps[i].toObject();
+        QJsonObject increments = step["increments"].toObject();
+        for (const auto &[name, value] : edit) {
+            if (name == "initial" || name == "period" || name == "min" || name == "max") {
+                if (value)
+                    increments[name] = *value;
+                else
+                    increments.remove(name);
+            } else if (name == "replace" || name == "nonlinear geometry") {
+                const QString choices = name == "replace" ? "0 (no), 1 (yes)" : "0 (off), 1 (on), or none (automatic)";
+                if (value && *value != 0 && *value != 1)
+                    return fail(QString("%1 is one of %2").arg(name, choices));
+                if (name == "replace" && !value)
+                    return fail(QString("%1 is one of %2").arg(name, choices));
+                // Replacing is off unless said; "nonlinear geometry" absent is automatic.
+                if (value && (*value == 1 || name == "nonlinear geometry"))
+                    step[name] = *value == 1;
+                else
+                    step.remove(name);
+            } else {
+                return fail(QString("%1 has no %2 to edit").arg(key, name));
+            }
+        }
+        if (increments.isEmpty())
+            step.remove("increments");
+        else
+            step["increments"] = increments;
+        steps[i] = step;
+        setup["steps"] = steps;
+        root["setup"] = setup;
+        return root;
+    }
     if (p.value(0) == "load" && p.size() == 3) {
         QJsonArray steps = setup["steps"].toArray();
         const int i = p[1].toInt(), k = p[2].toInt();
@@ -479,6 +544,37 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
                 m["values"] = v;
             materials[named] = m;
             setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+bool addStep(const QString &folder, const QString &name, QString *error)
+{
+    const QString named = name.trimmed();
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (named.isEmpty())
+        return refuse("a step needs a name");
+    const Study before = readStudy(folder, error);
+    for (const AnalysisStep &st : before.setup.steps)
+        if (st.name == named)
+            return refuse(QString("there is a step named %1 already").arg(named));
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonArray steps = setup["steps"].toArray();
+            QJsonObject step{{"name", named}, {"kind", "static"}};
+            if (!steps.isEmpty() && steps.last().toObject().contains("output"))
+                step["output"] = steps.last().toObject()["output"];
+            steps.append(step);
+            setup["steps"] = steps;
             root["setup"] = setup;
             return root;
         },

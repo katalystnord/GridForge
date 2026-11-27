@@ -540,6 +540,52 @@ private slots:
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Back meshed finer: 1 mm"));
     }
 
+    void a_step_is_added_and_set_to_replace_what_came_before()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *add = w.findChild<QAction *>("addStep");
+        QVERIFY(add && add->isEnabled());
+        add->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *name = props->findChild<QLineEdit *>("stepName");
+        QVERIFY(name);
+        QCOMPARE(name->text(), QString("Step 2"));  // a name not taken, to keep or change
+        name->setText("Release");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *item = findItem(tree, "Release");
+        QVERIFY(item);
+        QCOMPARE(tree->currentItem(), item);  // selected, to set up
+        // Its Properties: the increments, and the two choices.
+        props = w.findChild<QWidget *>("properties");
+        auto *replace = props->findChild<QComboBox *>("edit:replace");
+        auto *large = props->findChild<QComboBox *>("edit:nonlinear geometry");
+        QVERIFY(replace && large && props->findChild<QLineEdit *>("edit:initial"));
+        QCOMPARE(replace->currentText(), QString("no"));
+        QCOMPARE(large->currentText(), QString("automatic: off"));
+        replace->setCurrentText("yes");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-step.png");
+        }
+        QVERIFY(props->findChild<QPushButton *>("apply")->isEnabled());
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QString error;
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(s.setup.steps.size(), size_t(2));
+        QVERIFY(s.setup.steps[1].replace && !s.setup.steps[1].nonlinearGeometry);
+        // Shown again as it now is.
+        props = w.findChild<QWidget *>("properties");
+        QCOMPARE(props->findChild<QComboBox *>("edit:replace")->currentText(), QString("yes"));
+        QCOMPARE(findItem(tree, "Release")->text(1), QString("static, replaces what came before"));
+    }
+
     void a_foam_is_added_by_its_terms_and_edited_in_properties()
     {
         MainWindow w;

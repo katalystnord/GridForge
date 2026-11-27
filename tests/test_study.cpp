@@ -429,6 +429,64 @@ CASE(an_edit_is_written_to_the_study_and_read_back)
     CHECK(s.setup.material("Measured steel")->values.at("YoungsModulus") == 205000);
 }
 
+CASE(a_step_is_added_and_its_increments_and_choices_edited)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    // Added after the last, static, with the last one's outputs.
+    CHECK(addStep(folder, "Release", &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 2);
+    if (s.setup.steps.size() != 2)
+        return;
+    CHECK(s.setup.steps[1].name == "Release" && s.setup.steps[1].kind == "static"
+          && s.setup.steps[1].output == s.setup.steps[0].output && s.setup.steps[1].loads.empty()
+          && !s.setup.steps[1].replace);
+    CHECK(!addStep(folder, "Pull", &error) && error == "there is a step named Pull already");
+    CHECK(!addStep(folder, " ", &error) && error == "a step needs a name");
+
+    // Its increments, blank for the solver's own; whether it replaces;
+    // large displacements, automatic (on here: the steel is plastic).
+    auto fields = editableFields(s, "step:1");
+    QStringList names;
+    for (const EditableField &f : fields)
+        names << f.name;
+    CHECK(names == QStringList({"initial", "period", "min", "max", "replace", "nonlinear geometry"}));
+    if (fields.size() != 6)
+        return;
+    CHECK(fields[0].label == "First increment" && !fields[0].value && fields[0].hint == "the solver's own"
+          && fields[0].unit == "s" && fields[0].choices.isEmpty());
+    CHECK(fields[1].label == "Step time" && fields[1].hint == "1");
+    CHECK(fields[4].label == "Replaces what came before" && fields[4].choices == QStringList({"no", "yes"})
+          && fields[4].value == 0.0);
+    CHECK(fields[5].label == "Large displacements" && fields[5].choices == QStringList({"off", "on"})
+          && !fields[5].value && fields[5].hint == "automatic: on, Measured steel is plastic");
+
+    CHECK(editStudy(folder, "step:1", {{"initial", 0.1}, {"max", 0.2}, {"replace", 1.0}, {"nonlinear geometry", 1.0}},
+                    &error)
+          && error.isEmpty());
+    s = readStudy(folder, &error);
+    const AnalysisStep &st = s.setup.steps[1];
+    CHECK(st.replace && st.nonlinearGeometry == true && st.increments.initial == 0.1 && st.increments.max == 0.2
+          && !st.increments.period);
+    CHECK(lines(studyOutline(s)).contains("  Release | static, large displacements, replaces what came before"));
+    // Back: no longer replacing (the key goes), automatic again, the solver's increments.
+    CHECK(editStudy(folder, "step:1",
+                    {{"replace", 0.0}, {"nonlinear geometry", std::nullopt}, {"initial", std::nullopt}, {"max", std::nullopt}},
+                    &error));
+    s = readStudy(folder, &error);
+    CHECK(!s.setup.steps[1].replace && !s.setup.steps[1].nonlinearGeometry && !s.setup.steps[1].increments.initial);
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject release = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject()["steps"].toArray()[1].toObject();
+    CHECK(!release.contains("replace") && !release.contains("nonlinear geometry") && !release.contains("increments"));
+    // Refused as the study is read; a step not there.
+    CHECK(!editStudy(folder, "step:1", {{"initial", -1.0}}, &error) && error.startsWith("setup.steps[1].increments"));
+    CHECK(!editStudy(folder, "step:7", {{"initial", 1.0}}, &error) && error == "nothing to edit at step:7");
+    CHECK(!editStudy(folder, "step:1", {{"replace", 2.0}}, &error) && error == "replace is one of 0 (no), 1 (yes)");
+}
+
 CASE(a_foam_is_added_by_its_terms)
 {
     QTemporaryDir dir;

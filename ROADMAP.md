@@ -197,6 +197,11 @@ directions, coloured by kind, the selected one in ember.
 
 - Several steps, contact pairs, large deformation, increment control;
   geometry swap keeping assignments.
+  Started 2026-11-27: steps added from the window (Study, Add Step), each
+  step's increments, whether it replaces what came before and its large
+  displacements (automatic, off or on) set in Properties; replacing steps
+  written to ccx (fixture box-replace). Not yet: renaming, reordering or
+  deleting a step in the window.
 
 ## Phase 5: Measured against predicted (M)
 
