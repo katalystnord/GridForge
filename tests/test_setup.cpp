@@ -200,7 +200,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static is");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static and buckle are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of displacement, force, pressure or gravity");
@@ -310,6 +310,51 @@ CASE(a_solid_given_two_materials_is_refused)
     QString error;
     readSetup(o, &error);
     CHECK(error == "assign: solid 1 is in \"Also steel\" and \"Steel part\", both given a material");
+}
+
+CASE(a_buckling_step_is_read_and_checked)
+{
+    // Kind "buckle" (study spec 4.5): the factors its own loads are
+    // multiplied by to buckle; how many modes, 1 if not said.
+    QJsonObject o = json(example);
+    o["steps"] = json(R"({"s": [{"name": "Buckle", "kind": "buckle", "modes": 3,
+                                 "loads": [{"group": "Pulled", "force": {"x": -1}}]}]})")["s"];
+    QString error;
+    Setup s = readSetup(o, &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].kind == "buckle" && s.steps[0].modes == 3);
+    o["steps"] = json(R"({"s": [{"name": "Buckle", "kind": "buckle",
+                                 "loads": [{"group": "Pulled", "force": {"x": -1}}]}]})")["s"];
+    s = readSetup(o, &error);
+    CHECK(error.isEmpty() && s.steps[0].modes == 1);
+
+    auto refused = [&](const char *steps) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        QString e;
+        readSetup(x, &e);
+        return e;
+    };
+    const char *load = R"("loads": [{"group": "Pulled", "force": {"x": -1}}])";
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 0, )") + load + "}]").constData())
+          == "steps[0].modes: 0; a buckling step finds 1 or more modes, a whole number");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 1.5, )") + load + "}]").constData())
+          == "steps[0].modes: 1.5; a buckling step finds 1 or more modes, a whole number");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "modes": 2, )") + load + "}]").constData())
+          == "steps[0].modes: only a buckling step has modes");
+    CHECK(refused(R"([{"name": "B", "kind": "buckle"}])")
+          == "steps[0]: a buckling step needs a load, the one it finds the factors of");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "increments": {"initial": 0.1}, )") + load + "}]").constData())
+          == "steps[0].increments: a buckling step has none; ccx finds its factors in one go");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "nonlinear geometry": true, )") + load + "}]").constData())
+          == "steps[0].nonlinear geometry: a buckling step is linear; large displacements cannot be on");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "replace": true, )") + load + "}]").constData())
+          == "steps[0].replace: a buckling step takes only its own loads already");
+    // Last: after one, ccx keeps its loads and not the ones before it,
+    // which is not what the study would say (checked in ccx 2.23).
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
+                   + R"(}, {"name": "After", "kind": "static"}])").constData())
+          == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static and buckle are");
 }
 
 CASE(a_contact_pair_is_read_and_checked)

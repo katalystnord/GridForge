@@ -325,7 +325,8 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static` first; `modal` and `dynamic` later |
+| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `modal` and `dynamic` later |
+| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
@@ -341,6 +342,20 @@ OP=NEW is read only on a step's first card of each kind, so a replacing
 step is written with `*BOUNDARY`, `*CLOAD` and `*DLOAD`, each with
 `OP=NEW` and empty if need be, and the start's supports again
 (`tests/fixtures/calculix/box-replace`).
+
+A **buckling** step (`"kind": "buckle"`, ccx's `*BUCKLE`) finds the
+factors its own loads are multiplied by to buckle, lowest first, and the
+shape of each mode. What was checked in ccx 2.23 (the column of
+`fixtures/calculix/column-buckle`): the supports hold in it as in any
+step; the loads of the steps before it are neither scaled nor a preload
+(a 1000 N static step before it left the factor for its own 1 N as it
+was); after it, ccx keeps its loads and drops the earlier ones, which is
+not what "what a step changes stays" would say, so a buckling step is
+the last step. It needs a load; it takes no increments, no large
+displacements and no `replace`; its materials are elastic (a plastic
+material or a hyperfoam is refused: not checked yet). Its results are
+the static solution under its load, then each mode, its time the
+buckling factor (the .frd's ICTYPE 4).
 
 ### 4.6 Supports and loads
 

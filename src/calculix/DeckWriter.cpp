@@ -289,6 +289,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
                             "the supports from the start are written again, as OP=NEW drops them too\n")
                         .arg(step.name);
+        const bool buckle = step.kind == "buckle";
+        if (buckle && !largeName.isEmpty())
+            fault(QString("step %1: buckling with %2, which %3, is not checked yet; ccx's buckling is linear")
+                      .arg(step.name, largeName, largeWhy));
         if (step.nonlinearGeometry == false && !foamName.isEmpty())
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
                           "with them on")
@@ -313,7 +317,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 fields << inpNumber(smallest) << inpNumber(inc.max.value_or(period));
             staticLines += fields.join(", ") + "\n";
         }
-        deck += stepLine + "\n" + staticLines;
+        if (buckle) {
+            // ccx's *BUCKLE (2.23, checked): the factors the step's own loads
+            // are multiplied by; earlier loads are not scaled nor a preload.
+            deck += QString("** step %1: buckling, %2: the factors its own loads are multiplied by to buckle; "
+                            "the supports hold, earlier loads are no part of it\n")
+                        .arg(step.name, step.modes == 1 ? QString("1 mode") : QString("%1 modes").arg(step.modes));
+            deck += QString("*STEP\n*BUCKLE\n%1\n").arg(step.modes);
+        } else {
+            deck += stepLine + "\n" + staticLines;
+        }
         QString moves;
         // ccx's OP=NEW (boundarys.f) drops the start's supports with the
         // rest, so a replacing step holds them again.

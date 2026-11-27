@@ -227,6 +227,13 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # split from CONTACT, and red again with it left out, as was the window's
 # colour-by walkthrough; the study case red before a pair added asked
 # every step for contact.
+# NEGATIVE CHECKS, 2026-11-27, buckling: the set-up and deck cases written
+# first, red (no modes; *STATIC written); the study's tree and table case
+# red (kind "buckle", Pull's displacement kept). column-buckle solved
+# again with E 200000: factors 10298.6 and 91225.1, red; restored. The
+# frd coordinate check, made a unit of each coordinate's sixth digit for
+# the 200 mm column, was red for every box at half a unit: ccx makes each
+# coordinate a float before writing it (frd.c).
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

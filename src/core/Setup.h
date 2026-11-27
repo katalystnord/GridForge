@@ -89,7 +89,8 @@ struct Increments {
 
 struct AnalysisStep {
     QString name;
-    QString kind;  // "static"
+    QString kind;  // "static", or "buckle": linear buckling, the factors
+                   // its own loads are multiplied by to buckle
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -97,6 +98,7 @@ struct AnalysisStep {
     QStringList output;  // "displacement", "reaction", "stress", "strain", ...
     QStringList raw;     // keyword lines given by hand
     bool replace = false;
+    int modes = 1;  // "buckle": how many buckling factors (and mode shapes)
 };
 
 // Two groups of faces that may touch (study spec 4.9), as ccx's

@@ -603,6 +603,45 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(f.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject().contains("contact"));
 }
 
+CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonObject setup = root["setup"].toObject();
+    QJsonArray steps = setup["steps"].toArray();
+    steps.append(QJsonDocument::fromJson(R"({"name": "Buckle", "kind": "buckle", "modes": 3,
+        "loads": [{"group": "Pulled grip", "force": {"x": -1}}]})").object());
+    setup["steps"] = steps;
+    root["setup"] = setup;
+    CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(root).toJson());
+    f.close();
+    QString error;
+    const Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+    // Said as what it is, never with large displacements.
+    CHECK(lines(studyOutline(s)).contains("  Buckle | buckling, 3 modes"));
+    // The supports hold in it; Pull's displacement is no part of it
+    // (ccx's *BUCKLE takes its own loads only).
+    const StepTable t = stepTable(s);
+    CHECK(t.steps == QStringList({"Pull", "Buckle"}));
+    bool supportHolds = false, pullGone = false, ownForce = false;
+    for (const StepTable::Row &r : t.rows) {
+        if (r.title == "Fixed: Fixed grip")
+            supportHolds = r.cells.size() == 2 && !r.cells[1].text.isEmpty();
+        if (r.title == "Displacement: Pulled grip")
+            pullGone = r.cells.size() == 2 && !r.cells[0].text.isEmpty() && r.cells[1].text.isEmpty();
+        if (r.title == "Force: Pulled grip")
+            ownForce = r.cells.size() == 2 && r.cells[0].text.isEmpty() && !r.cells[1].text.isEmpty()
+                       && !r.cells[1].kept;
+    }
+    CHECK(supportHolds && pullGone && ownForce);
+}
+
 CASE(a_foam_is_added_by_its_terms)
 {
     QTemporaryDir dir;

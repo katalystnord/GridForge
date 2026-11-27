@@ -15,6 +15,8 @@
 //               increments: see its README.
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
+//   column-buckle a 10 x 10 x 200 mm column fixed at its base, buckling
+//               under a load on its top: Euler's, and the shapes by hand.
 //   box-contact two blocks side by side (twoboxes.step, meshed apart),
 //               face-to-face contact between them, the far end pushed:
 //               two lengths of steel and a contact spring in series.
@@ -86,6 +88,7 @@ struct Fixture {
     const char *geometry = "box.step";  // in fixtures/step
     int cells = 229, nodes = 508;       // quadratic tetrahedra and their nodes
     double volume = 6000;               // mm3
+    int throughWall = 2;                // the recipe's elements through a thin wall
 };
 const double weight = 7.9e-9 * 9810 * 6000;
 const Fixture fixtures[] = {
@@ -102,6 +105,10 @@ const Fixture fixtures[] = {
     // Two blocks in series, a contact spring between them (README): the
     // pressed end's reaction.
     {"box-contact", "push", true, false, "Face8", 0, -21000, 1, "twoboxes.step", 51, 167, 2000},
+    // A column buckling (README): no reaction asked for; the static
+    // solution under the load, then three modes. Meshed at 5 mm without
+    // the thin-wall rule, which would mesh the whole column at 3.3.
+    {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -123,6 +130,7 @@ ResultsSeries results()
 ResultsSeries meshToday(QString *error)
 {
     gf::mesh::Recipe recipe{5, 2};
+    recipe.throughWall = now->throughWall;
     if (now->fromSetup) {
         QFile f(job(".json"));
         if (f.open(QIODevice::ReadOnly))
@@ -162,13 +170,18 @@ CASE(ccx_took_the_mesh_as_written)
         return;
     vtkUnstructuredGrid *m = mesh.points.front().grid;
     vtkDataArray *ids = g->GetPointData()->GetArray("node id");
+    // The .frd keeps six digits (30 as 3.00000E+01, 197.5 as 1.97500E+02),
+    // of the coordinate made a float first (frd.c), so 4.2452250637 is
+    // written 4.24522: each coordinate to a unit in its own sixth digit.
     double worst = 0;
     for (vtkIdType p = 0; ids && p < g->GetNumberOfPoints(); ++p) {
         const auto a = gf::test::point(g, p), b = gf::test::point(m, static_cast<vtkIdType>(ids->GetTuple1(p)) - 1);
-        for (int d = 0; d < 3; ++d)
-            worst = std::max(worst, std::abs(a[d] - b[d]));
+        for (int d = 0; d < 3; ++d) {
+            const double unit = b[d] == 0 ? 1e-6 : std::pow(10.0, std::floor(std::log10(std::abs(b[d]))) - 5);
+            worst = std::max(worst, std::abs(a[d] - b[d]) / unit);
+        }
     }
-    CHECK(ids && worst < 5e-5);  // 30 written as 3.00000E+01: half a unit in the sixth digit
+    CHECK(ids && worst <= 1 + 1e-9);
 }
 
 CASE(every_node_moves_as_by_hand)
@@ -420,10 +433,77 @@ CASE(the_blocks_in_contact_hold_as_two_lengths_and_a_spring_in_series)
         std::printf("  (sxx off by %.3g, others %.3g, moved off by %.3g)\n", worstX, others, moved);
 }
 
+CASE(the_column_buckles_as_euler_says)
+{
+    if (QString(dir) != "column-buckle")
+        return;
+    // A cantilever: P = pi^2 E I / (4 L^2) = 10794.88 N for 1 N on top
+    // (E 210000, I = 10^4 / 12, L 200), in both directions of the square
+    // section; the second mode 9 P by Euler, 95797.7 with the column's
+    // shear taken in (Timoshenko, Cowper's k = 10 (1 + nu) / (12 + 11 nu)),
+    // 1.4 % less. The 5 mm mesh is 0.17 % above Euler and comes down to
+    // 0.05 % at 2 mm (README).
+    const FrdFile frd = readFrd(job(".frd"));
+    CHECK(frd.ok());
+    std::vector<double> factors;
+    for (const FrdDataset &d : frd.datasets)
+        if (d.name == "DISP") {
+            CHECK(d.analysisType == 4);  // ccx's buckling (frdheader.c)
+            factors.push_back(d.value);
+        }
+    CHECK(factors.size() == 4);
+    if (factors.size() != 4)
+        return;
+    const double pi = 3.14159265358979323846, E = 210000, I = 1e4 / 12, L = 200, nu = 0.3;
+    const double euler = pi * pi * E * I / (4 * L * L);
+    const double kGA = 10 * (1 + nu) / (12 + 11 * nu) * E / (2 * (1 + nu)) * 100;
+    const double second = 9 * euler / (1 + 9 * euler / kGA);
+    CHECK(factors[0] == 0);  // the static solution under the load
+    CHECK(std::abs(factors[1] / euler - 1) < 0.0025);
+    CHECK(std::abs(factors[2] / factors[1] - 1) < 1e-4);
+    CHECK(std::abs(factors[3] / second - 1) < 0.0025);
+    CHECK(factors[3] < 0.99 * 9 * euler);  // Euler alone is 1.4 % off here
+    if (!(std::abs(factors[1] / euler - 1) < 0.0025 && std::abs(factors[3] / second - 1) < 0.0025))
+        std::printf("  (factors %.7g %.7g %.7g; Euler %.7g, second with shear %.7g)\n", factors[1], factors[2],
+                    factors[3], euler, second);
+    // Each mode's shape along the column's corner edge: none at the base,
+    // 1 - cos(pi z / 2L) for the first (0.2929 of the top's at half
+    // height), 1 - cos(3 pi z / 2L) for the third (1.707), sideways.
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    if (s.points.size() != 4)
+        return;
+    vtkUnstructuredGrid *g = s.points[1].grid;
+    vtkIdType base = -1, middle = -1, top = -1;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        if (std::abs(x[0]) > 1e-9 || std::abs(x[1]) > 1e-9)
+            continue;
+        base = std::abs(x[2]) < 1e-9 ? p : base;
+        middle = std::abs(x[2] - 100) < 1e-9 ? p : middle;
+        top = std::abs(x[2] - 200) < 1e-9 ? p : top;
+    }
+    CHECK(base >= 0 && middle >= 0 && top >= 0);
+    if (base < 0 || middle < 0 || top < 0)
+        return;
+    for (const auto &[k, expected] : {std::pair{1, 1 - std::cos(pi / 4)}, std::pair{3, 1 - std::cos(3 * pi / 4)}}) {
+        vtkDataArray *u = s.points[size_t(k)].grid->GetPointData()->GetArray("DISP");
+        CHECK(u);
+        if (!u)
+            return;
+        auto sideways = [&](vtkIdType p) { return std::hypot(u->GetComponent(p, 0), u->GetComponent(p, 1)); };
+        CHECK(sideways(base) == 0 && sideways(top) > 0);
+        const double ratio = sideways(middle) / sideways(top);
+        CHECK(std::abs(ratio / expected - 1) < 0.01);
+        if (!(std::abs(ratio / expected - 1) < 0.01))
+            std::printf("  (mode %d: half height %.4g of the top, by hand %.4g)\n", k, ratio, expected);
+    }
+}
+
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
-    if (QString(dir) == "box-plastic")
-        return;  // its reaction follows from its stress, checked above
+    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle")
+        return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));
     const InpSet *face2 = sets.find(now->held, true);

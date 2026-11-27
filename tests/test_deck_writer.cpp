@@ -323,6 +323,31 @@ CASE(a_plastic_material_is_included_and_turns_on_large_displacements)
     CHECK(l.contains("** step Pull: large displacements (NLGEOM), turned on by itself: Steel is plastic"));
 }
 
+CASE(a_buckling_step_is_written_as_ccxs_buckle_with_its_modes)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Buckle", "kind": "buckle", "modes": 3,
+            "loads": [{"group": "Pulled", "force": {"x": -1}}], "output": ["displacement"]}])").array();
+    }, &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck), l = deck.split('\n');
+    const int at = b.indexOf("*STEP");
+    CHECK(at > 0 && b.value(at + 1) == "*BUCKLE" && b.value(at + 2) == "3" && b.value(at + 3) == "*CLOAD");
+    CHECK(!deck.contains("NLGEOM") && !deck.contains("*STATIC"));
+    CHECK(l.contains("** step Buckle: buckling, 3 modes: the factors its own loads are multiplied by to buckle; "
+                     "the supports hold, earlier loads are no part of it"));
+    // A plastic material or a hyperfoam: ccx's buckling is linear, and
+    // what it makes of them is not checked yet.
+    deckWith([](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"plastic": "inputs/S355-plastic.inp",
+            "values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}})").object();
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Buckle", "kind": "buckle",
+            "loads": [{"group": "Pulled", "force": {"x": -1}}]}])").array();
+    }, &error);
+    CHECK(error == "step Buckle: buckling with Steel, which is plastic, is not checked yet; ccx's buckling is linear");
+}
+
 CASE(a_foam_of_one_term_is_written_as_two_the_second_zero)
 {
     // ccx 2.23 gives *HYPERFOAM, N=1 no stiffness (rubber.f computes the

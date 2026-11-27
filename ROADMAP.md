@@ -249,6 +249,13 @@ fitted to. Steps seen so far:
   Material, Model Hyperfoam. Not yet: fitting the terms to a measured
   compression test.
 - Buckling, for compression of slender parts and struts.
+  Started 2026-11-27: a buckling step (study spec 4.5, ccx's *BUCKLE):
+  its factors and mode shapes, the column of fixture column-buckle to
+  Euler's load (0.17 % at 5 mm), its second mode to Timoshenko's with
+  shear (0.012 %), the shapes to 1 - cos. What ccx does with loads and
+  supports around a buckling step checked first. Not yet: in the window
+  (the kind in Add Step, the modes in Properties, the results named by
+  mode and factor); a preload (ccx's PERTURBATION).
 - A foam's own structure from a 3D scan (micro-CT) to a mesh of a small
   cube of it, for what the walls and fibres do: meshing that geometry is
   GridForge's core. To plan with David first.

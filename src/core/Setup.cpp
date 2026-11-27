@@ -1,5 +1,6 @@
 #include "core/Setup.h"
 
+#include <cmath>
 #include <QJsonArray>
 
 #include <algorithm>
@@ -273,8 +274,34 @@ Setup read(const QJsonObject &o)
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
-        if (step.kind != "static")
-            fault(where, QString("kind \"%1\" is not written yet; static is").arg(step.kind));
+        if (step.kind != "static" && step.kind != "buckle")
+            fault(where, QString("kind \"%1\" is not written yet; static and buckle are").arg(step.kind));
+        const bool buckle = step.kind == "buckle";
+        if (st.contains("modes")) {
+            if (!buckle)
+                fault(where + ".modes", "only a buckling step has modes");
+            const double n = st["modes"].toDouble(0);
+            if (!st["modes"].isDouble() || n < 1 || n != std::floor(n))
+                fault(where + ".modes", st["modes"].toVariant().toString()
+                                            + "; a buckling step finds 1 or more modes, a whole number");
+            step.modes = int(n);
+        }
+        if (buckle) {
+            // ccx's *BUCKLE (checked in 2.23): the factors the step's own
+            // loads are multiplied by to buckle; the supports hold as in
+            // any step, earlier loads are no part of it.
+            if (st.contains("increments"))
+                fault(where + ".increments", "a buckling step has none; ccx finds its factors in one go");
+            if (st["nonlinear geometry"].toBool())
+                fault(where + ".nonlinear geometry", "a buckling step is linear; large displacements cannot be on");
+            if (st["replace"].toBool())
+                fault(where + ".replace", "a buckling step takes only its own loads already");
+            if (st["loads"].toArray().isEmpty())
+                fault(where, "a buckling step needs a load, the one it finds the factors of");
+            if (i + 1 < steps.size())
+                fault(where, "a buckling step is the last step; after one, ccx keeps its loads and drops those "
+                             "before it");
+        }
         if (st.contains("nonlinear geometry"))
             step.nonlinearGeometry = st["nonlinear geometry"].toBool();
         step.replace = st["replace"].toBool();
