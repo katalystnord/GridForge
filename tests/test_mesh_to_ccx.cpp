@@ -13,6 +13,8 @@
 //               steel, past yield, in 50 increments: see its README.
 //   box-foam    the box crushed 3 mm (stretch 0.7) in a hyperfoam, in 10
 //               increments: see its README.
+//   box-replace three steps, the second and third replacing what came
+//               before: a force, a pressure, a smaller force (its README).
 // Uniaxial tension, so the answer is known by hand at every node
 // (box-gfmesh/tension.inp says how), and all must give it.
 
@@ -88,6 +90,8 @@ const Fixture fixtures[] = {
     {"box-plastic", "tension", true, false, "Face1", 0, 0, 50},
     // The foam's nominal stress by hand (README) on the box's 600 mm2.
     {"box-foam", "compression", true, false, "Face2", 0, -0.0702070912 * 600, 10},
+    // The last step's force alone, on the face held.
+    {"box-replace", "steps", true, false, "Face1", 0, -31500, 3},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -286,6 +290,43 @@ CASE(the_foam_block_is_crushed_as_by_hand)
     CHECK(moved < 1e-5);
     if (worstX >= 0.0653733270e-4 || others >= 1e-7 || moved >= 1e-5)
         std::printf("  (sxx off by %.3g, others %.3g, moved off by %.3g)\n", worstX, others, moved);
+}
+
+CASE(each_replacing_step_holds_its_own_load_alone)
+{
+    if (QString(dir) != "box-replace")
+        return;
+    // Pull: 126000 N on 600 mm2, 210 MPa. Press, replacing: -105 MPa of
+    // pressure alone, 105 MPa (315 if the force stayed). Ease, replacing:
+    // 31500 N alone, 52.5 MPa (157.5 if the pressure stayed). Each uniaxial,
+    // so ux = s / E x and uy = -nu s / E y (E 210000, nu 0.3).
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 3);
+    const double expected[3] = {210, 105, 52.5};
+    for (size_t k = 0; k < std::min<size_t>(3, s.points.size()); ++k) {
+        vtkUnstructuredGrid *g = s.points[k].grid;
+        vtkDataArray *stress = g->GetPointData()->GetArray("STRESS"), *u = g->GetPointData()->GetArray("DISP");
+        CHECK(stress && u);
+        if (!stress || !u)
+            return;
+        const double e = expected[k] / 210000;
+        double worstX = 0, others = 0, moved = 0;
+        for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+            worstX = std::max(worstX, std::abs(stress->GetComponent(p, 0) - expected[k]));
+            for (int c = 1; c < 6; ++c)
+                others = std::max(others, std::abs(stress->GetComponent(p, c)));
+            const auto x = gf::test::point(g, p);
+            moved = std::max({moved, std::abs(u->GetComponent(p, 0) - e * x[0]),
+                              std::abs(u->GetComponent(p, 1) + 0.3 * e * x[1]),
+                              std::abs(u->GetComponent(p, 2) + 0.3 * e * x[2])});
+        }
+        // As the tension fixtures: the stress to 1e-4 of itself, the
+        // movement to the .frd's six digits (5e-8 at 0.01 mm).
+        CHECK(worstX < 1e-4 * expected[k] && others < 1e-3 && moved < 5e-8);
+        if (!(worstX < 1e-4 * expected[k] && others < 1e-3 && moved < 5e-8))
+            std::printf("  (step %zu: sxx off by %.3g, others %.3g, moved off by %.3g)\n", k + 1, worstX, others,
+                        moved);
+    }
 }
 
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)

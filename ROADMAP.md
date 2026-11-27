@@ -72,7 +72,9 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   box-setup). FreeCAD material cards (.FCMat, both elastic models, units
   converted, each value's source in the deck). Forces, pressure
   and gravity, each solved by ccx to its hand answer (fixtures
-  box-pressure, box-force, box-gravity). Not yet: replacing steps.
+  box-pressure, box-force, box-gravity). Replacing steps (2026-11-27):
+  ccx's OP=NEW on every card, the start's supports written again
+  (fixture box-replace).
 - Started 2026-11-17: the job folder (`core/Job`), `gf-calculix` (the
   CalculiX toolkit's adapter: deck, ccx as its own process, progress as
   JSON lines from .sta and .cvg, results to VTKHDF with results.json) and

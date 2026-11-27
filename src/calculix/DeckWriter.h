@@ -20,11 +20,15 @@
 //
 // Materials' values from their cards are filled first
 // (gf::core::fillFromCards); the comments say where each value came from.
-// Refused by name: a solid with no material; a material without Young's
-// modulus or Poisson's ratio; symmetry on a face not normal to x, y or z;
-// an output not known; gravity on a material without density; a force or
-// pressure on a group with no face on the outside; a step that replaces
-// what came before (not written yet).
+// A step that replaces what came before writes *BOUNDARY, *CLOAD and
+// *DLOAD with OP=NEW, and the supports from the start again (OP=NEW drops
+// them too). A hyperfoam is written as *HYPERFOAM (one term as N=2).
+//
+// Refused by name: a solid with no material; an elastic material without
+// Young's modulus or Poisson's ratio; symmetry on a face not normal to x,
+// y or z; an output not known; gravity on a material without density; a
+// force or pressure on a group with no face on the outside; a hyperfoam in
+// a step with large displacements turned off.
 
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"

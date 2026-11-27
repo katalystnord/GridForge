@@ -579,17 +579,35 @@ CASE(increments_are_written_on_the_static_line)
     CHECK(!body(deckWith([](QJsonObject &) {}, &none)).join('\n').contains("INC="));
 }
 
-CASE(a_step_that_replaces_is_refused_until_written)
+CASE(a_step_that_replaces_ends_what_came_before_but_the_starts_supports)
 {
+    // ccx 2.23: *BOUNDARY, OP=NEW drops every boundary a *BOUNDARY card
+    // made, the start's too; *CLOAD, OP=NEW zeroes the forces; *DLOAD,
+    // OP=NEW the pressures and gravity; each only on the step's first card
+    // of its kind (boundarys.f, cloads.f, dloads.f). So a replacing step
+    // writes all three, OP=NEW, and the start's supports again.
     QString error;
-    deckWith([](QJsonObject &o) {
+    const QString deck = deckWith([](QJsonObject &o) {
         QJsonArray steps = o["steps"].toArray();
-        QJsonObject st = steps[0].toObject();
-        st["replace"] = true;
-        steps[0] = st;
+        steps.append(QJsonDocument::fromJson(R"({"name": "Press", "kind": "static", "replace": true,
+            "loads": [{"group": "Pulled", "pressure": -105}], "output": ["displacement"]})").object());
         o["steps"] = steps;
     }, &error);
-    CHECK(error == "step Pull: replacing what came before is not written yet");
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    const QStringList b = body(deck), l = deck.split('\n');
+    const int press = l.indexOf("** step Press");
+    CHECK(press > 0);
+    const QStringList step = l.mid(press);
+    CHECK(step.contains("** step Press replaces what came before: the earlier steps' loads and supports end here; "
+                        "the supports from the start are written again, as OP=NEW drops them too"));
+    const int bound = step.indexOf("*BOUNDARY, OP=NEW");
+    CHECK(bound > 0 && step.value(bound + 1) == "Back, 1, 1, 0" && step.value(bound + 2) == "Side, 2, 2, 0"
+          && step.value(bound + 3) == "Bottom, 3, 3, 0" && step.value(bound + 4) == "*CLOAD, OP=NEW"
+          && step.value(bound + 5) == "*DLOAD, OP=NEW" && step.value(bound + 6).contains(", P"));
+    // Once each, in that step only.
+    CHECK(b.count("*BOUNDARY, OP=NEW") == 1 && b.count("*CLOAD, OP=NEW") == 1 && b.count("*DLOAD, OP=NEW") == 1);
 }
 
 int main()

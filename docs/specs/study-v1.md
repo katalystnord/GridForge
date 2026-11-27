@@ -333,6 +333,13 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 
 What a step changes **stays** for the following steps, as in CalculiX,
 unless the step says `"replace": true` (ccx's `OP=NEW`).
+A replacing step ends what earlier steps set (their loads and their
+supports); the supports from the start hold in every step, replacing or
+not. In ccx 2.23 `*BOUNDARY, OP=NEW` drops the start's supports too, and
+OP=NEW is read only on a step's first card of each kind, so a replacing
+step is written with `*BOUNDARY`, `*CLOAD` and `*DLOAD`, each with
+`OP=NEW` and empty if need be, and the start's supports again
+(`tests/fixtures/calculix/box-replace`).
 
 ### 4.6 Supports and loads
 

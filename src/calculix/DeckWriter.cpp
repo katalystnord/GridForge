@@ -238,9 +238,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
         {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}}};
     for (const gf::core::AnalysisStep &step : setup.steps) {
-        if (step.replace)
-            fault(QString("step %1: replacing what came before is not written yet").arg(step.name));
         deck += QString("** step %1\n").arg(step.name);
+        if (step.replace)
+            deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
+                            "the supports from the start are written again, as OP=NEW drops them too\n")
+                        .arg(step.name);
         if (step.nonlinearGeometry == false && !foamName.isEmpty())
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
                           "with them on")
@@ -267,6 +269,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
         deck += stepLine + "\n" + staticLines;
         QString moves;
+        // ccx's OP=NEW (boundarys.f) drops the start's supports with the
+        // rest, so a replacing step holds them again.
+        if (step.replace)
+            for (size_t i = 0; i < setup.supports.size(); ++i) {
+                const gf::core::Support &s = setup.supports[i];
+                moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement, QString("supports[%1]").arg(i));
+            }
         for (size_t i = 0; i < step.supports.size(); ++i) {
             const gf::core::Support &s = step.supports[i];
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
@@ -329,12 +338,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
         }
-        if (!moves.isEmpty())
-            deck += "*BOUNDARY\n" + moves;
-        if (!cloads.isEmpty())
-            deck += "*CLOAD\n" + cloads;
-        if (!dloads.isEmpty())
-            deck += "*DLOAD\n" + dloads;
+        // A replacing step writes each card, empty or not, with OP=NEW: on
+        // the step's first card of its kind, the only one ccx reads it on.
+        const QString op = step.replace ? ", OP=NEW" : "";
+        if (step.replace || !moves.isEmpty())
+            deck += "*BOUNDARY" + op + "\n" + moves;
+        if (step.replace || !cloads.isEmpty())
+            deck += "*CLOAD" + op + "\n" + cloads;
+        if (step.replace || !dloads.isEmpty())
+            deck += "*DLOAD" + op + "\n" + dloads;
         QStringList node, element;
         for (const QString &o : step.output) {
             const auto it = outputs.find(o);
