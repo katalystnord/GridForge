@@ -202,6 +202,8 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # 6.3e-7, ccx's extrapolation to the nodes; held to 1e-4 of itself as the
 # other fixtures. Then the deck solved again with nu 0.12 for 0.1: the
 # stress, the movement, the reaction and the kept deck all red; restored.
+# The foam from the window (addFoamMaterial, the form's Model): the core
+# case and the walkthrough written first, red (no function; no Model).
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

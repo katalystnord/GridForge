@@ -540,6 +540,65 @@ private slots:
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Back meshed finer: 1 mm"));
     }
 
+    void a_foam_is_added_by_its_terms_and_edited_in_properties()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addMaterial")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *model = props->findChild<QComboBox *>("materialModel");
+        QVERIFY(model && model->currentText() == "Elastic");
+        auto *e = props->findChild<QLineEdit *>("materialE");
+        auto *mu1 = props->findChild<QLineEdit *>("foam:mu1");
+        QVERIFY(e && mu1);
+        QVERIFY(e->isVisible() && !mu1->isVisible());
+        // Hyperfoam: the terms in place of the card, E and nu.
+        model->setCurrentText("Hyperfoam");
+        QVERIFY(!e->isVisible() && !props->findChild<QLineEdit *>("materialCard")->isVisible() && mu1->isVisible());
+        QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Foam");
+        QTest::keyClicks(mu1, "0.164");
+        QTest::keyClicks(props->findChild<QLineEdit *>("foam:alpha1"), "8.88");
+        QTest::keyClicks(props->findChild<QLineEdit *>("foam:nu1"), "0.1");
+        props->findChild<QComboBox *>("materialAssign")->setCurrentText("Steel part");
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-foam-form.png");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        QString error;
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const gf::core::Material *foam = s.setup.material("Foam");
+        QVERIFY(foam && foam->hyperfoam.size() == 1);
+        QCOMPARE(foam->hyperfoam[0].alpha, 8.88);
+        QCOMPARE(s.setup.assign.at("Steel part"), QString("Foam"));
+        // In the tree, and its terms in Properties.
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *item = findItem(tree, "Foam");
+        QVERIFY(item);
+        QCOMPARE(item->text(1), QString("values in the study, hyperfoam of 1 term"));
+        tree->setCurrentItem(item);
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QLineEdit *>("edit:mu1") && !props->findChild<QLineEdit *>("edit:YoungsModulus"));
+        QCOMPARE(props->findChild<QLineEdit *>("edit:nu1")->text(), QString("0.1"));
+        // A term the study would refuse is said, and nothing written.
+        w.findChild<QAction *>("addMaterial")->trigger();
+        props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("materialModel")->setCurrentText("Hyperfoam");
+        QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Bad");
+        QTest::keyClicks(props->findChild<QLineEdit *>("foam:mu1"), "0.1");
+        QTest::keyClicks(props->findChild<QLineEdit *>("foam:alpha1"), "2");
+        QTest::keyClicks(props->findChild<QLineEdit *>("foam:nu1"), "0.5");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QVERIFY2(messages->toPlainText().contains("Cannot add the material: setup.materials.Bad.hyperfoam[0].nu: 0.5; "
+                                                  "a Poisson's ratio lies above -1 and below 0.5"),
+                 qPrintable(messages->toPlainText()));
+        QVERIFY(!gf::core::readStudy(study, &error).setup.material("Bad"));
+    }
+
     void a_load_is_edited_in_its_form_and_applied_to_the_study()
     {
         MainWindow w;

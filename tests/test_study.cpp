@@ -429,6 +429,30 @@ CASE(an_edit_is_written_to_the_study_and_read_back)
     CHECK(s.setup.material("Measured steel")->values.at("YoungsModulus") == 205000);
 }
 
+CASE(a_foam_is_added_by_its_terms)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("box");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    CHECK(addFoamMaterial(folder, "Foam", {{0.164, 8.88, 0.1}, {0.02, -2.5, 0}}, &error) && error.isEmpty());
+    const Study s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Foam");
+    CHECK(error.isEmpty() && m && m->hyperfoam.size() == 2 && m->card.isEmpty() && m->values.empty());
+    CHECK(m && m->hyperfoam.size() == 2 && m->hyperfoam[0].mu == 0.164 && m->hyperfoam[1].alpha == -2.5);
+    // Refused as the study would be, the file kept; a name taken.
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QByteArray before = f.readAll();
+    f.close();
+    CHECK(!addFoamMaterial(folder, "Soft", {{0.164, 0, 0.1}}, &error)
+          && error == "setup.materials.Soft.hyperfoam[0].alpha: 0, and alpha divides the energy; it cannot be 0");
+    CHECK(!addFoamMaterial(folder, "Soft", {}, &error) && error == "setup.materials.Soft.hyperfoam: 1 to 3 terms, not 0");
+    CHECK(!addFoamMaterial(folder, "Foam", {{1, 2, 0}}, &error) && error == "there is a material named Foam already");
+    CHECK(!addFoamMaterial(folder, " ", {{1, 2, 0}}, &error) && error == "a material needs a name");
+    CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == before);
+}
+
 CASE(a_foams_terms_are_offered_and_edited)
 {
     QTemporaryDir dir;

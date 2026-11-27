@@ -485,6 +485,38 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         error);
 }
 
+bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
+                     QString *error)
+{
+    const QString named = name.trimmed();
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (named.isEmpty())
+        return refuse("a material needs a name");
+    const Study before = readStudy(folder, error);
+    if (before.setup.material(named))
+        return refuse(QString("there is a material named %1 already").arg(named));
+    // The terms are checked as the study is read (rewriteStudy).
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study;
+            QJsonObject setup = root["setup"].toObject();
+            QJsonObject materials = setup["materials"].toObject();
+            QJsonArray list;
+            for (const FoamTerm &t : terms)
+                list.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
+            materials[named] = QJsonObject{{"hyperfoam", list}};
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
 bool assignMaterial(const QString &folder, const QString &group, const QString &material, QString *error)
 {
     return rewriteStudy(

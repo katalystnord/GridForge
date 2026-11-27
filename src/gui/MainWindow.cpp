@@ -389,7 +389,7 @@ void MainWindow::buildActions()
     connect(m_addFreecadGroups, &QAction::triggered, this, &MainWindow::addFreecadGroups);
     m_addMaterial = studyMenu->addAction(tr("Add Material..."));
     m_addMaterial->setObjectName(QStringLiteral("addMaterial"));
-    m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, for a group of solids"));
+    m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, or a hyperfoam by its terms, for a group of solids"));
     connect(m_addMaterial, &QAction::triggered, this, &MainWindow::showMaterialForm);
     studyMenu->addSeparator();
     m_compareTest = studyMenu->addAction(tr("Compare with a Test..."));
@@ -1903,6 +1903,13 @@ void MainWindow::showMaterialForm()
     name->setObjectName(QStringLiteral("materialName"));
     name->setPlaceholderText(tr("e.g. Steel"));
     m_propertyForm->addRow(tr("Name"), name);
+    // Elastic (a card or its values), or a hyperfoam by its terms (study
+    // spec 4.3); each shows only its own rows.
+    auto *model = new QComboBox(m_properties);
+    model->setObjectName(QStringLiteral("materialModel"));
+    model->addItems({tr("Elastic"), tr("Hyperfoam")});
+    model->setToolTip(tr("Hyperfoam: an elastomeric foam, 1 to 3 terms of mu, alpha and nu (ccx's *HYPERFOAM)"));
+    m_propertyForm->addRow(tr("Model"), model);
     // A FreeCAD card, or the values by hand; values typed override the card's.
     auto *cardRow = new QWidget(m_properties);
     auto *cardLayout = new QHBoxLayout(cardRow);
@@ -1928,6 +1935,48 @@ void MainWindow::showMaterialForm()
     nu->setObjectName(QStringLiteral("materialNu"));
     nu->setPlaceholderText(tr("from the card"));
     m_propertyForm->addRow(tr("Poisson's ratio"), nu);
+    // A foam's terms, one row each: mu, alpha, nu; the second and third
+    // left empty for a foam of one term.
+    std::vector<std::array<QLineEdit *, 3>> terms;
+    std::vector<QWidget *> termRows;
+    const QStringList shown = {tr("mu (%1)").arg(metres ? "Pa" : "MPa"), tr("alpha"), tr("nu")};
+    {
+        // Column names, so a filled term still says which number is which.
+        auto *heads = new QWidget(m_properties);
+        heads->setObjectName(QStringLiteral("foamHeads"));
+        auto *layout = new QHBoxLayout(heads);
+        layout->setContentsMargins(0, 0, 0, 0);
+        for (const QString &h : shown)
+            layout->addWidget(new QLabel(h, heads), 1);
+        termRows.push_back(heads);
+        m_propertyForm->addRow(QString(), heads);
+    }
+    for (int t = 1; t <= 3; ++t) {
+        auto *row = new QWidget(m_properties);
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        std::array<QLineEdit *, 3> fields{};
+        const QStringList names = {"mu", "alpha", "nu"};
+        for (int k = 0; k < 3; ++k) {
+            fields[k] = new QLineEdit(row);
+            fields[k]->setObjectName(QString("foam:%1%2").arg(names[k]).arg(t));
+            fields[k]->setPlaceholderText(t == 1 ? QString() : tr("none"));
+            fields[k]->setToolTip(shown[k]);
+            layout->addWidget(fields[k], 1);
+        }
+        terms.push_back(fields);
+        termRows.push_back(row);
+        m_propertyForm->addRow(tr("Term %1").arg(t), row);
+    }
+    auto showModel = [this, cardRow, e, nu, termRows](int foam) {
+        m_propertyForm->setRowVisible(cardRow, !foam);
+        m_propertyForm->setRowVisible(e, !foam);
+        m_propertyForm->setRowVisible(nu, !foam);
+        for (QWidget *r : termRows)
+            m_propertyForm->setRowVisible(r, foam);
+    };
+    showModel(0);
+    connect(model, &QComboBox::currentIndexChanged, this, showModel);
     // For a group of solids; with none, a group of every solid is made.
     auto *assign = new QComboBox(m_properties);
     assign->setObjectName(QStringLiteral("materialAssign"));
@@ -1941,23 +1990,57 @@ void MainWindow::showMaterialForm()
     auto *apply = new QPushButton(icon("pqApply"), tr("Add material"), m_properties);
     apply->setObjectName(QStringLiteral("applyMaterial"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, name, card, e, nu, assign, everySolid] {
-        std::map<QString, double> values;
-        bool ok = true;
-        if (!e->text().trimmed().isEmpty())
-            values["YoungsModulus"] = e->text().trimmed().toDouble(&ok);
-        bool okNu = true;
-        if (!nu->text().trimmed().isEmpty())
-            values["PoissonRatio"] = nu->text().trimmed().toDouble(&okNu);
-        if (!ok || !okNu) {
-            say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
-            return;
-        }
+    connect(apply, &QPushButton::clicked, this, [this, name, model, card, e, nu, terms, assign, everySolid] {
         const QString material = name->text().trimmed();
         QString error;
-        if (!core::addMaterial(m_study.folder, material, values, card->text().trimmed(), &error)) {
-            say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
-            return;
+        if (model->currentIndex() == 1) {
+            // A term is all three numbers or none; an empty term is left out.
+            std::vector<core::FoamTerm> foam;
+            for (size_t t = 0; t < terms.size(); ++t) {
+                double v[3] = {0, 0, 0};
+                int given = 0;
+                bool numbers = true;
+                for (int k = 0; k < 3; ++k) {
+                    const QString text = terms[t][k]->text().trimmed();
+                    if (text.isEmpty())
+                        continue;
+                    ++given;
+                    bool ok = false;
+                    v[k] = text.toDouble(&ok);
+                    numbers = numbers && ok;
+                }
+                if (!numbers) {
+                    say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
+                    return;
+                }
+                if (given == 0)
+                    continue;
+                if (given < 3) {
+                    say(tr("Cannot add the material: term %1 needs mu, alpha and nu").arg(t + 1), Tone::Problem);
+                    return;
+                }
+                foam.push_back({v[0], v[1], v[2]});
+            }
+            if (!core::addFoamMaterial(m_study.folder, material, foam, &error)) {
+                say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
+                return;
+            }
+        } else {
+            std::map<QString, double> values;
+            bool ok = true;
+            if (!e->text().trimmed().isEmpty())
+                values["YoungsModulus"] = e->text().trimmed().toDouble(&ok);
+            bool okNu = true;
+            if (!nu->text().trimmed().isEmpty())
+                values["PoissonRatio"] = nu->text().trimmed().toDouble(&okNu);
+            if (!ok || !okNu) {
+                say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
+                return;
+            }
+            if (!core::addMaterial(m_study.folder, material, values, card->text().trimmed(), &error)) {
+                say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
+                return;
+            }
         }
         QString group = assign->currentText();
         if (group == everySolid) {

@@ -229,9 +229,9 @@ fitted to. Steps seen so far:
   Properties; the box crushed to a stretch of 0.7 matches the hand answer
   at every node (fixture box-foam). Found: ccx 2.23's N=1 has no
   stiffness and stops without a message; one term is written as N=2
-  with a zero second term. Not yet: adding a foam from the window's Add
-  material form (study.json by hand for now); fitting the terms to a
-  measured compression test.
+  with a zero second term. Added from the window too: Study, Add
+  Material, Model Hyperfoam. Not yet: fitting the terms to a measured
+  compression test.
 - Buckling, for compression of slender parts and struts.
 - A foam's own structure from a 3D scan (micro-CT) to a mesh of a small
   cube of it, for what the walls and fibres do: meshing that geometry is
