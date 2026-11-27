@@ -252,6 +252,10 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # walkthrough red without the follow offer; it first showed Pulled the
 # old "keep them as they are now" advice beside it, which would have put
 # the group on the y = 0 face: taken out where every face is found.
+# Buckling preload: the set-up and deck cases red before they built (no
+# preload); the study's case red (one field, earlier loads dropped);
+# column-preload solved again without PERTURBATION: mode 1 at 10813.54
+# where 5813.5 is due, red; restored.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:

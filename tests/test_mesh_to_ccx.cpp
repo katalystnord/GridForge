@@ -15,6 +15,8 @@
 //               increments: see its README.
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
+//   column-preload the column pressed with 5000 N first, then buckled on
+//               that preload: the factors 5000 less.
 //   box-tied    the same blocks, the contact tied, pulled apart.
 //   column-buckle a 10 x 10 x 200 mm column fixed at its base, buckling
 //               under a load on its top: Euler's, and the shapes by hand.
@@ -112,6 +114,9 @@ const Fixture fixtures[] = {
     // The same blocks tied, pulled apart: in tension through the contact.
     {"box-tied", "pull", true, false, "Face8", 0, 21000, 1, "twoboxes.step", 51, 167, 2000},
     {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    // The same column pressed with 5000 N, then buckled on that preload:
+    // the static step's increment, then the buckling step's four.
+    {"column-preload", "preload", true, false, "Face5", 2, 0, 5, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -155,7 +160,7 @@ CASE(ccx_took_the_mesh_as_written)
 {
     const ResultsSeries s = results();
     CHECK(s.points.size() == static_cast<size_t>(now->increments));
-    if (QString(dir) != "column-buckle")
+    if (!QString(dir).startsWith("column-"))
         for (const gf::core::TimePoint &t : s.points)
             CHECK(t.name.isEmpty());  // an increment needs no name beyond its time
     if (s.points.empty())
@@ -513,9 +518,36 @@ CASE(the_column_buckles_as_euler_says)
     }
 }
 
+CASE(a_preload_takes_its_share_of_the_buckling_load)
+{
+    if (QString(dir) != "column-preload")
+        return;
+    // Linear buckling: what buckles the column is the preload and the
+    // factor times the step's own load together, so with 5000 N on it
+    // first the factors for 1 N fall by 5000 from column-buckle's, on the
+    // same mesh. ccx's are 1.2e-4 (first mode) and 3.1e-4 (third) of the
+    // factor below that, not explained yet (README); held to 5e-4.
+    QString error;
+    const ResultsSeries plain = toSeries(readFrd(QString(GF_FIXTURES) + "/calculix/column-buckle/buckle.frd"),
+                                         "buckle.frd", &error);
+    const ResultsSeries s = results();
+    CHECK(plain.points.size() == 4 && s.points.size() == 5);
+    if (plain.points.size() != 4 || s.points.size() != 5)
+        return;
+    CHECK(s.points[0].name.isEmpty());  // the static step's increment
+    CHECK(s.points[1].name == "static, under the buckling load");
+    for (int k = 1; k <= 3; ++k) {
+        const double expected = plain.points[size_t(k)].time - 5000, got = s.points[size_t(k + 1)].time;
+        CHECK(std::abs(got - expected) < 5e-4 * plain.points[size_t(k)].time);
+        if (!(std::abs(got - expected) < 5e-4 * plain.points[size_t(k)].time))
+            std::printf("  (mode %d: %.7g, by hand %.7g)\n", k, got, expected);
+    }
+    CHECK(s.points[2].name == "buckling mode 1, factor 5812.243");
+}
+
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
-    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle")
+    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

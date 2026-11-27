@@ -192,7 +192,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         QString detail = st.kind;
         if (st.kind == "buckle")
-            detail = st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes);
+            detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
+                     + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";
         if (st.replace)
@@ -286,8 +287,9 @@ StepTable stepTable(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         if (st.replace)
             standing.clear();  // ccx's OP=NEW: what came before ends here
-        if (st.kind == "buckle")
+        if (st.kind == "buckle" && !st.preload)
             // ccx's *BUCKLE takes its own loads only; the supports hold.
+            // Preloaded (PERTURBATION), the loads before it stand in it.
             for (auto it = standing.begin(); it != standing.end();)
                 it = it->second.key.startsWith("load:") ? standing.erase(it) : std::next(it);
         for (size_t k = 0; k < st.supports.size(); ++k) {

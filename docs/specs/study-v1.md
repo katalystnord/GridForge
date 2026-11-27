@@ -338,6 +338,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `name` | for people and for the results |
 | `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `modal` and `dynamic` later |
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent |
+| `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
@@ -367,7 +368,10 @@ step can be added first and loaded after); it takes no increments, no large
 displacements and no `replace`; its materials are elastic (a plastic
 material or a hyperfoam is refused: not checked yet). Its results are
 the static solution under its load, then each mode, its time the
-buckling factor (the .frd's ICTYPE 4).
+buckling factor (the .frd's ICTYPE 4). With `"preload": true` the loads
+before it stand in it as a preload, and its factors are what its own
+load may be multiplied by on top of them
+(`fixtures/calculix/column-preload`: 5000 N first, the factors 5000 less).
 
 ### 4.6 Supports and loads
 

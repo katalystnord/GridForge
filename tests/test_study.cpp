@@ -487,7 +487,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     s = readStudy(folder, &error);
     CHECK(s.setup.steps.size() == 3 && s.setup.steps[2].kind == "buckle" && s.setup.steps[2].modes == 1);
     const auto buckleFields = editableFields(s, "step:2");
-    CHECK(buckleFields.size() == 1 && buckleFields[0].name == "modes" && buckleFields[0].label == "Modes"
+    CHECK(buckleFields.size() == 2 && buckleFields[0].name == "modes" && buckleFields[0].label == "Modes"
           && buckleFields[0].value == 1.0 && buckleFields[0].unit.isEmpty());
     CHECK(editStudy(folder, "step:2", {{"modes", 3.0}}, &error) && error.isEmpty());
     CHECK(readStudy(folder, &error).setup.steps[2].modes == 3);
@@ -679,6 +679,24 @@ CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)
                        && !r.cells[1].kept;
     }
     CHECK(supportHolds && pullGone && ownForce);
+
+    // Preloaded: Pull's displacement stands in it, as its preload.
+    const auto fields = editableFields(s, "step:1");
+    CHECK(fields.size() == 2 && fields[1].name == "preload" && fields[1].label == "Preload: the loads before it"
+          && fields[1].choices == QStringList({"no", "yes"}) && fields[1].value == 0.0);
+    CHECK(editStudy(folder, "step:1", {{"preload", 1.0}}, &error) && error.isEmpty());
+    const Study p = readStudy(folder, &error);
+    CHECK(p.setup.steps[1].preload);
+    CHECK(lines(studyOutline(p)).contains("  Buckle | buckling, 3 modes, preloaded by the steps before"));
+    bool preloadKept = false;
+    for (const StepTable::Row &r : stepTable(p).rows)
+        if (r.title == "Displacement: Pulled grip")
+            preloadKept = r.cells.size() == 2 && !r.cells[1].text.isEmpty() && r.cells[1].kept;
+    CHECK(preloadKept);
+    CHECK(editStudy(folder, "step:1", {{"preload", 0.0}}, &error));
+    QFile g(folder + "/study.json");
+    CHECK(g.open(QIODevice::ReadOnly)
+          && !QJsonDocument::fromJson(g.readAll()).object()["setup"].toObject()["steps"].toArray()[1].toObject().contains("preload"));
 }
 
 CASE(a_groups_faces_follow_to_their_new_numbers_signatures_and_all)

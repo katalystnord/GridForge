@@ -286,6 +286,13 @@ Setup read(const QJsonObject &o)
                                             + "; a buckling step finds 1 or more modes, a whole number");
             step.modes = int(n);
         }
+        if (st.contains("preload")) {
+            if (!buckle)
+                fault(where + ".preload", "only a buckling step takes a preload");
+            step.preload = st["preload"].toBool();
+            if (step.preload && i == 0)
+                fault(where + ".preload", "the loads of the steps before a buckling step; this one is the first");
+        }
         if (buckle) {
             // ccx's *BUCKLE (checked in 2.23): the factors the step's own
             // loads are multiplied by to buckle; the supports hold as in

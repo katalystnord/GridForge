@@ -14,7 +14,8 @@
 //   "material:<name>"    YoungsModulus, PoissonRatio, Density (given in the
 //                        study; none: from the card); a hyperfoam: mu1,
 //                        alpha1, nu1, ... for each of its terms, Density
-//   "step:<i>"           a buckling step: modes; another: initial,
+//   "step:<i>"           a buckling step: modes, preload (0 no, 1 yes);
+//                        another: initial,
 //                        period, min, max (its increments; none:
 //                        the solver's own); replace (0 no, 1 yes);
 //                        nonlinear geometry (0 off, 1 on; none: automatic)

@@ -264,8 +264,11 @@ fitted to. Steps seen so far:
   supports around a buckling step checked first. In the window: Add Step
   of kind Buckling, its modes in Properties; the results named by mode
   and factor ("buckling mode 1, factor 10813.54"; results.json's "time
-  point names"), the first mode shown first and drawn so it shows. Not
-  yet: a preload (ccx's PERTURBATION).
+  point names"), the first mode shown first and drawn so it shows. A
+  preload (ccx's PERTURBATION): the loads before a buckling step taken
+  as its preload, the column's factors 5000 less after 5000 N (fixture
+  column-preload; ccx's own 1.2e-4 to 3.1e-4 below that not explained
+  yet).
 - A foam's own structure from a 3D scan (micro-CT) to a mesh of a small
   cube of it, for what the walls and fibres do: meshing that geometry is
   GridForge's core. To plan with David first.

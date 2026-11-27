@@ -1,0 +1,73 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "supports": [
+      {
+        "group": "Base",
+        "fixed": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Press",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Top",
+            "force": {
+              "z": -5000
+            }
+          }
+        ],
+        "output": [
+          "displacement"
+        ]
+      },
+      {
+        "name": "Buckle",
+        "kind": "buckle",
+        "modes": 3,
+        "preload": true,
+        "loads": [
+          {
+            "group": "Top",
+            "force": {
+              "z": -1
+            }
+          }
+        ],
+        "output": [
+          "displacement"
+        ]
+      }
+    ]
+  }
+}

@@ -834,6 +834,7 @@ private slots:
         props = w.findChild<QWidget *>("properties");
         auto *modes = props->findChild<QLineEdit *>("edit:modes");
         QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial"));
+        QVERIFY(props->findChild<QComboBox *>("edit:preload"));  // the loads before it, or not
         modes->setText("3");
         emit modes->textEdited("3");
         QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);

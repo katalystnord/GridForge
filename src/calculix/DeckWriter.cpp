@@ -332,10 +332,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (buckle) {
             // ccx's *BUCKLE (2.23, checked): the factors the step's own loads
             // are multiplied by; earlier loads are not scaled nor a preload.
-            deck += QString("** step %1: buckling, %2: the factors its own loads are multiplied by to buckle; "
-                            "the supports hold, earlier loads are no part of it\n")
-                        .arg(step.name, step.modes == 1 ? QString("1 mode") : QString("%1 modes").arg(step.modes));
-            deck += QString("*STEP\n*BUCKLE\n%1\n").arg(step.modes);
+            deck += QString("** step %1: buckling, %2: the factors its own loads are multiplied by to buckle%3\n")
+                        .arg(step.name, step.modes == 1 ? QString("1 mode") : QString("%1 modes").arg(step.modes),
+                             step.preload ? QString(", on top of the loads before it as a preload; the supports hold")
+                                          : QString("; the supports hold, earlier loads are no part of it"));
+            deck += QString("*STEP%1\n*BUCKLE\n%2\n").arg(step.preload ? ", PERTURBATION" : "").arg(step.modes);
         } else {
             deck += stepLine + "\n" + staticLines;
         }

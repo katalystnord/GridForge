@@ -394,6 +394,16 @@ CASE(a_buckling_step_is_written_as_ccxs_buckle_with_its_modes)
             "loads": [{"group": "Pulled", "force": {"x": -1}}]}])").array();
     }, &error);
     CHECK(error == "step Buckle: buckling with Steel, which is plastic, is not checked yet; ccx's buckling is linear");
+    // Preloaded: ccx's PERTURBATION, the earlier steps' loads its preload.
+    const QString pre = deckWith([](QJsonObject &o) {
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Press", "kind": "static",
+            "loads": [{"group": "Pulled", "force": {"x": -5000}}]},
+            {"name": "Buckle", "kind": "buckle", "preload": true,
+            "loads": [{"group": "Pulled", "force": {"x": -1}}]}])").array();
+    }, &error);
+    CHECK(error.isEmpty() && body(pre).contains("*STEP, PERTURBATION") && body(pre).contains("*BUCKLE"));
+    CHECK(pre.split('\n').contains("** step Buckle: buckling, 1 mode: the factors its own loads are multiplied by to "
+                                   "buckle, on top of the loads before it as a preload; the supports hold"));
     deckWith([](QJsonObject &o) {
         o["steps"] = QJsonDocument::fromJson(R"([{"name": "Buckle", "kind": "buckle"}])").array();
     }, &error);

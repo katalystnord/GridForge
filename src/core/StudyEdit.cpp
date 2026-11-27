@@ -129,8 +129,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         if (i >= 0 && i < int(study.setup.steps.size())) {
             const AnalysisStep &st = study.setup.steps[i];
             if (st.kind == "buckle") {
-                // How many buckling factors; nothing else is a buckling step's.
+                // How many buckling factors, and whether the loads before it
+                // are its preload; nothing else is a buckling step's.
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
+                out.push_back({"preload", "Preload: the loads before it", {}, st.preload ? 1.0 : 0.0, {}, {"no", "yes"}});
                 return out;
             }
             const QString own = "the solver's own";
@@ -272,9 +274,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         QJsonObject increments = step["increments"].toObject();
         const bool buckle = step["kind"].toString() == "buckle";
         for (const auto &[name, value] : edit) {
-            if (buckle != (name == "modes"))
+            if (buckle != (name == "modes" || name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
-            if (name == "modes") {
+            if (name == "preload") {
+                if (!value || (*value != 0 && *value != 1))
+                    return fail("preload is one of 0 (no), 1 (yes)");
+                if (*value == 1)
+                    step["preload"] = true;
+                else
+                    step.remove("preload");  // no preload is the default
+            } else if (name == "modes") {
                 if (value)
                     step["modes"] = *value;
                 else

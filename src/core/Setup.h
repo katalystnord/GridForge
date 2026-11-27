@@ -99,6 +99,9 @@ struct AnalysisStep {
     QStringList raw;     // keyword lines given by hand
     bool replace = false;
     int modes = 1;  // "buckle": how many buckling factors (and mode shapes)
+    // "buckle": the loads of the steps before it as a preload (ccx's
+    // PERTURBATION); otherwise they are no part of it.
+    bool preload = false;
 };
 
 // Two groups of faces that may touch (study spec 4.9), as ccx's

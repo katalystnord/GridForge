@@ -355,6 +355,15 @@ CASE(a_buckling_step_is_read_and_checked)
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
     CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static and buckle are");
+    // A preload: the loads of the steps before it (ccx's PERTURBATION).
+    o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
+                       + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
+    s = readSetup(o, &error);
+    CHECK(error.isEmpty() && s.steps.size() == 2 && s.steps[1].preload && !s.steps[0].preload);
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "preload": true, )") + load + "}]").constData())
+          == "steps[0].preload: the loads of the steps before a buckling step; this one is the first");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "preload": true, )") + load + "}]").constData())
+          == "steps[0].preload: only a buckling step takes a preload");
 }
 
 CASE(a_contact_pair_is_read_and_checked)
