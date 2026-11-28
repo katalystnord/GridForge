@@ -1,0 +1,20 @@
+{
+"setup": {
+  "units": "mm-N-s",
+  "groups": {
+    "Blocks": {"solids": [1, 2]},
+    "End":    {"faces": [1]},
+    "Bottom": {"faces": [5]}
+  },
+  "materials": {
+    "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}
+  },
+  "assign": {"Blocks": "Steel"},
+  "supports": [{"group": "End", "fixed": true}],
+  "steps": [
+    {"name": "Press", "kind": "static",
+     "loads": [{"group": "Bottom", "pressure": 1}],
+     "output": ["displacement"]}
+  ]
+}
+}

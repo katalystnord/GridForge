@@ -378,9 +378,32 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.apart = parameters["apart"].toBool(r.apart);
     r.elements = parameters["elements"].toString(r.elements);
     r.hexCore = parameters["hexCore"].toDouble(r.hexCore);
+    r.hexCoreRoom = parameters["hexCoreRoom"].toDouble(r.hexCoreRoom);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     return r;
+}
+
+QJsonObject recipeJson(const Recipe &recipe)
+{
+    QJsonObject o{{"maxSize", recipe.maxSize}, {"order", recipe.order}, {"throughWall", recipe.throughWall}};
+    if (recipe.finer != 1)
+        o["finer"] = recipe.finer;
+    if (recipe.apart)
+        o["apart"] = true;
+    if (recipe.elements != "tetrahedra")
+        o["elements"] = recipe.elements;
+    if (!recipe.faceSizes.empty()) {
+        QJsonArray sizes;
+        for (const auto &[f, h] : recipe.faceSizes)
+            sizes.append(QJsonArray{f, h});
+        o["faceSizes"] = sizes;
+    }
+    if (recipe.hexCore > 0)
+        o["hexCore"] = recipe.hexCore;
+    if (recipe.hexCoreRoom > 0)
+        o["hexCoreRoom"] = recipe.hexCoreRoom;
+    return o;
 }
 
 namespace {
@@ -947,6 +970,8 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                        .arg(parameters.optsteps3d)
                        .arg(parameters.parallel_meshing ? parameters.nthreads : 1);
         mesh->SetGeometry(geometry);
+        if (qEnvironmentVariableIsSet("GF_MESH_TRACE") && recipe.hexCore > 0)
+            return fail("GF_MESH_TRACE follows Netgen's stages for tetrahedra alone; unset it to make a core of cubes");
         if (qEnvironmentVariableIsSet("GF_MESH_TRACE")) {
             // Stage by stage, a fingerprint after each, to find where two
             // machines' meshes of the same study part (2026-11-18): the

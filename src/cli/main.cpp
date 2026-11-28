@@ -206,26 +206,9 @@ bool throughWallOnto(gf::mesh::Recipe &recipe, const QString &throughWall)
 QString mesherOption;
 // --elements KIND: the recipe's elements ("tetrahedra", or "hexahedra").
 QString elementsOption = "tetrahedra";
+// --apart: touching solids kept apart, for mesh, deck, solve and converge.
+bool apartOption = false;
 
-// The recipe as a mesh step's parameters (study spec 2.1), for a toolkit's
-// job.json: what recipeFrom reads back.
-QJsonObject recipeJson(const gf::mesh::Recipe &recipe)
-{
-    QJsonObject o{{"maxSize", recipe.maxSize}, {"order", recipe.order}, {"throughWall", recipe.throughWall}};
-    if (recipe.finer != 1)
-        o["finer"] = recipe.finer;
-    if (recipe.apart)
-        o["apart"] = true;
-    if (recipe.elements != "tetrahedra")
-        o["elements"] = recipe.elements;
-    if (!recipe.faceSizes.empty()) {
-        QJsonArray sizes;
-        for (const auto &[f, h] : recipe.faceSizes)
-            sizes.append(QJsonArray{f, h});
-        o["faceSizes"] = sizes;
-    }
-    return o;
-}
 
 // The geometry meshed by `mesher`: gf_mesh itself, or a mesh toolkit
 // through its door (toolkits spec, section 4): the job folder `jobDir`
@@ -265,7 +248,7 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
     }
     QSaveFile spec(job.filePath("job.json"));
     const QJsonObject jobJson{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "mesh"},
-                              {"parameters", recipeJson(recipe)}};
+                              {"parameters", gf::mesh::recipeJson(recipe)}};
     if (!spec.open(QIODevice::WriteOnly) || spec.write(QJsonDocument(jobJson).toJson()) < 0 || !spec.commit()) {
         *error = "cannot write " + spec.fileName();
         return {};
@@ -601,7 +584,9 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
     }
     recipe.finer = finer;
     recipe.elements = elementsOption;
-    recipe.apart = !setup->contacts.empty();  // contact needs the solids apart (core::meshParameters)
+    // Kept apart when asked, and always for contact, which needs a surface
+    // on each side (core::meshParameters).
+    recipe.apart = apartOption || !setup->contacts.empty();
     // The sizes in the study's lengths, given to the mesher in the
     // geometry's millimetres, as a study's mesh step's are
     // (core::meshParameters); the mesh comes back in the study's lengths.
@@ -980,9 +965,10 @@ int main(int argc, char *argv[])
                                                      "over N + 1, where that is finer than --size.",
                                      "N");
     parser.addOption(wallOpt);
-    const QCommandLineOption apartOpt("apart", "mesh: touching solids kept apart, each meshed as it is, the "
-                                               "face where two touch a face of each (for contact). deck and "
-                                               "solve keep them apart when the set-up has contact.");
+    const QCommandLineOption apartOpt("apart", "mesh, deck, solve, converge, geometry: touching solids kept "
+                                               "apart, each meshed as it is, the face where two touch a face of "
+                                               "each (for contact). deck, solve and converge keep them apart "
+                                               "anyway when the set-up has contact.");
     parser.addOption(apartOpt);
     const QCommandLineOption mesherOpt("mesher", "mesh, deck, solve, converge: who meshes: gridforge (gf_mesh, "
                                                  "the default) or a mesh toolkit by its id (gmsh), its job "
@@ -1067,7 +1053,46 @@ int main(int argc, char *argv[])
     firstLayerOption = parser.value(firstLayerOpt);
     growthOption = parser.value(growthOpt);
     elementsOption = parser.isSet(elementsOpt) ? parser.value(elementsOpt) : QString("tetrahedra");
+    apartOption = parser.isSet(apartOpt);
     const QStringList args = parser.positionalArguments();
+
+    // Each command's options; any other is refused by name, never dropped
+    // (review 2026-11-28: --refine on mesh, --apart on deck went unseen).
+    if (!args.isEmpty()) {
+        const QStringList out{"o", "out"}, recipe{"size", "order", "through-wall", "mesher", "elements", "refine",
+                                                  "apart"};
+        const std::vector<std::pair<QString, QStringList>> takes = {
+            {"convert", out + QStringList{"deck", "pvd", "inp"}},
+            {"mesh", out + QStringList{"size", "order", "through-wall", "pvd", "inp", "apart", "mesher", "dual", "case",
+                                       "hex-core", "layers", "layer-count", "first-layer", "growth", "elements"}},
+            {"deck", out + recipe},
+            {"solve", out + recipe + QStringList{"verbose"}},
+            {"converge", out + recipe + QStringList{"verbose", "ratio"}},
+            {"compare", out + QStringList{"force-on", "gauge", "times"}},
+            {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
+            {"mesh-worker", out + QStringList{"recipe"}},
+        };
+        const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
+        if (command != takes.end())
+            for (const QString &option : parser.optionNames())
+                if (!command->second.contains(option)) {
+                    QStringList where;
+                    for (const auto &[name, options] : takes)
+                        if (options.contains(option))
+                            where << name;
+                    std::fprintf(stderr, "gf-study: --%s is not an option of %s; it is for %s\n", qPrintable(option),
+                                 qPrintable(args[0]), qPrintable(where.join(", ")));
+                    return 1;
+                }
+        // The layers' shape without the layers.
+        if (args[0] == "mesh" && !parser.isSet(layersOpt))
+            for (const QCommandLineOption *o : {&layerCountOpt, &firstLayerOpt, &growthOpt})
+                if (parser.isSet(*o)) {
+                    std::fprintf(stderr, "gf-study: --%s is for wall layers; name their walls with --layers\n",
+                                 qPrintable(o->names().front()));
+                    return 1;
+                }
+    }
     if (args.size() == 2 && args[0] == "convert" && args[1].endsWith(".msh", Qt::CaseInsensitive)) {
         if (parser.isSet(deckOpt)) {
             std::fprintf(stderr, "gf-study: --deck is for CalculiX results; a .msh holds "
@@ -1094,14 +1119,30 @@ int main(int argc, char *argv[])
             std::fprintf(stderr, "gf-study: geometry needs -o DIR\n");
             return 1;
         }
-        gf::mesh::Recipe recipe{1, 1};
-        recipe.apart = parser.isSet(apartOpt);
+        // The faces' sizes (thin walls) are the recipe's: --size (1 if not
+        // given), --order, --through-wall, as for mesh.
+        bool sizeOk = true, orderOk = true;
+        gf::mesh::Recipe recipe{parser.isSet(sizeOpt) ? parser.value(sizeOpt).toDouble(&sizeOk) : 1.0,
+                                parser.isSet(orderOpt) ? parser.value(orderOpt).toInt(&orderOk) : 1};
+        if (!sizeOk || !orderOk) {
+            std::fprintf(stderr, "gf-study: --size is a number, --order 1 or 2\n");
+            return 1;
+        }
+        if (!throughWallOnto(recipe, parser.value(wallOpt)))
+            return 1;
+        recipe.apart = apartOption;
         QString error;
         if (!QDir().mkpath(out) || !gf::mesh::writeMesherGeometry(args[1], recipe, out, &error)) {
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error.isEmpty() ? "cannot make " + out : error));
             return 1;
         }
-        std::printf("wrote %s/part.brep and %s/geometry.json\n", qPrintable(out), qPrintable(out));
+        QFile written(QDir(out).filePath("geometry.json"));
+        int sized = 0;
+        if (written.open(QIODevice::ReadOnly))
+            for (const QJsonValue &f : QJsonDocument::fromJson(written.readAll()).object().value("faces").toArray())
+                sized += f.toObject().value("size").toDouble() > 0 ? 1 : 0;
+        std::printf("wrote %s/part.brep and %s/geometry.json (largest element %s, %d faces given a size of their own)\n",
+                    qPrintable(out), qPrintable(out), qPrintable(QString::number(recipe.maxSize, 'g', 6)), sized);
         return 0;
     }
     if (args.size() == 2 && args[0] == "mesh-worker")

@@ -72,6 +72,10 @@ struct Recipe {
 // default.
 Recipe recipeFrom(const QJsonObject &parameters);
 
+// The recipe as a mesh step's parameters, for a toolkit's job.json: what
+// recipeFrom reads back, every field, the defaults left out.
+QJsonObject recipeJson(const Recipe &recipe);
+
 // A largest element to start from for the geometry at `path` (STEP or
 // .brep): a twenty-fifth of its bounding box's diagonal, rounded down to
 // 1, 2 or 5 times a power of ten. 0, with *error, if it cannot be read.

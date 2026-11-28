@@ -870,6 +870,36 @@ add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
 set_tests_properties(cli_refuses_a_convergence_ratio_below_1_3 PROPERTIES WILL_FAIL TRUE)
 
+# Options a command does not take are refused by name, never dropped
+# (review 2026-11-28: --refine on mesh, layer options without --layers,
+# --apart on deck, geometry's sizes all went without a word).
+add_test(NAME cli_refuses_an_option_its_command_does_not_take
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --refine Back=1
+            -o ${CMAKE_CURRENT_BINARY_DIR}/option-out)
+set_tests_properties(cli_refuses_an_option_its_command_does_not_take PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: --refine is not an option of mesh; it is for deck, solve, converge")
+add_test(NAME cli_refuses_layer_options_without_the_layers
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --growth 1.3
+            -o ${CMAKE_CURRENT_BINARY_DIR}/growth-out)
+set_tests_properties(cli_refuses_layer_options_without_the_layers PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: --growth is for wall layers; name their walls with --layers")
+add_test(NAME cli_keeps_solids_apart_in_a_deck_when_asked
+    COMMAND gf-study deck ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cli/twoboxes.json
+            ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/twoboxes.step --size 5 --order 2 --apart
+            -o ${CMAKE_CURRENT_BINARY_DIR}/apart-out)
+set_tests_properties(cli_keeps_solids_apart_in_a_deck_when_asked PROPERTIES
+    PASS_REGULAR_EXPRESSION "the mesh: 167 nodes, 51 elements")
+add_test(NAME cli_gives_the_geometry_its_recipe
+    COMMAND gf-study geometry ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/plate.step --size 5 --through-wall 0
+            -o ${CMAKE_CURRENT_BINARY_DIR}/geometry-out)
+set_tests_properties(cli_gives_the_geometry_its_recipe PROPERTIES
+    PASS_REGULAR_EXPRESSION "geometry\\.json \\(largest element 5, 0 faces given a size of their own\\)")
+
+# NEGATIVE CHECK, 2026-11-28, options: the 4 cli_ cases above red before
+# the fix (--refine and --growth on mesh accepted; the deck 146 nodes with
+# --apart, as without; geometry silent on its sizes); test_mesher's
+# a_recipe_goes_to_a_toolkit_and_back_whole and tracing_a_core_of_cubes_
+# is_refused red against a stub (7 checks).
 add_test(NAME cli_solves_a_setup_through_its_toolkit
     COMMAND gf-study solve ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2

@@ -352,6 +352,49 @@ CASE(a_mesh_steps_parameters_are_its_recipe)
     CHECK(r.maxSize == 3 && r.order == 1 && r.throughWall == 0);
 }
 
+// A recipe goes to a mesh toolkit (job.json) and back whole: every field,
+// so a toolkit refuses what it cannot make by name. The core's fields
+// had been left out, and Gmsh meshed without a core, silently (review
+// 2026-11-28).
+CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
+{
+    Recipe r;
+    r.maxSize = 3;
+    r.order = 2;
+    r.throughWall = 4;
+    r.finer = 1.5;
+    r.faceSizes = {{2, 0.5}, {7, 1}};
+    r.apart = true;
+    r.elements = "hexahedra";
+    r.hexCore = 2.5;
+    r.hexCoreRoom = 1.25;
+    const QJsonObject j = recipeJson(r);
+    const Recipe back = recipeFrom(j);
+    CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
+    CHECK(back.faceSizes == r.faceSizes && back.apart && back.elements == "hexahedra");
+    CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
+    CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
+    // The defaults stay out, as study.json keeps them.
+    const QJsonObject plain = recipeJson(Recipe{5, 1});
+    CHECK(plain.keys() == (QStringList{"maxSize", "order", "throughWall"}));
+}
+
+// GF_MESH_TRACE follows Netgen's stages for a mesh of tetrahedra; with a
+// core of cubes it had meshed without the core, and said there was one
+// (review 2026-11-28). An environment variable must not change the mesh:
+// refused.
+CASE(tracing_a_core_of_cubes_is_refused)
+{
+    qputenv("GF_MESH_TRACE", "1");
+    Recipe r{5, 1};
+    r.hexCore = 2.5;
+    QString error;
+    const ResultsSeries m = meshStep(QString(GF_FIXTURES) + "/step/box.step", r, &error);
+    qunsetenv("GF_MESH_TRACE");
+    CHECK(m.points.empty());
+    CHECK(error == "GF_MESH_TRACE follows Netgen's stages for tetrahedra alone; unset it to make a core of cubes");
+}
+
 CASE(a_brep_from_freecad_is_meshed_as_its_step)
 {
     // The box written by FreeCAD's exportBrep (fixtures/freecad/box.brep):
