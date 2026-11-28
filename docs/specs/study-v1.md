@@ -69,7 +69,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 
 | parameter | meaning | default |
 |---|---|---|
-| `maxSize` | the largest element edge, in the geometry's lengths; above 0 | none: required |
+| `maxSize` | the largest element edge, in the study's lengths (4.1); above 0 | none: required |
 | `order` | 1, straight edges; 2, a middle node on every edge, on the geometry | 1 |
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
 | `refine` | groups of faces meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A face in two such groups takes the smaller (added 2026-11-18) | none |
@@ -229,6 +229,16 @@ set-up is in the study's units. A value that arrives with its own unit
 reading, and the conversion is kept in the run record. The solver gets
 plain numbers (ccx has no units).
 
+The geometry is such a value: it is read in millimetres (a STEP as
+OpenCASCADE converts it, a `.brep` as FreeCAD writes it). The meshers
+work in the geometry's millimetres, so a part meshes the same in either
+system: a mesh step's sizes (`maxSize`, `refine`'s) are given to them in
+millimetres, and the mesh, its points and the lengths it carries (faces'
+areas and centres, solids' volumes and centres), comes back in the
+study's lengths, its provenance saying so (core/StudyLengths; changed
+2026-11-28: the mesh had stayed in millimetres, so an m-N-s study's deck
+held millimetres under "lengths m", a force's stress 10^6 too small).
+
 ### 4.2 Named groups
 
 A group names faces or solids of the geometry, by their numbers as
@@ -260,8 +270,7 @@ David approving the shape):
   `surface of revolution`, `surface of extrusion`, `offset surface` or
   `other`.
 - `area` and `centre` (the centre of the face's area) are measured on the
-  geometry, not the mesh, in the geometry's lengths as `gf_mesh` reads
-  them.
+  geometry, not the mesh, in the study's lengths (4.1).
 - A face still matches when its kind is the same, its area within a
   millionth of what it was, and its centre within a millionth of the root
   of that area: a STEP written again rounds its numbers, and a changed

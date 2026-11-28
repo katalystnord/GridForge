@@ -67,6 +67,7 @@
 #include "core/MaterialCard.h"
 #include "core/Toolkit.h"
 #include "core/Setup.h"
+#include "core/StudyLengths.h"
 #include "mesh/Groups.h"
 #include "core/ApplicationInfo.h"
 #include "gmsh/MshToVtk.h"
@@ -601,17 +602,25 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
     recipe.finer = finer;
     recipe.elements = elementsOption;
     recipe.apart = !setup->contacts.empty();  // contact needs the solids apart (core::meshParameters)
-    if (!refineOption.isEmpty()) {
-        const QJsonObject resolved = gf::core::meshParameters(QJsonObject{{"refine", refineOption}}, *setup, &error);
-        if (!error.isEmpty()) {
-            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
-            return false;
-        }
-        recipe.faceSizes = gf::mesh::recipeFrom(resolved).faceSizes;
+    // The sizes in the study's lengths, given to the mesher in the
+    // geometry's millimetres, as a study's mesh step's are
+    // (core::meshParameters); the mesh comes back in the study's lengths.
+    QJsonObject given{{"maxSize", recipe.maxSize}};
+    if (!refineOption.isEmpty())
+        given["refine"] = refineOption;
+    const QJsonObject resolved = gf::core::meshParameters(given, *setup, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return false;
     }
+    const gf::mesh::Recipe inMillimetres = gf::mesh::recipeFrom(resolved);
+    recipe.maxSize = inMillimetres.maxSize;
+    recipe.faceSizes = inMillimetres.faceSizes;
     *mesh = meshWith(part, recipe, mesherOption, meshJob, true, &error);
-    if (error.isEmpty())
+    if (error.isEmpty()) {
+        gf::core::toStudyLengths(*mesh, setup->units);
         gf::mesh::addGroupSets(*mesh, *setup, &error);
+    }
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return false;
@@ -953,8 +962,9 @@ int main(int argc, char *argv[])
     parser.addOption(versionOpt);
     parser.addOption(outOpt);
     parser.addOption(deckOpt);
-    const QCommandLineOption sizeOpt("size", "mesh: the largest element edge, in the "
-                                             "geometry's units.", "H");
+    const QCommandLineOption sizeOpt("size", "the largest element edge: for mesh, in the geometry's mm; "
+                                             "for deck, solve and converge, in the set-up's lengths "
+                                             "(0.005 in m-N-s is 5 mm).", "H");
     const QCommandLineOption orderOpt("order", "mesh: 1 (straight edges, the default) or 2 "
                                                "(a middle node on each edge, on the geometry).",
                                       "N");
@@ -1010,7 +1020,7 @@ int main(int argc, char *argv[])
                                                "1.5; at least 1.3).", "R");
     parser.addOption(ratioOpt);
     const QCommandLineOption refineOpt("refine", "deck, solve, converge: a group of faces meshed finer, its "
-                                                 "largest element there (repeatable: --refine Fillet=0.5).",
+                                                 "largest element there, in the set-up's lengths (repeatable: --refine Fillet=0.5).",
                                        "GROUP=SIZE");
     parser.addOption(refineOpt);
     const QCommandLineOption verboseOpt("verbose", "solve, converge: also the solver's residual at each "

@@ -473,39 +473,54 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         error->clear();
     // Contact needs a surface on each side, so the solids are kept apart,
     // unless the mesh step says otherwise (and the deck then refuses).
-    QJsonObject parameters = given;
-    if (!setup.contacts.empty() && !parameters.contains("apart"))
-        parameters["apart"] = true;
-    if (!parameters.contains("refine"))
-        return parameters;
-    auto fail = [&](const QString &why) {
-        if (error)
-            *error = "the mesh's refine: " + why;
-        return QJsonObject();
-    };
-    std::map<int, double> sizes;
-    const QJsonObject refine = parameters["refine"].toObject();
-    for (auto it = refine.begin(); it != refine.end(); ++it) {
-        const Group *g = setup.group(it.key());
-        if (!g)
-            return fail(QString("no group \"%1\"").arg(it.key()));
-        if (g->faces.empty())
-            return fail(QString("group \"%1\" is solids; a size is set on faces").arg(it.key()));
-        const double size = it.value().toDouble();
-        if (!(size > 0))
-            return fail(QString("\"%1\" asks a size of %2; a size is above 0").arg(it.key(), it.value().toVariant().toString()));
-        for (int f : g->faces) {
-            auto [at, added] = sizes.emplace(f, size);
-            if (!added)
-                at->second = std::min(at->second, size);
+    QJsonObject out = given;
+    if (!setup.contacts.empty() && !out.contains("apart"))
+        out["apart"] = true;
+    if (given.contains("refine")) {
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's refine: " + why;
+            return QJsonObject();
+        };
+        std::map<int, double> sizes;
+        const QJsonObject refine = given.value("refine").toObject();
+        for (auto it = refine.begin(); it != refine.end(); ++it) {
+            const Group *g = setup.group(it.key());
+            if (!g)
+                return fail(QString("no group \"%1\"").arg(it.key()));
+            if (g->faces.empty())
+                return fail(QString("group \"%1\" is solids; a size is set on faces").arg(it.key()));
+            const double size = it.value().toDouble();
+            if (!(size > 0))
+                return fail(QString("\"%1\" asks a size of %2; a size is above 0").arg(it.key(), it.value().toVariant().toString()));
+            for (int f : g->faces) {
+                auto [at, added] = sizes.emplace(f, size);
+                if (!added)
+                    at->second = std::min(at->second, size);
+            }
+        }
+        out.remove("refine");
+        QJsonArray faceSizes;
+        for (const auto &[f, size] : sizes)
+            faceSizes.append(QJsonArray{f, size});
+        out["faceSizes"] = faceSizes;
+    }
+    // The study's lengths to the geometry's millimetres, which the meshers
+    // work in (core/StudyLengths): 0.005 m is 5 mm. Multiplied by 1000,
+    // not divided by 0.001, so that a size given in whole millimetres
+    // arrives as one.
+    if (setup.units == Units::MetreNewtonSecond) {
+        const double toGeometry = 1000;
+        for (const char *key : {"maxSize", "hexCore", "hexCoreRoom"})
+            if (out.contains(key))
+                out[key] = out.value(key).toDouble() * toGeometry;
+        if (out.contains("faceSizes")) {
+            QJsonArray scaled;
+            for (const QJsonValue &pair : out.value("faceSizes").toArray())
+                scaled.append(QJsonArray{pair.toArray().at(0), pair.toArray().at(1).toDouble() * toGeometry});
+            out["faceSizes"] = scaled;
         }
     }
-    QJsonObject out = parameters;
-    out.remove("refine");
-    QJsonArray faceSizes;
-    for (const auto &[f, size] : sizes)
-        faceSizes.append(QJsonArray{f, size});
-    out["faceSizes"] = faceSizes;
     return out;
 }
 

@@ -49,6 +49,16 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
+
+# A mesh brought to the study's lengths: an SI study's in metres.
+add_executable(test_study_lengths test_study_lengths.cpp)
+target_link_libraries(test_study_lengths PRIVATE gf_core)
+add_test(NAME a_mesh_is_brought_to_the_studys_lengths COMMAND test_study_lengths)
+# NEGATIVE CHECK, 2026-11-28, study lengths: the 3 cases and test_setup's
+# an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres red against a
+# stub (13 checks). Then toStudyLengths made to do nothing: box-metres in
+# test_mesh_to_ccx red (the mesh as ccx took it, and as written today);
+# that stub's deck solved by ccx gave 209.998 Pa for 2.1e8.
 # NEGATIVE CHECK, 2026-11-18, a load's direction: the case red against a
 # stub; then an axis direction's sign, and its other components, not
 # checked: each red.

@@ -8,6 +8,11 @@ The order puts first what is useful on its own: the CalculiX results
 hand-off serves everyone who runs ccx today (from FreeCAD, PrePoMax or by
 hand) before there is any window.
 
+**Code review, 2026-11-28:** the whole program reviewed; its findings,
+ranked and ticked as they are fixed, in
+[docs/review/2026-11-28.md](docs/review/2026-11-28.md). The wrong-answer
+findings come before new work.
+
 ## Phase 0: Foundations (S) - started 2026-11-14
 
 - Repository, CMake skeleton (`gf_core` headless, `gf_gui`, `GridForge`,

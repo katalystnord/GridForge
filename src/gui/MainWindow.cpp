@@ -1,4 +1,5 @@
 #include "gui/MainWindow.h"
+#include "core/StudyLengths.h"
 #include "core/TestCurve.h"
 #include "gui/CurvePlot.h"
 #include "gui/LoadForm.h"
@@ -620,7 +621,7 @@ bool MainWindow::openStudy(const QString &path)
     auto meshInputs = [](const core::Study &s) {
         // Not the groups: they are sets on the mesh, made again on it;
         // but a refined group's faces are part of the recipe.
-        QJsonObject o{{"folder", s.folder}};
+        QJsonObject o{{"folder", s.folder}, {"lengths", core::lengthScale(s.setup.units)}};
         // The inputs the mesh steps take (the geometry), not every input:
         // a test's curve brought in for a comparison does not touch it.
         for (const core::StudyStep *m : s.stepsOf("mesh")) {
@@ -1147,8 +1148,12 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
         done.opening = opening;
         done.mesh = core::readMeshFile(file, &done.error);
         done.ownSets = done.mesh.sets.size();
-        if (done.error.isEmpty())
+        if (done.error.isEmpty()) {
+            // Made in the geometry's millimetres, brought to the study's
+            // lengths (core/StudyLengths).
+            core::toStudyLengths(done.mesh, setup.units);
             mesh::addGroupSets(done.mesh, setup, &done.groupProblem);
+        }
         return done;
     }));
 }

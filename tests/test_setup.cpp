@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -153,6 +154,35 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(fault({{"Top", 1}}) == "the mesh's refine: no group \"Top\"");
     CHECK(fault({{"Steel part", 1}}) == "the mesh's refine: group \"Steel part\" is solids; a size is set on faces");
     CHECK(fault({{"Back", 0}}) == "the mesh's refine: \"Back\" asks a size of 0; a size is above 0");
+}
+
+// An SI study's mesh sizes are in metres, as every length of the study
+// (section 4.1); the geometry is read in millimetres (STEP as
+// OpenCASCADE converts it, a .brep as FreeCAD writes it), so the mesher
+// is given them in millimetres: 0.005 m is 5 mm.
+CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
+{
+    QString error;
+    QJsonObject o = json(example);
+    o["units"] = "m-N-s";
+    const Setup s = readSetup(o, &error);
+    CHECK(error.isEmpty());
+    const QJsonObject resolved = meshParameters(
+        QJsonObject{{"maxSize", 0.005}, {"hexCore", 0.0025}, {"hexCoreRoom", 0.001},
+                    {"order", 2}, {"throughWall", 3}, {"finer", 1.5},
+                    {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}}}},
+        s, &error);
+    CHECK(error.isEmpty());
+    auto near = [](const QJsonValue &v, double want) { return std::abs(v.toDouble() - want) <= 1e-12 * want; };
+    CHECK(near(resolved["maxSize"], 5));
+    CHECK(near(resolved["hexCore"], 2.5));
+    CHECK(near(resolved["hexCoreRoom"], 1));
+    const QJsonArray sizes = resolved["faceSizes"].toArray();
+    CHECK(sizes.size() == 2);
+    CHECK(sizes.at(0).toArray().at(0).toInt() == 1 && near(sizes.at(0).toArray().at(1), 0.5));
+    CHECK(sizes.at(1).toArray().at(0).toInt() == 2 && near(sizes.at(1).toArray().at(1), 1));
+    // Numbers that are not lengths, as they were.
+    CHECK(resolved["order"].toInt() == 2 && resolved["throughWall"].toInt() == 3 && resolved["finer"].toDouble() == 1.5);
 }
 
 CASE(si_units_are_read)

@@ -21,6 +21,9 @@
 //   box-tied    the same blocks, the contact tied, pulled apart.
 //   column-buckle a 10 x 10 x 200 mm column fixed at its base, buckling
 //               under a load on its top: Euler's, and the shapes by hand.
+//   box-metres  box-force's study in m-N-s: the same part, read in mm,
+//               meshed in mm and brought to metres; E 2.1e11 Pa; the same
+//               126000 N, so 2.1e8 Pa and ux = 0.001 x metres.
 //   box-contact two blocks side by side (twoboxes.step, meshed apart),
 //               face-to-face contact between them, the far end pushed:
 //               two lengths of steel and a contact spring in series.
@@ -32,6 +35,7 @@
 #include "calculix/InpSets.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
+#include "core/StudyLengths.h"
 #include "core/MaterialCard.h"
 #include "core/Setup.h"
 #include "mesh/Groups.h"
@@ -93,6 +97,7 @@ struct Fixture {
     int cells = 229, nodes = 508;       // quadratic tetrahedra and their nodes
     double volume = 6000;               // mm3
     int throughWall = 2;                // the recipe's elements through a thin wall
+    double length = 1;                  // the study's length per mm: 0.001 in m-N-s
 };
 const double weight = 7.9e-9 * 9810 * 6000;
 const Fixture fixtures[] = {
@@ -100,6 +105,8 @@ const Fixture fixtures[] = {
     {"box-setup", "tension", true, true, "Face2", 0, 126000, 1},
     {"box-pressure", "pressure", true, true, "Face1", 0, -126000, 1},
     {"box-force", "force", true, true, "Face1", 0, -126000, 1},
+    // The same in m-N-s (core/StudyLengths): 6e-6 m3.
+    {"box-metres", "force", true, true, "Face1", 0, -126000, 1, "box.step", 229, 508, 6e-6, 2, 0.001},
     {"box-gravity", "gravity", true, false, "Face6", 2, weight, 1},
     {"box-plastic", "tension", true, false, "Face1", 0, 0, 50},
     // The foam's nominal stress by hand (README) on the box's 600 mm2.
@@ -137,18 +144,25 @@ ResultsSeries results()
 }
 
 // The fixture's geometry meshed today as the fixture's was: quadratic, at
-// 5 mm, the solids kept apart if its set-up has contact.
+// 5 mm, the solids kept apart if its set-up has contact, and the mesh in
+// the set-up's lengths.
 ResultsSeries meshToday(QString *error)
 {
     gf::mesh::Recipe recipe{5, 2};
     recipe.throughWall = now->throughWall;
+    gf::core::Units units = gf::core::Units::MillimetreNewtonSecond;
     if (now->fromSetup) {
         QFile f(job(".json"));
-        if (f.open(QIODevice::ReadOnly))
-            recipe.apart = !gf::core::readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), error)
-                                .contacts.empty();
+        if (f.open(QIODevice::ReadOnly)) {
+            const gf::core::Setup setup =
+                gf::core::readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), error);
+            recipe.apart = !setup.contacts.empty();
+            units = setup.units;
+        }
     }
-    return gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/" + now->geometry, recipe, error);
+    ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/" + now->geometry, recipe, error);
+    gf::core::toStudyLengths(mesh, units);
+    return mesh;
 }
 
 QStringList fileLines(const QString &path)
@@ -174,7 +188,7 @@ CASE(ccx_took_the_mesh_as_written)
     CHECK(g->GetNumberOfCells() == now->cells && g->GetNumberOfPoints() == now->nodes);
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
         CHECK(g->GetCellType(c) == VTK_QUADRATIC_TETRA);
-    CHECK(std::abs(gf::test::enclosedVolume(g) - now->volume) < 1e-9);
+    CHECK(std::abs(gf::test::enclosedVolume(g) - now->volume) < 1e-9 * std::pow(now->length, 3));
     // Each node where GridForge put it, to the six digits the .frd keeps,
     // under the id the deck gave it.
     QString error;
@@ -219,7 +233,7 @@ CASE(every_node_moves_as_by_hand)
                           std::abs(u->GetComponent(p, 1) + 0.0003 * x[1]),
                           std::abs(u->GetComponent(p, 2) + 0.0003 * x[2])});
     }
-    CHECK(worst < 5e-8);
+    CHECK(worst < 5e-8 * now->length);
 }
 
 CASE(the_stress_is_210_in_x_and_nothing_else_everywhere)
@@ -239,12 +253,13 @@ CASE(the_stress_is_210_in_x_and_nothing_else_everywhere)
         return;
     double worstX = 0, worstOther = 0;
     for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
-        worstX = std::max(worstX, std::abs(stress->GetComponent(p, 0) - 210));
+        // 210 MPa, or 2.1e8 Pa in m-N-s: a stress goes as one over a length squared.
+        worstX = std::max(worstX, std::abs(stress->GetComponent(p, 0) - 210 / (now->length * now->length)));
         for (int k = 1; k < 6; ++k)
             worstOther = std::max(worstOther, std::abs(stress->GetComponent(p, k)));
     }
-    CHECK(worstX < 210e-4);
-    CHECK(worstOther < 1e-3);
+    CHECK(worstX < 210e-4 / (now->length * now->length));
+    CHECK(worstOther < 1e-3 / (now->length * now->length));
 }
 
 CASE(the_plastic_box_follows_the_measured_curve_everywhere)
