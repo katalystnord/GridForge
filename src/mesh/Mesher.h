@@ -52,6 +52,14 @@ struct Recipe {
     // The elements asked for: "tetrahedra", all gf_mesh makes; a mesh
     // toolkit may make others ("hexahedra": Gmsh's).
     QString elements = "tetrahedra";
+    // A core of cubes this size (0: none), for a finite-volume solver: the
+    // cubes of a grid inside the solid, a cube clear of its surface,
+    // and the shell between them and the surface filled with linear
+    // tetrahedra whose faces meet the cubes' faces, each square face in
+    // two triangles. Such a mesh is for a finite-volume solver (a cube
+    // with a split face is a polyhedron there), not for CalculiX: one
+    // solid, order 1.
+    double hexCore = 0;
 };
 
 // A mesh step's parameters as study.json keeps them ("maxSize", "order",

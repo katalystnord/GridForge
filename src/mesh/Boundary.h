@@ -20,6 +20,8 @@
 
 #include <vtkType.h>
 
+class vtkUnstructuredGrid;
+
 namespace gf::mesh {
 
 struct OutsideTriangle {
@@ -32,6 +34,13 @@ struct Outside {
     // Each outside edge (its nodes, smaller first) and its two triangles.
     std::map<std::pair<vtkIdType, vtkIdType>, std::vector<int>> edges;
 };
+
+// Every cell's faces, by VTK's definition of each cell (turned out of
+// it), corners only. A cube's square met by two triangles of the cells
+// beside it (a core of cubes in a shell of tetrahedra, Recipe::hexCore)
+// is given as those two triangles: a polyhedron's two faces, so that it
+// is shared with them.
+std::vector<std::vector<std::vector<vtkIdType>>> cellFaces(vtkUnstructuredGrid *grid);
 
 // An outside face of any solid cell, as a polygon: its corners only (a
 // quadratic cell's middle nodes left out), turned out of the mesh.

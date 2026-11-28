@@ -10,6 +10,9 @@
 #include <vtkPointData.h>
 
 #include <charconv>
+#include <set>
+#include <array>
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -126,6 +129,43 @@ QString meshInp(const gf::core::ResultsSeries &mesh, QString *error)
         if (!solidFor(type))
             return fail(QString("a %1 is not written to a CalculiX deck yet; tetrahedra, hexahedra and wedges are")
                             .arg(cellName(type)));
+    }
+    // A cube's face met by two triangles (a core of cubes in a shell of
+    // tetrahedra, for a finite-volume solver) joins nothing in a deck:
+    // CalculiX would take the cube and the tetrahedra as unconnected.
+    {
+        std::set<std::array<vtkIdType, 3>> triangles;
+        static const int sides[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}};
+        for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+            if (grid->GetCellType(c) == VTK_TETRA) {
+                vtkIdType n;
+                const vtkIdType *p;
+                grid->GetCellPoints(c, n, p);
+                for (const auto &side : sides) {
+                    std::array<vtkIdType, 3> key{p[side[0]], p[side[1]], p[side[2]]};
+                    std::sort(key.begin(), key.end());
+                    triangles.insert(key);
+                }
+            }
+        auto has = [&](vtkIdType a, vtkIdType b, vtkIdType c) {
+            std::array<vtkIdType, 3> key{a, b, c};
+            std::sort(key.begin(), key.end());
+            return triangles.count(key) > 0;
+        };
+        static const int quads[6][4] = {{0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
+        for (vtkIdType c = 0; !triangles.empty() && c < grid->GetNumberOfCells(); ++c)
+            if (grid->GetCellType(c) == VTK_HEXAHEDRON) {
+                vtkIdType n;
+                const vtkIdType *p;
+                grid->GetCellPoints(c, n, p);
+                for (const auto &q : quads) {
+                    const vtkIdType a = p[q[0]], b = p[q[1]], d = p[q[2]], e = p[q[3]];
+                    if ((has(a, b, d) && has(a, d, e)) || (has(b, d, e) && has(b, e, a)))
+                        return fail("a cube's face is met by two triangles (a core of cubes in a shell of "
+                                    "tetrahedra): the mesh is for a finite-volume solver; CalculiX would take the "
+                                    "cube and the tetrahedra as unconnected");
+                }
+            }
     }
     std::map<std::pair<bool, QString>, QString> written;  // (nodes, as written) -> as named
     for (const gf::core::NamedSet &set : mesh.sets) {

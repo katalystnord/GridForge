@@ -346,14 +346,9 @@ gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString 
         vtkIdType first, second = -1;
     };
     std::map<std::vector<vtkIdType>, Shared> seen;
-    vtkNew<vtkGenericCell> cell;
+    const auto all = cellFaces(grid);
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
-        grid->GetCell(c, cell);
-        for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
-            vtkCell *face = cell->GetFace(f);
-            std::vector<vtkIdType> ids;
-            for (vtkIdType k = 0; k < face->GetNumberOfPoints(); ++k)
-                ids.push_back(face->GetPointId(k));
+        for (const auto &ids : all[size_t(c)]) {
             std::vector<vtkIdType> key = ids;
             std::sort(key.begin(), key.end());
             auto [it, fresh] = seen.try_emplace(key, Shared{ids, c});

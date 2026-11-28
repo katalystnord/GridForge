@@ -146,6 +146,18 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   dual (its core to the prisms), layers in a study and the window, the
   layers' own quality measured (their aspect, the growth at a thinned
   edge).
+  A core of cubes (2026-11-28, Recipe::hexCore, `gf-study mesh --hex-core
+  H --case`): the cubes of a grid inside one solid, a cube clear of its
+  surface; Netgen fills the shell between them and the surface, given the
+  core's squares as two triangles each, so the shell meets every cube
+  face to face (a cube with a split face is a polyhedron to a
+  finite-volume solver; to CalculiX it is no element, and the deck writer
+  is not given such a mesh). By hand: the box at 2.5 mm, the 120 cubes
+  not touching its surface, the whole filling 6000 mm3, each face its
+  patch. The dogbone at 1 mm: 3600 cubes of 36260 cells, its volume the
+  tetrahedra's alone, non-orthogonality 60 at most (half a cube clear
+  gave 82; the tetrahedra alone 48). Not yet: an octree (smaller cubes
+  near the surface), the core with layers, more than one solid.
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes

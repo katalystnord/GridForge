@@ -458,6 +458,26 @@ add_test(NAME wall_layers_fill_the_walls_and_say_where_they_could_not COMMAND te
 #   are square to its walls, so nothing moves across them) and are red
 #   on the slanted block made for them.
 
+# A core of cubes in a shell of tetrahedra, for a finite-volume solver:
+# the box's 120 cubes by hand, the whole filling it, sound.
+add_executable(test_hex_core test_hex_core.cpp)
+target_link_libraries(test_hex_core PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_hex_core PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_core)
+# NEGATIVE CHECKS, 2026-11-28, the core of cubes: the cases written first,
+# red without the core (the recipe's hexCore unread). Measured, not a
+# test's error: half a cube of clearance left the dogbone's shell too thin
+# (non-orthogonality 82 at most against the tetrahedra's own 48); a cube
+# clear gives 60, and the case now holds it under 70. Then each rule
+# broken, the tests run, restored:
+#   the core's triangles turned the wrong way: Netgen stops ("Illegal
+#   position in Geomsearch"), the core refused, 2 cases red;
+#   a cube's square not given as the two triangles that meet it: 2 red;
+#   no clearance asked of the cubes: the dogbone's case red;
+#   the mesh writer not asking whether a cube meets two triangles: the
+#   deck case red.
+
 # The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
 # measures (never guessed), the script Gmsh is given, its mesh named as
 # gf_mesh names its own.
@@ -1060,6 +1080,14 @@ add_test(NAME cli_refuses_wall_layers_without_a_thickness
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4
             -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out-2)
 set_tests_properties(cli_refuses_wall_layers_without_a_thickness PROPERTIES WILL_FAIL TRUE)
+
+# A core of cubes from the command line: the box at 2.5 mm, its 120 cubes
+# and their shell written as a sound case of 6000 mm3.
+add_test(NAME cli_writes_a_core_of_cubes_as_a_case
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 2.5 --hex-core 2.5 --case
+            -o ${CMAKE_CURRENT_BINARY_DIR}/core-out)
+set_tests_properties(cli_writes_a_core_of_cubes_as_a_case PROPERTIES
+    PASS_REGULAR_EXPRESSION "core: 120 cubes of 2\\.5.*core-out/box-case \\(the mesh's own cells: [0-9]+ cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
 add_test(NAME cli_converts_a_gmsh_mesh_with_its_physical_groups
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gmsh/box-hex20/box.msh

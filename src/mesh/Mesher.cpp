@@ -26,6 +26,7 @@
 
 #include <BOPAlgo_Builder.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -376,6 +377,7 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.finer = parameters["finer"].toDouble(r.finer);
     r.apart = parameters["apart"].toBool(r.apart);
     r.elements = parameters["elements"].toString(r.elements);
+    r.hexCore = parameters["hexCore"].toDouble(r.hexCore);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     return r;
@@ -577,6 +579,220 @@ Description describe(const Prepared &p)
 
 } // namespace
 
+namespace {
+
+// A core of cubes (Recipe::hexCore): the grid's nodes by number, the cubes
+// by their corners in VTK's order, and the Netgen points the shell's
+// tetrahedra share with them.
+struct Core {
+    std::array<double, 3> origin{0, 0, 0};
+    double size = 0;
+    long long nx = 0, ny = 0;
+    std::vector<std::array<long long, 8>> cubes;
+    std::map<long long, netgen::PointIndex> netgenPoint;
+    long long node(long long i, long long j, long long k) const { return i + (nx + 1) * (j + (ny + 1) * k); }
+    std::array<double, 3> at(long long n) const
+    {
+        const long long i = n % (nx + 1), j = (n / (nx + 1)) % (ny + 1), k = n / ((nx + 1) * (ny + 1));
+        return {origin[0] + double(i) * size, origin[1] + double(j) * size, origin[2] + double(k) * size};
+    }
+};
+
+double pointTriangle(const gp_Pnt &p, const netgen::Point<3> &a, const netgen::Point<3> &b, const netgen::Point<3> &c)
+{
+    // The distance from p to the triangle (Ericson's closest point, in
+    // the triangle's own terms).
+    using V = std::array<double, 3>;
+    auto sub = [](const V &x, const V &y) { return V{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+    auto dot = [](const V &x, const V &y) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+    const V P{p.X(), p.Y(), p.Z()}, A{a(0), a(1), a(2)}, B{b(0), b(1), b(2)}, C{c(0), c(1), c(2)};
+    const V ab = sub(B, A), ac = sub(C, A), ap = sub(P, A);
+    auto dist = [&](const V &q) { const V d = sub(P, q); return std::sqrt(dot(d, d)); };
+    const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0)
+        return dist(A);
+    const V bp = sub(P, B);
+    const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3)
+        return dist(B);
+    const double vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+        const double v = d1 / (d1 - d3);
+        return dist({A[0] + v * ab[0], A[1] + v * ab[1], A[2] + v * ab[2]});
+    }
+    const V cp = sub(P, C);
+    const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6)
+        return dist(C);
+    const double vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+        const double w = d2 / (d2 - d6);
+        return dist({A[0] + w * ac[0], A[1] + w * ac[1], A[2] + w * ac[2]});
+    }
+    const double va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+        const double w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return dist({B[0] + w * (C[0] - B[0]), B[1] + w * (C[1] - B[1]), B[2] + w * (C[2] - B[2])});
+    }
+    const double denom = 1 / (va + vb + vc), v = vb * denom, w = vc * denom;
+    return dist({A[0] + ab[0] * v + ac[0] * w, A[1] + ab[1] * v + ac[1] * w, A[2] + ab[2] * v + ac[2] * w});
+}
+
+// The core put into a mesh holding the solid's surface: the cubes of the
+// grid (from the surface's lowest corner, cubes of `size`) whose corners
+// are all inside the solid and at least a cube from its surface;
+// their outside squares, each in two triangles, a face of the mesh with
+// the core on the side Netgen leaves empty; then Netgen fills the shell
+// between the two surfaces with tetrahedra. Empty when done, else why not.
+QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, const netgen::MeshingParameters &mp,
+                Core &core)
+{
+    // The surface's triangles and its extent.
+    std::vector<std::array<netgen::PointIndex, 3>> surface;
+    std::array<double, 3> low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
+    for (netgen::SurfaceElementIndex si : mesh.SurfaceElements().Range()) {
+        const auto el = mesh[si];
+        if (el.GetNP() != 3)
+            return "the surface is not all triangles";
+        surface.push_back({el[0], el[1], el[2]});
+        for (int k = 0; k < 3; ++k)
+            for (int d = 0; d < 3; ++d) {
+                low[size_t(d)] = std::min(low[size_t(d)], mesh[el[k]](d));
+                high[size_t(d)] = std::max(high[size_t(d)], mesh[el[k]](d));
+            }
+    }
+    if (surface.empty())
+        return "Netgen made no surface";
+    core.origin = low;
+    core.size = size;
+    std::array<long long, 3> n{};
+    for (int d = 0; d < 3; ++d)
+        n[size_t(d)] = std::max<long long>(1, (long long)std::ceil((high[size_t(d)] - low[size_t(d)]) / size - 1e-9));
+    core.nx = n[0];
+    core.ny = n[1];
+
+    // Which way Netgen turns a face of the solid: its first triangle's
+    // normal, from just past its centre, into the solid or out of it.
+    BRepClass3d_SolidClassifier classify(solid);
+    auto inside = [&](const gp_Pnt &p) {
+        classify.Perform(p, 1e-9);
+        return classify.State() == TopAbs_IN;
+    };
+    const auto &t0 = surface.front();
+    const netgen::Point<3> &a0 = mesh[t0[0]], &b0 = mesh[t0[1]], &c0 = mesh[t0[2]];
+    const netgen::Vec<3> n0 = netgen::Cross(b0 - a0, c0 - a0);
+    const netgen::Point<3> m0 = netgen::Center(a0, b0, c0);
+    const double reach = 1e-3 * std::sqrt(n0.Length());
+    const bool normalOut = !inside(gp_Pnt(m0(0) + reach * n0(0) / n0.Length(), m0(1) + reach * n0(1) / n0.Length(),
+                                          m0(2) + reach * n0(2) / n0.Length()));
+
+    // The grid's nodes inside, a cube clear of the surface.
+    std::vector<char> clear(size_t((n[0] + 1) * (n[1] + 1) * (n[2] + 1)), 0);
+    for (long long k = 0; k <= n[2]; ++k)
+        for (long long j = 0; j <= n[1]; ++j)
+            for (long long i = 0; i <= n[0]; ++i) {
+                const std::array<double, 3> x = core.at(core.node(i, j, k));
+                const gp_Pnt p(x[0], x[1], x[2]);
+                if (!inside(p))
+                    continue;
+                double nearest = 1e300;
+                for (const auto &t : surface)
+                    nearest = std::min(nearest, pointTriangle(p, mesh[t[0]], mesh[t[1]], mesh[t[2]]));
+                clear[size_t(core.node(i, j, k))] = nearest >= 1.0 * size - 1e-9 * size;
+            }
+    // The cubes all of whose corners are clear.
+    std::vector<char> isCube(size_t(n[0] * n[1] * n[2]), 0);
+    auto cubeAt = [&](long long i, long long j, long long k) { return size_t(i + n[0] * (j + n[1] * k)); };
+    for (long long k = 0; k < n[2]; ++k)
+        for (long long j = 0; j < n[1]; ++j)
+            for (long long i = 0; i < n[0]; ++i) {
+                const std::array<long long, 8> corners = {
+                    core.node(i, j, k),         core.node(i + 1, j, k),         core.node(i + 1, j + 1, k),
+                    core.node(i, j + 1, k),     core.node(i, j, k + 1),         core.node(i + 1, j, k + 1),
+                    core.node(i + 1, j + 1, k + 1), core.node(i, j + 1, k + 1)};
+                bool all = true;
+                for (long long c : corners)
+                    all = all && clear[size_t(c)];
+                if (all) {
+                    isCube[cubeAt(i, j, k)] = 1;
+                    core.cubes.push_back(corners);
+                }
+            }
+    if (core.cubes.empty())
+        return QString("no cube of %1 fits a cube clear of the surface").arg(size);
+
+    // The core's outside: each cube's square with no cube beyond it, as
+    // two triangles across the diagonal from its lowest-numbered corner,
+    // turned as Netgen turns the solid's own faces relative to the solid
+    // (here the shell, the solid that is meshed, is behind them).
+    const int faceNr = mesh.GetNFD() + 1;
+    const auto faceIndex = mesh.AddFaceDescriptor(netgen::FaceDescriptor(faceNr, 1, 0, -1));
+    auto pointOf = [&](long long node) {
+        auto it = core.netgenPoint.find(node);
+        if (it == core.netgenPoint.end()) {
+            const std::array<double, 3> x = core.at(node);
+            it = core.netgenPoint.emplace(node, mesh.AddPoint(netgen::Point<3>(x[0], x[1], x[2]), 1, netgen::SURFACEPOINT))
+                     .first;
+        }
+        return it->second;
+    };
+    for (long long k = 0; k < n[2]; ++k)
+        for (long long j = 0; j < n[1]; ++j)
+            for (long long i = 0; i < n[0]; ++i) {
+                if (!isCube[cubeAt(i, j, k)])
+                    continue;
+                // Each side: the neighbour across it, and its square's
+                // corners turned out of the cube (into the shell).
+                const struct {
+                    int di, dj, dk;
+                    std::array<std::array<int, 3>, 4> c;
+                } sides[6] = {
+                    {-1, 0, 0, {{{0, 0, 0}, {0, 0, 1}, {0, 1, 1}, {0, 1, 0}}}},
+                    {1, 0, 0, {{{1, 0, 0}, {1, 1, 0}, {1, 1, 1}, {1, 0, 1}}}},
+                    {0, -1, 0, {{{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}}}},
+                    {0, 1, 0, {{{0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}}}},
+                    {0, 0, -1, {{{0, 0, 0}, {0, 1, 0}, {1, 1, 0}, {1, 0, 0}}}},
+                    {0, 0, 1, {{{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}}}},
+                };
+                for (const auto &s : sides) {
+                    const long long ni = i + s.di, nj = j + s.dj, nk = k + s.dk;
+                    if (ni >= 0 && nj >= 0 && nk >= 0 && ni < n[0] && nj < n[1] && nk < n[2] && isCube[cubeAt(ni, nj, nk)])
+                        continue;
+                    std::array<long long, 4> q;
+                    for (int c = 0; c < 4; ++c)
+                        q[size_t(c)] = core.node(i + s.c[size_t(c)][0], j + s.c[size_t(c)][1], k + s.c[size_t(c)][2]);
+                    // Start at the lowest-numbered corner: the diagonal is
+                    // the same seen from either side.
+                    const auto first = std::min_element(q.begin(), q.end()) - q.begin();
+                    std::rotate(q.begin(), q.begin() + first, q.end());
+                    // Out of the cube is into the shell; the solid's own
+                    // faces have Netgen's normal out of the solid when
+                    // normalOut, so the core's face turns into the cube.
+                    for (const std::array<long long, 3> &t : {std::array<long long, 3>{q[0], q[1], q[2]},
+                                                              std::array<long long, 3>{q[0], q[2], q[3]}}) {
+                        netgen::Element2d el(3);
+                        el.SetIndex(faceIndex);
+                        if (normalOut) {
+                            el[0] = pointOf(t[0]);
+                            el[1] = pointOf(t[2]);
+                            el[2] = pointOf(t[1]);
+                        } else {
+                            el[0] = pointOf(t[0]);
+                            el[1] = pointOf(t[1]);
+                            el[2] = pointOf(t[2]);
+                        }
+                        mesh.AddSurfaceElement(el);
+                    }
+                }
+            }
+    if (netgen::MeshVolume(mp, mesh) != netgen::MESHING3_OK)
+        return "Netgen could not fill the shell around the core";
+    netgen::OptimizeVolume(mp, mesh);
+    return {};
+}
+
+} // namespace
+
 gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error)
 {
     auto fail = [&](const QString &why) {
@@ -590,6 +806,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         return fail(QString("the recipe's finer is %1; it divides every size, and is 1 or more").arg(recipe.finer));
     if (recipe.order != 1 && recipe.order != 2)
         return fail(QString("the recipe's order is %1; only 1 and 2 are made").arg(recipe.order));
+    if (recipe.hexCore < 0 || (recipe.hexCore > 0 && recipe.order != 1))
+        return fail(QString("the recipe's core of cubes is %1 at order %2; a core is of cubes above 0, at order 1")
+                        .arg(recipe.hexCore)
+                        .arg(recipe.order));
     if (recipe.elements != "tetrahedra")
         return fail(QString("the recipe asks for %1; GridForge's mesher makes tetrahedra (Gmsh, a mesh toolkit, "
                             "makes hexahedra)").arg(recipe.elements));
@@ -612,6 +832,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     Walls walls;
     std::vector<gf::core::SolidSignature> solidSignatures;
     Prepared prepared;
+    Core core;
     try {
         if (const QString why = prepare(stepPath, recipe, file, true, prepared); !why.isEmpty())
             return fail(why);
@@ -692,6 +913,15 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                              stage.name, size_t(mesh->GetNP()), size_t(mesh->GetNSeg()), size_t(mesh->GetNSE()),
                              size_t(mesh->GetNE()), h.result().toHex().left(16).constData());
             }
+        } else if (recipe.hexCore > 0) {
+            if (fileSolids != 1)
+                return fail(QString("a core of cubes is made in one solid; %1 has %2").arg(file).arg(fileSolids));
+            parameters.perfstepsend = netgen::MESHCONST_OPTSURFACE;
+            if (geometry->GenerateMesh(mesh, parameters) != 0)
+                return fail("Netgen could not mesh the surface of " + file);
+            const QString why = addCore(*mesh, joined.shape, recipe.hexCore, parameters, core);
+            if (!why.isEmpty())
+                return fail(why + " (" + file + ")");
         } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
             return fail("Netgen could not mesh " + file);
         }
@@ -757,6 +987,27 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                               : 0;  // from 1, in the file's order
         if (solid >= 1 && solid <= solids)
             solidCells[solid - 1].push_back(cell);
+    }
+    // The core's cubes, after the tetrahedra: their corners on the shell
+    // are Netgen's points, the rest the grid's own, numbered after.
+    std::map<long long, vtkIdType> gridPoint;
+    for (const auto &[node, pi] : core.netgenPoint)
+        if (const auto at = place.find(pi); at != place.end())
+            gridPoint[node] = at->second;
+    for (const std::array<long long, 8> &cube : core.cubes) {
+        vtkIdType ids[8];
+        for (int k = 0; k < 8; ++k) {
+            auto at = gridPoint.find(cube[size_t(k)]);
+            if (at == gridPoint.end()) {
+                const std::array<double, 3> x = core.at(cube[size_t(k)]);
+                at = gridPoint.emplace(cube[size_t(k)], points->InsertNextPoint(x.data())).first;
+                nodeIds->InsertNextValue(static_cast<int>(at->second + 1));
+            }
+            ids[k] = at->second;
+        }
+        const vtkIdType cell = grid->InsertNextCell(VTK_HEXAHEDRON, 8, ids);
+        elementIds->InsertNextValue(static_cast<int>(cell + 1));
+        solidCells[0].push_back(cell);
     }
     grid->GetCellData()->AddArray(elementIds);
 
@@ -907,10 +1158,18 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         series.provenance << QString("joined: %1, sharing %2")
                                  .arg(plural(fileSolids, "solid", "solids"),
                                       plural(joined.sharedFaces, "face", "faces"));
+    if (recipe.hexCore > 0)
+        series.provenance << QString("core: %1 cubes of %2, a cube clear of the surface; the shell around them "
+                                     "%3 tetrahedra meeting each cube's square face in two triangles: for a "
+                                     "finite-volume solver, not CalculiX")
+                                 .arg(core.cubes.size())
+                                 .arg(recipe.hexCore)
+                                 .arg(grid->GetNumberOfCells() - vtkIdType(core.cubes.size()));
     series.provenance
-                      << QString("model: %1 %2tetrahedra, %3 nodes")
+                      << QString("model: %1 %2%3, %4 nodes")
                              .arg(grid->GetNumberOfCells())
                              .arg(recipe.order == 2 ? "quadratic " : "")
+                             .arg(recipe.hexCore > 0 ? "cells" : "tetrahedra")
                              .arg(grid->GetNumberOfPoints())
                       << "node order: Netgen's, put into VTK's by GridForge"
                       << QString("sets: %1, as %2; %3, as node sets")

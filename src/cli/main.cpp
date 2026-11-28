@@ -13,7 +13,7 @@
 //   instead of gf_mesh, through its job folder (kept as <name>-mesh-job,
 //   mesh-job, or JOB-mesh), its mesh named as gf_mesh's (src/gmsh/GmshJob.h).
 //   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual] [--case]
-//            [--layers FACES --first-layer T [--layer-count N] [--growth R]]
+//            [--layers FACES --first-layer T [--layer-count N] [--growth R]] [--hex-core H]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
 //       <name>.inp, the mesh and its sets for a CalculiX deck to *INCLUDE;
@@ -21,7 +21,10 @@
 //       dual as an OpenFOAM case's mesh (constant/polyMesh), a patch per face;
 //       with --layers, wall layers on those faces (mesh/Layers), each
 //       face's coverage said; with --case, the mesh's own cells (its
-//       tetrahedra and prisms) as such a case, <name>-case/
+//       tetrahedra and prisms) as such a case, <name>-case/; with
+//       --hex-core H, a core of cubes of size H inside, in a shell of
+//       tetrahedra (for --case: a cube's face met by two triangles is a
+//       polyhedron's two faces there, and no element of CalculiX's)
 //   gf-study deck setup.json part.step --size H [--order 2] [-o DIR]
 //       a CalculiX job from a set-up (study spec, section 4; the file holds
 //       the "setup" object): the part meshed, its groups as sets, written
@@ -305,6 +308,8 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
 bool dualOption = false;
 // --case: the mesh's own cells written so (tetrahedra, prisms, hexahedra).
 bool caseOption = false;
+// --hex-core H: a core of cubes of this size in a shell of tetrahedra.
+QString hexCoreOption;
 // --layers FACES (and --layer-count, --first-layer, --growth): wall layers.
 QString layersOption, layerCountOption, firstLayerOption, growthOption;
 
@@ -356,6 +361,14 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
     gf::mesh::Recipe recipe{size.toDouble(&sizeOk), order.isEmpty() ? 1 : order.toInt(&orderOk)};
     recipe.apart = apart;
     recipe.elements = elementsOption;
+    if (!hexCoreOption.isEmpty()) {
+        bool ok = false;
+        recipe.hexCore = hexCoreOption.toDouble(&ok);
+        if (!ok || !(recipe.hexCore > 0)) {
+            std::fprintf(stderr, "gf-study: --hex-core is the cubes' size, above 0; not %s\n", qPrintable(hexCoreOption));
+            return 1;
+        }
+    }
     if (!throughWallOnto(recipe, throughWall))
         return 1;
     if (!sizeOk) {
@@ -953,6 +966,11 @@ int main(int argc, char *argv[])
     const QCommandLineOption caseOpt("case", "mesh: also write the mesh's own linear cells (tetrahedra, prisms, "
                                              "hexahedra) as an OpenFOAM case's mesh, <name>-case/.");
     parser.addOption(caseOpt);
+    const QCommandLineOption hexCoreOpt("hex-core", "mesh: a core of cubes of this size, a cube clear of the "
+                                                    "surface, in a shell of tetrahedra: for a finite-volume solver "
+                                                    "(with --case), not CalculiX. One solid, order 1.",
+                                        "H");
+    parser.addOption(hexCoreOpt);
     const QCommandLineOption layersOpt("layers", "mesh: wall layers on these faces (their numbers, as 3,4,5): linear "
                                                  "tetrahedra only; with --first-layer.", "FACES");
     parser.addOption(layersOpt);
@@ -1014,6 +1032,7 @@ int main(int argc, char *argv[])
     mesherOption = parser.value(mesherOpt);
     dualOption = parser.isSet(dualOpt);
     caseOption = parser.isSet(caseOpt);
+    hexCoreOption = parser.value(hexCoreOpt);
     layersOption = parser.value(layersOpt);
     layerCountOption = parser.value(layerCountOpt);
     firstLayerOption = parser.value(firstLayerOpt);

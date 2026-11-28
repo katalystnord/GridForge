@@ -7,6 +7,7 @@
 #include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 
 namespace gf::mesh {
@@ -22,6 +23,66 @@ std::pair<vtkIdType, vtkIdType> edge(vtkIdType a, vtkIdType b) { return {std::mi
 
 } // namespace
 
+std::vector<std::vector<std::vector<vtkIdType>>> cellFaces(vtkUnstructuredGrid *grid)
+{
+    static const int sides[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}};
+    std::vector<std::vector<std::vector<vtkIdType>>> faces(size_t(grid->GetNumberOfCells()));
+    std::set<std::array<vtkIdType, 3>> triangles;  // sorted
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        const int type = grid->GetCellType(c);
+        if (type == VTK_TETRA || type == VTK_QUADRATIC_TETRA) {
+            vtkIdType n;
+            const vtkIdType *p;
+            grid->GetCellPoints(c, n, p);
+            for (const auto &s : sides)
+                faces[size_t(c)].push_back({p[s[0]], p[s[1]], p[s[2]]});
+        } else {
+            grid->GetCell(c, cell);
+            for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
+                vtkCell *face = cell->GetFace(f);
+                const int t = face->GetCellType();
+                const int corners = t == VTK_TRIANGLE || t == VTK_QUADRATIC_TRIANGLE ? 3
+                                    : t == VTK_QUAD || t == VTK_QUADRATIC_QUAD     ? 4
+                                                                                   : int(face->GetNumberOfPoints());
+                std::vector<vtkIdType> ids;
+                for (int k = 0; k < corners; ++k)
+                    ids.push_back(face->GetPointId(k));
+                faces[size_t(c)].push_back(ids);
+            }
+        }
+        for (const auto &f : faces[size_t(c)])
+            if (f.size() == 3) {
+                std::array<vtkIdType, 3> key{f[0], f[1], f[2]};
+                std::sort(key.begin(), key.end());
+                triangles.insert(key);
+            }
+    }
+    // A square both of whose halves, across one diagonal, are triangles of
+    // other cells: given as those halves, turned as the square is.
+    auto has = [&](vtkIdType a, vtkIdType b, vtkIdType c) {
+        std::array<vtkIdType, 3> key{a, b, c};
+        std::sort(key.begin(), key.end());
+        return triangles.count(key) > 0;
+    };
+    for (auto &list : faces) {
+        std::vector<std::vector<vtkIdType>> split;
+        for (const auto &f : list) {
+            if (f.size() == 4 && has(f[0], f[1], f[2]) && has(f[0], f[2], f[3])) {
+                split.push_back({f[0], f[1], f[2]});
+                split.push_back({f[0], f[2], f[3]});
+            } else if (f.size() == 4 && has(f[1], f[2], f[3]) && has(f[1], f[3], f[0])) {
+                split.push_back({f[1], f[2], f[3]});
+                split.push_back({f[1], f[3], f[0]});
+            } else {
+                split.push_back(f);
+            }
+        }
+        list = split;
+    }
+    return faces;
+}
+
 OutsideFaces outsideFaces(const gf::core::ResultsSeries &mesh, QString *error)
 {
     auto fail = [&](const QString &why) {
@@ -36,44 +97,16 @@ OutsideFaces outsideFaces(const gf::core::ResultsSeries &mesh, QString *error)
         return x;
     };
 
-    // Every cell's faces, by VTK's definition of the cell (turned out of
-    // it; the hand-off tests hold every fixture to that); a face of one
-    // cell only is outside. Tetrahedra by the table mesh/Surface.cpp
-    // draws with, in the same order as ever.
-    static const int sides[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}};
+    // Every cell's faces (cellFaces); a face of one cell only is outside.
     std::map<std::vector<vtkIdType>, std::pair<int, OutsideFace>> seen;  // sorted corners -> uses, face
-    std::vector<std::vector<vtkIdType>> order;
-    auto add = [&](std::vector<vtkIdType> turned, vtkIdType c) {
-        std::vector<vtkIdType> key = turned;
-        std::sort(key.begin(), key.end());
-        auto [it, fresh] = seen.try_emplace(key, 0, OutsideFace{std::move(turned), 0, c});
-        if (fresh)
-            order.push_back(key);
-        ++it->second.first;
-    };
-    vtkNew<vtkGenericCell> cell;
-    for (vtkIdType c = 0; c < cells; ++c) {
-        const int type = grid->GetCellType(c);
-        if (type == VTK_TETRA || type == VTK_QUADRATIC_TETRA) {
-            vtkIdType n;
-            const vtkIdType *p;
-            grid->GetCellPoints(c, n, p);
-            for (const auto &s : sides)
-                add({p[s[0]], p[s[1]], p[s[2]]}, c);
-            continue;
+    const auto all = cellFaces(grid);
+    for (vtkIdType c = 0; c < cells; ++c)
+        for (const auto &turned : all[size_t(c)]) {
+            std::vector<vtkIdType> key = turned;
+            std::sort(key.begin(), key.end());
+            auto [it, fresh] = seen.try_emplace(key, 0, OutsideFace{turned, 0, c});
+            ++it->second.first;
         }
-        grid->GetCell(c, cell);
-        for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
-            vtkCell *face = cell->GetFace(f);
-            const int corners = face->GetCellType() == VTK_TRIANGLE || face->GetCellType() == VTK_QUADRATIC_TRIANGLE ? 3
-                                : face->GetCellType() == VTK_QUAD || face->GetCellType() == VTK_QUADRATIC_QUAD    ? 4
-                                                                                                                  : int(face->GetNumberOfPoints());
-            std::vector<vtkIdType> ids;
-            for (int k = 0; k < corners; ++k)
-                ids.push_back(face->GetPointId(k));
-            add(ids, c);
-        }
-    }
     OutsideFaces out;
     std::vector<std::vector<int>> may;
     // Sorted by corners, as the triangles always were: the same mesh gives
