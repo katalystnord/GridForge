@@ -493,12 +493,14 @@ bool rewriteStudy(const QString &folder, const std::function<QJsonObject(const Q
     const QJsonObject after = change(before, error);
     if (after.isEmpty())
         return false;
-    // Checked as a study is read, before anything is written.
+    // Checked as the study is read, the whole of it (set-up, steps, their
+    // links and parameters), before anything is written: no edit leaves a
+    // study that will not open (review 2026-11-28).
     QString problem;
-    readSetup(after["setup"].toObject(), &problem);
+    readStudyJson(after, folder, &problem);
     if (!problem.isEmpty()) {
         if (error)
-            *error = "setup." + problem;
+            *error = problem;
         return false;
     }
     QSaveFile out(path);
@@ -1227,6 +1229,18 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 if (refine.contains(from))
                     refine[named] = refine.take(from);
             });
+            // A comparison's force acts on a group too.
+            QJsonArray steps = root.value("steps").toArray();
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject step = steps[i].toObject();
+                QJsonObject parameters = step.value("parameters").toObject();
+                if (step.value("kind").toString() == "compare" && parameters.value("forceOn").toString() == from) {
+                    parameters["forceOn"] = named;
+                    step["parameters"] = parameters;
+                    steps[i] = step;
+                }
+            }
+            root["steps"] = steps;
             return root;
         },
         error);
@@ -1262,6 +1276,12 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
             for (int i = 0; usedBy.isEmpty() && i < pairs.size(); ++i)
                 if (pairs[i].toObject()["between"].toArray().contains(name))
                     usedBy = QString("contact %1").arg(i + 1);
+            for (const QJsonValue &v : root.value("steps").toArray()) {
+                const QJsonObject step = v.toObject();
+                if (usedBy.isEmpty() && step.value("kind").toString() == "compare"
+                    && step.value("parameters").toObject().value("forceOn").toString() == name)
+                    usedBy = QString("comparison %1").arg(step.value("id").toString());
+            }
             if (!usedBy.isEmpty())
                 return fail(QString("%1 is used by %2; take that out first").arg(name, usedBy));
             groups.remove(name);
@@ -1632,6 +1652,22 @@ bool setComparison(const QString &folder, const QString &id, const QString &forc
         error);
 }
 
+namespace {
+
+// A step's input link as study spec 2.1 allows it: "step.output", or a
+// list of them; the steps it names.
+QStringList linkedSteps(const QJsonValue &link)
+{
+    QStringList out;
+    if (link.isString())
+        out << link.toString().section('.', 0, 0);
+    for (const QJsonValue &l : link.toArray())
+        out << l.toString().section('.', 0, 0);
+    return out;
+}
+
+} // namespace
+
 bool removeComparison(const QString &folder, const QString &id, QString *error)
 {
     return rewriteStudy(
@@ -1643,7 +1679,7 @@ bool removeComparison(const QString &folder, const QString &id, QString *error)
             for (int i = 0; i < steps.size(); ++i) {
                 const QJsonObject step = steps[i].toObject();
                 if (step["id"].toString() == id && step["kind"].toString() == "compare") {
-                    input = step["inputs"].toObject()["measured"].toString().section('.', 0, 0);
+                    input = linkedSteps(step.value("inputs").toObject().value("measured")).value(0);
                     steps.removeAt(i);
                     break;
                 }
@@ -1656,8 +1692,8 @@ bool removeComparison(const QString &folder, const QString &id, QString *error)
             // Its input step too, unless another step still takes it.
             bool used = false;
             for (const QJsonValue &v : steps)
-                for (const QJsonValue &link : v.toObject()["inputs"].toObject())
-                    used = used || link.toString().section('.', 0, 0) == input;
+                for (const QJsonValue &link : v.toObject().value("inputs").toObject())
+                    used = used || linkedSteps(link).contains(input);
             for (int i = 0; !used && i < steps.size(); ++i)
                 if (steps[i].toObject()["id"].toString() == input) {
                     steps.removeAt(i);

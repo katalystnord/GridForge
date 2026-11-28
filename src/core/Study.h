@@ -54,4 +54,9 @@ QString nextRunFolder(const Study &study, const QString &stepId);
 // On a fault, an empty study and *error saying what and where.
 Study readStudy(const QString &path, QString *error);
 
+// A study.json's contents, checked as readStudy checks the file, its
+// files found in `folder`: what an edit is checked with before it is
+// written, so no edit leaves a study that will not open.
+Study readStudyJson(const QJsonObject &study, const QString &folder, QString *error);
+
 } // namespace gf::core

@@ -46,6 +46,8 @@ QStringList outputsOf(const QString &kind)
     return {"results"};  // solve, derive
 }
 
+Study fromJson(const QJsonObject &o, const QString &folder);
+
 Study read(const QString &path)
 {
     const QFileInfo info(path);
@@ -57,11 +59,16 @@ Study read(const QString &path)
     const QJsonObject o = QJsonDocument::fromJson(f.readAll(), &parse).object();
     if (parse.error != QJsonParseError::NoError)
         fault(QString("study.json: %1 at byte %2").arg(parse.errorString()).arg(parse.offset));
+    return fromJson(o, QFileInfo(file).absolutePath());
+}
+
+Study fromJson(const QJsonObject &o, const QString &folder)
+{
     if (o["format"].toString() != "gridforge-study")
         fault(QString("study.json: not a GridForge study (its format is \"%1\")").arg(o["format"].toString()));
 
     Study study;
-    study.folder = QFileInfo(file).absolutePath();
+    study.folder = folder;
     const QJsonArray steps = o["steps"].toArray();
     for (int i = 0; i < steps.size(); ++i) {
         const QString where = QString("steps[%1]").arg(i);
@@ -168,6 +175,20 @@ QString nextRunFolder(const Study &study, const QString &stepId)
     const QString next = runs.filePath(QString::number(highest + 1));
     QDir().mkpath(next);
     return next;
+}
+
+Study readStudyJson(const QJsonObject &study, const QString &folder, QString *error)
+{
+    try {
+        Study s = fromJson(study, QFileInfo(folder).absoluteFilePath());
+        if (error)
+            error->clear();
+        return s;
+    } catch (const Fault &f) {
+        if (error)
+            *error = f.text;
+        return {};
+    }
 }
 
 Study readStudy(const QString &path, QString *error)

@@ -982,6 +982,54 @@ CASE(a_renamed_group_is_renamed_wherever_the_study_uses_it)
     CHECK(!u.setup.assign.count("Dogbone"));
 }
 
+// An edit leaves a study that opens, whatever uses what (review
+// 2026-11-28: a rename or delete of a comparison's force group, and a
+// comparison taken out with a test another step still links in a list,
+// each wrote a study readStudy then refused). A comparison's force group
+// follows its rename; its delete is refused while a comparison uses it.
+CASE(an_edit_never_leaves_a_study_that_will_not_open)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error, id;
+    CHECK(addFaceGroup(folder, "Gauge face", {6}, &error));
+    CHECK(addComparison(folder, QString(GF_FIXTURES) + "/tensense/Zx3.vtp", "Gauge face", {{45, 0, 2}}, {{105, 0, 2}}, 1,
+                        &id, &error));
+    CHECK(renameGroup(folder, "Gauge face", "Force face", &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.step(id) && s.step(id)->parameters["forceOn"].toString() == "Force face");
+    CHECK(!deleteGroup(folder, "Force face", &error));
+    CHECK(error == QString("Force face is used by comparison %1; take that out first").arg(id));
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+
+    // A second step taking the test's curve, linked in a list (spec 2.1):
+    // the test's input step stays when the first comparison goes.
+    QFile f(QDir(folder).filePath("study.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonArray steps = root["steps"].toArray();
+    QJsonObject second;
+    for (const QJsonValue &v : steps)
+        if (v.toObject()["id"].toString() == id)
+            second = v.toObject();
+    second["id"] = "again";
+    QJsonObject inputs = second["inputs"].toObject();
+    inputs["measured"] = QJsonArray{"test.file"};
+    second["inputs"] = inputs;
+    steps.append(second);
+    root["steps"] = steps;
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(root).toJson()) > 0);
+    f.close();
+    CHECK(readStudy(folder, &error).step("again") && error.isEmpty());
+    CHECK(removeComparison(folder, id, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.step("test") && s.step("again") && !s.step(id));
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+}
+
 // A finer mesh on a group's faces (study spec 2.1, the mesh's "refine"):
 // set, changed, taken out again; carried along by a rename; a delete
 // refused while the mesh uses the group.
