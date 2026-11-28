@@ -109,7 +109,7 @@ double jacobian(vtkCell *cell, const double pcoords[3], std::vector<double> &der
 {
     const int n = cell->GetNumberOfPoints();
     derivs.resize(size_t(3 * n));
-    static_cast<vtkCell3D *>(cell)->InterpolateDerivs(pcoords, derivs.data());
+    cell->InterpolateDerivs(pcoords, derivs.data());  // virtual on vtkCell: a quadratic cell is no vtkCell3D
     double J[3][3] = {};
     vtkPoints *points = cell->GetPoints();
     for (int k = 0; k < n; ++k) {
