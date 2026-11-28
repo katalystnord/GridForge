@@ -93,47 +93,6 @@ const gf::core::NamedSet *nodeSet(const ResultsSeries &m, const QString &name)
     return nullptr;
 }
 
-// A cell's volume as a finite-element solver takes it: the integral of
-// its Jacobian over its parametric shape (a wedge: a triangle of r, s
-// times t from 0 to 1, by the 3-point rule on the triangle and 2-point
-// Gauss in t, exact for a linear wedge's Jacobian). Where a prism's
-// sides twist (its top nodes moved by different amounts) its faces are
-// not flat; this is the volume both prisms beside a twisted face agree
-// on, so the cells tile the part exactly.
-double cellVolume(vtkUnstructuredGrid *g, vtkIdType c)
-{
-    vtkNew<vtkGenericCell> cell;
-    g->GetCell(c, cell);
-    const int n = cell->GetNumberOfPoints();
-    std::vector<double> derivs(size_t(3 * n));
-    auto det = [&](const double pc[3]) {
-        cell->InterpolateDerivs(pc, derivs.data());
-        double J[3][3] = {};
-        for (int k = 0; k < n; ++k) {
-            double x[3];
-            cell->GetPoints()->GetPoint(k, x);
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    J[a][b] += x[a] * derivs[size_t(b * n + k)];
-        }
-        return J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
-               + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-    };
-    if (cell->GetCellType() == VTK_TETRA) {
-        const double pc[3] = {0.25, 0.25, 0.25};
-        return std::abs(det(pc)) / 6;
-    }
-    const double tri[3][2] = {{1.0 / 6, 1.0 / 6}, {2.0 / 3, 1.0 / 6}, {1.0 / 6, 2.0 / 3}};
-    const double line[2] = {0.5 - 0.5 / std::sqrt(3.0), 0.5 + 0.5 / std::sqrt(3.0)};
-    double v = 0;
-    for (const auto &rs : tri)
-        for (double t : line) {
-            const double pc[3] = {rs[0], rs[1], t};
-            v += det(pc) * (1.0 / 6) * 0.5;  // a triangle point weighs 1/6 (of the unit triangle's 1/2), a t point 1/2
-        }
-    return std::abs(v);
-}
-
 } // namespace
 
 CASE(the_layers_on_the_boxs_long_sides_fill_what_the_hand_says)
@@ -156,7 +115,7 @@ CASE(the_layers_on_the_boxs_long_sides_fill_what_the_hand_says)
     double prisms = 0, all = 0;
     int wedges = 0;
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
-        const double v = cellVolume(g, c);
+        const double v = gf::test::isoparametricVolume(g, c);
         all += v;
         if (g->GetCellType(c) == VTK_WEDGE) {
             ++wedges;
@@ -297,7 +256,7 @@ CASE(layers_end_in_a_slanted_face_on_its_plane)
         std::printf("  (a node %.3g off the slant)\n", off);
     double prisms = 0, all = 0;
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
-        const double v = cellVolume(g, c);
+        const double v = gf::test::isoparametricVolume(g, c);
         all += v;
         prisms += g->GetCellType(c) == VTK_WEDGE ? v : 0;
     }

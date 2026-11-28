@@ -313,13 +313,10 @@ QString hexCoreOption;
 // --layers FACES (and --layer-count, --first-layer, --growth): wall layers.
 QString layersOption, layerCountOption, firstLayerOption, growthOption;
 
-// The mesh with wall layers on the faces --layers names, if it names any;
-// false, with the reason said, if they cannot be made.
-bool withLayers(gf::core::ResultsSeries &series)
+// The layers --layers asks for; false, with the reason said, if they are
+// not well asked.
+bool layerRecipe(gf::mesh::LayerRecipe &recipe)
 {
-    if (layersOption.isEmpty())
-        return true;
-    gf::mesh::LayerRecipe recipe;
     for (const QString &f : layersOption.split(',', Qt::SkipEmptyParts)) {
         bool ok = false;
         recipe.walls.push_back(f.trimmed().toInt(&ok));
@@ -340,6 +337,18 @@ bool withLayers(gf::core::ResultsSeries &series)
                              "--growth a number\n");
         return false;
     }
+    return true;
+}
+
+// The mesh with wall layers on the faces --layers names, if it names any;
+// false, with the reason said, if they cannot be made.
+bool withLayers(gf::core::ResultsSeries &series)
+{
+    if (layersOption.isEmpty())
+        return true;
+    gf::mesh::LayerRecipe recipe;
+    if (!layerRecipe(recipe))
+        return false;
     gf::mesh::LayerReport report;
     QString error;
     gf::core::ResultsSeries layered = gf::mesh::addLayers(series, recipe, &report, &error);
@@ -367,6 +376,13 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         if (!ok || !(recipe.hexCore > 0)) {
             std::fprintf(stderr, "gf-study: --hex-core is the cubes' size, above 0; not %s\n", qPrintable(hexCoreOption));
             return 1;
+        }
+        // Wall layers to go on after: the core leaves them their room.
+        gf::mesh::LayerRecipe layers;
+        if (!layersOption.isEmpty()) {
+            if (!layerRecipe(layers))
+                return 1;
+            recipe.hexCoreRoom = layers.total();
         }
     }
     if (!throughWallOnto(recipe, throughWall))

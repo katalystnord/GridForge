@@ -156,8 +156,20 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   not touching its surface, the whole filling 6000 mm3, each face its
   patch. The dogbone at 1 mm: 3600 cubes of 36260 cells, its volume the
   tetrahedra's alone, non-orthogonality 60 at most (half a cube clear
-  gave 82; the tetrahedra alone 48). Not yet: an octree (smaller cubes
-  near the surface), the core with layers, more than one solid.
+  gave 82; the tetrahedra alone 48). The core's outside kept a manifold
+  (no two cubes meeting at an edge or a corner only), and Netgen's way of
+  turning triangles read from the whole surface's signed volume: a probe
+  past one triangle misread the ball and the benchmark's pipe, and the
+  shell was then not filled. With wall layers (`--hex-core H --layers
+  ...`): the cubes held still, a cube and the layers' thickness clear; the
+  duct with the benchmark's layers: 98.7 % of its walls at the full
+  thickness, 5975 cubes, sound. Found, not yet mended: on curved parts the
+  shell around the core's staircase is poorer than tetrahedra alone (the
+  duct's core: non-orthogonality 79 at most against 55; 80 with layers;
+  two cubes clear gave 70, one and a half 88: Netgen's fill of such a
+  shell varies more than one setting mends). Not yet: a smoother
+  transition from the cubes, an octree (smaller cubes near the surface),
+  more than one solid.
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes

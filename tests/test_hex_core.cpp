@@ -8,14 +8,17 @@
 // those not touching it: (4 - 2) x (8 - 2) x (12 - 2) = 120, each 15.625 mm3; with
 // the shell they fill 6000 mm3, and each face of the box is its patch.
 
+#include "CellChecks.h"
 #include "calculix/InpWriter.h"
 #include "core/PolyMesh.h"
 #include "mesh/Boundary.h"
 #include "mesh/Dual.h"
+#include "mesh/Layers.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
 
 #include <vtkCellType.h>
+#include <vtkNew.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <array>
@@ -161,6 +164,115 @@ CASE(a_core_inside_a_curved_part_stays_clear_of_it)
                 cubes, (long long)g->GetNumberOfCells(), q.volume, alone.volume, q.maxNonOrthogonality);
     std::printf("  (the tetrahedra alone: non-orthogonality %.1f at most, %.1f on average; with the core %.1f on average)\n",
                 alone.maxNonOrthogonality, alone.averageNonOrthogonality, q.averageNonOrthogonality);
+}
+
+CASE(wall_layers_go_on_a_mesh_with_a_core_and_leave_its_cubes_be)
+{
+    // Prisms at the walls, tetrahedra between, cubes in the middle: the box
+    // at 2.5 mm with its core, layers 0.25, 0.3 and 0.36 mm (0.91 in all)
+    // on its four long sides. By hand: the 120 cubes exactly where they
+    // were (the layers' room is the shell's); the prisms 10 (20 x 30 -
+    // (20 - 1.82) (30 - 1.82)) mm3; the whole still 6000.
+    QString error;
+    const ResultsSeries core = withCore("box.step", 2.5, 2.5, &error);
+    LayerRecipe r;
+    r.walls = {3, 4, 5, 6};
+    r.layers = 3;
+    r.firstThickness = 0.25;
+    r.growth = 1.2;
+    LayerReport report;
+    const ResultsSeries m = addLayers(core, r, &report, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    // The cubes: the same corners, the same places.
+    auto cubesOf = [](const ResultsSeries &s) {
+        std::set<std::array<double, 3>> corners;
+        vtkUnstructuredGrid *g = s.points.front().grid;
+        for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
+            if (g->GetCellType(c) == VTK_HEXAHEDRON) {
+                vtkIdType n;
+                const vtkIdType *p;
+                g->GetCellPoints(c, n, p);
+                for (vtkIdType k = 0; k < n; ++k) {
+                    const double *x = g->GetPoint(p[k]);
+                    corners.insert({x[0], x[1], x[2]});
+                }
+            }
+        return corners;
+    };
+    CHECK(cubesOf(m) == cubesOf(core) && !cubesOf(core).empty());
+    const PolyQuality q = measure(cellsAsPolyMesh(m, &error));
+    CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 6000) < 1e-9 * 6000);
+    double prisms = 0;
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    int wedges = 0;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
+        if (g->GetCellType(c) == VTK_WEDGE) {
+            ++wedges;
+            // Its Jacobian's integral: a prism whose top nodes move by
+            // different amounts (one on the box's edge) twists.
+            prisms += gf::test::isoparametricVolume(g, c);
+        }
+    const double byHand = 10 * (20 * 30 - (20 - 1.82) * (30 - 1.82));
+    CHECK(wedges > 0 && std::abs(prisms - byHand) < 1e-9 * byHand);
+    CHECK(report.coverage() == 1 && measure(g).solverReady());
+    // The solid's element set: every cell, the cubes, the tetrahedra at
+    // their places among them, and the prisms.
+    bool whole = false;
+    for (const gf::core::NamedSet &set : m.sets)
+        if (!set.nodes && set.name == "Solid1") {
+            std::set<vtkIdType> members(set.members.begin(), set.members.end());
+            whole = int(members.size()) == g->GetNumberOfCells() && *members.rbegin() == g->GetNumberOfCells() - 1;
+            int cubes = 0;
+            for (vtkIdType c : set.members)
+                cubes += g->GetCellType(c) == VTK_HEXAHEDRON ? 1 : 0;
+            whole = whole && cubes == 120;
+        }
+    CHECK(whole);
+}
+
+CASE(a_core_in_a_ball_is_made_whichever_way_netgen_turned_its_first_triangle)
+{
+    // The ball of radius 10 (fixtures/step): the way Netgen turns its
+    // triangles was once read from one triangle, probed from just past it.
+    // For the ball and the benchmark's pipe the probe said "into the
+    // solid" where the whole surface's signed volume (4123.96 mm3, above 0)
+    // says out, as for every part tried (2026-11-28); so turned, Netgen
+    // ground on the ball's shell past ten minutes, and refused the pipe's.
+    // Read from the whole surface, the core is made, and the whole is
+    // sound, holding what the tetrahedra alone hold.
+    QString error;
+    const ResultsSeries m = withCore("ball.step", 2, 2, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    int cubes = 0;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
+        if (g->GetCellType(c) == VTK_HEXAHEDRON) {
+            ++cubes;
+            // Every corner a cube (2) clear of the surface: inside radius 8,
+            // give or take how far the surface's triangles lie inside the
+            // sphere.
+            vtkIdType n;
+            const vtkIdType *p;
+            g->GetCellPoints(c, n, p);
+            for (vtkIdType k = 0; k < n; ++k) {
+                const double *x = g->GetPoint(p[k]);
+                CHECK(std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) <= 8 + 0.1);
+            }
+        }
+    CHECK(cubes > 0);
+    const PolyQuality q = measure(cellsAsPolyMesh(m, &error));
+    const PolyQuality alone =
+        measure(cellsAsPolyMesh(meshStep(QString(GF_FIXTURES) + "/step/ball.step", Recipe{2, 1}, &error), &error));
+    CHECK(q.sound() && std::abs(q.volume - alone.volume) < 1e-9 * alone.volume);
+    std::printf("  (ball: %d cubes; volume %.4f, the tetrahedra alone %.4f)\n", cubes, q.volume, alone.volume);
 }
 
 CASE(a_core_is_not_written_into_a_calculix_deck)

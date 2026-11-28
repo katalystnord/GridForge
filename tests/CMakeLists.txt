@@ -476,7 +476,14 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 #   a cube's square not given as the two triangles that meet it: 2 red;
 #   no clearance asked of the cubes: the dogbone's case red;
 #   the mesh writer not asking whether a cube meets two triangles: the
-#   deck case red.
+#   deck case red;
+#   Netgen's turn read from one triangle, probed from past it (as first
+#   written): the ball's case grinds past ten minutes, killed (exit 124);
+#   the surface's signed volume says out for every part tried, the probe
+#   in for the ball and the pipe;
+#   the cubes held still under wall layers: let move, the layers-with-a-
+#   core case red. Survives, and rightly: the cells put back in another
+#   order (a core is one solid, whose set holds every cell).
 
 # The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
 # measures (never guessed), the script Gmsh is given, its mesh named as

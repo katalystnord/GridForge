@@ -60,6 +60,10 @@ struct Recipe {
     // with a split face is a polyhedron there), not for CalculiX: one
     // solid, order 1.
     double hexCore = 0;
+    // Room the core leaves besides its cube of clearance: wall layers'
+    // thickness, when they are to go on after (mesh/Layers), so that they
+    // take their room from a shell as thick as without them.
+    double hexCoreRoom = 0;
 };
 
 // A mesh step's parameters as study.json keeps them ("maxSize", "order",

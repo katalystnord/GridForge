@@ -146,8 +146,10 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         if (grid->GetCellType(c) == VTK_QUADRATIC_TETRA)
             return fail("wall layers are put on linear tetrahedra; this mesh has quadratic ones (order 2)");
-        if (grid->GetCellType(c) != VTK_TETRA)
-            return fail("wall layers are put on tetrahedra; this mesh has other cells");
+        // A core of cubes (Recipe::hexCore) is let be: its cubes are a cube
+        // clear of the walls, the layers' room the shell's.
+        if (grid->GetCellType(c) != VTK_TETRA && grid->GetCellType(c) != VTK_HEXAHEDRON)
+            return fail("wall layers are put on tetrahedra (and a core of cubes); this mesh has other cells");
     }
     if (recipe.walls.empty())
         return fail("no wall is named for layers");
@@ -174,12 +176,22 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
     std::vector<V> x(static_cast<size_t>(nodes));
     for (vtkIdType p = 0; p < nodes; ++p)
         grid->GetPoint(p, x[size_t(p)].data());
-    std::vector<std::array<vtkIdType, 4>> tet(static_cast<size_t>(cells));
+    // The tetrahedra (and where each was among the cells), and the
+    // cubes' nodes, held still.
+    std::vector<std::array<vtkIdType, 4>> tet;
+    std::vector<vtkIdType> cellOfTet;
+    std::vector<bool> held(static_cast<size_t>(nodes), false);
     for (vtkIdType c = 0; c < cells; ++c) {
         vtkIdType n;
         const vtkIdType *p;
         grid->GetCellPoints(c, n, p);
-        tet[size_t(c)] = {p[0], p[1], p[2], p[3]};
+        if (grid->GetCellType(c) == VTK_TETRA) {
+            tet.push_back({p[0], p[1], p[2], p[3]});
+            cellOfTet.push_back(c);
+        } else {
+            for (vtkIdType k = 0; k < n; ++k)
+                held[size_t(p[k])] = true;
+        }
     }
 
     // Each outside node's faces, each with its normal there (the angle-
@@ -207,6 +219,13 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
             onWall[size_t(v)] = onWall[size_t(v)] || walls.count(f);
         }
 
+    for (vtkIdType v = 0; v < nodes; ++v)
+        if (onWall[size_t(v)] && held[size_t(v)])
+            return fail(QString("a wall for layers touches a cube of the core at (%1, %2, %3); the core is to be a "
+                                "cube clear of the walls")
+                            .arg(x[size_t(v)][0])
+                            .arg(x[size_t(v)][1])
+                            .arg(x[size_t(v)][2]));
     // Each wall node's move for the whole thickness: the thickness from
     // every wall face it is on, along every other face it is on.
     const double total = recipe.total();
@@ -283,7 +302,7 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
         for (int round = 0; round < 500; ++round) {
             double change = 0;
             for (vtkIdType v = 0; v < nodes; ++v) {
-                if (onWall[size_t(v)])
+                if (onWall[size_t(v)] || held[size_t(v)])
                     continue;
                 V mean{0, 0, 0};
                 for (vtkIdType w : next[size_t(v)])
@@ -384,21 +403,29 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
     vtkNew<vtkIntArray> layerOf;
     layerOf->SetName("layer");
     long long lastElement = 0;
-    for (size_t c = 0; c < tet.size(); ++c) {
-        const vtkIdType ids[4] = {inner(tet[c][0]), inner(tet[c][1]), inner(tet[c][2]), inner(tet[c][3])};
-        out3->InsertNextCell(VTK_TETRA, 4, ids);
-        const long long id = oldElements ? static_cast<long long>(oldElements->GetTuple1(vtkIdType(c))) : long(c) + 1;
+    // The cells in their order, so the solids' element sets still hold:
+    // each tetrahedron at its wall nodes' inner ends, each cube as it was.
+    for (vtkIdType c = 0; c < cells; ++c) {
+        vtkIdType n;
+        const vtkIdType *p;
+        grid->GetCellPoints(c, n, p);
+        std::vector<vtkIdType> ids(p, p + n);
+        if (grid->GetCellType(c) == VTK_TETRA)
+            for (vtkIdType &v : ids)
+                v = inner(v);
+        out3->InsertNextCell(grid->GetCellType(c), n, ids.data());
+        const long long id = oldElements ? static_cast<long long>(oldElements->GetTuple1(c)) : c + 1;
         elementIds->InsertNextValue(int(id));
         layerOf->InsertNextValue(0);
         lastElement = std::max(lastElement, id);
     }
     // The tetrahedron each outside triangle is on, for its solid.
-    std::map<std::array<vtkIdType, 3>, size_t> tetOf;
+    std::map<std::array<vtkIdType, 3>, size_t> tetOf;  // -> the cell, among all
     for (size_t c = 0; c < tet.size(); ++c)
         for (const auto &s : std::array<std::array<int, 3>, 4>{{{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}}}) {
             std::array<vtkIdType, 3> key{tet[c][size_t(s[0])], tet[c][size_t(s[1])], tet[c][size_t(s[2])]};
             std::sort(key.begin(), key.end());
-            tetOf[key] = c;
+            tetOf[key] = size_t(cellOfTet[c]);
         }
     std::map<size_t, std::vector<vtkIdType>> prismsOfTet;
     for (const OutsideTriangle &t : out.triangles) {
