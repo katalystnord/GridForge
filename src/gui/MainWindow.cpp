@@ -253,6 +253,13 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    // First, nothing that ends while the window goes may call it: the
+    // runner stops a running solve as it is destroyed, after the members
+    // declared after it, and its end called onJobFinished on a half-gone
+    // window (review 2026-11-28; the walkthrough's closing case).
+    m_runner.disconnect(this);
+    m_meshRun.disconnect(this);
+    m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     for (vtkObject *o : std::initializer_list<vtkObject *>{m_meshActor, m_edgesActor, m_resultsActor, m_scalarBar})
         if (o)
@@ -640,9 +647,16 @@ bool MainWindow::openStudy(const QString &path)
     ++m_opening;
     m_meshProblem.clear();
     m_meshStopped = false;
+    if (m_runner.running() && m_jobStudy == study.folder) {
+        // Opened again (every Apply does) while its own solve runs: that
+        // run is still this study's.
+        m_runNumber = m_jobRun;
+        m_toolkitName = m_jobToolkit;
+    } else {
+        m_runNumber = 0;
+        m_toolkitName.clear();
+    }
     m_outcome = WindowState::Outcome::None;
-    m_runNumber = 0;
-    m_toolkitName.clear();
     m_mesh = {};
     endEdgePick();
     m_geometryEdges = nullptr;
@@ -664,6 +678,19 @@ bool MainWindow::openStudy(const QString &path)
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
     say(tr("Opened %1").arg(m_study.folder));
     m_results = ResultsFile();
+    // Nothing of the last study's results stays on screen: its coloured
+    // model, legend, increment, fields and curves (review 2026-11-28).
+    for (vtkObject *o : std::initializer_list<vtkObject *>{m_resultsActor, m_scalarBar})
+        if (o)
+            o->UnRegister(nullptr);
+    m_resultsActor = nullptr;
+    m_scalarBar = nullptr;
+    m_increments->clear();
+    {
+        const QSignalBlocker quiet(m_colourBy);
+        m_colourBy->clear();
+    }
+    m_curvePlot->setCurves({}, {});
     if (m_meshActor && !keepMesh) {
         m_meshActor->UnRegister(nullptr);
         m_meshActor = nullptr;
@@ -704,6 +731,8 @@ bool MainWindow::openStudy(const QString &path)
     } else {
         startMeshing();
     }
+    if (m_runner.running() && jobIsThisStudys())
+        setJobState(tr("running (run %1)").arg(m_jobRun));  // m_solveStep: set by run()
     updateActions();
     return true;
 }
@@ -1421,6 +1450,9 @@ void MainWindow::run()
         say(tr("Cannot run: %1").arg(why), Tone::Problem);
         return;
     }
+    m_jobStudy = m_study.folder;
+    m_jobRun = m_runNumber;
+    m_jobToolkit = m_toolkitName;
     setJobState(tr("running (run %1)").arg(m_runNumber));
     m_outcome = WindowState::Outcome::None;
     m_progressText.clear();
@@ -1452,7 +1484,7 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
             say(QString("%1 (%2): %3").arg(m_toolkitName, l.level, l.text), toneOf(l));
         break;
     case Type::File:
-        if (l.role == "deck")
+        if (l.role == "deck" && jobIsThisStudys())
             showDeck(QDir(m_runFolder).filePath(l.path), m_runNumber);
         break;
     case Type::Other:
@@ -1461,9 +1493,24 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
     }
 }
 
+bool MainWindow::jobIsThisStudys() const { return m_jobStudy == m_study.folder; }
+
 void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
 {
     m_progress->setVisible(false);
+    if (!jobIsThisStudys()) {
+        // Another study is open now: the run is said, its results left to
+        // its own study, which shows them when opened.
+        const QString how = exitCode == 3                          ? tr("cancelled")
+                            : (exitCode != 0 || results.isEmpty()) ? tr("failed (exit code %1)").arg(exitCode)
+                                                                   : tr("solved");
+        say(tr("Run %1 of %2 %3, while another study was open; open that study for its results")
+                .arg(m_jobRun)
+                .arg(m_jobStudy, how),
+            exitCode == 0 && !results.isEmpty() ? Tone::Done : Tone::Warning);
+        updateActions();
+        return;
+    }
     m_outcome = exitCode == 3 ? WindowState::Outcome::Cancelled
                 : (exitCode != 0 || results.isEmpty()) ? WindowState::Outcome::Failed
                                                        : WindowState::Outcome::Solved;
@@ -2632,7 +2679,7 @@ bool MainWindow::showResults(const QString &resultsFile)
     }
     // The job that made them, and what the results say about themselves
     // (tenet 9: a value that cannot be, extrapolated by the solver).
-    if (!m_runner.running()) {
+    if (!(m_runner.running() && jobIsThisStudys())) {
         const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
         if (!solves.empty()) {
             m_solveStep = solves.front()->id;

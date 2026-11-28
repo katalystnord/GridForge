@@ -28,6 +28,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QElapsedTimer>
+#include <QProcess>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -1972,6 +1973,116 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, cancelled (run 1)"), 15000);
         QVERIFY(job->toPlainText().contains("cancelled: ccx stopped after step 1, increment 1"));
         stand_in_ccx(false);
+    }
+
+    // Closing the window while a solve runs: the solve is stopped, and its
+    // end reaches nothing of the window (review 2026-11-28: the runner's
+    // end called the window while it was being destroyed, a use after
+    // free the sanitized build reports). The stand-in ccx then waits a
+    // minute; stopped, it is gone at once.
+    void closing_the_window_during_a_solve_stops_the_solve_and_nothing_after()
+    {
+        stand_in_ccx(true);
+        QTemporaryDir dir;
+        auto *w = new MainWindow;
+        w->show();
+        QVERIFY(w->openStudy(boxStudy(dir)));
+        QTRY_VERIFY_WITH_TIMEOUT(w->findChild<QAction *>("run")->isEnabled(), 60000);
+        w->findChild<QAction *>("run")->trigger();
+        auto *job = w->findChild<QPlainTextEdit *>("job");
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("step 1, increment 1"), 30000);
+        QElapsedTimer closing;
+        closing.start();
+        delete w;
+        QVERIFY2(closing.elapsed() < 5000, qPrintable(QString("closing took %1 ms").arg(closing.elapsed())));
+        // Nothing of the solve left running: no stand-in still waiting.
+        QProcess ps;
+        ps.start("pgrep", {"-f", "^sleep 60$"});
+        ps.waitForFinished(5000);
+        QCOMPARE(ps.exitCode(), 1);  // pgrep: none found
+        stand_in_ccx(false);
+    }
+
+    // A solve belongs to the study that started it. Another study opened
+    // while it runs is not given its results: the window said "Run 0
+    // solved" and showed them as the new study's run 1 (review 2026-11-28).
+    void another_study_opened_during_a_solve_is_not_given_its_results()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dirA, dirB, gateDir;
+        const QString gate = QDir(gateDir.path()).filePath("go");
+        qputenv("FAKE_CCX_GATE", gate.toUtf8());
+        MainWindow w;
+        w.show();
+        const QString a = boxStudy(dirA), b = boxStudy(dirB);
+        QVERIFY(w.openStudy(a));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("step 1, increment 1"), 30000);
+        QVERIFY(w.openStudy(b));
+        QVERIFY(QFile(gate).open(QIODevice::WriteOnly));  // the solve may end now
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains(QString("Run 1 of %1 solved").arg(a)), 30000);
+        qunsetenv("FAKE_CCX_GATE");
+        QVERIFY(!messages->toPlainText().contains("Run 0"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *results = findItem(tree, "Results");
+        QVERIFY(!results || !results->text(1).contains("run 1"));
+        QVERIFY(!findItem(tree, "solve")->text(1).contains("solved"));
+        QVERIFY(!QDir(b + "/steps").exists());
+    }
+
+    // Every Apply opens the study again; a solve running meanwhile keeps
+    // its number (review 2026-11-28: it ended as "Run 0").
+    void an_edit_during_a_solve_keeps_the_runs_number()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir, gateDir;
+        const QString gate = QDir(gateDir.path()).filePath("go");
+        qputenv("FAKE_CCX_GATE", gate.toUtf8());
+        MainWindow w;
+        w.show();
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("step 1, increment 1"), 30000);
+        QVERIFY(w.openStudy(study));  // as an Apply does
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, running (run 1)"));
+        QVERIFY(QFile(gate).open(QIODevice::WriteOnly));
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 30000);
+        qunsetenv("FAKE_CCX_GATE");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QVERIFY(messages->toPlainText().contains("Run 1 solved"));
+        QVERIFY(!messages->toPlainText().contains("Run 0"));
+    }
+
+    // A study without results shows none: the last study's coloured model,
+    // legend, increment and curves had stayed (review 2026-11-28).
+    void a_study_without_results_shows_none_of_the_last_ones()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dirA, dirB;
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(boxStudy(dirA)));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QVERIFY(!w.findChild<QLabel *>("incrementLabel")->text().trimmed().isEmpty());
+        QVERIFY(w.openStudy(boxStudy(dirB)));
+        w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);  // Results
+        QVERIFY(w.findChild<QLabel *>("incrementLabel")->text().trimmed().isEmpty());
+        QCOMPARE(w.findChild<QComboBox *>("colourBy")->count(), 0);
+        QVERIFY(w.findChild<gf::gui::CurvePlot *>("curvePlot")->predicted().strain.empty());
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        vtkRenderer *r = view ? view->renderWindow()->GetRenderers()->GetFirstRenderer() : nullptr;
+        QVERIFY(r);
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 0);  // no legend
     }
 
     void no_ccx_is_said_and_nothing_runs()

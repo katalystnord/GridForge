@@ -939,6 +939,12 @@ else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
     add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
 endif()
+# NEGATIVE CHECK, 2026-11-28, the window's job lifetime: closing_the_window_
+# during_a_solve_... red before the fix (the test program ended by SIGSEGV
+# in onJobFinished, from ~JobRunner); another_study_opened_during_a_solve_
+# ... red (no "Run 1 of" said), an_edit_during_a_solve_keeps_the_runs_
+# number red ("not run" after the Apply), a_study_without_results_shows_
+# none_of_the_last_ones red (the increment label kept).
 # NEGATIVE CHECKS, 2026-11-17, the window: its first run crashed, which is
 # what it is for: (1) a window closed while meshing left the meshing
 # thread writing into it (now the mesh comes back through the future, and

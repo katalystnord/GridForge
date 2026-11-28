@@ -28,6 +28,13 @@ if [ -n "${FAKE_CCX_SLOW:-}" ]; then
     head -3 "$from/$fixture.sta" > "$job.sta"
     exec sleep 60  # nothing after this runs: the slow mode is only ever cancelled
 fi
+# FAKE_CCX_GATE: the first increment written, then a wait until the file
+# it names exists, then the rest as ccx would: a solve that ends when a
+# test says so.
+if [ -n "${FAKE_CCX_GATE:-}" ]; then
+    head -3 "$from/$fixture.sta" > "$job.sta"
+    while [ ! -e "$FAKE_CCX_GATE" ]; do sleep 0.1; done
+fi
 cp "$from/$fixture.sta" "$job.sta"
 cp "$from/$fixture.cvg" "$job.cvg"
 cp "$from/$fixture.frd" "$job.frd"

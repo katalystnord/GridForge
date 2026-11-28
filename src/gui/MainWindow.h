@@ -217,6 +217,11 @@ private:
     gf::core::JobRunner m_runner;
     QString m_solveStep, m_toolkitName;
     int m_runNumber = 0;
+    // The running job's own study, run and toolkit: another study may be
+    // opened while it runs, and is not given its results.
+    QString m_jobStudy, m_jobToolkit;
+    int m_jobRun = 0;
+    bool jobIsThisStudys() const;
     QString m_runFolder;
     QString m_meshProblem, m_progressText;
     QString m_changedGroup;  // the first group whose faces changed, if any
