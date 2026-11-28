@@ -362,6 +362,66 @@ CASE(a_thin_plates_layers_take_half_the_room_each_and_say_so)
     std::printf("  (plate: %s)\n", qPrintable(report.reasons.value(0)));
 }
 
+// Two cubes joined at x = 10 (twoboxes.step), layers on the far end
+// x = 0 and on both cubes' y = 0 walls, which meet the face between them
+// at its rim. The face between two solids is a face without layers: its
+// nodes stay in it, so each solid keeps its 1000 mm3 (review 2026-11-28:
+// it had moved 0.22 mm, 1009.4 and 990.6 mm3).
+CASE(the_face_between_two_solids_stays_where_it_is)
+{
+    const ResultsSeries tets = tetrahedra("twoboxes.step", 2.5);
+    if (tets.points.empty())
+        return;
+    vtkUnstructuredGrid *g0 = tets.points.front().grid;
+    LayerRecipe r;
+    r.layers = 3;
+    r.firstThickness = 0.3;
+    r.growth = 1.2;
+    QString between;
+    for (const gf::core::NamedSet &s : tets.sets) {
+        if (!s.nodes || !s.name.startsWith("Face"))
+            continue;
+        bool x0 = true, y0 = true, x10 = true;
+        for (vtkIdType v : s.members) {
+            const double *x = g0->GetPoint(v);
+            x0 = x0 && std::abs(x[0]) < 1e-9;
+            y0 = y0 && std::abs(x[1]) < 1e-9;
+            x10 = x10 && std::abs(x[0] - 10) < 1e-9;
+        }
+        if (x0 || y0)
+            r.walls.push_back(s.name.mid(4).toInt());
+        if (x10)
+            between = s.name;
+    }
+    CHECK(r.walls.size() == 3 && !between.isEmpty());
+    LayerReport report;
+    QString error;
+    const ResultsSeries layered = addLayers(tets, r, &report, &error);
+    CHECK(error.isEmpty() && !layered.points.empty());
+    if (layered.points.empty())
+        return;
+    vtkUnstructuredGrid *g = layered.points.front().grid;
+    double off = 0;
+    if (const gf::core::NamedSet *s = nodeSet(layered, between))
+        for (vtkIdType v : s->members)
+            off = std::max(off, std::abs(g->GetPoint(v)[0] - 10));
+    CHECK(off < 1e-9);
+    if (off >= 1e-9)
+        std::printf("  (the face between moved %.3g mm)\n", off);
+    for (const gf::core::NamedSet &s : layered.sets) {
+        if (s.nodes || !s.name.startsWith("Solid"))
+            continue;
+        double volume = 0;
+        for (vtkIdType c : s.members)
+            volume += gf::test::isoparametricVolume(g, c);
+        CHECK(std::abs(volume - 1000) < 1e-9 * 1000);
+        if (std::abs(volume - 1000) >= 1e-9 * 1000)
+            std::printf("  (%s: %.6f mm3)\n", qPrintable(s.name), volume);
+    }
+    // And the layers are there: most of the walls got their thickness.
+    CHECK(report.coverage() > 0.9);
+}
+
 CASE(what_cannot_be_layered_is_refused_by_name)
 {
     QString error;

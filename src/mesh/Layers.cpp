@@ -209,6 +209,73 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
             sum = plus(sum, times(n, angle));
         }
     }
+    // The faces between two solids (twoboxes' x = 10) are faces without
+    // layers too, from inside: their nodes slide in them and a wall node
+    // on their rim moves along them, so each solid keeps its volume
+    // (review 2026-11-28: the face had moved 0.22 mm, 1009.4 and 990.6
+    // mm3). Their triangles are the tetrahedra's sides between cells of
+    // two solids, each on the inside face whose Face<n> set holds its
+    // three corners, its normal turned out of the lower-numbered solid.
+    {
+        std::vector<int> solidOf(static_cast<size_t>(cells), 0);
+        std::map<int, const std::vector<vtkIdType> *> faceSets;
+        for (const gf::core::NamedSet &s : mesh.sets) {
+            bool number = false;
+            if (!s.nodes && s.name.startsWith("Solid")) {
+                const int k = s.name.mid(5).toInt(&number);
+                for (vtkIdType c : number ? s.members : std::vector<vtkIdType>{})
+                    solidOf[size_t(c)] = k;
+            } else if (s.nodes && s.name.startsWith("Face")) {
+                const int f = s.name.mid(4).toInt(&number);
+                if (number && !faces.count(f))  // a face inside, not on the outside
+                    faceSets[f] = &s.members;
+            }
+        }
+        std::vector<std::vector<int>> insideFacesAt(static_cast<size_t>(nodes));
+        for (const auto &[f, members] : faceSets)
+            for (vtkIdType v : *members)
+                insideFacesAt[size_t(v)].push_back(f);
+        static const int sides[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}};  // VTK's, out of the cell
+        std::map<std::array<vtkIdType, 3>, std::pair<size_t, int>> seen;  // side -> (tetrahedron, its side)
+        for (size_t t = 0; t < tet.size(); ++t)
+            for (int k = 0; k < 4; ++k) {
+                std::array<vtkIdType, 3> key{tet[t][size_t(sides[k][0])], tet[t][size_t(sides[k][1])],
+                                             tet[t][size_t(sides[k][2])]};
+                std::sort(key.begin(), key.end());
+                const auto [at, fresh] = seen.emplace(key, std::pair{t, k});
+                if (fresh)
+                    continue;
+                const auto [u, ku] = at->second;
+                const int a = solidOf[size_t(cellOfTet[u])], b = solidOf[size_t(cellOfTet[t])];
+                if (a == b || a == 0 || b == 0)
+                    continue;
+                // The inside face holding all three corners; on none or on
+                // several (a side whose corners are all on its rim), none.
+                int face = 0, holding = 0;
+                for (int f : insideFacesAt[size_t(key[0])])
+                    if (std::count(insideFacesAt[size_t(key[1])].begin(), insideFacesAt[size_t(key[1])].end(), f)
+                        && std::count(insideFacesAt[size_t(key[2])].begin(), insideFacesAt[size_t(key[2])].end(), f)) {
+                        face = f;
+                        ++holding;
+                    }
+                if (holding != 1)
+                    continue;
+                // The side as the lower-numbered solid's cell has it, out of it.
+                const size_t from = a < b ? u : t;
+                const int side = a < b ? ku : k;
+                const std::array<vtkIdType, 3> c{tet[from][size_t(sides[side][0])], tet[from][size_t(sides[side][1])],
+                                                 tet[from][size_t(sides[side][2])]};
+                const V n = unit(cross(sub(x[size_t(c[1])], x[size_t(c[0])]), sub(x[size_t(c[2])], x[size_t(c[0])])));
+                for (int i = 0; i < 3; ++i) {
+                    const vtkIdType v = c[size_t(i)];
+                    const V p = unit(sub(x[size_t(c[size_t((i + 1) % 3)])], x[size_t(v)])),
+                            q = unit(sub(x[size_t(c[size_t((i + 2) % 3)])], x[size_t(v)]));
+                    const double angle = std::acos(std::clamp(dot(p, q), -1.0, 1.0));
+                    V &sum = normalsAt[size_t(v)][face];
+                    sum = plus(sum, times(n, angle));
+                }
+            }
+    }
     for (auto &m : normalsAt)
         for (auto &[f, n] : m)
             n = unit(n);

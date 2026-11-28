@@ -451,6 +451,9 @@ target_link_libraries(test_wall_layers PRIVATE gf_mesh)
 target_compile_definitions(test_wall_layers PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME wall_layers_fill_the_walls_and_say_where_they_could_not COMMAND test_wall_layers)
+# NEGATIVE CHECK, 2026-11-28, joined solids: the_face_between_two_solids_
+# stays_where_it_is red before the fix (the face moved 0.146 mm; Solid1
+# 1005.21, Solid2 994.79 mm3).
 # NEGATIVE CHECKS, 2026-11-28, wall layers: the cases written first, the
 # build red without Layers.cpp. Three expectations were wrong and
 # corrected: layers taking half the room each leave the tetrahedra
