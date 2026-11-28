@@ -87,7 +87,9 @@ target_link_libraries(gf_openfoam PUBLIC gf_core)
 # Geometry in, a mesh out, the same every time. Netgen fills the volume
 # (linked: LGPL-2.1, from our fork); what GridForge adds around it is here.
 add_library(gf_mesh STATIC
+    mesh/Boundary.cpp
     mesh/Dual.cpp
+    mesh/Layers.cpp
     mesh/Mesher.cpp
     mesh/Quality.cpp
     mesh/Groups.cpp

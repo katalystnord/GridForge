@@ -12,12 +12,16 @@
 //   Every command that meshes takes --mesher gmsh: the Gmsh toolkit meshes
 //   instead of gf_mesh, through its job folder (kept as <name>-mesh-job,
 //   mesh-job, or JOB-mesh), its mesh named as gf_mesh's (src/gmsh/GmshJob.h).
-//   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual]
+//   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual] [--case]
+//            [--layers FACES --first-layer T [--layer-count N] [--growth R]]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
 //       <name>.inp, the mesh and its sets for a CalculiX deck to *INCLUDE;
 //       with --dual (linear tetrahedra), <name>-dual/, the mesh's polyhedral
-//       dual as an OpenFOAM case's mesh (constant/polyMesh), a patch per face
+//       dual as an OpenFOAM case's mesh (constant/polyMesh), a patch per face;
+//       with --layers, wall layers on those faces (mesh/Layers), each
+//       face's coverage said; with --case, the mesh's own cells (its
+//       tetrahedra and prisms) as such a case, <name>-case/
 //   gf-study deck setup.json part.step --size H [--order 2] [-o DIR]
 //       a CalculiX job from a set-up (study spec, section 4; the file holds
 //       the "setup" object): the part meshed, its groups as sets, written
@@ -64,6 +68,7 @@
 #include "core/ApplicationInfo.h"
 #include "gmsh/MshToVtk.h"
 #include "mesh/Dual.h"
+#include "mesh/Layers.h"
 #include "openfoam/PolyMeshWriter.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
@@ -298,6 +303,51 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
 
 // --dual: the mesh's polyhedral dual written as an OpenFOAM case's mesh.
 bool dualOption = false;
+// --case: the mesh's own cells written so (tetrahedra, prisms, hexahedra).
+bool caseOption = false;
+// --layers FACES (and --layer-count, --first-layer, --growth): wall layers.
+QString layersOption, layerCountOption, firstLayerOption, growthOption;
+
+// The mesh with wall layers on the faces --layers names, if it names any;
+// false, with the reason said, if they cannot be made.
+bool withLayers(gf::core::ResultsSeries &series)
+{
+    if (layersOption.isEmpty())
+        return true;
+    gf::mesh::LayerRecipe recipe;
+    for (const QString &f : layersOption.split(',', Qt::SkipEmptyParts)) {
+        bool ok = false;
+        recipe.walls.push_back(f.trimmed().toInt(&ok));
+        if (!ok) {
+            std::fprintf(stderr, "gf-study: --layers is the faces' numbers, as 3,4,5; not %s\n", qPrintable(layersOption));
+            return false;
+        }
+    }
+    bool ok = true;
+    if (!layerCountOption.isEmpty())
+        recipe.layers = layerCountOption.toInt(&ok);
+    if (ok && !growthOption.isEmpty())
+        recipe.growth = growthOption.toDouble(&ok);
+    if (ok)
+        recipe.firstThickness = firstLayerOption.toDouble(&ok);
+    if (!ok) {
+        std::fprintf(stderr, "gf-study: --layers needs --first-layer (a thickness); --layer-count is a whole number, "
+                             "--growth a number\n");
+        return false;
+    }
+    gf::mesh::LayerReport report;
+    QString error;
+    gf::core::ResultsSeries layered = gf::mesh::addLayers(series, recipe, &report, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return false;
+    }
+    std::printf("wall layers:\n");
+    for (const QString &line : gf::mesh::summary(report))
+        std::printf("  %s\n", qPrintable(line));
+    series = layered;
+    return true;
+}
 
 int mesh(const QString &input, const QString &size, const QString &order, const QString &throughWall,
          const QString &outDir, bool pvd, bool inp, bool apart)
@@ -319,11 +369,13 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
     const QFileInfo in(input);
     QString error;
     const QString job = QDir(outDir.isEmpty() ? in.absolutePath() : outDir).filePath(in.completeBaseName() + "-mesh-job");
-    const gf::core::ResultsSeries series = meshWith(input, recipe, mesherOption, job, true, &error);
+    gf::core::ResultsSeries series = meshWith(input, recipe, mesherOption, job, true, &error);
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
+    if (!withLayers(series))
+        return 1;
     const gf::mesh::Quality quality = measureMesh(series);
     const QString written = write(series, in, outDir, pvd, &error);
     if (written.isEmpty()) {
@@ -357,6 +409,24 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         const gf::mesh::PolyQuality q = gf::mesh::measure(dual);
         std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
                     qPrintable(folder), dual.cells, q.faces, dual.patches.size(), qPrintable(name));
+        std::printf("  %s: %d cells not closed, %d of no or negative volume, %d faces out of order; volume %s; "
+                    "non-orthogonality %.1f degrees at most, %.1f on average\n",
+                    q.sound() ? "sound" : "NOT sound", q.notClosed, q.notPositive, q.outOfOrder,
+                    qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
+        if (!q.sound())
+            return 1;
+    }
+    if (caseOption) {
+        const gf::core::PolyMesh cells = gf::mesh::cellsAsPolyMesh(series, &error);
+        const QString name = in.completeBaseName() + "-case";
+        const QString folder = QFileInfo(written).absoluteDir().filePath(name);
+        if (!error.isEmpty() || !gf::openfoam::writeCase(cells, folder, name, &error)) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+            return 1;
+        }
+        const gf::mesh::PolyQuality q = gf::mesh::measure(cells);
+        std::printf("wrote %s (the mesh's own cells: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
+                    qPrintable(folder), cells.cells, q.faces, cells.patches.size(), qPrintable(name));
         std::printf("  %s: %d cells not closed, %d of no or negative volume, %d faces out of order; volume %s; "
                     "non-orthogonality %.1f degrees at most, %.1f on average\n",
                     q.sound() ? "sound" : "NOT sound", q.notClosed, q.notPositive, q.outOfOrder,
@@ -880,6 +950,18 @@ int main(int argc, char *argv[])
     const QCommandLineOption dualOpt("dual", "mesh: also write the mesh's polyhedral dual (a cell for each node of "
                                              "linear tetrahedra) as an OpenFOAM case's mesh, <name>-dual/.");
     parser.addOption(dualOpt);
+    const QCommandLineOption caseOpt("case", "mesh: also write the mesh's own linear cells (tetrahedra, prisms, "
+                                             "hexahedra) as an OpenFOAM case's mesh, <name>-case/.");
+    parser.addOption(caseOpt);
+    const QCommandLineOption layersOpt("layers", "mesh: wall layers on these faces (their numbers, as 3,4,5): linear "
+                                                 "tetrahedra only; with --first-layer.", "FACES");
+    parser.addOption(layersOpt);
+    const QCommandLineOption layerCountOpt("layer-count", "mesh: how many wall layers (3).", "N");
+    parser.addOption(layerCountOpt);
+    const QCommandLineOption firstLayerOpt("first-layer", "mesh: the wall layer on the wall, its thickness.", "T");
+    parser.addOption(firstLayerOpt);
+    const QCommandLineOption growthOpt("growth", "mesh: each wall layer's thickness over the one before (1.2).", "R");
+    parser.addOption(growthOpt);
     const QCommandLineOption elementsOpt("elements", "mesh, deck, solve, converge: tetrahedra (the default) or "
                                                      "hexahedra (Gmsh's, of blocks: --mesher gmsh).",
                                          "KIND");
@@ -931,6 +1013,11 @@ int main(int argc, char *argv[])
     verbose = parser.isSet(verboseOpt);
     mesherOption = parser.value(mesherOpt);
     dualOption = parser.isSet(dualOpt);
+    caseOption = parser.isSet(caseOpt);
+    layersOption = parser.value(layersOpt);
+    layerCountOption = parser.value(layerCountOpt);
+    firstLayerOption = parser.value(firstLayerOpt);
+    growthOption = parser.value(growthOpt);
     elementsOption = parser.isSet(elementsOpt) ? parser.value(elementsOpt) : QString("tetrahedra");
     const QStringList args = parser.positionalArguments();
     if (args.size() == 2 && args[0] == "convert" && args[1].endsWith(".msh", Qt::CaseInsensitive)) {

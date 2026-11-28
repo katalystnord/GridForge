@@ -126,6 +126,26 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   approximately); the faces' own volume is what a solver uses. Not yet:
   checkMesh itself (OpenFOAM not installed here), quality control beyond
   polyDualMesh's (merging small faces, flattening warped ones).
+  Wall layers (2026-11-28, mesh/Layers): prisms on chosen walls of linear
+  tetrahedra. Each wall node moves in by the layers' thickness from every
+  wall it is on, sliding along faces without layers (an inlet) so the
+  layers end flat in them; the nodes inside follow by a harmonic spread.
+  Where the wall opposite is near, each side takes four tenths of the
+  room; where a tetrahedron behind would turn over, the thickness is cut
+  until none does; layers are thinned, never dropped, and the report
+  says per face how far it got and why not further. By hand: the box's
+  four long sides (prisms 1687.504 mm3, each first-layer node 0.5 mm from
+  each wall), a block with a slanted end (the layers end in its plane),
+  a 1.5 mm plate (0.6 of 0.8 asked each side, said). On the meshing
+  study's duct with its settings (5 layers from 0.1 mm, growth 1.2, core
+  1.6 mm): 98.7 % of the walls' area at the full thickness, thinned only
+  where the rod meets the pipe (snappyHexMesh: 82 % of the thickness;
+  Gmsh failed there); 112584 cells, sound, non-orthogonality 63.5 at most.
+  The mesh's own cells written as a case too (`gf-study mesh --layers
+  FACES --first-layer T --case`). Not yet: layers with the polyhedral
+  dual (its core to the prisms), layers in a study and the window, the
+  layers' own quality measured (their aspect, the growth at a thinned
+  edge).
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes

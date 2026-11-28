@@ -1,6 +1,11 @@
 #include "mesh/Dual.h"
 
+#include "mesh/Boundary.h"
+
+#include <vtkCell.h>
 #include <vtkCellType.h>
+#include <vtkGenericCell.h>
+#include <vtkNew.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
@@ -65,110 +70,13 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
         tet[size_t(c)] = {p[0], p[1], p[2], p[3]};
     }
 
-    // The tetrahedra's faces; those of one tetrahedron are outside, its
-    // corners turned outward (VTK's faces of a tetrahedron, as
-    // mesh/Surface.cpp draws them).
-    static const int sides[4][3] = {{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}};
-    std::map<std::array<vtkIdType, 3>, std::pair<int, std::array<vtkIdType, 3>>> seen;  // sorted -> uses, turned
-    for (vtkIdType c = 0; c < cells; ++c)
-        for (const auto &s : sides) {
-            const std::array<vtkIdType, 3> turned{tet[size_t(c)][size_t(s[0])], tet[size_t(c)][size_t(s[1])],
-                                                  tet[size_t(c)][size_t(s[2])]};
-            std::array<vtkIdType, 3> key = turned;
-            std::sort(key.begin(), key.end());
-            auto [at, fresh] = seen.try_emplace(key, 0, turned);
-            ++at->second.first;
-        }
-    struct Outside {
-        std::array<vtkIdType, 3> corners;
-        int face = 0;          // the geometry face, from 1; 0 while not settled
-        std::vector<int> may;  // the faces it may be on, while not settled
-    };
-    std::vector<Outside> outside;
-    for (const auto &[key, use] : seen)
-        if (use.first == 1)
-            outside.push_back({use.second, 0, {}});
-
-    // Each outside triangle's geometry face: the Face<n> set holding all
-    // its corners. Where several do (its corners all where two faces
-    // meet), the face of the neighbour lying most nearly as it does.
-    std::vector<std::vector<int>> facesOf(static_cast<size_t>(nodes));
-    for (const gf::core::NamedSet &s : mesh.sets) {
-        bool ok = false;
-        const int f = s.nodes && s.name.startsWith("Face") ? s.name.mid(4).toInt(&ok) : 0;
-        if (ok && f >= 1)
-            for (vtkIdType m : s.members)
-                facesOf[size_t(m)].push_back(f);
-    }
-    std::map<Edge, std::vector<int>> outsideOf;  // outside edge -> its outside triangles
-    for (size_t t = 0; t < outside.size(); ++t) {
-        const auto &c = outside[t].corners;
-        for (int k = 0; k < 3; ++k)
-            outsideOf[edge(c[size_t(k)], c[size_t((k + 1) % 3)])].push_back(int(t));
-        std::vector<int> may = facesOf[size_t(c[0])];
-        for (int k = 1; k < 3; ++k) {
-            std::vector<int> both;
-            for (int f : may)
-                if (std::find(facesOf[size_t(c[size_t(k)])].begin(), facesOf[size_t(c[size_t(k)])].end(), f)
-                    != facesOf[size_t(c[size_t(k)])].end())
-                    both.push_back(f);
-            may = both;
-        }
-        if (may.empty())
-            return fail(QString("an outside triangle at (%1, %2, %3) lies on no geometry face")
-                            .arg(node[size_t(c[0])][0])
-                            .arg(node[size_t(c[0])][1])
-                            .arg(node[size_t(c[0])][2]));
-        if (may.size() == 1)
-            outside[t].face = may[0];
-        else
-            outside[t].may = may;
-    }
-    for (const auto &[e, tris] : outsideOf)
-        if (tris.size() != 2)
-            return fail(QString("an edge on the outside, from (%1, %2, %3), borders %4 outside triangles; the dual needs "
-                                "a closed surface, two to each edge")
-                            .arg(node[size_t(e.first)][0])
-                            .arg(node[size_t(e.first)][1])
-                            .arg(node[size_t(e.first)][2])
-                            .arg(tris.size()));
-    auto normal = [&](const Outside &t) {
-        const V n = cross(sub(node[size_t(t.corners[1])], node[size_t(t.corners[0])]),
-                          sub(node[size_t(t.corners[2])], node[size_t(t.corners[0])]));
-        return times(n, 1 / std::max(length(n), 1e-300));
-    };
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (Outside &t : outside) {
-            if (t.face)
-                continue;
-            int best = 0;
-            double nearest = -2;
-            for (int k = 0; k < 3; ++k)
-                for (int u : outsideOf[edge(t.corners[size_t(k)], t.corners[size_t((k + 1) % 3)])]) {
-                    const Outside &o = outside[size_t(u)];
-                    if (&o == &t || !o.face || std::find(t.may.begin(), t.may.end(), o.face) == t.may.end())
-                        continue;
-                    if (const double d = dot(normal(t), normal(o)); d > nearest) {
-                        nearest = d;
-                        best = o.face;
-                    }
-                }
-            if (best) {
-                t.face = best;
-                changed = true;
-            }
-        }
-    }
-    for (const Outside &t : outside)
-        if (!t.face)
-            return fail(QString("an outside triangle at (%1, %2, %3) lies on faces %4 and %5, and its neighbours do not "
-                                "settle which")
-                            .arg(node[size_t(t.corners[0])][0])
-                            .arg(node[size_t(t.corners[0])][1])
-                            .arg(node[size_t(t.corners[0])][2])
-                            .arg(t.may[0])
-                            .arg(t.may[1]));
+    // The outside, each triangle on its geometry face (mesh/Boundary).
+    QString unsettled;
+    const Outside found = gf::mesh::outside(mesh, &unsettled);
+    if (!unsettled.isEmpty())
+        return fail(unsettled);
+    const std::vector<OutsideTriangle> &outside = found.triangles;
+    const std::map<Edge, std::vector<int>> &outsideOf = found.edges;
 
     // Feature edges: outside edges between two geometry faces; their
     // nodes are feature nodes.
@@ -187,7 +95,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
     for (const auto &t : tet)
         points.push_back(times(plus(plus(node[size_t(t[0])], node[size_t(t[1])]), plus(node[size_t(t[2])], node[size_t(t[3])])), 0.25));
     const int outsideAt = int(points.size());
-    for (const Outside &t : outside)
+    for (const OutsideTriangle &t : outside)
         points.push_back(times(plus(plus(node[size_t(t.corners[0])], node[size_t(t.corners[1])]), node[size_t(t.corners[2])]),
                                1.0 / 3));
     std::map<Edge, int> middleOf;
@@ -319,7 +227,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
             return w;
         };
         auto beyond = [&](int t, vtkIdType w) {
-            const auto &pair = outsideOf[edge(v, w)];
+            const auto &pair = outsideOf.at(edge(v, w));
             return pair[0] == t ? pair[1] : pair[0];
         };
         while (!left.empty()) {
@@ -409,6 +317,95 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
                           .arg(out.patches.size());
     for (const QString &line : mesh.provenance)
         out.provenance << "tetrahedra: " + line;
+    return out;
+}
+
+gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        *error = why;
+        return gf::core::PolyMesh{};
+    };
+    if (mesh.points.empty() || !mesh.points.front().grid)
+        return fail("no mesh");
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        const int type = grid->GetCellType(c);
+        if (type != VTK_TETRA && type != VTK_WEDGE && type != VTK_HEXAHEDRON)
+            return fail("a finite-volume mesh is made of linear cells; this mesh has others (quadratic, order 2, or "
+                        "another kind)");
+    }
+    QString unsettled;
+    const OutsideFaces outside = outsideFaces(mesh, &unsettled);
+    if (!unsettled.isEmpty())
+        return fail(unsettled);
+    // Every face, as the cell it is first met in turns it (out of itself);
+    // met again, it is between the two, owned by the lower.
+    struct Shared {
+        std::vector<vtkIdType> turned;
+        vtkIdType first, second = -1;
+    };
+    std::map<std::vector<vtkIdType>, Shared> seen;
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        grid->GetCell(c, cell);
+        for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
+            vtkCell *face = cell->GetFace(f);
+            std::vector<vtkIdType> ids;
+            for (vtkIdType k = 0; k < face->GetNumberOfPoints(); ++k)
+                ids.push_back(face->GetPointId(k));
+            std::vector<vtkIdType> key = ids;
+            std::sort(key.begin(), key.end());
+            auto [it, fresh] = seen.try_emplace(key, Shared{ids, c});
+            if (!fresh)
+                it->second.second = c;
+        }
+    }
+    struct Face {
+        std::vector<int> loop;
+        int owner, neighbour, patch;
+    };
+    std::vector<Face> internal, boundary;
+    for (const auto &[key, s] : seen) {
+        if (s.second < 0)
+            continue;
+        // Turned out of the lower cell: as first met if that is the lower.
+        std::vector<int> loop(s.turned.begin(), s.turned.end());
+        if (s.first > s.second)
+            std::reverse(loop.begin(), loop.end());
+        internal.push_back({loop, int(std::min(s.first, s.second)), int(std::max(s.first, s.second)), 0});
+    }
+    for (const OutsideFace &f : outside.faces)
+        boundary.push_back({std::vector<int>(f.corners.begin(), f.corners.end()), int(f.cell), -1, f.face});
+    std::sort(internal.begin(), internal.end(), [](const Face &a, const Face &b) {
+        return a.owner != b.owner ? a.owner < b.owner : a.neighbour < b.neighbour;
+    });
+    std::stable_sort(boundary.begin(), boundary.end(), [](const Face &a, const Face &b) {
+        return a.patch != b.patch ? a.patch < b.patch : a.owner < b.owner;
+    });
+    gf::core::PolyMesh out;
+    out.cells = int(grid->GetNumberOfCells());
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+        std::array<double, 3> x;
+        grid->GetPoint(p, x.data());
+        out.points.push_back(x);
+    }
+    for (const Face &f : internal) {
+        out.faces.push_back(f.loop);
+        out.owner.push_back(f.owner);
+        out.neighbour.push_back(f.neighbour);
+    }
+    for (const Face &f : boundary) {
+        if (out.patches.empty() || out.patches.back().name != QString("Face%1").arg(f.patch))
+            out.patches.push_back({QString("Face%1").arg(f.patch), int(out.faces.size()), 0});
+        ++out.patches.back().size;
+        out.faces.push_back(f.loop);
+        out.owner.push_back(f.owner);
+    }
+    out.provenance << QString("cells: the mesh's own, %1, as a polyhedral mesh; a patch for each geometry face")
+                          .arg(out.cells);
+    for (const QString &line : mesh.provenance)
+        out.provenance << "mesh: " + line;
     return out;
 }
 

@@ -1,0 +1,529 @@
+#include "mesh/Layers.h"
+
+#include "mesh/Boundary.h"
+
+#include <vtkCellData.h>
+#include <vtkCellType.h>
+#include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
+#include <vtkIntArray.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkPoints.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <set>
+#include <vector>
+
+namespace gf::mesh {
+
+namespace {
+
+using V = std::array<double, 3>;
+V sub(const V &a, const V &b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+V plus(const V &a, const V &b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+V times(const V &a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
+double dot(const V &a, const V &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+V cross(const V &a, const V &b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+double length(const V &a) { return std::sqrt(dot(a, a)); }
+V unit(const V &a)
+{
+    const double l = length(a);
+    return l > 0 ? times(a, 1 / l) : a;
+}
+
+// The least d (smallest |d|) with rows[i] . d = b[i]: d = A^T y, where
+// (A A^T) y = b, solved by Gaussian elimination with a little added to the
+// diagonal, so that rows that say the same thing twice do no harm.
+V leastMove(const std::vector<V> &rows, const std::vector<double> &b)
+{
+    const size_t n = rows.size();
+    std::vector<std::vector<double>> m(n, std::vector<double>(n + 1, 0));
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t j = 0; j < n; ++j)
+            m[i][j] = dot(rows[i], rows[j]) + (i == j ? 1e-12 : 0);
+        m[i][n] = b[i];
+    }
+    for (size_t c = 0; c < n; ++c) {
+        size_t pivot = c;
+        for (size_t r = c + 1; r < n; ++r)
+            if (std::abs(m[r][c]) > std::abs(m[pivot][c]))
+                pivot = r;
+        std::swap(m[c], m[pivot]);
+        if (std::abs(m[c][c]) < 1e-300)
+            continue;
+        for (size_t r = 0; r < n; ++r)
+            if (r != c) {
+                const double f = m[r][c] / m[c][c];
+                for (size_t k = c; k <= n; ++k)
+                    m[r][k] -= f * m[c][k];
+            }
+    }
+    V d{0, 0, 0};
+    for (size_t i = 0; i < n; ++i)
+        if (std::abs(m[i][i]) >= 1e-300)
+            d = plus(d, times(rows[i], m[i][n] / m[i][i]));
+    return d;
+}
+
+// Where a ray from o along unit u first meets triangle (a, b, c), at a
+// distance above 0; -1 if it does not (Moller and Trumbore's test).
+double rayHits(const V &o, const V &u, const V &a, const V &b, const V &c)
+{
+    const V e1 = sub(b, a), e2 = sub(c, a), p = cross(u, e2);
+    const double det = dot(e1, p);
+    const double scale = std::max(dot(e1, e1), dot(e2, e2));
+    if (std::abs(det) <= 1e-12 * scale)
+        return -1;  // the ray along the triangle's plane
+    const V s = sub(o, a);
+    const double bu = dot(s, p) / det;
+    if (bu < -1e-9 || bu > 1 + 1e-9)
+        return -1;
+    const V q = cross(s, e1);
+    const double bv = dot(u, q) / det;
+    if (bv < -1e-9 || bu + bv > 1 + 1e-9)
+        return -1;
+    const double t = dot(e2, q) / det;
+    return t > 1e-12 * std::sqrt(scale) ? t : -1;
+}
+
+double sixVolume(const V &a, const V &b, const V &c, const V &d) { return dot(cross(sub(b, a), sub(c, a)), sub(d, a)); }
+
+QString n6(double x) { return QString::number(x, 'g', 6); }
+
+} // namespace
+
+double LayerRecipe::total() const
+{
+    double t = 0, layer = firstThickness;
+    for (int k = 0; k < layers; ++k, layer *= growth)
+        t += layer;
+    return t;
+}
+
+double LayerReport::coverage() const
+{
+    double full = 0, all = 0;
+    for (const LayerFace &f : faces) {
+        full += f.fullArea;
+        all += f.area;
+    }
+    return all > 0 ? full / all : 0;
+}
+
+QStringList summary(const LayerReport &report)
+{
+    QStringList lines;
+    lines << QString("%1 prisms; %2 % of the walls' area at the full thickness")
+                 .arg(report.prisms)
+                 .arg(QString::number(100 * report.coverage(), 'f', 1));
+    for (const LayerFace &f : report.faces)
+        lines << QString("face %1: %2 triangles, %3 asked, %4")
+                     .arg(f.face)
+                     .arg(f.triangles)
+                     .arg(n6(f.asked))
+                     .arg(f.least == f.asked ? QString("made") : QString("made %1 to %2").arg(n6(f.least), n6(f.most)));
+    lines << report.reasons;
+    return lines;
+}
+
+gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const LayerRecipe &recipe, LayerReport *report,
+                                  QString *error)
+{
+    auto fail = [&](const QString &why) {
+        *error = why;
+        return gf::core::ResultsSeries{};
+    };
+    *report = {};
+    if (mesh.points.empty() || !mesh.points.front().grid)
+        return fail("no mesh to put layers on");
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        if (grid->GetCellType(c) == VTK_QUADRATIC_TETRA)
+            return fail("wall layers are put on linear tetrahedra; this mesh has quadratic ones (order 2)");
+        if (grid->GetCellType(c) != VTK_TETRA)
+            return fail("wall layers are put on tetrahedra; this mesh has other cells");
+    }
+    if (recipe.walls.empty())
+        return fail("no wall is named for layers");
+    if (recipe.layers < 1)
+        return fail(QString("the layers are %1; one or more").arg(recipe.layers));
+    if (!(recipe.firstThickness > 0))
+        return fail(QString("the first layer's thickness is %1; it is above 0").arg(recipe.firstThickness));
+    if (!(recipe.growth > 0))
+        return fail(QString("the layers' growth is %1; it is above 0").arg(recipe.growth));
+
+    QString unsettled;
+    const Outside out = outside(mesh, &unsettled);
+    if (!unsettled.isEmpty())
+        return fail(unsettled);
+    std::set<int> faces;
+    for (const OutsideTriangle &t : out.triangles)
+        faces.insert(t.face);
+    const std::set<int> walls(recipe.walls.begin(), recipe.walls.end());
+    for (int w : walls)
+        if (!faces.count(w))
+            return fail(QString("the mesh has no face %1 for layers").arg(w));
+
+    const vtkIdType nodes = grid->GetNumberOfPoints(), cells = grid->GetNumberOfCells();
+    std::vector<V> x(static_cast<size_t>(nodes));
+    for (vtkIdType p = 0; p < nodes; ++p)
+        grid->GetPoint(p, x[size_t(p)].data());
+    std::vector<std::array<vtkIdType, 4>> tet(static_cast<size_t>(cells));
+    for (vtkIdType c = 0; c < cells; ++c) {
+        vtkIdType n;
+        const vtkIdType *p;
+        grid->GetCellPoints(c, n, p);
+        tet[size_t(c)] = {p[0], p[1], p[2], p[3]};
+    }
+
+    // Each outside node's faces, each with its normal there (the angle-
+    // weighted mean of its triangles' outward normals).
+    std::vector<std::map<int, V>> normalsAt(static_cast<size_t>(nodes));
+    for (const OutsideTriangle &t : out.triangles) {
+        const V n = unit(cross(sub(x[size_t(t.corners[1])], x[size_t(t.corners[0])]),
+                               sub(x[size_t(t.corners[2])], x[size_t(t.corners[0])])));
+        for (int k = 0; k < 3; ++k) {
+            const vtkIdType v = t.corners[size_t(k)];
+            const V a = unit(sub(x[size_t(t.corners[size_t((k + 1) % 3)])], x[size_t(v)])),
+                    b = unit(sub(x[size_t(t.corners[size_t((k + 2) % 3)])], x[size_t(v)]));
+            const double angle = std::acos(std::clamp(dot(a, b), -1.0, 1.0));
+            V &sum = normalsAt[size_t(v)][t.face];
+            sum = plus(sum, times(n, angle));
+        }
+    }
+    for (auto &m : normalsAt)
+        for (auto &[f, n] : m)
+            n = unit(n);
+    std::vector<bool> onWall(static_cast<size_t>(nodes), false), outsideNode(static_cast<size_t>(nodes), false);
+    for (vtkIdType v = 0; v < nodes; ++v)
+        for (const auto &[f, n] : normalsAt[size_t(v)]) {
+            outsideNode[size_t(v)] = true;
+            onWall[size_t(v)] = onWall[size_t(v)] || walls.count(f);
+        }
+
+    // Each wall node's move for the whole thickness: the thickness from
+    // every wall face it is on, along every other face it is on.
+    const double total = recipe.total();
+    std::vector<V> move(static_cast<size_t>(nodes), V{0, 0, 0});
+    std::vector<double> scale(static_cast<size_t>(nodes), 1);
+    std::vector<QString> why(static_cast<size_t>(nodes));
+    for (vtkIdType v = 0; v < nodes; ++v) {
+        if (!onWall[size_t(v)])
+            continue;
+        std::vector<V> rows;
+        std::vector<double> b;
+        for (const auto &[f, n] : normalsAt[size_t(v)]) {
+            rows.push_back(walls.count(f) ? times(n, -1) : n);
+            b.push_back(walls.count(f) ? 1 : 0);
+        }
+        move[size_t(v)] = times(leastMove(rows, b), total);
+    }
+
+    // The wall opposite: each wall node may take at most four tenths of
+    // the room along its move, so that layers from both sides leave a
+    // fifth of it between them for the tetrahedra (snappyHexMesh caps its
+    // layers by their share of the distance to the middle likewise).
+    for (vtkIdType v = 0; v < nodes; ++v) {
+        if (!onWall[size_t(v)] || length(move[size_t(v)]) == 0)
+            continue;
+        const V u = unit(move[size_t(v)]);
+        double nearest = -1;
+        for (const OutsideTriangle &t : out.triangles) {
+            if (std::find(t.corners.begin(), t.corners.end(), v) != t.corners.end())
+                continue;
+            const double h = rayHits(x[size_t(v)], u, x[size_t(t.corners[0])], x[size_t(t.corners[1])], x[size_t(t.corners[2])]);
+            if (h > 0 && (nearest < 0 || h < nearest))
+                nearest = h;
+        }
+        const double asked = length(move[size_t(v)]);
+        if (nearest > 0 && asked > 0.4 * nearest) {
+            scale[size_t(v)] = 0.4 * nearest / asked;
+            why[size_t(v)] = QString("the wall opposite is %1 mm away").arg(n6(nearest));
+        }
+    }
+
+    // The nodes' neighbours, for spreading the moves inside.
+    std::vector<std::set<vtkIdType>> next(static_cast<size_t>(nodes));
+    for (const auto &t : tet)
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                if (i != j)
+                    next[size_t(t[size_t(i)])].insert(t[size_t(j)]);
+    // A node on faces without layers slides in them: its move with the
+    // part across each such face taken out (on two, along their line; on
+    // three or more, it stays).
+    auto slide = [&](vtkIdType v, V d) {
+        std::vector<V> across;
+        for (const auto &[f, n] : normalsAt[size_t(v)])
+            if (!walls.count(f))
+                across.push_back(n);
+        if (across.size() >= 3)
+            return V{0, 0, 0};
+        if (across.size() == 2) {
+            const V line = unit(cross(across[0], across[1]));
+            return length(line) > 0 ? times(line, dot(d, line)) : V{0, 0, 0};
+        }
+        if (across.size() == 1)
+            return sub(d, times(across[0], dot(d, across[0])));
+        return d;
+    };
+
+    std::vector<V> shift(static_cast<size_t>(nodes), V{0, 0, 0});
+    auto spread = [&] {
+        for (vtkIdType v = 0; v < nodes; ++v)
+            shift[size_t(v)] = onWall[size_t(v)] ? times(move[size_t(v)], scale[size_t(v)]) : V{0, 0, 0};
+        // Gauss-Seidel on the mean of the neighbours' moves, the wall
+        // nodes held, until it settles.
+        for (int round = 0; round < 500; ++round) {
+            double change = 0;
+            for (vtkIdType v = 0; v < nodes; ++v) {
+                if (onWall[size_t(v)])
+                    continue;
+                V mean{0, 0, 0};
+                for (vtkIdType w : next[size_t(v)])
+                    mean = plus(mean, shift[size_t(w)]);
+                mean = times(mean, 1.0 / double(next[size_t(v)].size()));
+                if (outsideNode[size_t(v)])
+                    mean = slide(v, mean);
+                change = std::max(change, length(sub(mean, shift[size_t(v)])));
+                shift[size_t(v)] = mean;
+            }
+            if (change <= 1e-12 * total)
+                break;
+        }
+    };
+    // A tetrahedron at its moved corners (a wall node at the layers'
+    // inner end) keeps a tenth of its volume at least, or the walls near
+    // it are thinned.
+    auto turned = [&](size_t c) {
+        V p[4];
+        for (int k = 0; k < 4; ++k)
+            p[k] = plus(x[size_t(tet[c][size_t(k)])], shift[size_t(tet[c][size_t(k)])]);
+        const double was = sixVolume(x[size_t(tet[c][0])], x[size_t(tet[c][1])], x[size_t(tet[c][2])], x[size_t(tet[c][3])]);
+        return sixVolume(p[0], p[1], p[2], p[3]) < 0.1 * was;
+    };
+    int rounds = 0;
+    for (;; ++rounds) {
+        spread();
+        std::set<vtkIdType> thin;
+        for (size_t c = 0; c < tet.size(); ++c)
+            if (turned(c)) {
+                std::set<vtkIdType> near;
+                for (vtkIdType v : tet[c])
+                    if (onWall[size_t(v)])
+                        near.insert(v);
+                if (near.empty())
+                    for (vtkIdType v : tet[c])
+                        for (vtkIdType w : next[size_t(v)])
+                            if (onWall[size_t(w)])
+                                near.insert(w);
+                thin.insert(near.begin(), near.end());
+            }
+        if (thin.empty())
+            break;
+        if (rounds == 40)
+            return fail(QString("the layers do not fit behind the walls near (%1, %2, %3), even at a hundredth of "
+                                "their thickness")
+                            .arg(x[size_t(*thin.begin())][0])
+                            .arg(x[size_t(*thin.begin())][1])
+                            .arg(x[size_t(*thin.begin())][2]));
+        for (vtkIdType v : thin) {
+            scale[size_t(v)] *= 0.8;
+            const QString turning = "a tetrahedron behind it would turn over";
+            if (why[size_t(v)].isEmpty())
+                why[size_t(v)] = turning;
+            else if (!why[size_t(v)].endsWith(turning))
+                why[size_t(v)] += "; then " + turning;
+        }
+    }
+
+    // The new mesh: the nodes as they were (a wall node stays on its
+    // wall), moved where the spread moved them; the layers' nodes after.
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    vtkDataArray *oldIds = grid->GetPointData()->GetArray("node id");
+    vtkNew<vtkIntArray> nodeIds;
+    nodeIds->SetName("node id");
+    long long lastId = 0;
+    for (vtkIdType v = 0; v < nodes; ++v) {
+        const V p = onWall[size_t(v)] ? x[size_t(v)] : plus(x[size_t(v)], shift[size_t(v)]);
+        points->InsertNextPoint(p.data());
+        const long long id = oldIds ? static_cast<long long>(oldIds->GetTuple1(v)) : v + 1;
+        nodeIds->InsertNextValue(int(id));
+        lastId = std::max(lastId, id);
+    }
+    // Each layer's share of the thickness, from the wall.
+    std::vector<double> reach(size_t(recipe.layers) + 1, 0);
+    for (int k = 1, layer = 0; k <= recipe.layers; ++k, ++layer)
+        reach[size_t(k)] = reach[size_t(k - 1)] + recipe.firstThickness * std::pow(recipe.growth, layer);
+    std::vector<std::vector<vtkIdType>> layerNode(static_cast<size_t>(nodes));
+    for (vtkIdType v = 0; v < nodes; ++v) {
+        if (!onWall[size_t(v)])
+            continue;
+        layerNode[size_t(v)].push_back(v);
+        for (int k = 1; k <= recipe.layers; ++k) {
+            const V p = plus(x[size_t(v)], times(shift[size_t(v)], reach[size_t(k)] / total));
+            layerNode[size_t(v)].push_back(points->InsertNextPoint(p.data()));
+            nodeIds->InsertNextValue(int(++lastId));
+        }
+    }
+    auto inner = [&](vtkIdType v) { return onWall[size_t(v)] ? layerNode[size_t(v)].back() : v; };
+
+    auto out3 = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    out3->SetPoints(points);
+    out3->GetPointData()->AddArray(nodeIds);
+    vtkDataArray *oldElements = grid->GetCellData()->GetArray("element id");
+    vtkNew<vtkIntArray> elementIds;
+    elementIds->SetName("element id");
+    vtkNew<vtkIntArray> layerOf;
+    layerOf->SetName("layer");
+    long long lastElement = 0;
+    for (size_t c = 0; c < tet.size(); ++c) {
+        const vtkIdType ids[4] = {inner(tet[c][0]), inner(tet[c][1]), inner(tet[c][2]), inner(tet[c][3])};
+        out3->InsertNextCell(VTK_TETRA, 4, ids);
+        const long long id = oldElements ? static_cast<long long>(oldElements->GetTuple1(vtkIdType(c))) : long(c) + 1;
+        elementIds->InsertNextValue(int(id));
+        layerOf->InsertNextValue(0);
+        lastElement = std::max(lastElement, id);
+    }
+    // The tetrahedron each outside triangle is on, for its solid.
+    std::map<std::array<vtkIdType, 3>, size_t> tetOf;
+    for (size_t c = 0; c < tet.size(); ++c)
+        for (const auto &s : std::array<std::array<int, 3>, 4>{{{0, 1, 3}, {1, 2, 3}, {2, 0, 3}, {0, 2, 1}}}) {
+            std::array<vtkIdType, 3> key{tet[c][size_t(s[0])], tet[c][size_t(s[1])], tet[c][size_t(s[2])]};
+            std::sort(key.begin(), key.end());
+            tetOf[key] = c;
+        }
+    std::map<size_t, std::vector<vtkIdType>> prismsOfTet;
+    for (const OutsideTriangle &t : out.triangles) {
+        if (!walls.count(t.face))
+            continue;
+        std::array<vtkIdType, 3> key = t.corners;
+        std::sort(key.begin(), key.end());
+        const size_t owner = tetOf[key];
+        for (int k = 1; k <= recipe.layers; ++k) {
+            // VTK's wedge: its base (on the wall side) turned away from its
+            // top, as the outside triangle is.
+            const vtkIdType ids[6] = {layerNode[size_t(t.corners[0])][size_t(k - 1)],
+                                      layerNode[size_t(t.corners[1])][size_t(k - 1)],
+                                      layerNode[size_t(t.corners[2])][size_t(k - 1)],
+                                      layerNode[size_t(t.corners[0])][size_t(k)],
+                                      layerNode[size_t(t.corners[1])][size_t(k)],
+                                      layerNode[size_t(t.corners[2])][size_t(k)]};
+            prismsOfTet[owner].push_back(out3->InsertNextCell(VTK_WEDGE, 6, ids));
+            elementIds->InsertNextValue(int(++lastElement));
+            layerOf->InsertNextValue(k);
+            ++report->prisms;
+        }
+    }
+    out3->GetCellData()->AddArray(elementIds);
+    out3->GetCellData()->AddArray(layerOf);
+    vtkNew<vtkDoubleArray> ratio;
+    ratio->SetName("layer thickness ratio");
+    ratio->SetNumberOfTuples(out3->GetNumberOfPoints());
+    ratio->Fill(0);
+    for (vtkIdType v = 0; v < nodes; ++v)
+        if (onWall[size_t(v)])
+            ratio->SetValue(v, scale[size_t(v)]);
+    out3->GetPointData()->AddArray(ratio);
+    out3->SetFieldData(grid->GetFieldData());
+
+    // The sets: a face's nodes with the layers' nodes on it (a face
+    // without layers, where they end); a solid's with its prisms and
+    // their nodes.
+    gf::core::ResultsSeries result;
+    for (const gf::core::NamedSet &s : mesh.sets) {
+        gf::core::NamedSet n = s;
+        bool ok = false;
+        const int f = s.name.startsWith("Face") ? s.name.mid(4).toInt(&ok) : 0;
+        if (s.nodes && ok && !walls.count(f)) {
+            for (vtkIdType v : s.members)
+                if (onWall[size_t(v)])
+                    n.members.insert(n.members.end(), layerNode[size_t(v)].begin() + 1, layerNode[size_t(v)].end());
+        } else if (s.name.startsWith("Solid")) {
+            std::set<vtkIdType> members(s.members.begin(), s.members.end());
+            if (s.nodes) {
+                for (vtkIdType v : s.members)
+                    if (onWall[size_t(v)])
+                        members.insert(layerNode[size_t(v)].begin() + 1, layerNode[size_t(v)].end());
+            } else {
+                for (vtkIdType c : s.members)
+                    if (const auto it = prismsOfTet.find(size_t(c)); it != prismsOfTet.end())
+                        members.insert(it->second.begin(), it->second.end());
+            }
+            n.members.assign(members.begin(), members.end());
+        }
+        result.sets.push_back(n);
+    }
+
+    // The report: each wall face, its least and most thickness made, and
+    // the reasons, the thinnest first.
+    std::map<int, LayerFace> byFace;
+    for (const OutsideTriangle &t : out.triangles) {
+        if (!walls.count(t.face))
+            continue;
+        LayerFace &f = byFace[t.face];
+        f.face = t.face;
+        f.asked = total;
+        const double area = 0.5 * length(cross(sub(x[size_t(t.corners[1])], x[size_t(t.corners[0])]),
+                                               sub(x[size_t(t.corners[2])], x[size_t(t.corners[0])])));
+        bool full = true;
+        for (vtkIdType v : t.corners) {
+            const double made = total * scale[size_t(v)];
+            f.least = f.triangles == 0 && v == t.corners[0] ? made : std::min(f.least, made);
+            f.most = std::max(f.most, made);
+            full = full && scale[size_t(v)] == 1;
+        }
+        ++f.triangles;
+        f.area += area;
+        f.fullArea += full ? area : 0;
+    }
+    for (const auto &[n, f] : byFace)
+        report->faces.push_back(f);
+    std::vector<std::pair<double, QString>> reasons;
+    std::set<QString> said;
+    std::vector<vtkIdType> order;
+    for (vtkIdType v = 0; v < nodes; ++v)
+        if (onWall[size_t(v)] && scale[size_t(v)] < 1)
+            order.push_back(v);
+    std::sort(order.begin(), order.end(), [&](vtkIdType a, vtkIdType b) { return scale[size_t(a)] < scale[size_t(b)]; });
+    for (vtkIdType v : order) {
+        int face = 0;
+        for (const auto &[f, n] : normalsAt[size_t(v)])
+            if (walls.count(f) && !face)
+                face = f;
+        const QString key = QString("%1 %2").arg(face).arg(why[size_t(v)]);
+        if (!said.insert(key).second)
+            continue;
+        report->reasons << QString("face %1: %2 of %3 mm at (%4, %5, %6): %7")
+                               .arg(face)
+                               .arg(n6(total * scale[size_t(v)]), n6(total), n6(x[size_t(v)][0]), n6(x[size_t(v)][1]),
+                                    n6(x[size_t(v)][2]))
+                               .arg(why[size_t(v)]);
+    }
+
+    result.points.push_back({0.0, out3});
+    QStringList wallNames;
+    for (int w : walls)
+        wallNames << QString::number(w);
+    result.provenance = mesh.provenance;
+    result.provenance << QString("wall layers: GridForge's, on faces %1: %2 layers from %3, growing by %4, %5 in all; "
+                                 "%6 prisms; %7 % of the walls' area at the full thickness")
+                             .arg(wallNames.join(", "))
+                             .arg(recipe.layers)
+                             .arg(n6(recipe.firstThickness), n6(recipe.growth), n6(total))
+                             .arg(report->prisms)
+                             .arg(QString::number(100 * report->coverage(), 'f', 1));
+    if (rounds > 0)
+        result.provenance << QString("wall layers thinned in %1 rounds where a tetrahedron behind them would turn over")
+                                 .arg(rounds);
+    return result;
+}
+
+} // namespace gf::mesh

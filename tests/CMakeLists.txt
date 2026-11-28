@@ -430,6 +430,34 @@ add_test(NAME the_polyhedral_dual_fills_the_part_cell_by_cell COMMAND test_dual_
 #   from an ordered map, owner then neighbour already; the sort keeps it
 #   so if that changes.
 
+# Wall layers: prisms on chosen walls, each wall's coverage said; the box
+# and the plate by hand (test_wall_layers.cpp).
+add_executable(test_wall_layers test_wall_layers.cpp)
+target_link_libraries(test_wall_layers PRIVATE gf_mesh)
+target_compile_definitions(test_wall_layers PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME wall_layers_fill_the_walls_and_say_where_they_could_not COMMAND test_wall_layers)
+# NEGATIVE CHECKS, 2026-11-28, wall layers: the cases written first, the
+# build red without Layers.cpp. Three expectations were wrong and
+# corrected: layers taking half the room each leave the tetrahedra
+# between none (now four tenths each, a fifth between, and a second cut
+# said after the first); a stale message from an earlier call ended
+# addLayers and dualMesh early (each now asks the outside with a message
+# of its own: a real fault the refusal case found); a prism whose top
+# nodes move by different amounts has twisted sides, so its volume is
+# its Jacobian's integral, as both prisms beside the twist agree, not a
+# split of each face (9000.7577 by the split, 9000 exactly so). Then
+# each rule broken, the tests run, restored:
+#   a corner moved along its mean normal, not by every wall it is on: 2
+#   cases red; the wall opposite not asked: the plate red; nothing
+#   thinned where a tetrahedron turns over: the plate red (inverted);
+#   the prisms upside down: 3 red; a face without layers not given the
+#   layers' nodes: its case red;
+#   a wall node not held to a face without layers, and the inside nodes
+#   on such a face not sliding in it: both survived on the box (its ends
+#   are square to its walls, so nothing moves across them) and are red
+#   on the slanted block made for them.
+
 # The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
 # measures (never guessed), the script Gmsh is given, its mesh named as
 # gf_mesh names its own.
@@ -1020,6 +1048,18 @@ add_test(NAME cli_refuses_the_dual_of_quadratic_tetrahedra
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out-2)
 set_tests_properties(cli_refuses_the_dual_of_quadratic_tetrahedra PROPERTIES WILL_FAIL TRUE)
+
+# Wall layers from the command line: the box's four long sides, all at the
+# full thickness, the mesh's own cells written as a sound case of 6000 mm3.
+add_test(NAME cli_puts_wall_layers_on_and_writes_the_cells_as_a_case
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4,5,6
+            --first-layer 0.5 --case -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out)
+set_tests_properties(cli_puts_wall_layers_on_and_writes_the_cells_as_a_case PROPERTIES
+    PASS_REGULAR_EXPRESSION "216 prisms; 100\\.0 % of the walls' area at the full thickness.*layers-out/box-case \\(the mesh's own cells: 445 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
+add_test(NAME cli_refuses_wall_layers_without_a_thickness
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4
+            -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out-2)
+set_tests_properties(cli_refuses_wall_layers_without_a_thickness PROPERTIES WILL_FAIL TRUE)
 
 add_test(NAME cli_converts_a_gmsh_mesh_with_its_physical_groups
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gmsh/box-hex20/box.msh

@@ -1,0 +1,394 @@
+// Wall layers (src/mesh/Layers.h): prisms on chosen walls of GridForge's
+// tetrahedra, each wall's coverage said.
+//
+// By hand, on the 10 x 20 x 30 mm box with layers on its four long sides
+// (y = 0, y = 20, z = 0, z = 30: Face3 to Face6), three layers from 0.5 mm
+// growing by 1.2, so 0.5 + 0.6 + 0.72 = 1.82 mm in all:
+//   the prisms fill the box less the box inside them,
+//     10 (20 x 30 - (20 - 2 x 1.82) (30 - 2 x 1.82)) = 1687.504 mm3;
+//   every node of the first layer is 0.5 mm from each wall it is on
+//   (a corner node from both);
+//   the ends (x = 0 and x = 10, without layers) stay flat: the layers end
+//   in them;
+//   the mesh still fills 6000 mm3, nothing turned over.
+// On the plate (20 x 10 x 1.5 mm), layers 0.8 mm thick on its top and
+// bottom cannot both fit: each side takes at most four tenths of the
+// 1.5 mm, 0.6, and the report says so.
+
+#include "CellChecks.h"
+#include "mesh/Dual.h"
+#include "mesh/Layers.h"
+#include "mesh/Mesher.h"
+#include "mesh/Quality.h"
+#include "mesh/Surface.h"
+
+#include <vtkCellData.h>
+#include <vtkGenericCell.h>
+#include <vtkPoints.h>
+#include <vtkDataArray.h>
+#include <vtkPointData.h>
+#include <vtkPolyData.h>
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <set>
+#include <vector>
+
+using gf::core::ResultsSeries;
+using namespace gf::mesh;
+
+#ifndef GF_FIXTURES
+#error "GF_FIXTURES must point at tests/fixtures"
+#endif
+
+namespace {
+
+int failures = 0;
+std::vector<std::pair<const char *, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<const char *, std::function<void()>>> c;
+    return c;
+}
+struct Register {
+    Register(const char *n, std::function<void()> f) { cases().push_back({n, std::move(f)}); }
+};
+#define CASE(name)                                  \
+    void name();                                    \
+    static Register reg_##name(#name, name);        \
+    void name()
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);              \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+ResultsSeries tetrahedra(const char *step, double size)
+{
+    QString error;
+    ResultsSeries m = meshStep(QString(GF_FIXTURES) + "/step/" + step, {size, 1}, &error);
+    if (!error.isEmpty())
+        std::printf("  (%s: %s)\n", step, qPrintable(error));
+    return m;
+}
+
+LayerRecipe boxRecipe()
+{
+    LayerRecipe r;
+    r.walls = {3, 4, 5, 6};
+    r.layers = 3;
+    r.firstThickness = 0.5;
+    r.growth = 1.2;
+    return r;
+}
+
+const gf::core::NamedSet *nodeSet(const ResultsSeries &m, const QString &name)
+{
+    for (const gf::core::NamedSet &s : m.sets)
+        if (s.nodes && s.name == name)
+            return &s;
+    return nullptr;
+}
+
+// A cell's volume as a finite-element solver takes it: the integral of
+// its Jacobian over its parametric shape (a wedge: a triangle of r, s
+// times t from 0 to 1, by the 3-point rule on the triangle and 2-point
+// Gauss in t, exact for a linear wedge's Jacobian). Where a prism's
+// sides twist (its top nodes moved by different amounts) its faces are
+// not flat; this is the volume both prisms beside a twisted face agree
+// on, so the cells tile the part exactly.
+double cellVolume(vtkUnstructuredGrid *g, vtkIdType c)
+{
+    vtkNew<vtkGenericCell> cell;
+    g->GetCell(c, cell);
+    const int n = cell->GetNumberOfPoints();
+    std::vector<double> derivs(size_t(3 * n));
+    auto det = [&](const double pc[3]) {
+        cell->InterpolateDerivs(pc, derivs.data());
+        double J[3][3] = {};
+        for (int k = 0; k < n; ++k) {
+            double x[3];
+            cell->GetPoints()->GetPoint(k, x);
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b)
+                    J[a][b] += x[a] * derivs[size_t(b * n + k)];
+        }
+        return J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+               + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+    };
+    if (cell->GetCellType() == VTK_TETRA) {
+        const double pc[3] = {0.25, 0.25, 0.25};
+        return std::abs(det(pc)) / 6;
+    }
+    const double tri[3][2] = {{1.0 / 6, 1.0 / 6}, {2.0 / 3, 1.0 / 6}, {1.0 / 6, 2.0 / 3}};
+    const double line[2] = {0.5 - 0.5 / std::sqrt(3.0), 0.5 + 0.5 / std::sqrt(3.0)};
+    double v = 0;
+    for (const auto &rs : tri)
+        for (double t : line) {
+            const double pc[3] = {rs[0], rs[1], t};
+            v += det(pc) * (1.0 / 6) * 0.5;  // a triangle point weighs 1/6 (of the unit triangle's 1/2), a t point 1/2
+        }
+    return std::abs(v);
+}
+
+} // namespace
+
+CASE(the_layers_on_the_boxs_long_sides_fill_what_the_hand_says)
+{
+    const ResultsSeries tets = tetrahedra("box.step", 5);
+    LayerReport report;
+    QString error;
+    const ResultsSeries m = addLayers(tets, boxRecipe(), &report, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    CHECK(std::abs(boxRecipe().total() - 1.82) < 1e-12);
+    vtkDataArray *layer = g->GetCellData()->GetArray("layer");
+    CHECK(layer);
+    if (!layer)
+        return;
+    double prisms = 0, all = 0;
+    int wedges = 0;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        const double v = cellVolume(g, c);
+        all += v;
+        if (g->GetCellType(c) == VTK_WEDGE) {
+            ++wedges;
+            prisms += v;
+            CHECK(layer->GetTuple1(c) >= 1 && layer->GetTuple1(c) <= 3);
+        } else {
+            CHECK(g->GetCellType(c) == VTK_TETRA && layer->GetTuple1(c) == 0);
+        }
+    }
+    const double byHand = 10 * (20 * 30 - (20 - 2 * 1.82) * (30 - 2 * 1.82));
+    CHECK(std::abs(prisms - byHand) < 1e-9 * byHand);
+    CHECK(std::abs(all - 6000) < 1e-9 * 6000);
+    CHECK(wedges == report.prisms && wedges > 0 && wedges % 3 == 0);
+    // Nothing turned over, the wedges as VTK orders them.
+    const Quality q = measure(g);
+    CHECK(q.solverReady() && q.notMeasured == 0);
+    CHECK(gf::test::misplacedCells(g) == 0);
+    // Every wall at its full thickness.
+    CHECK(report.coverage() == 1 && report.faces.size() == 4 && report.reasons.isEmpty());
+    for (const LayerFace &f : report.faces)
+        CHECK(f.least == f.asked && f.most == f.asked && std::abs(f.asked - 1.82) < 1e-12);
+    std::printf("  (box: %d prisms, %lld tetrahedra)\n", wedges, (long long)(g->GetNumberOfCells() - wedges));
+}
+
+CASE(the_first_layer_is_its_thickness_from_every_wall_it_is_on)
+{
+    LayerReport report;
+    QString error;
+    const ResultsSeries m = addLayers(tetrahedra("box.step", 5), boxRecipe(), &report, &error);
+    if (m.points.empty())
+        return;
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    vtkDataArray *layer = g->GetCellData()->GetArray("layer");
+    // Each first-layer prism: its bottom on the wall, its top 0.5 mm in
+    // from each wall plane its bottom node is on.
+    double worst = 0;
+    int seen = 0;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        if (g->GetCellType(c) != VTK_WEDGE || layer->GetTuple1(c) != 1)
+            continue;
+        vtkIdType n;
+        const vtkIdType *p;
+        g->GetCellPoints(c, n, p);
+        for (int k = 0; k < 3; ++k) {
+            double b[3], t[3];
+            g->GetPoint(p[k], b);
+            g->GetPoint(p[k + 3], t);
+            // The walls: y = 0, y = 20, z = 0, z = 30.
+            const struct {
+                int axis;
+                double at, inward;
+            } walls[4] = {{1, 0, 1}, {1, 20, -1}, {2, 0, 1}, {2, 30, -1}};
+            bool onOne = false;
+            for (const auto &w : walls)
+                if (std::abs(b[w.axis] - w.at) < 1e-12) {
+                    onOne = true;
+                    worst = std::max(worst, std::abs((t[w.axis] - w.at) * w.inward - 0.5));
+                }
+            CHECK(onOne);
+            // Not moved along x: the layers' sides end flat in x = 0, 10.
+            worst = std::max(worst, std::abs(t[0] - b[0]) * (b[0] == 0 || b[0] == 10 ? 1 : 0));
+            ++seen;
+        }
+    }
+    CHECK(seen > 0 && worst < 1e-12);
+    if (worst >= 1e-12)
+        std::printf("  (off by %.3g)\n", worst);
+}
+
+CASE(the_layers_end_flat_in_the_faces_without_them)
+{
+    LayerReport report;
+    QString error;
+    const ResultsSeries tets = tetrahedra("box.step", 5);
+    const ResultsSeries m = addLayers(tets, boxRecipe(), &report, &error);
+    if (m.points.empty())
+        return;
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    // Face1 (x = 0) and Face2 (x = 10): their sets hold the layers' new
+    // nodes there too, every one on its plane.
+    for (const auto &[name, x] : {std::pair{"Face1", 0.0}, std::pair{"Face2", 10.0}}) {
+        const gf::core::NamedSet *before = nodeSet(tets, name), *after = nodeSet(m, name);
+        CHECK(before && after && after->members.size() > before->members.size());
+        bool flat = after != nullptr;
+        for (vtkIdType p : after ? after->members : std::vector<vtkIdType>{})
+            flat = flat && std::abs(g->GetPoint(p)[0] - x) < 1e-12;
+        CHECK(flat);
+    }
+    // The outside still the box's: 2200 mm2, each face its own area.
+    vtkSmartPointer<vtkPolyData> surface = outerSurface(m);
+    vtkDataArray *face = surface->GetCellData()->GetArray("face");
+    std::map<int, double> area;
+    for (vtkIdType t = 0; t < surface->GetNumberOfCells(); ++t) {
+        vtkIdType n;
+        const vtkIdType *p;
+        surface->GetCellPoints(t, n, p);
+        double a[3], b[3], c[3];
+        surface->GetPoint(p[0], a);
+        surface->GetPoint(p[1], b);
+        surface->GetPoint(p[2], c);
+        const double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        area[int(face->GetTuple1(t))] += 0.5 * std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2)
+                                                         + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                                                         + std::pow(u[0] * v[1] - u[1] * v[0], 2));
+    }
+    const std::map<int, double> byHand = {{1, 600}, {2, 600}, {3, 300}, {4, 300}, {5, 200}, {6, 200}};
+    for (const auto &[f, a] : byHand)
+        CHECK(std::abs(area[f] - a) < 1e-9 * a);
+}
+
+CASE(layers_end_in_a_slanted_face_on_its_plane)
+{
+    // The slanted block (fixtures/step/README.md): layers on y = 0, y = 20,
+    // z = 0 and z = 30 (faces 1, 3, 5, 6), ending in the slant x = 10 + y / 2
+    // (face 2), which meets the walls y = 0 and y = 20 at other than a
+    // right angle. By hand, with T = 1.82 mm: every node on the slant stays
+    // on it; the block still holds 9000 mm3; the prisms hold it less the
+    // block inside them, 9000 - (30 - 2T) (300 - 30T).
+    LayerRecipe r = boxRecipe();
+    r.walls = {1, 3, 5, 6};
+    LayerReport report;
+    QString error;
+    const ResultsSeries m = addLayers(tetrahedra("slanted.step", 5), r, &report, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    const gf::core::NamedSet *slant = nodeSet(m, "Face2");
+    double off = 0;
+    for (vtkIdType p : slant ? slant->members : std::vector<vtkIdType>{}) {
+        const double *x = g->GetPoint(p);
+        off = std::max(off, std::abs(x[0] - 10 - x[1] / 2));
+    }
+    CHECK(slant && off < 1e-12 * 20);
+    if (off >= 1e-12 * 20)
+        std::printf("  (a node %.3g off the slant)\n", off);
+    double prisms = 0, all = 0;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        const double v = cellVolume(g, c);
+        all += v;
+        prisms += g->GetCellType(c) == VTK_WEDGE ? v : 0;
+    }
+    const double T = 1.82, byHand = 9000 - (30 - 2 * T) * (300 - 30 * T);
+    std::printf("  (slanted: all %.9f, prisms %.9f, by hand %.9f; coverage %.4f)\n", all, prisms, byHand, report.coverage());
+    CHECK(std::abs(all - 9000) < 1e-9 * 9000);
+    CHECK(std::abs(prisms - byHand) < 1e-9 * byHand);
+    CHECK(measure(g).solverReady() && report.coverage() == 1);
+}
+
+CASE(the_layered_mesh_is_a_sound_finite_volume_mesh)
+{
+    // The tetrahedra and prisms as a polyhedral mesh (mesh/Dual.h,
+    // cellsAsPolyMesh): every cell closed and of positive volume, filling
+    // the box exactly, each face its patch. On the slanted block the
+    // prisms' twisted sides still close, and the block holds 9000 mm3.
+    QString error;
+    LayerReport report;
+    const ResultsSeries box = addLayers(tetrahedra("box.step", 5), boxRecipe(), &report, &error);
+    const gf::core::PolyMesh poly = cellsAsPolyMesh(box, &error);
+    CHECK(error.isEmpty() && poly.cells == box.points.front().grid->GetNumberOfCells());
+    PolyQuality q = measure(poly);
+    CHECK(q.sound() && std::abs(q.volume - 6000) < 1e-9 * 6000 && poly.patches.size() == 6);
+    const double areas[6] = {600, 600, 300, 300, 200, 200};
+    for (size_t p = 0; p < poly.patches.size() && p < 6; ++p)
+        CHECK(std::abs(q.patchArea[p] - areas[p]) < 1e-9 * areas[p]);
+    LayerRecipe r = boxRecipe();
+    r.walls = {1, 3, 5, 6};
+    const ResultsSeries slanted = addLayers(tetrahedra("slanted.step", 5), r, &report, &error);
+    q = measure(cellsAsPolyMesh(slanted, &error));
+    CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 9000) < 1e-9 * 9000);
+    std::printf("  (layered box: non-orthogonality %.1f at most; slanted: %.1f)\n", measure(poly).maxNonOrthogonality,
+                q.maxNonOrthogonality);
+}
+
+CASE(a_thin_plates_layers_take_half_the_room_each_and_say_so)
+{
+    LayerRecipe r;
+    r.walls = {5, 6};  // the plate's bottom (z = 0) and top (z = 1.5)
+    r.layers = 2;
+    r.firstThickness = 0.4;
+    r.growth = 1;  // 0.8 mm in all, asked on both sides of 1.5 mm
+    LayerReport report;
+    QString error;
+    const ResultsSeries m = addLayers(tetrahedra("plate.step", 2), r, &report, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    CHECK(measure(m.points.front().grid).solverReady());
+    CHECK(report.faces.size() == 2 && report.coverage() < 1);
+    // Four tenths of the 1.5 mm each at most, a fifth left between.
+    for (const LayerFace &f : report.faces)
+        CHECK(f.most <= 0.6 + 1e-12 && f.least > 0 && f.asked == 0.8);
+    CHECK(!report.reasons.isEmpty() && report.reasons.first().contains("the wall opposite is 1.5 mm away"));
+    for (const QString &r : report.reasons)
+        std::printf("  (%s)\n", qPrintable(r));
+    std::printf("  (plate: %s)\n", qPrintable(report.reasons.value(0)));
+}
+
+CASE(what_cannot_be_layered_is_refused_by_name)
+{
+    QString error;
+    LayerReport report;
+    LayerRecipe r = boxRecipe();
+    QString e2;
+    const ResultsSeries quadratic = meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 2}, &e2);
+    CHECK(addLayers(quadratic, r, &report, &error).points.empty()
+          && error == "wall layers are put on linear tetrahedra; this mesh has quadratic ones (order 2)");
+    const ResultsSeries tets = tetrahedra("box.step", 5);
+    r.walls = {};
+    CHECK(addLayers(tets, r, &report, &error).points.empty() && error == "no wall is named for layers");
+    r.walls = {9};
+    CHECK(addLayers(tets, r, &report, &error).points.empty() && error == "the mesh has no face 9 for layers");
+    r = boxRecipe();
+    r.firstThickness = 0;
+    CHECK(addLayers(tets, r, &report, &error).points.empty()
+          && error == "the first layer's thickness is 0; it is above 0");
+    r = boxRecipe();
+    r.layers = 0;
+    CHECK(addLayers(tets, r, &report, &error).points.empty() && error == "the layers are 0; one or more");
+}
+
+int main()
+{
+    for (auto &[name, run] : cases()) {
+        const int before = failures;
+        run();
+        std::printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

@@ -40,6 +40,13 @@ namespace gf::mesh {
 // edge on the outside of other than two outside triangles.
 gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error);
 
+// A mesh's own cells as a polyhedral mesh (each cell a cell, each face
+// between two a face): linear tetrahedra, wedges and hexahedra, as wall
+// layers or Gmsh make them. Each outside face in the patch of its
+// geometry face ("Face<n>"), as for the dual. An empty mesh, with
+// *error, for quadratic or other cells, or an outside not settled.
+gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString *error);
+
 // How sound a polyhedral mesh is, measured as a finite-volume solver
 // checks one (OpenFOAM's checkMesh: closed cells, positive volumes, face
 // order, non-orthogonality).
