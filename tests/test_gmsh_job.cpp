@@ -190,6 +190,38 @@ CASE(the_mesh_script_names_every_group_and_gives_every_setting)
           && fields.contains("Background Field = 2;"));
 }
 
+// Gmsh's hexahedra are cut evenly, every curve at the largest element:
+// a face asking smaller (a thin wall, refine) would not get it, and the
+// plate's 1.5 mm wall got one element through it (review 2026-11-28).
+// Refused, saying which face and what to do; a face asking no smaller
+// than the cut is no matter.
+CASE(hexahedra_are_refused_where_a_face_asks_smaller_than_their_cut)
+{
+    QString error, settings;
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    auto sizedFace1 = [&](double size) {
+        QJsonObject sized = g;
+        QJsonArray faces = sized["faces"].toArray();
+        QJsonObject first = faces[0].toObject();
+        first["size"] = size;
+        faces[0] = first;
+        sized["faces"] = faces;
+        return sized;
+    };
+    const QJsonObject hexes{{"maxSize", 5}, {"elements", "hexahedra"}};
+    CHECK(meshScript("part.brep", match, sizedFace1(0.5), hexes, &settings, &error).isEmpty());
+    CHECK(error == "face 1 asks elements of 0.5 (a thin wall, or refine), but Gmsh's hexahedra are cut evenly at 5 "
+                   "throughout: mesh it with tetrahedra, or with a largest element of 0.5 or less");
+    error.clear();
+    CHECK(!meshScript("part.brep", match, sizedFace1(5), hexes, &settings, &error).isEmpty() && error.isEmpty());
+    // finer divides the cut too: 5 / 2 = 2.5, still above 0.5.
+    QJsonObject finer = hexes;
+    finer["finer"] = 2;
+    CHECK(meshScript("part.brep", match, sizedFace1(0.5), finer, &settings, &error).isEmpty());
+    CHECK(error.contains("cut evenly at 2.5 throughout"));
+}
+
 CASE(a_parameter_gmsh_is_not_given_is_refused)
 {
     QString error, settings;
@@ -201,6 +233,32 @@ CASE(a_parameter_gmsh_is_not_given_is_refused)
     CHECK(error.contains("tetrahedra or hexahedra"));
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"order", 2}}, &settings, &error).isEmpty());
     CHECK(error.contains("no largest element size"));
+}
+
+// Gmsh's mesh is held to what the job asked: the kind of elements and
+// their order. A setting from outside the job (Mesh.SubdivisionAlgorithm
+// in a .gmshrc) made hexahedra of a tetrahedra job, accepted (review
+// 2026-11-28).
+CASE(a_mesh_of_other_elements_than_asked_is_refused)
+{
+    QString error;
+    auto named = [&](const char *fixture) {
+        const QJsonObject g =
+            QJsonDocument::fromJson(text(QString("calculix/%1/geometry.json").arg(fixture)).toUtf8()).object();
+        return namedMesh(readMsh(QString(GF_FIXTURES) + "/calculix/" + fixture + "/mesh.msh"), g, {"mesher: (test)"},
+                         &error);
+    };
+    const gf::core::ResultsSeries tets = named("box-gmsh-tet-tension"), hexes = named("box-gmsh-hex-force");
+    CHECK(error.isEmpty() && !tets.points.empty() && !hexes.points.empty());
+    if (tets.points.empty() || hexes.points.empty())
+        return;
+    CHECK(elementsAsAsked(tets, QJsonObject{{"order", 2}}).isEmpty());  // tetrahedra: the default
+    CHECK(elementsAsAsked(hexes, QJsonObject{{"order", 2}, {"elements", "hexahedra"}}).isEmpty());
+    CHECK(elementsAsAsked(hexes, QJsonObject{{"order", 2}})
+          == "Gmsh made 48 quadratic hexahedra where quadratic tetrahedra were asked (a setting from outside the job?)");
+    CHECK(elementsAsAsked(tets, QJsonObject{{"order", 1}}).startsWith("Gmsh made ")
+          && elementsAsAsked(tets, QJsonObject{{"order", 1}}).endsWith(
+              " quadratic tetrahedra where linear tetrahedra were asked (a setting from outside the job?)"));
 }
 
 CASE(gmshs_mesh_is_named_as_gf_mesh_names_its_own)

@@ -81,6 +81,17 @@ bool runGmsh(const QString &gmsh, const QDir &work, const QStringList &arguments
 {
     QProcess process;
     process.setWorkingDirectory(work.path());
+    // A home of its own, empty: Gmsh reads a .gmshrc and .gmsh-options
+    // from its home (GMSH_HOME, else HOME) at every start, and a setting
+    // there (Mesh.ScalingFactor) changed the mesh unseen (review
+    // 2026-11-28). The script gives every setting the mesh depends on.
+    const QString home = work.filePath("gmsh-home");
+    QDir(home).removeRecursively();
+    QDir().mkpath(home);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const char *name : {"GMSH_HOME", "HOME", "XDG_CONFIG_HOME"})
+        env.insert(name, home);
+    process.setProcessEnvironment(env);
     process.setStandardOutputFile(work.filePath(log));
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.start(gmsh, arguments);
@@ -211,6 +222,7 @@ int main(int argc, char *argv[])
                      ? QString(", every size over %1 (finer, for a convergence check)").arg(n(parameters["finer"].toDouble()))
                      : QString()),
         settings,
+        "Gmsh's own settings files (.gmshrc, .gmsh-options) kept out: it ran with a home of its own",
         QString("geometry: GridForge's (part.brep, geometry.json), each of Gmsh's %1 volumes, %2 surfaces and %3 "
                 "curves found among its solids, faces and edges by their measures")
             .arg(measured.volumes.size())
@@ -226,6 +238,8 @@ int main(int argc, char *argv[])
     const gf::core::ResultsSeries mesh = gf::gmsh::namedMesh(msh, geometry, provenance, &error);
     if (!error.isEmpty())
         return refuse(error, 1);
+    if (const QString other = gf::gmsh::elementsAsAsked(mesh, parameters); !other.isEmpty())
+        return refuse(other, 1);
     if (!gf::core::writeMeshFile(mesh, job.filePath("results/mesh.vtu"), &error))
         return refuse(error, 1);
     const QJsonObject report{{"format", "gridforge-results"},

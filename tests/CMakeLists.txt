@@ -523,6 +523,24 @@ target_link_libraries(test_gmsh_job PRIVATE gf_gmsh)
 target_compile_definitions(test_gmsh_job PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gmshs_mesh_is_named_as_gridforge_numbers_the_geometry COMMAND test_gmsh_job)
+# NEGATIVE CHECK, 2026-11-28, hexahedra under a finer face: hexahedra_are_
+# refused_where_a_face_asks_smaller_than_their_cut red before the fix (4
+# checks); gf-study then refuses the plate as hexahedra (exit 1, face 5,
+# 0.5 against 5), which had made 8 hexahedra, one through its wall.
+
+# The Gmsh toolkit as a user runs it, with Gmsh: nothing outside the job
+# (Gmsh's own settings files in its home) reaches the mesh.
+add_executable(test_gmsh_adapter test_gmsh_adapter.cpp)
+target_link_libraries(test_gmsh_adapter PRIVATE gf_core)
+target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_STUDY="$<TARGET_FILE:gf-study>")
+add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
+add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+# NEGATIVE CHECK, 2026-11-28, Gmsh's settings files: red before the fix
+# (the box 10000 x 20000 x 30000, of VTK type 12: hexahedra);
+# test_gmsh_job's a_mesh_of_other_elements_than_asked_is_refused red
+# against a stub (2 checks). Gmsh 4.14 checked by hand first: a .gmshrc in
+# HOME scales the mesh, and one in GMSH_HOME wins over HOME.
 # NEGATIVE CHECKS, 2026-11-28, the Gmsh toolkit (test_gmsh_job, the
 # box-gmsh-tet-tension, -hex-pressure and -hex-force cases of
 # test_gmsh_to_ccx, and the cases added to test_mesher, test_deck_writer,

@@ -5,15 +5,18 @@
 #include <QJsonArray>
 #include <QRegularExpression>
 
+#include <vtkCellType.h>
 #include <vtkDoubleArray.h>
 #include <vtkFieldData.h>
 #include <vtkIntArray.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkStringArray.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 namespace gf::gmsh {
@@ -302,6 +305,23 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
             return {};
         }
 
+    // Hexahedra are cut evenly, every curve at the largest element: a face
+    // asking smaller would not get it (review 2026-11-28: the plate's
+    // 1.5 mm wall, one element through), so it is refused.
+    if (elements == "hexahedra") {
+        const double cut = maxSize / finer;
+        const QJsonArray faces = geometry.value("faces").toArray();
+        for (int f = 1; f <= faces.size(); ++f)
+            if (const double size = faces[f - 1].toObject().value("size").toDouble(); size > 0 && size < cut) {
+                *error = QString("face %1 asks elements of %2 (a thin wall, or refine), but Gmsh's hexahedra are cut "
+                                 "evenly at %3 throughout: mesh it with tetrahedra, or with a largest element of %2 "
+                                 "or less")
+                             .arg(f)
+                             .arg(QString::number(size, 'g', 6), QString::number(cut, 'g', 6));
+                return {};
+            }
+    }
+
     auto list = [](const std::vector<int> &tags) {
         QStringList s;
         for (int t : tags)
@@ -539,6 +559,35 @@ gf::core::ResultsSeries namedMesh(const MshFile &msh, const QJsonObject &geometr
     fd->RemoveArray("provenance");
     fd->AddArray(lines);
     return series;
+}
+
+QString elementsAsAsked(const gf::core::ResultsSeries &mesh, const QJsonObject &parameters)
+{
+    const QString elements = parameters.value("elements").toString("tetrahedra");
+    const int order = parameters.value("order").toInt(1);
+    const int asked = elements == "hexahedra" ? (order == 2 ? VTK_QUADRATIC_HEXAHEDRON : VTK_HEXAHEDRON)
+                                              : (order == 2 ? VTK_QUADRATIC_TETRA : VTK_TETRA);
+    auto words = [](int type) {
+        switch (type) {
+        case VTK_TETRA: return QString("linear tetrahedra");
+        case VTK_QUADRATIC_TETRA: return QString("quadratic tetrahedra");
+        case VTK_HEXAHEDRON: return QString("linear hexahedra");
+        case VTK_QUADRATIC_HEXAHEDRON: return QString("quadratic hexahedra");
+        default: return QString("cells of VTK type %1").arg(type);
+        }
+    };
+    vtkUnstructuredGrid *grid = mesh.points.empty() ? nullptr : mesh.points.front().grid.Get();
+    std::map<int, vtkIdType> made;
+    for (vtkIdType c = 0; grid && c < grid->GetNumberOfCells(); ++c)
+        ++made[grid->GetCellType(c)];
+    made.erase(asked);
+    if (made.empty())
+        return {};
+    QStringList other;
+    for (const auto &[type, count] : made)
+        other << QString("%1 %2").arg(count).arg(words(type));
+    return QString("Gmsh made %1 where %2 were asked (a setting from outside the job?)")
+        .arg(other.join(" and "), words(asked));
 }
 
 } // namespace gf::gmsh

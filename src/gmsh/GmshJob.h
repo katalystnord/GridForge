@@ -87,4 +87,10 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
 gf::core::ResultsSeries namedMesh(const MshFile &msh, const QJsonObject &geometry, const QStringList &provenance,
                                   QString *error);
 
+// Empty if the mesh is of the elements the job's parameters asked for
+// ("elements": tetrahedra, the default, or hexahedra; "order": 1, the
+// default, or 2), else what Gmsh made instead, in words: a setting from
+// outside the job (a .gmshrc) can change them.
+QString elementsAsAsked(const gf::core::ResultsSeries &mesh, const QJsonObject &parameters);
+
 } // namespace gf::gmsh
