@@ -428,7 +428,10 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         std::printf("wrote %s (the mesh and its sets, for a CalculiX deck to *INCLUDE)\n", qPrintable(deck));
     }
     if (dualOption) {
-        const gf::core::PolyMesh dual = gf::mesh::dualMesh(series, &error);
+        // With wall layers, the tetrahedra's dual and the prisms kept.
+        const bool layered = series.points.front().grid->GetCellData()->GetArray("layer") != nullptr;
+        const gf::core::PolyMesh dual =
+            layered ? gf::mesh::dualWithLayers(series, &error) : gf::mesh::dualMesh(series, &error);
         const QString name = in.completeBaseName() + "-dual";
         const QString folder = QFileInfo(written).absoluteDir().filePath(name);
         if (!error.isEmpty() || !gf::openfoam::writeCase(dual, folder, name, &error)) {
@@ -438,9 +441,9 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         const gf::mesh::PolyQuality q = gf::mesh::measure(dual);
         std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
                     qPrintable(folder), dual.cells, q.faces, dual.patches.size(), qPrintable(name));
-        std::printf("  %s: %d cells not closed, %d of no or negative volume, %d faces out of order; volume %s; "
+        std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
                     "non-orthogonality %.1f degrees at most, %.1f on average\n",
-                    q.sound() ? "sound" : "NOT sound", q.notClosed, q.notPositive, q.outOfOrder,
+                    q.sound() ? "sound" : "NOT sound", q.notClosed + q.openEdges, q.notPositive, q.outOfOrder,
                     qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
         if (!q.sound())
             return 1;
@@ -456,9 +459,9 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         const gf::mesh::PolyQuality q = gf::mesh::measure(cells);
         std::printf("wrote %s (the mesh's own cells: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
                     qPrintable(folder), cells.cells, q.faces, cells.patches.size(), qPrintable(name));
-        std::printf("  %s: %d cells not closed, %d of no or negative volume, %d faces out of order; volume %s; "
+        std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
                     "non-orthogonality %.1f degrees at most, %.1f on average\n",
-                    q.sound() ? "sound" : "NOT sound", q.notClosed, q.notPositive, q.outOfOrder,
+                    q.sound() ? "sound" : "NOT sound", q.notClosed + q.openEdges, q.notPositive, q.outOfOrder,
                     qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
         if (!q.sound())
             return 1;

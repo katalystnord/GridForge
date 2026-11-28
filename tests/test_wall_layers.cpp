@@ -292,6 +292,50 @@ CASE(the_layered_mesh_is_a_sound_finite_volume_mesh)
                 q.maxNonOrthogonality);
 }
 
+CASE(the_tetrahedras_dual_meets_the_layers_face_to_face)
+{
+    // Polyhedra inside, at the walls a column of polygonal prisms under
+    // each wall node (mesh/Dual.h, dualWithLayers): a cell for each node
+    // the tetrahedra have, and one for each wall node and layer; every cell
+    // closed, by area and by edge; the box filled exactly, each face its
+    // patch; the slanted block (its layers twisting) 9000 mm3.
+    QString error;
+    LayerReport report;
+    const ResultsSeries box = addLayers(tetrahedra("box.step", 5), boxRecipe(), &report, &error);
+    const gf::core::PolyMesh poly = dualWithLayers(box, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = box.points.front().grid;
+    std::set<vtkIdType> tetNodes, wallNodes;
+    vtkDataArray *layer = g->GetCellData()->GetArray("layer");
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        vtkIdType n;
+        const vtkIdType *p;
+        g->GetCellPoints(c, n, p);
+        if (g->GetCellType(c) == VTK_TETRA)
+            tetNodes.insert(p, p + n);
+        else if (layer->GetTuple1(c) == 1)
+            wallNodes.insert(p, p + 3);  // a first layer's base: the wall
+    }
+    const int prisms = int(wallNodes.size()) * boxRecipe().layers;
+    CHECK(poly.cells == int(tetNodes.size()) + prisms);
+    PolyQuality q = measure(poly);
+    CHECK(q.sound() && std::abs(q.volume - 6000) < 1e-9 * 6000 && poly.patches.size() == 6);
+    const double areas[6] = {600, 600, 300, 300, 200, 200};
+    for (size_t p = 0; p < poly.patches.size() && p < 6; ++p)
+        CHECK(poly.patches[p].name == QString("Face%1").arg(p + 1) && std::abs(q.patchArea[p] - areas[p]) < 1e-9 * areas[p]);
+    std::printf("  (box: %d polyhedra and %d prisms in columns; non-orthogonality %.1f at most)\n", int(tetNodes.size()), prisms,
+                q.maxNonOrthogonality);
+    LayerRecipe r = boxRecipe();
+    r.walls = {1, 3, 5, 6};
+    const ResultsSeries slanted = addLayers(tetrahedra("slanted.step", 5), r, &report, &error);
+    q = measure(dualWithLayers(slanted, &error));
+    CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 9000) < 1e-9 * 9000);
+}
+
 CASE(a_thin_plates_layers_take_half_the_room_each_and_say_so)
 {
     LayerRecipe r;

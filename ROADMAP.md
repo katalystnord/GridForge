@@ -170,6 +170,19 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   shell varies more than one setting mends). Not yet: a smoother
   transition from the cubes, an octree (smaller cubes near the surface),
   more than one solid.
+  The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
+  `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
+  node-centred too: under each wall node a column of polygonal prisms,
+  its cross-section the node's own, meeting the node's polyhedron above in
+  one face. (Triangle prisms under the polyhedra, tried first, met them
+  askew: the duct's worst face 91.5 degrees from square, not sound.) The
+  box: 96 polyhedra and 168 column cells, 6000 mm3 exactly, read back by
+  VTK's reader, non-orthogonality 41.8 at most. The duct with the
+  benchmark's layers: 41785 cells (the tetrahedra and prisms were
+  112584), sound, non-orthogonality 61.6 at most and 6.8 on average.
+  Cells are now also checked closed by their edges (each used twice, once
+  each way), which found a middle missing from the prisms' sides that
+  the area check could not see.
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes

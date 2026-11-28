@@ -484,6 +484,19 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 #   the cubes held still under wall layers: let move, the layers-with-a-
 #   core case red. Survives, and rightly: the cells put back in another
 #   order (a core is one solid, whose set holds every cell).
+# NEGATIVE CHECKS, 2026-11-28, the dual with wall layers (its case in
+# test_wall_layers, the reader's in test_dual_mesh, the CLI's): written
+# first, red (unlinked). The first design (triangle prisms under the
+# polyhedra, each triangle's quarters between) passed the box but on the
+# duct left faces 91.5 degrees from square: the polyhedra are node-
+# centred, the prisms were not; rebuilt as node columns. A middle missing
+# from the prisms' sides then passed every area check: cells are now
+# checked closed by their edges too (PolyQuality::openEdges), which was
+# red on it. Then each rule broken, the tests run, restored:
+#   the dual's fan without the middles it crosses; the levels between
+#   layers not turned from one cell to the next; the wall under a column
+#   not parted where its geometry faces change; no strips where the wall
+#   meets a face without layers: each red in both cases.
 
 # The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
 # measures (never guessed), the script Gmsh is given, its mesh named as
@@ -1070,7 +1083,7 @@ add_test(NAME cli_writes_the_polyhedral_dual_as_a_case
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out)
 set_tests_properties(cli_writes_the_polyhedral_dual_as_a_case PROPERTIES
-    PASS_REGULAR_EXPRESSION "dual-out/box-dual \\(the polyhedral dual: 96 cells, [0-9]+ faces, 6 patches; open box-dual\\.foam in ParaView\\)\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
+    PASS_REGULAR_EXPRESSION "dual-out/box-dual \\(the polyhedral dual: 96 cells, [0-9]+ faces, 6 patches; open box-dual\\.foam in ParaView\\)\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 add_test(NAME cli_refuses_the_dual_of_quadratic_tetrahedra
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out-2)
@@ -1082,7 +1095,7 @@ add_test(NAME cli_puts_wall_layers_on_and_writes_the_cells_as_a_case
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4,5,6
             --first-layer 0.5 --case -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out)
 set_tests_properties(cli_puts_wall_layers_on_and_writes_the_cells_as_a_case PROPERTIES
-    PASS_REGULAR_EXPRESSION "216 prisms; 100\\.0 % of the walls' area at the full thickness.*layers-out/box-case \\(the mesh's own cells: 445 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
+    PASS_REGULAR_EXPRESSION "216 prisms; 100\\.0 % of the walls' area at the full thickness.*layers-out/box-case \\(the mesh's own cells: 445 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 add_test(NAME cli_refuses_wall_layers_without_a_thickness
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4
             -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out-2)
@@ -1094,7 +1107,15 @@ add_test(NAME cli_writes_a_core_of_cubes_as_a_case
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 2.5 --hex-core 2.5 --case
             -o ${CMAKE_CURRENT_BINARY_DIR}/core-out)
 set_tests_properties(cli_writes_a_core_of_cubes_as_a_case PROPERTIES
-    PASS_REGULAR_EXPRESSION "core: 120 cubes of 2\\.5.*core-out/box-case \\(the mesh's own cells: [0-9]+ cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
+    PASS_REGULAR_EXPRESSION "core: 120 cubes of 2\\.5.*core-out/box-case \\(the mesh's own cells: [0-9]+ cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
+
+# The dual with wall layers from the command line: polyhedra and prisms,
+# a sound case of 6000 mm3.
+add_test(NAME cli_writes_the_dual_with_wall_layers_as_a_case
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4,5,6
+            --first-layer 0.5 --dual -o ${CMAKE_CURRENT_BINARY_DIR}/dual-layers-out)
+set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
+    PASS_REGULAR_EXPRESSION "dual-layers-out/box-dual \\(the polyhedral dual: 264 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
 add_test(NAME cli_converts_a_gmsh_mesh_with_its_physical_groups
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gmsh/box-hex20/box.msh

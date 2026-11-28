@@ -3,6 +3,9 @@
 #include "mesh/Boundary.h"
 
 #include <vtkCell.h>
+#include <vtkCellData.h>
+#include <vtkDataArray.h>
+#include <vtkPoints.h>
 #include <vtkCellType.h>
 #include <vtkGenericCell.h>
 #include <vtkNew.h>
@@ -13,6 +16,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 namespace gf::mesh {
@@ -42,12 +46,34 @@ Edge edge(vtkIdType a, vtkIdType b) { return {std::min(a, b), std::max(a, b)}; }
 
 } // namespace
 
-gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
+namespace {
+
+struct DualFace {
+    std::vector<int> loop;
+    int owner, neighbour;    // neighbour -1 on the boundary
+    int patch = 0;           // the geometry face, for a boundary face
+    int splitTriangle = -1;  // on the split face: the outside triangle it is a quarter of
+};
+
+struct DualBuild {
+    std::vector<V> points;
+    std::vector<DualFace> faces;
+    int cells = 0;
+    std::vector<OutsideTriangle> outside;
+    int outsideAt = 0;  // where the outside triangles' centres start among the points
+    std::map<Edge, int> middleOf;
+    std::map<vtkIdType, int> pointOfNode;
+    std::map<std::array<vtkIdType, 3>, int> outsideTriangle;  // sorted corners -> outside triangle
+};
+
+// The dual's points and faces (dualMesh's work), not yet ordered. With
+// `split` a geometry face (0: none), every edge on that face gets its
+// middle and every node on it its own point, and each node's fan there
+// goes through every edge's middle: so cells built beyond the face from
+// the same centres and middles (dualWithLayers' columns) meet it exactly.
+QString buildDual(const gf::core::ResultsSeries &mesh, int split, DualBuild &b)
 {
-    auto fail = [&](const QString &why) {
-        *error = why;
-        return gf::core::PolyMesh{};
-    };
+    auto fail = [&](const QString &why) { return why; };
     if (mesh.points.empty() || !mesh.points.front().grid)
         return fail("no mesh to make the dual of");
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
@@ -80,11 +106,19 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
 
     // Feature edges: outside edges between two geometry faces; their
     // nodes are feature nodes.
-    std::set<Edge> feature;
+    std::set<Edge> feature, middled;
     std::set<vtkIdType> featureNode;
     for (const auto &[e, tris] : outsideOf)
         if (outside[size_t(tris[0])].face != outside[size_t(tris[1])].face) {
             feature.insert(e);
+            featureNode.insert(e.first);
+            featureNode.insert(e.second);
+        }
+    // On the split face, every edge has its middle and every node a point.
+    middled = feature;
+    for (const auto &[e, tris] : outsideOf)
+        if (split && (outside[size_t(tris[0])].face == split || outside[size_t(tris[1])].face == split)) {
+            middled.insert(e);
             featureNode.insert(e.first);
             featureNode.insert(e.second);
         }
@@ -99,7 +133,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
         points.push_back(times(plus(plus(node[size_t(t.corners[0])], node[size_t(t.corners[1])]), node[size_t(t.corners[2])]),
                                1.0 / 3));
     std::map<Edge, int> middleOf;
-    for (const Edge &e : feature) {
+    for (const Edge &e : middled) {
         middleOf[e] = int(points.size());
         points.push_back(times(plus(node[size_t(e.first)], node[size_t(e.second)]), 0.5));
     }
@@ -130,12 +164,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
     };
 
     // Internal faces: one for each edge, between its two nodes' cells.
-    struct Face {
-        std::vector<int> loop;
-        int owner, neighbour;  // neighbour -1 on the boundary
-        int patch = 0;         // the geometry face, for a boundary face
-    };
-    std::vector<Face> faces;
+    std::vector<DualFace> faces;
     for (const auto &[e, ring] : around) {
         const vtkIdType a = e.first, b = e.second;
         // The other two corners of each tetrahedron around the edge.
@@ -182,7 +211,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
             const vtkIdType next = o[0] == from ? o[1] : o[0];
             if (const int t = outsideAcross(a, b, next); t >= 0) {
                 loop.push_back(outsideAt + t);
-                if (feature.count(e))
+                if (middleOf.count(e))
                     loop.push_back(middleOf[e]);
                 break;
             }
@@ -204,7 +233,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
             return fail("the tetrahedra around an outside edge do not reach round it");
         if (dot(areaVector(loop, points), sub(node[size_t(b)], node[size_t(a)])) < 0)
             std::reverse(loop.begin(), loop.end());
-        faces.push_back({loop, int(a), int(b), 0});
+        faces.push_back({loop, int(a), int(b), 0, -1});
     }
     const size_t internal = faces.size();
 
@@ -241,6 +270,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
                         startEdge = w;
                     }
             std::vector<int> run;
+            std::vector<vtkIdType> crossed;  // the edge (v, w) left by each triangle of the run, to the next
             int t = first;
             vtkIdType came = startEdge >= 0 ? startEdge : edgesAt(first)[0];
             vtkIdType endEdge = -1;
@@ -253,6 +283,7 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
                     endEdge = out;
                     break;
                 }
+                crossed.push_back(out);
                 const int next = beyond(t, out);
                 if (!left.count(next))
                     break;  // round: back at the first
@@ -264,8 +295,14 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
                 loop.push_back(pointOfNode[v]);
                 loop.push_back(middleOf[edge(v, startEdge)]);
             }
-            for (int r : run)
-                loop.push_back(outsideAt + r);
+            // Each triangle's centre, and the middle of each edge crossed
+            // that has one (on the split face, every edge has).
+            for (size_t r = 0; r < run.size(); ++r) {
+                loop.push_back(outsideAt + run[r]);
+                if (r < crossed.size())
+                    if (const auto m = middleOf.find(edge(v, crossed[r])); m != middleOf.end())
+                        loop.push_back(m->second);
+            }
             if (startEdge >= 0)
                 loop.push_back(middleOf[edge(v, endEdge)]);
             // Turned out of the solid, as its triangles are.
@@ -275,23 +312,39 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
                                               sub(node[size_t(outside[size_t(r)].corners[2])], node[size_t(outside[size_t(r)].corners[0])])));
             if (dot(areaVector(loop, points), outward) < 0)
                 std::reverse(loop.begin(), loop.end());
-            faces.push_back({loop, int(v), -1, outside[size_t(first)].face});
+            faces.push_back({loop, int(v), -1, outside[size_t(first)].face, -1});
         }
     }
 
-    // In the order a finite-volume solver asks: internal faces by owner,
-    // then neighbour; then each geometry face's patch, by owner.
-    std::stable_sort(faces.begin(), faces.begin() + long(internal), [](const Face &x, const Face &y) {
+    b.points = points;
+    b.faces = faces;
+    b.cells = int(nodes);
+    b.outside = outside;
+    b.outsideAt = outsideAt;
+    b.middleOf = middleOf;
+    b.pointOfNode = pointOfNode;
+    b.outsideTriangle = outsideTriangle;
+    return {};
+}
+
+// A polyhedral mesh of these points and faces: the internal faces by owner,
+// then neighbour; then each patch's, by owner; the points used, in the
+// order the faces first use them.
+gf::core::PolyMesh assemble(const std::vector<V> &points, std::vector<DualFace> faces, int cells)
+{
+    std::stable_partition(faces.begin(), faces.end(), [](const DualFace &f) { return f.neighbour >= 0; });
+    const auto internal = std::find_if(faces.begin(), faces.end(), [](const DualFace &f) { return f.neighbour < 0; });
+    std::stable_sort(faces.begin(), internal, [](const DualFace &x, const DualFace &y) {
         return x.owner != y.owner ? x.owner < y.owner : x.neighbour < y.neighbour;
     });
-    std::stable_sort(faces.begin() + long(internal), faces.end(), [](const Face &x, const Face &y) {
+    std::stable_sort(internal, faces.end(), [](const DualFace &x, const DualFace &y) {
         return x.patch != y.patch ? x.patch < y.patch : x.owner < y.owner;
     });
-
     gf::core::PolyMesh out;
-    out.cells = int(nodes);
+    out.cells = cells;
     std::vector<int> used(points.size(), -1);
-    for (const Face &f : faces) {
+    for (size_t k = 0; k < faces.size(); ++k) {
+        const DualFace &f = faces[k];
         std::vector<int> loop;
         for (int p : f.loop) {
             if (used[size_t(p)] < 0) {
@@ -302,21 +355,422 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
         }
         out.faces.push_back(loop);
         out.owner.push_back(f.owner);
-        if (f.neighbour >= 0)
+        if (f.neighbour >= 0) {
             out.neighbour.push_back(f.neighbour);
+        } else {
+            if (out.patches.empty() || out.patches.back().name != QString("Face%1").arg(f.patch))
+                out.patches.push_back({QString("Face%1").arg(f.patch), int(k), 0});
+            ++out.patches.back().size;
+        }
     }
-    for (size_t k = internal; k < faces.size(); ++k) {
-        if (out.patches.empty() || out.patches.back().name != QString("Face%1").arg(faces[k].patch))
-            out.patches.push_back({QString("Face%1").arg(faces[k].patch), int(k), 0});
-        ++out.patches.back().size;
+    return out;
+}
+
+} // namespace
+
+gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
+{
+    DualBuild b;
+    if (const QString why = buildDual(mesh, 0, b); !why.isEmpty()) {
+        *error = why;
+        return {};
     }
-    out.provenance << "dual: GridForge's, of " + QString::number(cells) + " linear tetrahedra: a cell for each of their "
-                          + QString::number(nodes) + " nodes, a face for each edge"
+    gf::core::PolyMesh out = assemble(b.points, b.faces, b.cells);
+    const vtkIdType tets = mesh.points.front().grid->GetNumberOfCells();
+    out.provenance << "dual: GridForge's, of " + QString::number(tets) + " linear tetrahedra: a cell for each of their "
+                          + QString::number(b.cells) + " nodes, a face for each edge"
                    << QString("patches: %1, one for each geometry face (its Face<n> set), its edges kept by the faces "
                               "around them")
                           .arg(out.patches.size());
     for (const QString &line : mesh.provenance)
         out.provenance << "tetrahedra: " + line;
+    return out;
+}
+
+gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        *error = why;
+        return gf::core::PolyMesh{};
+    };
+    if (layered.points.empty() || !layered.points.front().grid)
+        return fail("no mesh to make the dual of");
+    vtkUnstructuredGrid *grid = layered.points.front().grid;
+    vtkDataArray *layerOf = grid->GetCellData()->GetArray("layer");
+    if (!layerOf)
+        return fail("the mesh has no wall layers (no cell data \"layer\")");
+    const vtkIdType nodes = grid->GetNumberOfPoints();
+    auto position = [&](vtkIdType p) {
+        V x;
+        grid->GetPoint(p, x.data());
+        return x;
+    };
+    // The tetrahedra and the prisms; each wall node's column of layer
+    // nodes (a prism's base corner i and top corner i + 3 are one column).
+    std::vector<vtkIdType> tets, prisms;
+    int layers = 0;
+    std::map<vtkIdType, vtkIdType> up;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        const int type = grid->GetCellType(c);
+        if (type == VTK_TETRA) {
+            tets.push_back(c);
+        } else if (type == VTK_WEDGE) {
+            prisms.push_back(c);
+            layers = std::max(layers, int(layerOf->GetTuple1(c)));
+            vtkIdType n;
+            const vtkIdType *p;
+            grid->GetCellPoints(c, n, p);
+            for (int k = 0; k < 3; ++k)
+                up[p[k]] = p[k + 3];
+        } else {
+            return fail("the dual with layers is made of linear tetrahedra and the layers' prisms; this mesh has "
+                        "other cells");
+        }
+    }
+    // The wall's triangles (the first layer's bases, turned out of the
+    // mesh), each with its geometry face.
+    QString unsettled;
+    const OutsideFaces outsideAll = outsideFaces(layered, &unsettled);
+    if (!unsettled.isEmpty())
+        return fail(unsettled);
+    std::map<std::vector<vtkIdType>, int> patchOf;
+    for (const OutsideFace &f : outsideAll.faces) {
+        std::vector<vtkIdType> key = f.corners;
+        std::sort(key.begin(), key.end());
+        patchOf[key] = f.face;
+    }
+    struct Wall {
+        std::array<vtkIdType, 3> corners;
+        int face;
+    };
+    std::vector<Wall> wall;
+    for (vtkIdType c : prisms) {
+        if (int(layerOf->GetTuple1(c)) != 1)
+            continue;
+        vtkIdType n;
+        const vtkIdType *p;
+        grid->GetCellPoints(c, n, p);
+        std::vector<vtkIdType> key{p[0], p[1], p[2]};
+        std::sort(key.begin(), key.end());
+        const auto f = patchOf.find(key);
+        if (f == patchOf.end())
+            return fail("a first layer's prism has its base off the outside");
+        wall.push_back({{p[0], p[1], p[2]}, f->second});
+    }
+    // Each wall node's column, from the wall (level 0) to the layers'
+    // inner end (level N).
+    std::map<vtkIdType, std::vector<vtkIdType>> column;
+    for (const Wall &t : wall)
+        for (vtkIdType v : t.corners)
+            if (!column.count(v)) {
+                std::vector<vtkIdType> c{v};
+                for (int k = 0; k < layers; ++k) {
+                    const auto it = up.find(c.back());
+                    if (it == up.end())
+                        return fail("a wall node's column of layers ends short");
+                    c.push_back(it->second);
+                }
+                column[v] = c;
+            }
+
+    // The tetrahedra alone, their nodes numbered anew; the layers' inner
+    // surface a face of their own, numbered after every geometry face, on
+    // which the dual's fans take every edge's middle.
+    std::vector<vtkIdType> subOf(static_cast<size_t>(nodes), -1), full;
+    vtkNew<vtkPoints> subPoints;
+    subPoints->SetDataTypeToDouble();
+    auto subGrid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    for (vtkIdType c : tets) {
+        vtkIdType n;
+        const vtkIdType *p;
+        grid->GetCellPoints(c, n, p);
+        vtkIdType ids[4];
+        for (int k = 0; k < 4; ++k) {
+            if (subOf[size_t(p[k])] < 0) {
+                subOf[size_t(p[k])] = subPoints->InsertNextPoint(grid->GetPoint(p[k]));
+                full.push_back(p[k]);
+            }
+            ids[k] = subOf[size_t(p[k])];
+        }
+        subGrid->InsertNextCell(VTK_TETRA, 4, ids);
+    }
+    subGrid->SetPoints(subPoints);
+    gf::core::ResultsSeries tetrahedra;
+    tetrahedra.points.push_back({0.0, subGrid});
+    int split = 0;
+    for (const gf::core::NamedSet &set : layered.sets) {
+        bool ok = false;
+        const int f = set.nodes && set.name.startsWith("Face") ? set.name.mid(4).toInt(&ok) : 0;
+        if (!ok)
+            continue;
+        split = std::max(split, f + 1);
+        gf::core::NamedSet kept{set.name, true, {}};
+        for (vtkIdType v : set.members)
+            if (subOf[size_t(v)] >= 0)
+                kept.members.push_back(subOf[size_t(v)]);
+        tetrahedra.sets.push_back(kept);
+    }
+    std::map<vtkIdType, vtkIdType> wallNodeOf;  // an inner end (full) -> its wall node
+    gf::core::NamedSet inner{QString("Face%1").arg(split), true, {}};
+    for (const auto &[v, c] : column) {
+        wallNodeOf[c.back()] = v;
+        if (subOf[size_t(c.back())] < 0)
+            return fail("a column of layers does not reach the tetrahedra");
+        inner.members.push_back(subOf[size_t(c.back())]);
+    }
+    std::sort(inner.members.begin(), inner.members.end());
+    tetrahedra.sets.push_back(inner);
+    DualBuild b;
+    if (const QString why = buildDual(tetrahedra, split, b); !why.isEmpty())
+        return fail(why);
+
+    // The columns' cells: a polygonal prism for each wall node and layer,
+    // after the polyhedra.
+    std::map<vtkIdType, int> columnIndex;
+    for (const auto &[v, c] : column)
+        columnIndex[v] = int(columnIndex.size());
+    auto cellOf = [&](vtkIdType v, int k) { return b.cells + columnIndex[v] * layers + (k - 1); };
+
+    // The points of each level: a wall triangle's centre, a wall edge's
+    // middle, a wall node; at the inner end (level N) the dual's own.
+    std::vector<V> points = b.points;
+    std::map<std::tuple<int, int, vtkIdType, vtkIdType, vtkIdType>, int> made;  // (level, kind, ids) -> point
+    std::map<std::array<vtkIdType, 3>, int> dualTriangle;  // sorted inner-end corners (sub) -> outside triangle
+    for (size_t t = 0; t < b.outside.size(); ++t) {
+        std::array<vtkIdType, 3> key = b.outside[t].corners;
+        std::sort(key.begin(), key.end());
+        dualTriangle[key] = int(t);
+    }
+    auto at = [&](vtkIdType v, int level) { return column[v][size_t(level)]; };
+    auto nodePoint = [&](vtkIdType v, int level) {
+        if (level == layers)
+            return b.pointOfNode.at(subOf[size_t(at(v, level))]);
+        auto [it, fresh] = made.try_emplace({level, 0, v, 0, 0}, int(points.size()));
+        if (fresh)
+            points.push_back(position(at(v, level)));
+        return it->second;
+    };
+    auto middlePoint = [&](vtkIdType v, vtkIdType w, int level) {
+        if (level == layers)
+            return b.middleOf.at(edge(subOf[size_t(at(v, level))], subOf[size_t(at(w, level))]));
+        auto [it, fresh] = made.try_emplace({level, 1, std::min(v, w), std::max(v, w), 0}, int(points.size()));
+        if (fresh)
+            points.push_back(times(plus(position(at(v, level)), position(at(w, level))), 0.5));
+        return it->second;
+    };
+    auto centrePoint = [&](const Wall &t, int level) {
+        if (level == layers) {
+            std::array<vtkIdType, 3> key{subOf[size_t(at(t.corners[0], level))], subOf[size_t(at(t.corners[1], level))],
+                                         subOf[size_t(at(t.corners[2], level))]};
+            std::sort(key.begin(), key.end());
+            return b.outsideAt + dualTriangle.at(key);
+        }
+        std::array<vtkIdType, 3> key = t.corners;
+        std::sort(key.begin(), key.end());
+        auto [it, fresh] = made.try_emplace({level, 2, key[0], key[1], key[2]}, int(points.size()));
+        if (fresh)
+            points.push_back(times(plus(plus(position(at(t.corners[0], level)), position(at(t.corners[1], level))),
+                                        position(at(t.corners[2], level))),
+                                   1.0 / 3));
+        return it->second;
+    };
+
+    std::vector<DualFace> faces;
+    // The dual's faces; those around the inner ends now between each
+    // polyhedron and its wall node's top cell, turned out of the
+    // tetrahedra into it.
+    for (const DualFace &f : b.faces) {
+        if (f.neighbour >= 0 || f.patch != split) {
+            faces.push_back(f);
+            continue;
+        }
+        DualFace between = f;
+        between.neighbour = cellOf(wallNodeOf.at(full[size_t(f.owner)]), layers);
+        between.patch = 0;
+        faces.push_back(between);
+    }
+
+    // Each wall node's fan of wall triangles, in order round it, and the
+    // runs of it on one geometry face (where the wall meets a face without
+    // layers the fan is open, and the node is a point of its loops).
+    std::map<std::pair<vtkIdType, vtkIdType>, std::vector<int>> wallEdge;
+    std::map<vtkIdType, std::vector<int>> trianglesAt;
+    for (size_t t = 0; t < wall.size(); ++t)
+        for (int k = 0; k < 3; ++k) {
+            const vtkIdType v = wall[t].corners[size_t(k)], w = wall[t].corners[size_t((k + 1) % 3)];
+            wallEdge[edge(v, w)].push_back(int(t));
+            trianglesAt[v].push_back(int(t));
+        }
+    auto otherCorners = [&](int t, vtkIdType v) {
+        std::array<vtkIdType, 2> w{};
+        int n = 0;
+        for (vtkIdType p : wall[size_t(t)].corners)
+            if (p != v)
+                w[size_t(n++)] = p;
+        return w;
+    };
+    auto outwardAt = [&](const std::vector<int> &tris) {
+        V o{0, 0, 0};
+        for (int t : tris) {
+            const auto &c = wall[size_t(t)].corners;
+            o = plus(o, cross(sub(position(c[1]), position(c[0])), sub(position(c[2]), position(c[0]))));
+        }
+        return o;
+    };
+    for (const auto &[v, tris] : trianglesAt) {
+        // The fan in order: from an open edge if there is one.
+        int first = tris.front();
+        vtkIdType came = -1;
+        for (int t : tris)
+            for (vtkIdType w : otherCorners(t, v))
+                if (wallEdge[edge(v, w)].size() == 1 && came < 0) {
+                    first = t;
+                    came = w;
+                }
+        const bool open = came >= 0;
+        if (!open)
+            came = otherCorners(first, v)[0];
+        const vtkIdType openStart = came;
+        std::vector<int> fan;
+        std::vector<vtkIdType> crossed;  // the edge (v, w) after each triangle
+        for (int t = first;;) {
+            fan.push_back(t);
+            const auto w = otherCorners(t, v);
+            const vtkIdType out = w[0] == came ? w[1] : w[0];
+            crossed.push_back(out);
+            const auto &across = wallEdge[edge(v, out)];
+            if (across.size() == 1)
+                break;  // the open fan's end
+            const int next = across[0] == t ? across[1] : across[0];
+            if (next == first)
+                break;  // round
+            came = out;
+            t = next;
+            if (fan.size() > tris.size())
+                return fail("a wall node's triangles do not go round it");
+        }
+        const V outward = outwardAt(fan);
+        // A level's loop round v, as the dual's fan there goes: each
+        // triangle's centre and the middle of the edge it is left by; an
+        // open fan from the node and its first edge's middle.
+        auto fullLoop = [&](int level) {
+            std::vector<int> loop;
+            if (open) {
+                loop.push_back(nodePoint(v, level));
+                loop.push_back(middlePoint(v, openStart, level));
+            }
+            for (size_t r = 0; r < fan.size(); ++r) {
+                loop.push_back(centrePoint(wall[size_t(fan[r])], level));
+                loop.push_back(middlePoint(v, crossed[r], level));
+            }
+            return loop;
+        };
+        auto turned = [&](std::vector<int> loop, const V &toward) {
+            if (dot(areaVector(loop, points), toward) < 0)
+                std::reverse(loop.begin(), loop.end());
+            return loop;
+        };
+        // The levels between layers: the whole fan, from cell k to k + 1.
+        for (int k = 1; k < layers; ++k)
+            faces.push_back({turned(fullLoop(k), times(outward, -1)), cellOf(v, k),
+                             cellOf(v, k + 1), 0, -1});
+        // The wall (level 0): a face for each run of the fan on one
+        // geometry face, the node a point of each where the runs part.
+        bool parted = open;
+        for (size_t r = 1; r < fan.size(); ++r)
+            parted = parted || wall[size_t(fan[r])].face != wall[size_t(fan[0])].face;
+        if (!parted) {
+            faces.push_back({turned(fullLoop(0), outward), cellOf(v, 1), -1,
+                             wall[size_t(fan[0])].face, -1});
+        } else {
+            // Start a run at a change of face (or the open start).
+            size_t s0 = 0;
+            if (!open)
+                for (size_t r = 0; r < fan.size(); ++r)
+                    if (wall[size_t(fan[r])].face != wall[size_t(fan[(r + fan.size() - 1) % fan.size()])].face) {
+                        s0 = r;
+                        break;
+                    }
+            std::vector<int> rotated(fan.begin() + long(s0), fan.end());
+            rotated.insert(rotated.end(), fan.begin(), fan.begin() + long(s0));
+            std::vector<vtkIdType> crossedRotated(crossed.begin() + long(s0), crossed.end());
+            crossedRotated.insert(crossedRotated.end(), crossed.begin(), crossed.begin() + long(s0));
+            const vtkIdType startEdge = open ? openStart : crossed[(s0 + fan.size() - 1) % fan.size()];
+            size_t r = 0;
+            vtkIdType entry = startEdge;
+            while (r < rotated.size()) {
+                const int face = wall[size_t(rotated[r])].face;
+                std::vector<int> loop{nodePoint(v, 0), middlePoint(v, entry, 0)};
+                std::vector<int> run;
+                while (r < rotated.size() && wall[size_t(rotated[r])].face == face) {
+                    loop.push_back(centrePoint(wall[size_t(rotated[r])], 0));
+                    run.push_back(rotated[r]);
+                    entry = crossedRotated[r];
+                    ++r;
+                    if (r < rotated.size() && wall[size_t(rotated[r])].face == face)
+                        loop.push_back(middlePoint(v, entry, 0));
+                }
+                loop.push_back(middlePoint(v, entry, 0));
+                faces.push_back({turned(loop, outwardAt(run)), cellOf(v, 1), -1, face, -1});
+            }
+        }
+    }
+    // The columns' sides: between the columns of each wall edge's ends,
+    // through the centres of the triangles beside it and its middle, a
+    // strip for each layer; where the wall ends at a face without layers,
+    // that face's strips from each end to the middle.
+    for (const auto &[e, tris] : wallEdge) {
+        const vtkIdType v = e.first, w = e.second;
+        const V along = sub(position(w), position(v));
+        for (int k = 1; k <= layers; ++k) {
+            std::vector<int> loop;
+            if (tris.size() == 2) {
+                loop = {centrePoint(wall[size_t(tris[0])], k - 1), middlePoint(v, w, k - 1),
+                        centrePoint(wall[size_t(tris[1])], k - 1), centrePoint(wall[size_t(tris[1])], k),
+                        middlePoint(v, w, k),                     centrePoint(wall[size_t(tris[0])], k)};
+            } else {
+                loop = {centrePoint(wall[size_t(tris[0])], k - 1), middlePoint(v, w, k - 1), middlePoint(v, w, k),
+                        centrePoint(wall[size_t(tris[0])], k)};
+            }
+            const int a = cellOf(v, k), c = cellOf(w, k);
+            if (dot(areaVector(loop, points), a < c ? along : times(along, -1)) < 0)
+                std::reverse(loop.begin(), loop.end());
+            faces.push_back({loop, std::min(a, c), std::max(a, c), 0, -1});
+            if (tris.size() == 1) {
+                // The face without layers there: the layers' side, from
+                // each end to the middle, in that face's patch.
+                std::vector<vtkIdType> key{at(v, k - 1), at(w, k - 1), at(w, k), at(v, k)};
+                std::sort(key.begin(), key.end());
+                const auto patch = patchOf.find(key);
+                if (patch == patchOf.end())
+                    return fail("the layers' side where the wall ends is off the outside");
+                const V out = sub(times(plus(position(v), position(w)), 0.5),
+                                  times(plus(plus(position(wall[size_t(tris[0])].corners[0]),
+                                                  position(wall[size_t(tris[0])].corners[1])),
+                                             position(wall[size_t(tris[0])].corners[2])),
+                                        1.0 / 3));
+                for (const vtkIdType end : {v, w}) {
+                    std::vector<int> side{nodePoint(end, k - 1), middlePoint(v, w, k - 1), middlePoint(v, w, k),
+                                          nodePoint(end, k)};
+                    if (dot(areaVector(side, points), out) < 0)
+                        std::reverse(side.begin(), side.end());
+                    faces.push_back({side, cellOf(end, k), -1, patch->second, -1});
+                }
+            }
+        }
+    }
+
+    gf::core::PolyMesh out = assemble(points, faces, b.cells + int(column.size()) * layers);
+    out.provenance << QString("dual with layers: GridForge's: a polyhedron for each of the %1 nodes of %2 tetrahedra, "
+                              "and under each of the %3 wall nodes a column of %4 polygonal prisms, its cross-section "
+                              "the node's own (its triangles' centres and edges' middles), meeting the polyhedron above "
+                              "face to face")
+                          .arg(b.cells)
+                          .arg(tets.size())
+                          .arg(column.size())
+                          .arg(layers);
+    for (const QString &line : layered.provenance)
+        out.provenance << "mesh: " + line;
     return out;
 }
 
@@ -456,6 +910,29 @@ PolyQuality measure(const gf::core::PolyMesh &mesh)
     for (int c = 0; c < mesh.cells; ++c) {
         guess[size_t(c)] = times(guess[size_t(c)], 1.0 / std::max(1, count[size_t(c)]));
         q.notClosed += length(sum[size_t(c)]) > 1e-9 * size[size_t(c)] ? 1 : 0;
+    }
+    // Closed by its edges too: each edge of a cell's faces, turned out of
+    // the cell, used once each way. (A point in one face's edge and not
+    // in the face beside it adds no area, and only this finds it.)
+    {
+        std::vector<std::map<std::pair<int, int>, int>> edges(size_t(mesh.cells));
+        for (size_t f = 0; f < mesh.faces.size(); ++f) {
+            const auto &loop = mesh.faces[f];
+            for (size_t k = 0; k < loop.size(); ++k) {
+                const int a = loop[k], b = loop[(k + 1) % loop.size()];
+                ++edges[size_t(mesh.owner[f])][{a, b}];
+                if (int(f) < mesh.internalFaces())
+                    ++edges[size_t(mesh.neighbour[f])][{b, a}];
+            }
+        }
+        for (const auto &e : edges) {
+            bool open = false;
+            for (const auto &[ab, n] : e) {
+                const auto back = e.find({ab.second, ab.first});
+                open = open || n != 1 || back == e.end() || back->second != 1;
+            }
+            q.openEdges += open ? 1 : 0;
+        }
     }
     std::vector<V> moment(size_t(mesh.cells), V{0, 0, 0});
     for (size_t f = 0; f < mesh.faces.size(); ++f)

@@ -11,6 +11,7 @@
 
 #include "core/PolyMesh.h"
 #include "mesh/Dual.h"
+#include "mesh/Layers.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 #include "openfoam/PolyMeshWriter.h"
@@ -314,6 +315,53 @@ CASE(the_case_is_read_by_vtks_own_openfoam_reader_as_written)
     CHECK(patches.size() == 6);
     for (const gf::core::PolyPatch &p : dual.patches)
         CHECK(patches.count(p.name.toStdString()) && patches[p.name.toStdString()] == p.size);
+}
+
+CASE(the_dual_with_wall_layers_is_read_by_vtks_reader_as_written)
+{
+    // Polyhedra inside, prisms at the box's four long sides (mesh/Layers,
+    // dualWithLayers), through the case files and VTK's reader: as many
+    // cells, filling 6000 mm3.
+    QString error;
+    gf::mesh::LayerRecipe r;
+    r.walls = {3, 4, 5, 6};
+    r.firstThickness = 0.5;
+    gf::mesh::LayerReport report;
+    const PolyMesh poly = gf::mesh::dualWithLayers(gf::mesh::addLayers(tetrahedra("box.step", 5), r, &report, &error),
+                                                   &error);
+    CHECK(error.isEmpty());
+    QTemporaryDir dir;
+    const QString caseDir = dir.filePath("layered");
+    CHECK(gf::openfoam::writeCase(poly, caseDir, "layered", &error));
+    vtkNew<vtkOpenFOAMReader> reader;
+    reader->SetFileName(QDir(caseDir).filePath("layered.foam").toUtf8().constData());
+    reader->Update();
+    auto *internal = vtkUnstructuredGrid::SafeDownCast(reader->GetOutput()->GetBlock(0));
+    CHECK(internal && internal->GetNumberOfCells() == poly.cells);
+    if (!internal)
+        return;
+    double volume = 0;
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < internal->GetNumberOfCells(); ++c) {
+        internal->GetCell(c, cell);
+        double v = 0;
+        for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
+            vtkCell *face = cell->GetFace(f);
+            double a[3];
+            face->GetPoints()->GetPoint(0, a);
+            for (vtkIdType k = 1; k + 1 < face->GetNumberOfPoints(); ++k) {
+                double b[3], e[3];
+                face->GetPoints()->GetPoint(k, b);
+                face->GetPoints()->GetPoint(k + 1, e);
+                v += (a[0] * (b[1] * e[2] - b[2] * e[1]) - a[1] * (b[0] * e[2] - b[2] * e[0])
+                      + a[2] * (b[0] * e[1] - b[1] * e[0]))
+                     / 6;
+            }
+        }
+        volume += std::abs(v);
+    }
+    CHECK(near(volume, 6000, 1e-5));  // VTK reads the points as floats
+    std::printf("  (VTK's reader: %lld cells, volume %.6f)\n", (long long)internal->GetNumberOfCells(), volume);
 }
 
 int main()
