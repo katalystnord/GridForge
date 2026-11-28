@@ -138,6 +138,14 @@ struct Setup {
 // what and where ("steps[0].loads[1]: no group \"Top\"").
 Setup readSetup(const QJsonObject &setup, QString *error);
 
+// A name as a solver tells names apart: upper case, and every mark but a
+// letter, digit, "-" or "." made "_" ("Pulled grip" and "pulled,grip" are
+// both PULLED_GRIP). At least as coarse as every name a writer makes from a
+// study's (a CalculiX set or material, a file in a job), so two names with
+// different keys are never written alike. readSetup refuses two groups or
+// two materials with one key.
+QString nameKey(const QString &name);
+
 // A GridForge mesh step's parameters as the mesher takes them: its
 // "refine" (a group of faces -> its largest element there, study spec
 // 2.1) turned into "faceSizes", [[face, size], ...] by face, the smaller

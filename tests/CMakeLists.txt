@@ -49,6 +49,10 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
+# NEGATIVE CHECK, 2026-11-28, names alike: names_a_solver_would_take_for_one_
+# are_refused red against a stub nameKey (10 checks). gf-study deck then
+# refuses a group "Face1" and materials "Steel" and "steel" by name (exit 1),
+# which it wrote without a word before.
 
 # A mesh brought to the study's lengths: an SI study's in metres.
 add_executable(test_study_lengths test_study_lengths.cpp)

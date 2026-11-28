@@ -185,6 +185,57 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     CHECK(resolved["order"].toInt() == 2 && resolved["throughWall"].toInt() == 3 && resolved["finer"].toDouble() == 1.5);
 }
 
+// A solver tells names apart by fewer marks than a study: ccx by letters,
+// digits and a few marks, never by case (it upper-cases), a space or comma
+// written as "_"; a file name likewise. Two groups or two materials one
+// name there would be merged (two sets read as one) or the second given the
+// first's values; a group named as the mesh's own sets (Face<n>, Solid<n>,
+// NALL, EALL) would be merged with that set; a material named as a contact
+// pair's interaction (Contact<n>, kept among ccx's materials) likewise. All
+// refused when the set-up is read, so before any deck (review 2026-11-28).
+CASE(names_a_solver_would_take_for_one_are_refused)
+{
+    CHECK(nameKey("Pulled grip") == "PULLED_GRIP" && nameKey("pulled,grip") == "PULLED_GRIP");
+    CHECK(nameKey("Al 6061-T6.a") == "AL_6061-T6.A");
+    auto refused = [](const QJsonObject &patch) {
+        QJsonObject o = json(example);
+        for (auto it = patch.begin(); it != patch.end(); ++it) {
+            QJsonObject section = o.value(it.key()).toObject();
+            const QJsonObject add = it.value().toObject();
+            for (auto a = add.begin(); a != add.end(); ++a)
+                section[a.key()] = a.value();
+            o[it.key()] = section;
+        }
+        QString e;
+        readSetup(o, &e);
+        return e;
+    };
+    const QJsonObject face{{"faces", QJsonArray{4}}};
+    CHECK(refused({{"groups", QJsonObject{{"Pulled grip", face}, {"Pulled_grip", face}}}})
+          == "groups: \"Pulled grip\" and \"Pulled_grip\" are one name to a solver, which tells names apart by "
+             "letters, digits, - and . only, not by case; name one otherwise");
+    CHECK(refused({{"groups", QJsonObject{{"pulled", face}}}})
+          == "groups: \"Pulled\" and \"pulled\" are one name to a solver, which tells names apart by "
+             "letters, digits, - and . only, not by case; name one otherwise");
+    CHECK(refused({{"groups", QJsonObject{{"face1", face}}}})
+          == "groups.face1: the mesh's own set for face 1 has this name; name the group otherwise");
+    CHECK(refused({{"groups", QJsonObject{{"solid2", face}}}})
+          == "groups.solid2: the mesh's own set for solid 2 has this name; name the group otherwise");
+    CHECK(refused({{"groups", QJsonObject{{"NALL", face}}}})
+          == "groups.NALL: the mesh's own set of every node has this name; name the group otherwise");
+    CHECK(refused({{"groups", QJsonObject{{"eall", face}}}})
+          == "groups.eall: the mesh's own set of every element has this name; name the group otherwise");
+    const QJsonObject steel{{"values", QJsonObject{{"YoungsModulus", 1000}, {"PoissonRatio", 0.3}}}};
+    CHECK(refused({{"materials", QJsonObject{{"steel", steel}}}})
+          == "materials: \"Steel\" and \"steel\" are one name to a solver, which tells names apart by "
+             "letters, digits, - and . only, not by case; name one otherwise");
+    CHECK(refused({{"materials", QJsonObject{{"Contact1", steel}}}})
+          == "materials.Contact1: a contact pair's interaction has this name in a deck; name the material otherwise");
+    // Names that only look alike are kept: a face set's name needs its
+    // number, and a group is not a material.
+    CHECK(refused({{"groups", QJsonObject{{"Face", face}, {"Faces 1", face}, {"Solid 2", face}, {"Steel", face}}}}).isEmpty());
+}
+
 CASE(si_units_are_read)
 {
     QString error;

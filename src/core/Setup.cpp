@@ -2,11 +2,22 @@
 
 #include <cmath>
 #include <QJsonArray>
+#include <QRegularExpression>
 
 #include <algorithm>
+#include <map>
 
 
 namespace gf::core {
+
+QString nameKey(const QString &name)
+{
+    QString out = name.toUpper();
+    for (QChar &c : out)
+        if (!c.isLetterOrNumber() && c != '-' && c != '.')
+            c = '_';
+    return out;
+}
 
 const Group *Setup::group(const QString &name) const
 {
@@ -220,6 +231,37 @@ Setup read(const QJsonObject &o)
         s.groups.push_back(group);
     }
 
+    // Names a solver would take for one (nameKey), and names the mesh's
+    // and the deck's own sets and interactions already have.
+    auto oneName = [](const QString &section, const QStringList &names) {
+        std::map<QString, QString> seen;  // key -> name
+        for (const QString &name : names) {
+            const auto [at, fresh] = seen.emplace(nameKey(name), name);
+            if (!fresh)
+                fault(section, QString("\"%1\" and \"%2\" are one name to a solver, which tells names apart by "
+                                       "letters, digits, - and . only, not by case; name one otherwise")
+                                   .arg(std::min(at->second, name), std::max(at->second, name)));
+        }
+    };
+    {
+        QStringList names;
+        for (const Group &g : s.groups)
+            names << g.name;
+        oneName("groups", names);
+        static const QRegularExpression own("^(FACE|SOLID)([0-9]+)$");
+        for (const Group &g : s.groups) {
+            const QString key = nameKey(g.name);
+            const QRegularExpressionMatch m = own.match(key);
+            const QString whose = m.hasMatch() ? QString("for %1 %2").arg(m.captured(1).toLower(), m.captured(2))
+                                  : key == "NALL" ? QString("of every node")
+                                  : key == "EALL" ? QString("of every element")
+                                                  : QString();
+            if (!whose.isEmpty())
+                fault("groups." + g.name,
+                      QString("the mesh's own set %1 has this name; name the group otherwise").arg(whose));
+        }
+    }
+
     const QJsonObject materials = o["materials"].toObject();
     for (auto it = materials.begin(); it != materials.end(); ++it) {
         const QString where = "materials." + it.key();
@@ -238,6 +280,17 @@ Setup read(const QJsonObject &o)
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
         s.materials.push_back(material);
+    }
+    {
+        QStringList names;
+        for (const Material &m : s.materials)
+            names << m.name;
+        oneName("materials", names);
+        static const QRegularExpression interaction("^CONTACT[0-9]+$");
+        for (const Material &m : s.materials)
+            if (interaction.match(nameKey(m.name)).hasMatch())
+                fault("materials." + m.name,
+                      "a contact pair's interaction has this name in a deck; name the material otherwise");
     }
 
     const QJsonObject assign = o["assign"].toObject();

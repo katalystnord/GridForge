@@ -249,6 +249,16 @@ and a node set. Group names are what the user sees and what the deck
 uses; a name a solver cannot take (ccx: a space or a comma) is written
 with underscores in the deck, and the deck's comments say so.
 
+Names are told apart as a solver tells them (added 2026-11-28, from the
+code review): by letters, digits, `-` and `.`, not by case, every other
+mark taken as `_` (ccx upper-cases every name). Two groups one name that
+way ("Pulled grip" and "pulled_grip"), or two materials ("Steel" and
+"steel"), are refused: ccx would read the two sets as one, or give the
+second material the first one's values, without a word. So are names the
+mesh's and the deck's own already have: a group named as the mesh's sets
+(`Face<n>`, `Solid<n>`, `NALL`, `EALL`), a material named as a contact
+pair's interaction (`Contact<n>`).
+
 When the geometry file changes, face numbers may change with it. Each
 group also keeps each face's signature when it was made (its kind:
 plane, cylinder, ...; its area; its centre). On a new geometry a face
