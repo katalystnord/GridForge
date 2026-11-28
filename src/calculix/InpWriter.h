@@ -11,15 +11,16 @@
 //   ** comment lines: GridForge's version and the mesh's provenance
 //   *NODE, NSET=NALL          every node, by its "node id"
 //   *ELEMENT, TYPE=C3D10, ELSET=EALL
-//                             every element, by its "element id"; C3D4 and
-//                             C3D10, whose node order is VTK's
+//                             every element, by its "element id": C3D4,
+//                             C3D10, C3D8, C3D20, C3D6 and C3D15, from
+//                             VTK's node order into ccx's
 //   *NSET, NSET=<name>        each node set, ten ids to a line; a name with
 //                             a space or a comma written with underscores,
 //                             and a comment line saying so
 //   *ELSET, ELSET=<name>      each element set
 //
-// Version 1 writes tetrahedra; a grid with other cells is refused, naming
-// the cell type. Two sets of one kind whose names would be written alike
+// Version 1 writes tetrahedra, hexahedra and wedges (gf_mesh's meshes and
+// Gmsh's); a grid with other cells is refused, naming the cell type. Two sets of one kind whose names would be written alike
 // are refused.
 
 #include "core/ResultsSeries.h"

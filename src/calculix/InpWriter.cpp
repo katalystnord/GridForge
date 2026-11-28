@@ -11,10 +11,47 @@
 
 #include <charconv>
 #include <map>
+#include <vector>
 
 namespace gf::calculix {
 
 namespace {
+
+// A VTK cell as a ccx solid element: for each of the element's nodes in
+// ccx's order (its manual's element pages), the cell's point in VTK's.
+// Each proven by ccx solving a fixture to its hand answer (box-gfmesh,
+// box-gmsh-*).
+struct Solid {
+    int cell;
+    const char *keyword;
+    std::vector<int> order;
+};
+
+const std::vector<Solid> &solids()
+{
+    static const std::vector<Solid> all = {
+        {VTK_TETRA, "C3D4", {0, 1, 2, 3}},
+        {VTK_QUADRATIC_TETRA, "C3D10", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}},
+        {VTK_HEXAHEDRON, "C3D8", {0, 1, 2, 3, 4, 5, 6, 7}},
+        // ccx's edge middles go round the bottom, the top, then up, as VTK's.
+        {VTK_QUADRATIC_HEXAHEDRON, "C3D20", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}},
+        // VTK's linear wedge has its base triangle facing out of it, ccx's
+        // into it: the base and the top each turned over.
+        {VTK_WEDGE, "C3D6", {0, 2, 1, 3, 5, 4}},
+        // VTK's quadratic wedge faces the other way from its linear one,
+        // as ccx's does: the same order.
+        {VTK_QUADRATIC_WEDGE, "C3D15", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}},
+    };
+    return all;
+}
+
+const Solid *solidFor(int cell)
+{
+    for (const Solid &s : solids())
+        if (s.cell == cell)
+            return &s;
+    return nullptr;
+}
 
 } // namespace
 
@@ -80,8 +117,9 @@ QString meshInp(const gf::core::ResultsSeries &mesh, QString *error)
 
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         const int type = grid->GetCellType(c);
-        if (type != VTK_TETRA && type != VTK_QUADRATIC_TETRA)
-            return fail(QString("a %1 is not written to a CalculiX deck yet; tetrahedra are").arg(cellName(type)));
+        if (!solidFor(type))
+            return fail(QString("a %1 is not written to a CalculiX deck yet; tetrahedra, hexahedra and wedges are")
+                            .arg(cellName(type)));
     }
     std::map<std::pair<bool, QString>, QString> written;  // (nodes, as written) -> as named
     for (const gf::core::NamedSet &set : mesh.sets) {
@@ -114,24 +152,24 @@ QString meshInp(const gf::core::ResultsSeries &mesh, QString *error)
         grid->GetPoint(p, x);
         text += QString("%1, %2, %3, %4\n").arg(idOf(nodeIds, p)).arg(inpNumber(x[0]), inpNumber(x[1]), inpNumber(x[2]));
     }
-
-    // One *ELEMENT block per type, in the order the types first appear.
-    // VTK's node order is ccx's for C3D4 and C3D10.
-    for (const auto &[type, keyword] : {std::pair{VTK_TETRA, "C3D4"}, std::pair{VTK_QUADRATIC_TETRA, "C3D10"}}) {
+    // One *ELEMENT block per type, in the order of solids() above. ccx
+    // reads at most 16 entries on a line and goes on to the next (ccx
+    // 2.23's elements.f): a C3D20 is written 1 + 15, then 5.
+    for (const Solid &solid : solids()) {
         QString block;
         for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
-            if (grid->GetCellType(c) != type)
+            if (grid->GetCellType(c) != solid.cell)
                 continue;
             vtkIdType n;
             const vtkIdType *pts;
             grid->GetCellPoints(c, n, pts);
             block += QString::number(idOf(elementIds, c));
-            for (vtkIdType k = 0; k < n; ++k)
-                block += ", " + QString::number(idOf(nodeIds, pts[k]));
+            for (size_t k = 0; k < solid.order.size(); ++k)
+                block += (k == 15 ? ",\n" : ", ") + QString::number(idOf(nodeIds, pts[solid.order[k]]));
             block += "\n";
         }
         if (!block.isEmpty())
-            text += QString("*ELEMENT, TYPE=%1, ELSET=EALL\n").arg(keyword) + block;
+            text += QString("*ELEMENT, TYPE=%1, ELSET=EALL\n").arg(solid.keyword) + block;
     }
 
     for (const gf::core::NamedSet &set : mesh.sets) {

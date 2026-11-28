@@ -23,8 +23,10 @@ inline std::array<double, 3> point(vtkUnstructuredGrid *g, vtkIdType p)
 // Every face of every cell, as VTK defines its faces, has its normal
 // pointing away from the cell's centre: the node order is VTK's, not
 // mirrored or twisted. For quadratic cells, every edge's middle node sits
-// halfway between its ends, as VTK's edge definition expects.
-inline int misplacedCells(vtkUnstructuredGrid *g)
+// halfway between its ends (to the tolerance: a file that rounds its
+// coordinates, as the .frd does, puts it less exactly), as VTK's edge
+// definition expects.
+inline int misplacedCells(vtkUnstructuredGrid *g, double tolerance = 1e-9)
 {
     int bad = 0;
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
@@ -57,7 +59,7 @@ inline int misplacedCells(vtkUnstructuredGrid *g)
             const auto a = point(g, cell->GetPointId(0)), b = point(g, cell->GetPointId(1)),
                        m = point(g, cell->GetPointId(2));
             for (int d = 0; d < 3; ++d)
-                ok = ok && std::abs(m[d] - (a[d] + b[d]) / 2) < 1e-9;
+                ok = ok && std::abs(m[d] - (a[d] + b[d]) / 2) < tolerance;
         }
         if (cell->GetCellDimension() == 2) {
             // A surface cell's corners turn one way round: not twisted.
@@ -82,7 +84,7 @@ inline int misplacedCells(vtkUnstructuredGrid *g)
             const auto a = point(g, edge->GetPointId(0)), b = point(g, edge->GetPointId(1)),
                        m = point(g, edge->GetPointId(2));
             for (int d = 0; d < 3; ++d)
-                ok = ok && std::abs(m[d] - (a[d] + b[d]) / 2) < 1e-9;
+                ok = ok && std::abs(m[d] - (a[d] + b[d]) / 2) < tolerance;
         }
         bad += ok ? 0 : 1;
     }

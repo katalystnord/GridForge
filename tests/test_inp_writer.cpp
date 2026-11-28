@@ -206,7 +206,7 @@ CASE(cells_not_written_yet_are_refused_by_name)
 {
     QString error;
     CHECK(meshInp(threeTets(VTK_QUAD), &error).isEmpty());
-    CHECK(error == "a quadrilateral is not written to a CalculiX deck yet; tetrahedra are");
+    CHECK(error == "a quadrilateral is not written to a CalculiX deck yet; tetrahedra, hexahedra and wedges are");
 }
 
 CASE(a_set_name_ccx_cannot_take_is_written_with_underscores_and_said)

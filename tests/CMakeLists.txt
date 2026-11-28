@@ -405,6 +405,24 @@ add_test(NAME job_progress_is_read_as_ccx_writes_it COMMAND test_job_progress)
 #   force and displacement columns swapped: the residuals case red;
 #   one .cvg header line too few: two cases red.
 
+# Gmsh's meshes through CalculiX and back: hexahedra, prisms and
+# tetrahedra of both orders written to a deck with their physical groups,
+# solved by ccx 2.23 (fixtures box-gmsh-*), uniaxial tension by hand.
+add_executable(test_gmsh_to_ccx test_gmsh_to_ccx.cpp)
+target_link_libraries(test_gmsh_to_ccx PRIVATE gf_calculix gf_gmsh)
+target_compile_definitions(test_gmsh_to_ccx PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME gmshs_meshes_solve_in_ccx_as_by_hand COMMAND test_gmsh_to_ccx)
+# NEGATIVE CHECKS, 2026-11-28: the six cases red before the writer took
+# hexahedra and wedges (no fixtures yet, the hexahedron refused). One
+# test expectation was wrong and corrected: the .frd keeps six digits, so
+# a middle node read back from it sits up to 1e-4 from halfway, not 1e-9
+# (CellChecks' misplacedCells took a tolerance). Then each order broken,
+# the deck written and solved by ccx 2.23: a C3D6 not turned over, a C3D8
+# upside down, a C3D20's and a C3D15's middles in the .frd's order: ccx
+# stops on "nonpositive jacobian" each time; a C3D20 on one line: ccx
+# refuses the line. The committed mesh case is red for each.
+
 # Gmsh meshes: the .msh reader against files written by Gmsh 4.14.0, each
 # a box with an answer known by hand (fixtures/gmsh/README.md).
 add_executable(test_msh_reader test_msh_reader.cpp)

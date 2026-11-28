@@ -112,8 +112,11 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes
-  meshed by Gmsh 4.14.0 (fixtures/gmsh). Not yet: running Gmsh, and the
-  groups into the deck (Gmsh's node order to ccx's).
+  meshed by Gmsh 4.14.0 (fixtures/gmsh). Its meshes into a CalculiX deck
+  (2026-11-28, `gf-study convert mesh.msh --inp`): hexahedra, wedges and
+  tetrahedra of both orders, put from VTK's node order into ccx's, the
+  physical groups as sets, each kind solved by ccx 2.23 to the box's hand
+  answer (fixtures box-gmsh-*). Not yet: running Gmsh.
 - Exit: a plastic dogbone from a study file to ParaView with no hand edits,
   checked against a known answer.
   Reached 2026-11-17: the dogbone (examples/dogbone-plastic) from a
