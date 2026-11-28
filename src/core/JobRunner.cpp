@@ -39,10 +39,17 @@ ProtocolLine readProtocolLine(const QByteArray &bytes)
 JobRunner::JobRunner(QObject *parent)
     : QObject(parent)
 {
-    m_process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    // Standard error kept as the log, line by line (toolkits spec,
+    // section 5): it had gone to GridForge's own, unseen from the desktop.
+    m_process.setProcessChannelMode(QProcess::SeparateChannels);
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &JobRunner::readOutput);
+    connect(&m_process, &QProcess::readyReadStandardError, this, &JobRunner::readErrors);
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         readOutput();
+        readErrors();
+        if (!m_errors.trimmed().isEmpty())
+            emit line(errorLine(m_errors));
+        m_errors.clear();
         if (!m_pending.trimmed().isEmpty())
             emit line(readProtocolLine(m_pending));
         m_pending.clear();
@@ -111,9 +118,41 @@ void JobRunner::readOutput()
         if (bytes.trimmed().isEmpty())
             continue;
         const ProtocolLine p = readProtocolLine(bytes);
-        if (p.type == ProtocolLine::Type::File && p.role.isEmpty())  // a deck, a log: not the results
-            m_results = QDir(m_job).absoluteFilePath(p.path);
+        if (p.type == ProtocolLine::Type::File && p.role.isEmpty()) {  // a deck, a log: not the results
+            // In the job folder, or not taken (toolkits spec, section 5).
+            const QString clean = QDir::cleanPath(p.path);
+            if (QDir::isAbsolutePath(p.path) || clean == ".." || clean.startsWith("../")) {
+                ProtocolLine refused;
+                refused.type = ProtocolLine::Type::Log;
+                refused.level = "error";
+                refused.text = "the results named outside the job folder are not taken: " + p.path;
+                emit line(refused);
+                continue;
+            }
+            m_results = QDir(m_job).absoluteFilePath(clean);
+        }
         emit line(p);
+    }
+}
+
+ProtocolLine JobRunner::errorLine(const QByteArray &bytes)
+{
+    ProtocolLine l;
+    l.type = ProtocolLine::Type::Log;
+    l.level = "info";
+    l.text = QString::fromUtf8(bytes).trimmed();
+    return l;
+}
+
+void JobRunner::readErrors()
+{
+    m_errors += m_process.readAllStandardError();
+    qsizetype nl;
+    while ((nl = m_errors.indexOf('\n')) >= 0) {
+        const QByteArray bytes = m_errors.left(nl);
+        m_errors.remove(0, nl + 1);
+        if (!bytes.trimmed().isEmpty())
+            emit line(errorLine(bytes));
     }
 }
 

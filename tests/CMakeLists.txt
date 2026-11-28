@@ -34,6 +34,10 @@ target_compile_definitions(test_toolkits PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
 add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
+# NEGATIVE CHECK, 2026-11-28, the job's log and results: a_toolkits_standard_
+# error_is_kept_as_its_log red before the fix (the traceback printed by the
+# test program itself), results_named_outside_the_job_folder_are_not_taken
+# red (both paths taken, nothing said).
 # NEGATIVE CHECKS, 2026-11-14, toolkits: the 8 cases written first, all red
 # against stubs (17 checks). Then each rule undone, the test run, restored:
 #   features not compared: a_missing_feature_is_named red;
@@ -102,6 +106,10 @@ add_executable(test_study test_study.cpp)
 target_link_libraries(test_study PRIVATE gf_core)
 target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_study_is_read_and_checked COMMAND test_study)
+# NEGATIVE CHECK, 2026-11-28, a study's folder: nothing_of_a_study_lies_
+# outside_its_folder red before the fix (5 checks: "../../outside" and
+# "a.b" as ids, an absolute and a "../" input file accepted, and
+# "inputs/../dogbone.step" not found without inputs/).
 # NEGATIVE CHECK, 2026-11-28, edits leave a study that opens: an_edit_never_
 # leaves_a_study_that_will_not_open red before the fix (6 checks; readStudy:
 # "steps[3].inputs.measured: no step \"test\"" after the rename).

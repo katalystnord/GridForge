@@ -232,6 +232,69 @@ CASE(a_deck_said_after_the_results_is_not_taken_for_them)
     CHECK(done && results == QDir(QDir::tempPath()).absoluteFilePath("results/r.vtkhdf"));
 }
 
+namespace {
+
+// The runner's lines and results for a toolkit that runs `script`.
+struct Ran {
+    std::vector<ProtocolLine> lines;
+    QString results;
+    bool done = false;
+};
+Ran runScript(const QString &script, const QString &job)
+{
+    Toolkit t;
+    t.command = {"/bin/sh", "-c", script, "{job}"};
+    JobRunner runner;
+    Ran ran;
+    QObject::connect(&runner, &JobRunner::line, [&](const ProtocolLine &l) { ran.lines.push_back(l); });
+    QObject::connect(&runner, &JobRunner::finished, [&](int, const QString &r, bool) {
+        ran.results = r;
+        ran.done = true;
+    });
+    QString error;
+    CHECK(runner.start(t, job, &error));
+    for (int i = 0; i < 500 && !ran.done; ++i)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    return ran;
+}
+
+} // namespace
+
+// A toolkit's results are in its job folder (toolkits spec, section 5):
+// one named outside it is not opened as the results, and is said (review
+// 2026-11-28: "/etc/x" and "../../x" were taken).
+CASE(results_named_outside_the_job_folder_are_not_taken)
+{
+    QTemporaryDir dir;
+    for (const char *path : {"/etc/hostname", "../../elsewhere.vtkhdf"}) {
+        const Ran r = runScript(QString(R"(echo '{"type": "file", "path": "%1"}')").arg(path), dir.path());
+        CHECK(r.done && r.results.isEmpty());
+        bool said = false;
+        for (const ProtocolLine &l : r.lines)
+            said = said || (l.type == ProtocolLine::Type::Log && l.level == "error"
+                            && l.text == QString("the results named outside the job folder are not taken: %1").arg(path));
+        CHECK(said);
+    }
+}
+
+// Anything a toolkit writes to its standard error is kept as its log
+// (toolkits spec, section 5): a Python toolkit's traceback was lost
+// (review 2026-11-28: it went to GridForge's own standard error).
+CASE(a_toolkits_standard_error_is_kept_as_its_log)
+{
+    QTemporaryDir dir;
+    const Ran r = runScript(R"(echo 'Traceback (most recent call last):' >&2; echo 'ValueError: no mesh' >&2; exit 1)",
+                            dir.path());
+    CHECK(r.done);
+    QStringList logged;
+    for (const ProtocolLine &l : r.lines)
+        if (l.type == ProtocolLine::Type::Log)
+            logged << l.level + ": " + l.text;
+    // As "info": standard error is also where progress bars and warnings
+    // go; the Job dock keeps it all, and a failed run points there.
+    CHECK(logged == (QStringList{"info: Traceback (most recent call last):", "info: ValueError: no mesh"}));
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);

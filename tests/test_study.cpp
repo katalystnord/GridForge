@@ -116,6 +116,41 @@ CASE(the_file_itself_may_be_named)
     CHECK(error.isEmpty() && s.steps.size() == 3 && s.folder == QDir(dogbone).absolutePath());
 }
 
+// Everything of a study lives in its folder (spec section 1): a step's id
+// names its folder under steps/, and an input's file is the study's.
+// "../../outside" as an id made its runs outside the study, and an
+// absolute file was taken as an input (review 2026-11-28); an id with a
+// "." could never be linked ("step.output").
+CASE(nothing_of_a_study_lies_outside_its_folder)
+{
+    auto withId = [](const char *id) {
+        return errorWith([id](QJsonObject &o) {
+            QJsonArray st;
+            QJsonObject s = stepAt(o, 2, st);
+            s["id"] = id;
+            setStep(o, 2, s);
+        });
+    };
+    CHECK(withId("../../outside")
+          == "steps[2]: the id \"../../outside\" is a name of letters, digits, - and _ (it names the step's folder)");
+    CHECK(withId("a.b") == "steps[2]: the id \"a.b\" is a name of letters, digits, - and _ (it names the step's folder)");
+    CHECK(withId("solve_2-b").startsWith("steps[2]: the id") == false);
+    auto withFile = [](const QString &file) {
+        return errorWith([file](QJsonObject &o) {
+            QJsonArray st;
+            QJsonObject s = stepAt(o, 0, st);
+            s["file"] = file;
+            setStep(o, 0, s);
+        });
+    };
+    const QString outside = dogbone + "/dogbone.step";  // there, but not the study's
+    CHECK(withFile(outside)
+          == QString("steps[0].file: \"%1\" is outside the study's folder; a study's files live in it").arg(outside));
+    CHECK(withFile("../dogbone.step")
+          == "steps[0].file: \"../dogbone.step\" is outside the study's folder; a study's files live in it");
+    CHECK(withFile("inputs/../dogbone.step").isEmpty());  // inside, however written
+}
+
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith([](QJsonObject &o) { o["format"] = "something-else"; })

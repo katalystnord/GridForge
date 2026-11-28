@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QJsonDocument>
 
 #include <algorithm>
@@ -77,6 +78,12 @@ Study fromJson(const QJsonObject &o, const QString &folder)
         step.id = s["id"].toString();
         if (step.id.isEmpty())
             fault(where + ": no id");
+        // It names the step's folder (steps/<id>/runs) and its links
+        // ("<id>.<output>"): a name, never a path.
+        static const QRegularExpression name("^[A-Za-z0-9_-]+$");
+        if (!name.match(step.id).hasMatch())
+            fault(QString("%1: the id \"%2\" is a name of letters, digits, - and _ (it names the step's folder)")
+                      .arg(where, step.id));
         if (study.step(step.id))
             fault(QString("%1: the id \"%2\" is used twice").arg(where, step.id));
         step.kind = s["kind"].toString();
@@ -84,6 +91,14 @@ Study fromJson(const QJsonObject &o, const QString &folder)
             fault(QString("%1: kind \"%2\" is not input, mesh, solve, derive or compare").arg(where, step.kind));
         step.by = s["by"].isObject() ? s["by"].toObject()["toolkit"].toString() : s["by"].toString();
         step.file = s["file"].toString();
+        // A study's files live in its folder (spec section 1).
+        if (!step.file.isEmpty()) {
+            const QString clean = QDir::cleanPath(step.file);
+            if (QDir::isAbsolutePath(step.file) || clean == ".." || clean.startsWith("../"))
+                fault(QString("%1.file: \"%2\" is outside the study's folder; a study's files live in it")
+                          .arg(where, step.file));
+            step.file = clean;
+        }
         if (step.kind == "input" && !QFileInfo(QDir(study.folder).filePath(step.file)).isFile())
             fault(QString("%1: no file %2 in the study's folder").arg(where, step.file));
         step.parameters = s["parameters"].toObject();

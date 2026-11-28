@@ -55,8 +55,11 @@ signals:
 
 private:
     void readOutput();
+    void readErrors();
+    static ProtocolLine errorLine(const QByteArray &bytes);
     QProcess m_process;
     QByteArray m_pending;
+    QByteArray m_errors;  // standard error not yet a whole line
     QString m_job, m_results;
     bool m_stopping = false;
     QTimer m_kill;
