@@ -1,0 +1,10 @@
+{
+    "format": "gridforge-job",
+    "parameters": {
+        "maxSize": 5,
+        "order": 2,
+        "throughWall": 2
+    },
+    "stage": "mesh",
+    "version": "1.0"
+}

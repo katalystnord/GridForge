@@ -9,6 +9,9 @@
 //   gf-study convert mesh.msh [-o DIR] [--pvd] [--inp]
 //       a Gmsh mesh likewise, its physical groups as the sets; with --inp,
 //       also <name>.inp, the mesh and its groups for a CalculiX deck
+//   Every command that meshes takes --mesher gmsh: the Gmsh toolkit meshes
+//   instead of gf_mesh, through its job folder (kept as <name>-mesh-job,
+//   mesh-job, or JOB-mesh), its mesh named as gf_mesh's (src/gmsh/GmshJob.h).
 //   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
@@ -30,6 +33,11 @@
 //       measured against predicted (core/TestCurve): the solve's force on
 //       the group against a virtual extensometer's strain, beside the
 //       test's as TenSense analysed it (its .vtp); in words, and in a CSV
+//   gf-study geometry part.step -o DIR [--apart]
+//       the geometry as another mesher is handed it (a mesh toolkit's
+//       job): DIR/part.brep, the shape as gf_mesh would mesh it, and
+//       DIR/geometry.json, its faces, edges and solids in gf_mesh's
+//       numbering (touching solids joined, unless --apart)
 //   gf-study mesh-worker part.step --recipe JSON -o mesh.vtu
 //       what the window runs to mesh (core/MeshRun): the part meshed by
 //       the mesh step's parameters as study.json keeps them, to one .vtu
@@ -180,12 +188,117 @@ bool throughWallOnto(gf::mesh::Recipe &recipe, const QString &throughWall)
     return true;
 }
 
+// --mesher NAME: who meshes, for mesh, deck, solve and converge: gf_mesh
+// ("gridforge", the default) or a mesh toolkit by its id ("gmsh").
+QString mesherOption;
+// --elements KIND: the recipe's elements ("tetrahedra", or "hexahedra").
+QString elementsOption = "tetrahedra";
+
+// The recipe as a mesh step's parameters (study spec 2.1), for a toolkit's
+// job.json: what recipeFrom reads back.
+QJsonObject recipeJson(const gf::mesh::Recipe &recipe)
+{
+    QJsonObject o{{"maxSize", recipe.maxSize}, {"order", recipe.order}, {"throughWall", recipe.throughWall}};
+    if (recipe.finer != 1)
+        o["finer"] = recipe.finer;
+    if (recipe.apart)
+        o["apart"] = true;
+    if (recipe.elements != "tetrahedra")
+        o["elements"] = recipe.elements;
+    if (!recipe.faceSizes.empty()) {
+        QJsonArray sizes;
+        for (const auto &[f, h] : recipe.faceSizes)
+            sizes.append(QJsonArray{f, h});
+        o["faceSizes"] = sizes;
+    }
+    return o;
+}
+
+// The geometry meshed by `mesher`: gf_mesh itself, or a mesh toolkit
+// through its door (toolkits spec, section 4): the job folder `jobDir`
+// written (geometry/part.brep and geometry.json by gf_mesh, job.json with
+// the recipe), the toolkit run on it, its results/mesh.vtu read. The job
+// folder is kept (tenet 10). Progress said on standard output if `say`.
+gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &recipe, const QString &mesher,
+                                 const QString &jobDir, bool say, QString *error)
+{
+    if (mesher.isEmpty() || mesher == "gridforge")
+        return gf::mesh::meshStep(input, recipe, error);
+    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+        gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+    const gf::core::Toolkit *toolkit = toolkits.find(mesher);
+    bool meshes = false;
+    for (const gf::core::ToolkitStage &stage : toolkit ? toolkit->stages : std::vector<gf::core::ToolkitStage>{})
+        meshes = meshes || stage.stage == "mesh";
+    if (!toolkit || !meshes) {
+        *error = QString("no mesh toolkit \"%1\"; gridforge meshes, or a toolkit with a mesh stage").arg(mesher);
+        return {};
+    }
+    if (const gf::core::Availability a = gf::core::availability(*toolkit); !a.ready) {
+        *error = QString("%1 cannot mesh here: not found: %2").arg(toolkit->name, a.missing.join(", "));
+        return {};
+    }
+    // A fresh job each time: what an earlier run left would be taken for
+    // this one's.
+    const QDir job(jobDir);
+    for (const char *old : {"geometry", "work", "results"})
+        QDir(job.filePath(old)).removeRecursively();
+    if (!QDir().mkpath(job.filePath("geometry"))
+        || !gf::mesh::writeMesherGeometry(input, recipe, job.filePath("geometry"), error)) {
+        if (error->isEmpty())
+            *error = "cannot make " + job.filePath("geometry");
+        return {};
+    }
+    QSaveFile spec(job.filePath("job.json"));
+    const QJsonObject jobJson{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "mesh"},
+                              {"parameters", recipeJson(recipe)}};
+    if (!spec.open(QIODevice::WriteOnly) || spec.write(QJsonDocument(jobJson).toJson()) < 0 || !spec.commit()) {
+        *error = "cannot write " + spec.fileName();
+        return {};
+    }
+    const QStringList command = gf::core::commandFor(*toolkit, job.absolutePath());
+    QProcess process;
+    process.start(command.front(), command.mid(1));
+    if (!process.waitForStarted(10000)) {
+        *error = QString("%1 could not be started: %2").arg(toolkit->name, command.front());
+        return {};
+    }
+    QString problem;
+    QByteArray pending;
+    auto read = [&] {
+        pending += process.readAllStandardOutput();
+        for (qsizetype nl = pending.indexOf('\n'); nl >= 0; nl = pending.indexOf('\n')) {
+            const gf::core::ProtocolLine l = gf::core::readProtocolLine(pending.left(nl));
+            pending.remove(0, nl + 1);
+            using Type = gf::core::ProtocolLine::Type;
+            if (l.type == Type::Log && l.level == "error")
+                problem = l.text;
+            if (say && l.type == Type::Progress)
+                std::printf("  %3.0f%%  %s\n", 100 * l.fraction, qPrintable(l.text));
+            else if (say && l.type == Type::Log)
+                std::printf("  %s: %s\n", qPrintable(l.level), qPrintable(l.text));
+            std::fflush(stdout);
+        }
+    };
+    while (!process.waitForFinished(200))
+        read();
+    read();
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        *error = problem.isEmpty() ? QString("%1 stopped with exit code %2").arg(toolkit->name).arg(process.exitCode())
+                                   : problem;
+        return {};
+    }
+    return gf::core::readMeshFile(job.filePath("results/mesh.vtu"), error);
+}
+
 int mesh(const QString &input, const QString &size, const QString &order, const QString &throughWall,
          const QString &outDir, bool pvd, bool inp, bool apart)
 {
     bool sizeOk = false, orderOk = false;
     gf::mesh::Recipe recipe{size.toDouble(&sizeOk), order.isEmpty() ? 1 : order.toInt(&orderOk)};
     recipe.apart = apart;
+    recipe.elements = elementsOption;
     if (!throughWallOnto(recipe, throughWall))
         return 1;
     if (!sizeOk) {
@@ -198,7 +311,8 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
     }
     const QFileInfo in(input);
     QString error;
-    const gf::core::ResultsSeries series = gf::mesh::meshStep(input, recipe, &error);
+    const QString job = QDir(outDir.isEmpty() ? in.absolutePath() : outDir).filePath(in.completeBaseName() + "-mesh-job");
+    const gf::core::ResultsSeries series = meshWith(input, recipe, mesherOption, job, true, &error);
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
@@ -240,7 +354,12 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
         return 1;
     }
     QString error;
-    const gf::core::ResultsSeries series = gf::mesh::meshStep(input, gf::mesh::recipeFrom(doc.object()), &error);
+    // A mesh step by a toolkit says so in its recipe ("toolkit": "gmsh"),
+    // its job kept beside the mesh file.
+    const QString toolkit = doc.object()["toolkit"].toString();
+    const gf::core::ResultsSeries series =
+        meshWith(input, gf::mesh::recipeFrom(doc.object()), toolkit,
+                 QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error);
     if (error.isEmpty())
         gf::core::writeMeshFile(series, out, &error);
     if (!error.isEmpty()) {
@@ -320,7 +439,8 @@ int compare(const QString &results, const QString &measuredPath, const QString &
 // groups as sets: what both deck and solve start from.
 bool prepare(const QString &setupFile, const QString &part, const QString &size, const QString &order,
              const QString &throughWall,
-             gf::core::Setup *setup, QJsonObject *setupJson, gf::core::ResultsSeries *mesh, double finer = 1)
+             gf::core::Setup *setup, QJsonObject *setupJson, gf::core::ResultsSeries *mesh, const QString &meshJob,
+             double finer = 1)
 {
     QFile f(setupFile);
     if (!f.open(QIODevice::ReadOnly)) {
@@ -352,6 +472,7 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
         return false;
     }
     recipe.finer = finer;
+    recipe.elements = elementsOption;
     recipe.apart = !setup->contacts.empty();  // contact needs the solids apart (core::meshParameters)
     if (!refineOption.isEmpty()) {
         const QJsonObject resolved = gf::core::meshParameters(QJsonObject{{"refine", refineOption}}, *setup, &error);
@@ -361,7 +482,7 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
         }
         recipe.faceSizes = gf::mesh::recipeFrom(resolved).faceSizes;
     }
-    *mesh = gf::mesh::meshStep(part, recipe, &error);
+    *mesh = meshWith(part, recipe, mesherOption, meshJob, true, &error);
     if (error.isEmpty())
         gf::mesh::addGroupSets(*mesh, *setup, &error);
     if (!error.isEmpty()) {
@@ -387,7 +508,8 @@ int solve(const QString &setupFile, const QString &part, const QString &size, co
     gf::core::Setup setup;
     QJsonObject setupJson;
     gf::core::ResultsSeries mesh;
-    if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh))
+    if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh,
+                 QDir(jobDir).absolutePath() + "-mesh"))
         return 1;
     return solvePrepared(setupFile, setup, setupJson, mesh, jobDir, nullptr);
 }
@@ -513,7 +635,8 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
         gf::core::ResultsSeries mesh;
         std::printf("mesh %d of 3: every size over %s\n", k + 1, qPrintable(QString::number(finer, 'g', 4)));
         std::fflush(stdout);
-        if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh, finer))
+        if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh,
+                     QDir(outDir).filePath(QString("mesh-%1-mesh").arg(k + 1)), finer))
             return 1;
         const QString job = QDir(outDir).filePath(QString("mesh-%1").arg(k + 1));
         QString results;
@@ -581,7 +704,8 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
     gf::core::Setup setup;
     QJsonObject setupJson;
     gf::core::ResultsSeries mesh;
-    if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh))
+    if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh,
+                 QDir(outDir.isEmpty() ? "." : outDir).filePath("mesh-job")))
         return 1;
     QString error;
     const QString text = error.isEmpty() ? gf::calculix::analysisInp(setup, mesh, "mesh.inp", &error) : QString();
@@ -723,6 +847,15 @@ int main(int argc, char *argv[])
                                                "face where two touch a face of each (for contact). deck and "
                                                "solve keep them apart when the set-up has contact.");
     parser.addOption(apartOpt);
+    const QCommandLineOption mesherOpt("mesher", "mesh, deck, solve, converge: who meshes: gridforge (gf_mesh, "
+                                                 "the default) or a mesh toolkit by its id (gmsh), its job "
+                                                 "folder kept beside what is written.",
+                                       "NAME");
+    parser.addOption(mesherOpt);
+    const QCommandLineOption elementsOpt("elements", "mesh, deck, solve, converge: tetrahedra (the default) or "
+                                                     "hexahedra (Gmsh's, of blocks: --mesher gmsh).",
+                                         "KIND");
+    parser.addOption(elementsOpt);
     const QCommandLineOption recipeOpt("recipe", "mesh-worker: the mesh step's parameters, as study.json "
                                                  "keeps them (JSON).", "JSON");
     parser.addOption(recipeOpt);
@@ -768,6 +901,8 @@ int main(int argc, char *argv[])
         refineOption[r.left(eq)] = size;
     }
     verbose = parser.isSet(verboseOpt);
+    mesherOption = parser.value(mesherOpt);
+    elementsOption = parser.isSet(elementsOpt) ? parser.value(elementsOpt) : QString("tetrahedra");
     const QStringList args = parser.positionalArguments();
     if (args.size() == 2 && args[0] == "convert" && args[1].endsWith(".msh", Qt::CaseInsensitive)) {
         if (parser.isSet(deckOpt)) {
@@ -789,6 +924,22 @@ int main(int argc, char *argv[])
     if (args.size() == 3 && args[0] == "converge")
         return converge(args[1], args[2], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt),
                         parser.value(outOpt), parser.value(ratioOpt));
+    if (args.size() == 2 && args[0] == "geometry") {
+        const QString out = parser.value(outOpt);
+        if (out.isEmpty()) {
+            std::fprintf(stderr, "gf-study: geometry needs -o DIR\n");
+            return 1;
+        }
+        gf::mesh::Recipe recipe{1, 1};
+        recipe.apart = parser.isSet(apartOpt);
+        QString error;
+        if (!QDir().mkpath(out) || !gf::mesh::writeMesherGeometry(args[1], recipe, out, &error)) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error.isEmpty() ? "cannot make " + out : error));
+            return 1;
+        }
+        std::printf("wrote %s/part.brep and %s/geometry.json\n", qPrintable(out), qPrintable(out));
+        return 0;
+    }
     if (args.size() == 2 && args[0] == "mesh-worker")
         return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "mesh")

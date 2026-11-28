@@ -76,6 +76,19 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s) divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
+**Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
+mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh
+toolkit, with the same parameters and one more, `elements`:
+`"tetrahedra"` (the default) or `"hexahedra"` (Gmsh's transfinite
+meshing: every solid a block of six four-sided faces, each edge cut into
+as many equal pieces as the largest element needs; Gmsh refuses other
+shapes by name). GridForge's mesher makes tetrahedra and refuses
+`"hexahedra"`. Either way the mesh's sets and face numbers are
+GridForge's (toolkits spec, section 4), so the set-up does not change
+with the mesher; thin walls and `refine` are given to Gmsh as sizes on
+their faces. Gmsh runs on one thread, so the same job gives the same
+mesh (2.3; checked 2026-11-28).
+
 A thin wall is a face at least four times as wide (the root of its area)
 as the wall behind it is thick, measured from the face along its inward
 normal to the face opposite. Such a face, and the solid behind it, is

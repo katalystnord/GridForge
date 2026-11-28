@@ -4,11 +4,16 @@
 
 #include <vtkCellData.h>
 #include <vtkCellType.h>
+#include <vtkCell3D.h>
 #include <vtkDataArray.h>
+#include <vtkGenericCell.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace gf::mesh {
 
@@ -98,6 +103,80 @@ bool folded(const V p[10])
     return false;
 }
 
+// The Jacobian determinant of any VTK 3D cell at a point given in its
+// parametric coordinates, from VTK's own shape functions.
+double jacobian(vtkCell *cell, const double pcoords[3], std::vector<double> &derivs)
+{
+    const int n = cell->GetNumberOfPoints();
+    derivs.resize(size_t(3 * n));
+    static_cast<vtkCell3D *>(cell)->InterpolateDerivs(pcoords, derivs.data());
+    double J[3][3] = {};
+    vtkPoints *points = cell->GetPoints();
+    for (int k = 0; k < n; ++k) {
+        double x[3];
+        points->GetPoint(k, x);
+        for (int a = 0; a < 3; ++a)
+            for (int b = 0; b < 3; ++b)
+                J[a][b] += x[a] * derivs[size_t(b * n + k)];
+    }
+    return J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+           + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+}
+
+// A hexahedron or wedge, linear or quadratic: inside out (the Jacobian's
+// sign at its centre against the sign the cell type's own reference
+// element has there; a linear cell also at each corner, as a corner
+// pushed through the face opposite turns it there only) or folded (a
+// quadratic cell right at its centre, wrong at a node).
+struct Turned {
+    bool inverted = false, folded = false;
+};
+Turned turned(vtkCell *cell)
+{
+    std::vector<double> derivs;
+    const int n = cell->GetNumberOfPoints();
+    const double *nodes = cell->GetParametricCoords();
+    double centre[3];
+    cell->GetParametricCenter(centre);
+    // The reference element: the cell's points at their parametric
+    // coordinates.
+    vtkNew<vtkPoints> reference;
+    for (int k = 0; k < n; ++k)
+        reference->InsertNextPoint(nodes + 3 * k);
+    vtkSmartPointer<vtkPoints> own = cell->GetPoints();
+    vtkNew<vtkPoints> kept;
+    kept->DeepCopy(own);
+    cell->GetPoints()->DeepCopy(reference);
+    // A valid cell's faces, as VTK defines them, point out of it (the
+    // hand-off tests hold every fixture to that). VTK's reference wedge
+    // does not: its base faces its top. So the sign a valid cell has is
+    // the reference's, turned if the reference's faces point in.
+    double inside[3] = {0, 0, 0};
+    for (int k = 0; k < n; ++k)
+        for (int d = 0; d < 3; ++d)
+            inside[d] += nodes[3 * k + d] / n;
+    vtkCell *face = cell->GetFace(0);
+    double a[3], b[3], c[3];
+    face->GetPoints()->GetPoint(0, a);
+    face->GetPoints()->GetPoint(1, b);
+    face->GetPoints()->GetPoint(2, c);
+    const V normal = cross(sub(V{b[0], b[1], b[2]}, V{a[0], a[1], a[2]}), sub(V{c[0], c[1], c[2]}, V{a[0], a[1], a[2]}));
+    const bool outward = dot(normal, sub(V{a[0], a[1], a[2]}, V{inside[0], inside[1], inside[2]})) > 0;
+    const double sign = (jacobian(cell, centre, derivs) > 0) == outward ? 1 : -1;
+    cell->GetPoints()->DeepCopy(kept);
+    Turned t;
+    t.inverted = jacobian(cell, centre, derivs) * sign <= 0;
+    const bool quadratic = cell->IsLinear() == 0;
+    for (int k = 0; !t.inverted && k < n; ++k)
+        if (jacobian(cell, nodes + 3 * k, derivs) * sign <= 0) {
+            if (quadratic)
+                t.folded = true;
+            else
+                t.inverted = true;
+        }
+    return t;
+}
+
 QString count(long long n, const char *one, const char *many)
 {
     return QString("%1 %2").arg(n).arg(n == 1 ? one : many);
@@ -113,8 +192,18 @@ Quality measure(vtkUnstructuredGrid *grid)
     q.minMeanRatio = 1;
     q.minDihedral = 180;
     double sum = 0;
+    vtkNew<vtkGenericCell> cell;
     for (vtkIdType c = 0; c < cells; ++c) {
         const int type = grid->GetCellType(c);
+        if (type == VTK_HEXAHEDRON || type == VTK_QUADRATIC_HEXAHEDRON || type == VTK_WEDGE
+            || type == VTK_QUADRATIC_WEDGE) {
+            grid->GetCell(c, cell);
+            const Turned t = turned(cell);
+            q.inverted += t.inverted ? 1 : 0;
+            q.folded += t.folded ? 1 : 0;
+            ++q.shapeNotMeasured;
+            continue;
+        }
         if (type != VTK_TETRA && type != VTK_QUADRATIC_TETRA) {
             ++q.notMeasured;
             continue;
@@ -175,6 +264,7 @@ QJsonObject toJson(const Quality &q, vtkUnstructuredGrid *grid)
         {"solver ready", q.solverReady()},
         {"tetrahedra", q.tetrahedra},
         {"not measured", q.notMeasured},
+        {"shape not measured", q.shapeNotMeasured},
         {"inverted", q.inverted},
         {"folded", q.folded},
         {"mean ratio", QJsonObject{{"min", q.minMeanRatio},
@@ -186,11 +276,39 @@ QJsonObject toJson(const Quality &q, vtkUnstructuredGrid *grid)
     };
 }
 
+QString elementsInWords(vtkUnstructuredGrid *grid)
+{
+    long long tet = 0, hex = 0, wedge = 0, other = 0;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+        switch (grid->GetCellType(c)) {
+        case VTK_TETRA: case VTK_QUADRATIC_TETRA: ++tet; break;
+        case VTK_HEXAHEDRON: case VTK_QUADRATIC_HEXAHEDRON: ++hex; break;
+        case VTK_WEDGE: case VTK_QUADRATIC_WEDGE: ++wedge; break;
+        default: ++other;
+        }
+    QStringList parts;
+    if (tet)
+        parts << count(tet, "tetrahedron", "tetrahedra");
+    if (hex)
+        parts << count(hex, "hexahedron", "hexahedra");
+    if (wedge)
+        parts << count(wedge, "wedge", "wedges");
+    if (other)
+        parts << count(other, "other cell", "other cells");
+    if (parts.isEmpty())
+        return "no elements";
+    const QString last = parts.takeLast();
+    return parts.isEmpty() ? last : parts.join(", ") + " and " + last;
+}
+
 QStringList summary(const Quality &q)
 {
     QStringList lines;
-    if (q.solverReady()) {
+    if (q.solverReady() && q.notMeasured == 0) {
         lines << "ready for a solver: no inverted or folded elements";
+    } else if (q.solverReady()) {
+        lines << "no inverted or folded elements among those checked; " + count(q.notMeasured, "cell", "cells")
+                     + " not checked";
     } else {
         QStringList faults;
         if (q.inverted)
@@ -208,8 +326,13 @@ QStringList summary(const Quality &q)
         auto some = [](long long n) { return n ? QString::number(n) : QString("none"); };
         lines << QString("below 0.3: %1; below 0.1: %2").arg(some(q.meanRatioBelow03), some(q.meanRatioBelow01));
     }
+    if (q.shapeNotMeasured > 0)
+        lines << count(q.shapeNotMeasured, "hexahedron or wedge", "hexahedra and wedges")
+                     + (q.shapeNotMeasured == 1 ? ": its" : ": their")
+                     + " shape not measured (version 1 measures the shape of tetrahedra)";
     if (q.notMeasured > 0)
-        lines << count(q.notMeasured, "cell", "cells") + " not measured (version 1 measures tetrahedra)";
+        lines << count(q.notMeasured, "cell", "cells")
+                     + " not checked (version 1 checks tetrahedra, hexahedra and wedges)";
     return lines;
 }
 

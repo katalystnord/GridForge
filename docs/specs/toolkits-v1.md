@@ -112,7 +112,7 @@ application reads. Nothing else passes between them.
 job/
   job.json         the stage asked for: kind, units, parameters, and the
                    study's materials, steps, loads and supports, by set name
-  geometry/        part.brep and groups.json            (mesh stage)
+  geometry/        part.brep and geometry.json          (mesh stage)
   mesh/mesh.vtu    VTK unstructured grid; named sets as   (solve stage)
                    cell and point data arrays
   materials/       <name>.FCMat, and <name>-plastic.inp where measured
@@ -120,6 +120,24 @@ job/
   work/            the toolkit's own files: its deck, case folder, logs.
                    Kept, never cleaned (tenet 10)
 ```
+
+A **mesh stage** (added 2026-11-28, built for Gmsh) is handed the
+geometry as GridForge would mesh it: `geometry/part.brep`, the shape
+(touching solids joined unless kept apart, for contact), and
+`geometry/geometry.json` (`"format": "gridforge-geometry"`), every face
+(kind, area, centre, wall thickness, the solids it bounds, the largest
+element the recipe asks there), edge (its ends, whether straight, its
+length, the centre of its length, its faces) and solid (volume, centre)
+numbered as GridForge numbers them (study spec 4.2). `job.json` holds
+`"stage": "mesh"` and the mesh step's `"parameters"`. The toolkit writes
+`results/mesh.vtu` (as core/MeshRun's mesh file: every coordinate
+exactly, the sets and provenance as field data) and `results/results.json`;
+its mesh names its sets as GridForge's own mesher does (`Solid<k>`,
+`Face<n>`) and carries the geometry's measures, so a study's groups,
+loads and supports mean the same faces whoever meshed it. A toolkit that
+numbers the geometry its own way finds its entities among GridForge's by
+these measures and refuses what it cannot find, never guessing
+(src/gmsh/GmshJob.h).
 
 Results come back as **VTKHDF** (or `.vtu` + `.pvd`) with
 `results/results.json`: the toolkit and its version, the solver and its
@@ -209,7 +227,7 @@ settled.)
 | Toolkit | Stages | Kinds | Notes |
 |---|---|---|---|
 | CalculiX | solve | structural.static, structural.modal; later structural.dynamic, thermal | ccx GPL-2.0-only, run as a process |
-| Gmsh | mesh | tetrahedral and hexahedral solid meshes | GPL-2.0-or-later, run as a process |
+| Gmsh | mesh | tetrahedral and hexahedral solid meshes | GPL-2.0-or-later, run as a process; built 2026-11-28 (gf-gmsh): tetrahedra of any solid, hexahedra of blocks (transfinite), linear or quadratic |
 | OpenFOAM® | mesh, solve | fluid.incompressible.steady and .transient first | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
 
 ## 9. In code so far (2026-11-14)

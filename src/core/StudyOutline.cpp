@@ -116,10 +116,13 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     std::map<QString, double> finer;
     for (const StudyStep *m : study.stepsOf("mesh")) {
         QString detail;
-        if (m->by == "gridforge") {
-            detail = QString("GridForge (Netgen), largest element %1 %2, %3")
+        if (m->by == "gridforge" || m->by == "gmsh") {
+            detail = QString("%1, largest element %2 %3, %4")
+                         .arg(m->by == "gmsh" ? "Gmsh" : "GridForge (Netgen)")
                          .arg(number(m->parameters["maxSize"].toDouble()), u.length,
                               m->parameters["order"].toInt() == 2 ? "quadratic" : "linear");
+            if (m->parameters["elements"].toString() == "hexahedra")
+                detail += ", hexahedra";
             const QJsonObject refine = m->parameters["refine"].toObject();
             if (!refine.isEmpty())
                 detail += ", finer on " + refine.keys().join(", ");

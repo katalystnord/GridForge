@@ -3,7 +3,11 @@
 #include "core/FaceSignature.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QJsonArray>
 
 #include <vtkCellData.h>
@@ -371,50 +375,43 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.throughWall = parameters["throughWall"].toInt(r.throughWall);
     r.finer = parameters["finer"].toDouble(r.finer);
     r.apart = parameters["apart"].toBool(r.apart);
+    r.elements = parameters["elements"].toString(r.elements);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     return r;
 }
 
-gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error)
-{
-    auto fail = [&](const QString &why) {
-        if (error)
-            *error = why;
-        return gf::core::ResultsSeries{};
-    };
-    if (!(recipe.maxSize > 0))
-        return fail("the recipe has no largest element size");
-    if (!(recipe.finer >= 1))
-        return fail(QString("the recipe's finer is %1; it divides every size, and is 1 or more").arg(recipe.finer));
-    if (recipe.order != 1 && recipe.order != 2)
-        return fail(QString("the recipe's order is %1; only 1 and 2 are made").arg(recipe.order));
-    if (!QFileInfo(stepPath).isFile())
-        return fail(QString("cannot read %1: no such file").arg(stepPath));
+namespace {
 
-    // Netgen keeps global state (its messages, its current mesh and
-    // geometry): one meshing at a time, whichever thread asks (a window
-    // meshing in the background while another study opens). Found by the
-    // window's walkthrough: two at once crashed inside Netgen.
-    static std::mutex netgen;
-    const std::lock_guard<std::mutex> one(netgen);
-    ngcore::printmessage_importance = 0;  // Netgen's progress messages off
-
-    const QString file = QFileInfo(stepPath).fileName();
-    std::shared_ptr<netgen::OCCGeometry> geometry;
-    auto mesh = std::make_shared<netgen::Mesh>();
+// The geometry as gf_mesh meshes it: read, its solids joined where they
+// touch (unless the recipe keeps them apart), checked closed, its walls
+// measured, and numbered as Netgen numbers it. With sizeFaces, the thin
+// walls' sizes are given to Netgen (global properties, under the lock).
+struct Prepared {
     int fileSolids = 0;
     Joined joined;
-    QString settings;
     TopTools_IndexedMapOfShape joinedFaces;
     std::vector<double> thickness, thinFaces;
     Walls walls;
     std::vector<gf::core::SolidSignature> solidSignatures;
+    std::shared_ptr<netgen::OCCGeometry> geometry;
+};
+
+QString prepare(const QString &path, const Recipe &recipe, const QString &file, bool sizeFaces, Prepared &prepared)
+{
+    auto failed = [](const QString &why) { return why; };
+    int &fileSolids = prepared.fileSolids;
+    Joined &joined = prepared.joined;
+    TopTools_IndexedMapOfShape &joinedFaces = prepared.joinedFaces;
+    std::vector<double> &thickness = prepared.thickness, &thinFaces = prepared.thinFaces;
+    Walls &walls = prepared.walls;
+    std::vector<gf::core::SolidSignature> &solidSignatures = prepared.solidSignatures;
+    std::shared_ptr<netgen::OCCGeometry> &geometry = prepared.geometry;
     try {
         QString unread;
-        const TopoDS_Shape shape = readGeometry(stepPath, &unread);
+        const TopoDS_Shape shape = readGeometry(path, &unread);
         if (!unread.isEmpty())
-            return fail(unread);
+            return failed(unread);
         // Each of the file's solids, its volume and centre, in the order
         // the solids are numbered (Solid<n>, as join() takes them).
         for (TopExp_Explorer e(shape, TopAbs_SOLID); e.More(); e.Next()) {
@@ -428,10 +425,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
             TopExp::MapShapes(shape, TopAbs_SOLID, fileSolidMap);
         fileSolids = fileSolidMap.Extent();
         if (fileSolids == 0)
-            return fail(QString("%1 holds no solid to mesh").arg(file));
+            return failed(QString("%1 holds no solid to mesh").arg(file));
         joined = join(shape, file);
         if (!joined.error.isEmpty())
-            return fail(joined.error);
+            return failed(joined.error);
         if (recipe.apart) {
             // Joined only to find solids that overlap; meshed as they are.
             joined = Joined{};
@@ -454,7 +451,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                 named << QString::number(f);
             const QString last = named.takeLast();
             const QString list = named.isEmpty() ? last : named.join(", ") + " and " + last;
-            return fail(QString("the surface of %1 does not close: %2 border%3 one face only, on %4 %5; a solid "
+            return failed(QString("the surface of %1 does not close: %2 border%3 one face only, on %4 %5; a solid "
                                 "needs a closed surface (a face missing, or two faces that do not meet, in the "
                                 "geometry)")
                             .arg(file, plural(open.edges, "edge", "edges"), open.edges == 1 ? "s" : "",
@@ -462,17 +459,170 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         }
         for (const auto &[f, size] : recipe.faceSizes)
             if (f < 1 || f > joinedFaces.Extent())
-                return fail(QString("the recipe asks a size for face %1, and %2 has faces 1 to %3")
+                return failed(QString("the recipe asks a size for face %1, and %2 has faces 1 to %3")
                                 .arg(f).arg(file).arg(joinedFaces.Extent()));
             else if (!(size > 0))
-                return fail(QString("the recipe asks a size of %1 for face %2; a size is above 0").arg(size).arg(f));
+                return failed(QString("the recipe asks a size of %1 for face %2; a size is above 0").arg(size).arg(f));
         walls = measureWalls(joined.shape, joinedFaces, recipe.maxSize, recipe.throughWall, recipe.finer,
                              recipe.faceSizes);
         thickness = walls.thickness;
         thinFaces = walls.thin;
-        for (const auto &[f, size] : walls.faceSize)
-            netgen::OCCGeometry::GetProperties(joinedFaces(f)).maxh = size;
+        if (sizeFaces)
+            for (const auto &[f, size] : walls.faceSize)
+                netgen::OCCGeometry::GetProperties(joinedFaces(f)).maxh = size;
         geometry = std::make_shared<netgen::OCCGeometry>(joined.shape);
+    } catch (const std::exception &e) {
+        return QString("Netgen could not read %1: %2").arg(file, e.what());
+    }
+    return {};
+}
+
+// One meshing or preparing at a time: Netgen keeps global state (its
+// messages, its current mesh and geometry, its shape properties), whoever
+// asks. Found by the window's walkthrough: two at once crashed inside
+// Netgen.
+std::mutex &netgenLock()
+{
+    static std::mutex m;
+    return m;
+}
+
+// The geometry as gf_mesh hands it on with a mesh: each face's kind, area
+// and centre (measured on the geometry) and wall thickness, each edge's
+// ends and whether it is straight, numbered as Netgen numbers them.
+struct Description {
+    std::vector<QString> kinds;
+    std::vector<double> areas, thickness;
+    std::vector<std::array<double, 3>> centres;
+    std::vector<std::array<double, 6>> edgeEnds;
+    std::vector<bool> edgeStraight;
+    // For a mesher that must tell alike faces and edges apart (two solids
+    // kept apart, where they touch): the file's solids each face bounds
+    // (from 1), and each edge's length, the centre of its length and the
+    // faces it bounds.
+    std::vector<std::vector<int>> faceSolids, edgeFaces;
+    // The largest element the recipe asks on each face (a thin wall, or
+    // refine), 0 where it asks none.
+    std::vector<double> faceSize;
+    std::vector<double> edgeLength;
+    std::vector<std::array<double, 3>> edgeCentre;
+};
+
+Description describe(const Prepared &p)
+{
+    Description d;
+    const netgen::OCCGeometry &geometry = *p.geometry;
+    TopTools_IndexedDataMapOfShapeListOfShape solidsOf, facesOf;
+    TopExp::MapShapesAndAncestors(p.joined.shape, TopAbs_FACE, TopAbs_SOLID, solidsOf);
+    TopExp::MapShapesAndAncestors(p.joined.shape, TopAbs_EDGE, TopAbs_FACE, facesOf);
+    for (int e = 0; e < static_cast<int>(geometry.GetNEdges()); ++e) {
+        // Netgen's edge e is the OCC edge map's e + 1 (OCCGeometry builds
+        // its edges in that order, and its GetEdge(shape) counts on it).
+        // Not through netgen::OCCEdge: Netgen does not export that class's
+        // type, and the sanitized build's checks need it (CI, 2026-11-18).
+        const TopoDS_Edge shape = TopoDS::Edge(geometry.emap(e + 1));
+        // A degenerate edge (a ball's pole, a cone's tip) has no curve to
+        // ask: it is its vertex, at both ends. Asked for points, it ended
+        // the program (2026-11-18, a ball).
+        std::set<int> faces;
+        if (const int at = facesOf.FindIndex(shape); at >= 1)
+            for (const TopoDS_Shape &f : facesOf(at))
+                if (const int n = geometry.fmap.FindIndex(f); n >= 1)
+                    faces.insert(n);
+        d.edgeFaces.push_back({faces.begin(), faces.end()});
+        GProp_GProps line;
+        BRepGProp::LinearProperties(shape, line);
+        d.edgeLength.push_back(line.Mass());
+        const gp_Pnt middle = line.Mass() > 0 ? line.CentreOfMass() : BRep_Tool::Pnt(TopExp::FirstVertex(shape));
+        d.edgeCentre.push_back({middle.X(), middle.Y(), middle.Z()});
+        if (BRep_Tool::Degenerated(shape)) {
+            const gp_Pnt q = BRep_Tool::Pnt(TopExp::FirstVertex(shape));
+            d.edgeEnds.push_back({q.X(), q.Y(), q.Z(), q.X(), q.Y(), q.Z()});
+            d.edgeStraight.push_back(false);
+            continue;
+        }
+        const netgen::GeometryEdge &edge = geometry.GetEdge(e);
+        const netgen::Point<3> first = edge.GetPoint(0), last = edge.GetPoint(1);
+        d.edgeEnds.push_back({first(0), first(1), first(2), last(0), last(1), last(2)});
+        d.edgeStraight.push_back(BRepAdaptor_Curve(shape).GetType() == GeomAbs_Line);
+    }
+    // Each face's signature (study spec 4.2): its kind, area and centre,
+    // measured on the geometry, so a group can tell when its faces have
+    // changed. Face n is the OCC face map's n, as Netgen's SurfNr.
+    for (int f = 1; f <= geometry.fmap.Extent(); ++f) {
+        const TopoDS_Face face = TopoDS::Face(geometry.fmap(f));
+        d.kinds.push_back(surfaceKind(BRepAdaptor_Surface(face).GetType()));
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(face, props);
+        d.areas.push_back(props.Mass());
+        const gp_Pnt c = props.CentreOfMass();
+        d.centres.push_back({c.X(), c.Y(), c.Z()});
+        std::set<int> solids;
+        if (const int at = solidsOf.FindIndex(face); at >= 1)
+            for (const TopoDS_Shape &solid : solidsOf(at))
+                if (const int k = p.joined.solids.FindIndex(solid); k >= 1)
+                    solids.insert(p.joined.origin[size_t(k - 1)]);
+        d.faceSolids.push_back({solids.begin(), solids.end()});
+        // Its wall thickness, as measured for the thin walls.
+        const int at = p.joinedFaces.FindIndex(geometry.fmap(f));
+        d.thickness.push_back(at >= 1 ? p.thickness[size_t(at - 1)] : 0);
+        double size = 0;
+        for (const auto &[g, h] : p.walls.faceSize)
+            if (g == at)
+                size = h;
+        d.faceSize.push_back(size);
+    }
+    return d;
+}
+
+} // namespace
+
+gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return gf::core::ResultsSeries{};
+    };
+    if (!(recipe.maxSize > 0))
+        return fail("the recipe has no largest element size");
+    if (!(recipe.finer >= 1))
+        return fail(QString("the recipe's finer is %1; it divides every size, and is 1 or more").arg(recipe.finer));
+    if (recipe.order != 1 && recipe.order != 2)
+        return fail(QString("the recipe's order is %1; only 1 and 2 are made").arg(recipe.order));
+    if (recipe.elements != "tetrahedra")
+        return fail(QString("the recipe asks for %1; GridForge's mesher makes tetrahedra (Gmsh, a mesh toolkit, "
+                            "makes hexahedra)").arg(recipe.elements));
+    if (!QFileInfo(stepPath).isFile())
+        return fail(QString("cannot read %1: no such file").arg(stepPath));
+
+    // One meshing at a time, whichever thread asks (a window meshing in
+    // the background while another study opens): netgenLock().
+    const std::lock_guard<std::mutex> one(netgenLock());
+    ngcore::printmessage_importance = 0;  // Netgen's progress messages off
+
+    const QString file = QFileInfo(stepPath).fileName();
+    std::shared_ptr<netgen::OCCGeometry> geometry;
+    auto mesh = std::make_shared<netgen::Mesh>();
+    int fileSolids = 0;
+    Joined joined;
+    QString settings;
+    TopTools_IndexedMapOfShape joinedFaces;
+    std::vector<double> thickness, thinFaces;
+    Walls walls;
+    std::vector<gf::core::SolidSignature> solidSignatures;
+    Prepared prepared;
+    try {
+        if (const QString why = prepare(stepPath, recipe, file, true, prepared); !why.isEmpty())
+            return fail(why);
+        fileSolids = prepared.fileSolids;
+        joined = prepared.joined;
+        joinedFaces = prepared.joinedFaces;
+        thickness = prepared.thickness;
+        thinFaces = prepared.thinFaces;
+        walls = prepared.walls;
+        solidSignatures = prepared.solidSignatures;
+        geometry = prepared.geometry;
         netgen::MeshingParameters parameters;
         parameters.maxh = recipe.maxSize / recipe.finer;
         // Every other setting the mesh depends on, given here rather than
@@ -628,7 +778,8 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     // node; each edge's ends, its curve's first
     // and last points; and whether it is straight. Numbered as Netgen
     // numbers OpenCASCADE's edges, from 1.
-    const int edges = static_cast<int>(geometry->GetNEdges());
+    const Description described = describe(prepared);
+    const int edges = static_cast<int>(described.edgeEnds.size());
     std::set<std::array<vtkIdType, 3>> segments;  // edge, then the two points, smaller first
     auto addSegment = [&](int e, vtkIdType a, vtkIdType b) {
         segments.insert({e, std::min(a, b), std::max(a, b)});
@@ -659,34 +810,14 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     vtkNew<vtkIntArray> edgeStraight;
     edgeStraight->SetName("edge straight");
     for (int e = 0; e < edges; ++e) {
-        // Netgen's edge e is the OCC edge map's e + 1 (OCCGeometry builds
-        // its edges in that order, and its GetEdge(shape) counts on it).
-        // Not through netgen::OCCEdge: Netgen does not export that class's
-        // type, and the sanitized build's checks need it (CI, 2026-11-18).
-        const TopoDS_Edge shape = TopoDS::Edge(geometry->emap(e + 1));
-        // A degenerate edge (a ball's pole, a cone's tip) has no curve to
-        // ask: it is its vertex, at both ends. Asked for points, it ended
-        // the program (2026-11-18, a ball).
-        if (BRep_Tool::Degenerated(shape)) {
-            const gp_Pnt p = BRep_Tool::Pnt(TopExp::FirstVertex(shape));
-            const double ends[6] = {p.X(), p.Y(), p.Z(), p.X(), p.Y(), p.Z()};
-            edgeEnds->InsertNextTypedTuple(ends);
-            edgeStraight->InsertNextValue(0);
-            continue;
-        }
-        const netgen::GeometryEdge &edge = geometry->GetEdge(e);
-        const netgen::Point<3> first = edge.GetPoint(0), last = edge.GetPoint(1);
-        const double ends[6] = {first(0), first(1), first(2), last(0), last(1), last(2)};
-        edgeEnds->InsertNextTypedTuple(ends);
-        edgeStraight->InsertNextValue(BRepAdaptor_Curve(shape).GetType() == GeomAbs_Line ? 1 : 0);
+        edgeEnds->InsertNextTypedTuple(described.edgeEnds[size_t(e)].data());
+        edgeStraight->InsertNextValue(described.edgeStraight[size_t(e)] ? 1 : 0);
     }
     grid->GetFieldData()->AddArray(edgeSegments);
     grid->GetFieldData()->AddArray(edgeEnds);
     grid->GetFieldData()->AddArray(edgeStraight);
 
-    // Each face's signature (study spec 4.2): its kind, area and centre,
-    // measured on the geometry, so a group can tell when its faces have
-    // changed. Face n is the OCC face map's n, as Netgen's SurfNr.
+    // Each face's signature and wall thickness (describe()).
     vtkNew<vtkStringArray> faceKind;
     faceKind->SetName("face kind");
     vtkNew<vtkDoubleArray> faceArea;
@@ -694,22 +825,13 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     vtkNew<vtkDoubleArray> faceCentre;
     faceCentre->SetName("face centre");
     faceCentre->SetNumberOfComponents(3);
-    for (int f = 1; f <= faces; ++f) {
-        const TopoDS_Face face = TopoDS::Face(geometry->fmap(f));
-        faceKind->InsertNextValue(surfaceKind(BRepAdaptor_Surface(face).GetType()));
-        GProp_GProps props;
-        BRepGProp::SurfaceProperties(face, props);
-        faceArea->InsertNextValue(props.Mass());
-        const gp_Pnt c = props.CentreOfMass();
-        const double centre[3] = {c.X(), c.Y(), c.Z()};
-        faceCentre->InsertNextTypedTuple(centre);
-    }
-    // Each face's wall thickness, as measured for the thin walls.
     vtkNew<vtkDoubleArray> faceThickness;
     faceThickness->SetName("face thickness");
-    for (int f = 1; f <= faces; ++f) {
-        const int at = joinedFaces.FindIndex(geometry->fmap(f));
-        faceThickness->InsertNextValue(at >= 1 ? thickness[at - 1] : 0);
+    for (size_t f = 0; f < described.kinds.size(); ++f) {
+        faceKind->InsertNextValue(described.kinds[f].toStdString());
+        faceArea->InsertNextValue(described.areas[f]);
+        faceCentre->InsertNextTypedTuple(described.centres[f].data());
+        faceThickness->InsertNextValue(described.thickness[f]);
     }
     grid->GetFieldData()->AddArray(faceThickness);
     vtkNew<vtkDoubleArray> solidVolume;
@@ -802,6 +924,68 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         provenance->InsertNextValue(line.toStdString());
     grid->GetFieldData()->AddArray(provenance);
     return series;
+}
+
+bool writeMesherGeometry(const QString &geometryPath, const Recipe &recipe, const QString &folder, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (!QFileInfo(geometryPath).isFile())
+        return fail(QString("cannot read %1: no such file").arg(geometryPath));
+    const QString file = QFileInfo(geometryPath).fileName();
+    const std::lock_guard<std::mutex> one(netgenLock());
+    ngcore::printmessage_importance = 0;
+    Prepared prepared;
+    if (const QString why = prepare(geometryPath, recipe, file, false, prepared); !why.isEmpty())
+        return fail(why);
+    const Description d = describe(prepared);
+
+    const QString brep = QDir(folder).filePath("part.brep");
+    if (!BRepTools::Write(prepared.joined.shape, brep.toUtf8().constData()))
+        return fail(QString("cannot write %1").arg(brep));
+
+    auto point = [](const double *x, int n) {
+        QJsonArray a;
+        for (int k = 0; k < n; ++k)
+            a.append(x[k]);
+        return a;
+    };
+    QJsonArray faces, edges, solids;
+    auto numbers = [](const std::vector<int> &v) {
+        QJsonArray a;
+        for (int n : v)
+            a.append(n);
+        return a;
+    };
+    for (size_t f = 0; f < d.kinds.size(); ++f)
+        faces.append(QJsonObject{{"kind", d.kinds[f]},
+                                 {"area", d.areas[f]},
+                                 {"centre", point(d.centres[f].data(), 3)},
+                                 {"thickness", d.thickness[f]},
+                                 {"solids", numbers(d.faceSolids[f])},
+                                 {"size", d.faceSize[f]}});
+    for (size_t e = 0; e < d.edgeEnds.size(); ++e)
+        edges.append(QJsonObject{{"ends", point(d.edgeEnds[e].data(), 6)},
+                                 {"straight", bool(d.edgeStraight[e])},
+                                 {"length", d.edgeLength[e]},
+                                 {"centre", point(d.edgeCentre[e].data(), 3)},
+                                 {"faces", numbers(d.edgeFaces[e])}});
+    for (const gf::core::SolidSignature &v : prepared.solidSignatures)
+        solids.append(QJsonObject{{"volume", v.volume}, {"centre", point(v.centre.data(), 3)}});
+    const QJsonObject json{{"format", "gridforge-geometry"},
+                           {"version", "1.0"},
+                           {"source", file},
+                           {"apart", recipe.apart},
+                           {"faces", faces},
+                           {"edges", edges},
+                           {"solids", solids}};
+    QSaveFile out(QDir(folder).filePath("geometry.json"));
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(json).toJson()) < 0 || !out.commit())
+        return fail(QString("cannot write %1").arg(out.fileName()));
+    return true;
 }
 
 } // namespace gf::mesh

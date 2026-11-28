@@ -67,6 +67,7 @@ target_link_libraries(gf_calculix PUBLIC gf_core)
 # its physical groups as sets. Gmsh is GPL-2.0-or-later and is run, never
 # linked: nothing here comes from its source.
 add_library(gf_gmsh STATIC
+    gmsh/GmshJob.cpp
     gmsh/MshReader.cpp
     gmsh/MshToVtk.cpp
 )
@@ -111,7 +112,7 @@ target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DI
     GF_BUILT_STUDY="$<TARGET_FILE:gf-study>")
 # The window meshes by running gf-study (core/MeshRun).
 add_dependencies(gf_gui gf-study)
-add_dependencies(gf_gui gf-calculix)
+add_dependencies(gf_gui gf-calculix gf-gmsh)
 
 add_executable(GridForge gui/main.cpp)
 target_link_libraries(GridForge PRIVATE gf_gui)
@@ -122,13 +123,20 @@ target_link_libraries(GridForge PRIVATE gf_gui)
 add_executable(gf-calculix calculix/adapter/main.cpp)
 target_link_libraries(gf-calculix PRIVATE gf_calculix)
 
+# --- gf-gmsh: the Gmsh toolkit's adapter ---------------------------------------
+# A mesh stage behind the same door: GridForge's geometry in, Gmsh run as
+# its own process (GPL, never linked), the mesh named as gf_mesh names it.
+add_executable(gf-gmsh gmsh/adapter/main.cpp)
+target_link_libraries(gf-gmsh PRIVATE gf_gmsh)
+
 # --- gf-study: the same work without a window ----------------------------------
 add_executable(gf-study cli/main.cpp)
 target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
-add_dependencies(gf-study gf-calculix)
+add_dependencies(gf-study gf-calculix gf-gmsh)
 
 install(TARGETS GridForge gf-study RUNTIME DESTINATION bin)
 install(TARGETS gf-calculix RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
+install(TARGETS gf-gmsh RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)

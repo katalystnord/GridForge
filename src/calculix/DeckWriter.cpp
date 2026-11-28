@@ -10,6 +10,7 @@
 #include <set>
 
 #include <vtkCellData.h>
+#include <vtkCellType.h>
 #include <vtkDataArray.h>
 #include <vtkPointData.h>
 
@@ -60,59 +61,159 @@ int planeAxis(const gf::core::ResultsSeries &mesh, const QString &group)
     return axis;
 }
 
-// A tetrahedron's face on the outside of the mesh: the cell, ccx's face
-// number (S1: corners 1 2 3, S2: 1 4 2, S3: 2 4 3, S4: 3 4 1, as in the
-// ccx manual's C3D4 and C3D10 faces; VTK's node order is ccx's), the
-// face's corners and, for C3D10, its middle nodes, and its area.
+// An element's face on the outside of the mesh: the cell, ccx's face
+// number, the face's corners and, for a quadratic element, its middle
+// nodes, its area, and each node's share of the area under an even load.
 struct OuterFace {
     vtkIdType cell;
     int side;
     std::vector<vtkIdType> corners, middles;
     double area;
+    std::vector<std::pair<vtkIdType, double>> shares;
 };
+
+// ccx's faces of each solid, in its own node numbering from 1: the
+// corners, then the middles, as ccx 2.23's calcnormal.f has them (ifacet,
+// ifaceq, ifacew1 and ifacew2). Face k is ccx's Sk and Pk.
+struct FaceTable {
+    std::vector<int> corners, middles;
+};
+const std::vector<FaceTable> &facesOf(int cell)
+{
+    static const std::vector<FaceTable> tet = {
+        {{1, 3, 2}, {7, 6, 5}}, {{1, 2, 4}, {5, 9, 8}}, {{2, 3, 4}, {6, 10, 9}}, {{1, 4, 3}, {8, 10, 7}}};
+    static const std::vector<FaceTable> hex = {
+        {{4, 3, 2, 1}, {11, 10, 9, 12}}, {{5, 6, 7, 8}, {13, 14, 15, 16}}, {{1, 2, 6, 5}, {9, 18, 13, 17}},
+        {{2, 3, 7, 6}, {10, 19, 14, 18}}, {{3, 4, 8, 7}, {11, 20, 15, 19}}, {{4, 1, 5, 8}, {12, 17, 16, 20}}};
+    static const std::vector<FaceTable> wedge = {{{1, 3, 2}, {9, 8, 7}},
+                                                 {{4, 5, 6}, {10, 11, 12}},
+                                                 {{1, 2, 5, 4}, {7, 14, 10, 13}},
+                                                 {{2, 3, 6, 5}, {8, 15, 11, 14}},
+                                                 {{3, 1, 4, 6}, {9, 13, 12, 15}}};
+    static const std::vector<FaceTable> none;
+    switch (cell) {
+    case VTK_TETRA: case VTK_QUADRATIC_TETRA: return tet;
+    case VTK_HEXAHEDRON: case VTK_QUADRATIC_HEXAHEDRON: return hex;
+    case VTK_WEDGE: case VTK_QUADRATIC_WEDGE: return wedge;
+    }
+    return none;
+}
+
+// A quadrilateral face's area and each node's share of it under an even
+// load: the shape functions of a 4-node face (corners) or an 8-node one
+// (corners, then the middles of sides 1-2, 2-3, 3-4, 4-1) integrated over
+// the face, 3 x 3 Gauss points. On a flat rectangle: a quarter at each
+// corner of a 4-node face; -1/12 at each corner and 1/3 at each middle of
+// an 8-node one.
+void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
+{
+    std::vector<vtkIdType> nodes = face.corners;
+    nodes.insert(nodes.end(), face.middles.begin(), face.middles.end());
+    const bool eight = nodes.size() == 8;
+    static const double a[8] = {-1, 1, 1, -1, 0, 1, 0, -1}, b[8] = {-1, -1, 1, 1, -1, 0, 1, 0};
+    static const double g[3] = {-std::sqrt(0.6), 0, std::sqrt(0.6)}, w[3] = {5.0 / 9, 8.0 / 9, 5.0 / 9};
+    std::vector<std::array<double, 3>> x(nodes.size());
+    for (size_t k = 0; k < nodes.size(); ++k)
+        grid->GetPoint(nodes[k], x[k].data());
+    std::vector<double> share(nodes.size(), 0);
+    face.area = 0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            const double xi = g[i], eta = g[j];
+            std::vector<double> N(nodes.size()), dXi(nodes.size()), dEta(nodes.size());
+            for (size_t k = 0; k < nodes.size(); ++k) {
+                const double p = a[k], q = b[k];
+                if (!eight) {
+                    N[k] = (1 + xi * p) * (1 + eta * q) / 4;
+                    dXi[k] = p * (1 + eta * q) / 4;
+                    dEta[k] = q * (1 + xi * p) / 4;
+                } else if (k < 4) {
+                    N[k] = (1 + xi * p) * (1 + eta * q) * (xi * p + eta * q - 1) / 4;
+                    dXi[k] = p * (1 + eta * q) * (2 * xi * p + eta * q) / 4;
+                    dEta[k] = q * (1 + xi * p) * (xi * p + 2 * eta * q) / 4;
+                } else if (p == 0) {
+                    N[k] = (1 - xi * xi) * (1 + eta * q) / 2;
+                    dXi[k] = -xi * (1 + eta * q);
+                    dEta[k] = q * (1 - xi * xi) / 2;
+                } else {
+                    N[k] = (1 + xi * p) * (1 - eta * eta) / 2;
+                    dXi[k] = p * (1 - eta * eta) / 2;
+                    dEta[k] = -eta * (1 + xi * p);
+                }
+            }
+            double u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
+            for (size_t k = 0; k < nodes.size(); ++k)
+                for (int d = 0; d < 3; ++d) {
+                    u[d] += dXi[k] * x[k][d];
+                    v[d] += dEta[k] * x[k][d];
+                }
+            const double dA = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                                        + std::pow(u[0] * v[1] - u[1] * v[0], 2))
+                              * w[i] * w[j];
+            face.area += dA;
+            for (size_t k = 0; k < nodes.size(); ++k)
+                share[k] += N[k] * dA;
+        }
+    for (size_t k = 0; k < nodes.size(); ++k)
+        face.shares.push_back({nodes[k], share[k]});
+}
 
 std::vector<OuterFace> outerFaces(const gf::core::ResultsSeries &mesh, const QString &group)
 {
-    static const int corner[4][3] = {{0, 1, 2}, {0, 1, 3}, {1, 2, 3}, {0, 2, 3}};
-    static const int middle[4][3] = {{4, 5, 6}, {4, 8, 7}, {5, 9, 8}, {6, 9, 7}};
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
     const gf::core::NamedSet *set = find(mesh, group, true);
     std::vector<bool> on(grid->GetNumberOfPoints(), false);
     for (vtkIdType p : set ? set->members : std::vector<vtkIdType>{})
         on[p] = true;
     // Faces used once are outside.
-    std::map<std::array<vtkIdType, 3>, int> uses;
-    std::vector<OuterFace> candidates;
+    std::map<std::vector<vtkIdType>, int> uses;
+    std::vector<std::pair<std::vector<vtkIdType>, OuterFace>> candidates;
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         vtkIdType n;
         const vtkIdType *pts;
         grid->GetCellPoints(c, n, pts);
-        for (int f = 0; f < 4; ++f) {
-            std::array<vtkIdType, 3> key{pts[corner[f][0]], pts[corner[f][1]], pts[corner[f][2]]};
+        const std::vector<int> *order = ccxOrder(grid->GetCellType(c));
+        if (!order)
+            continue;
+        const std::vector<FaceTable> &faces = facesOf(grid->GetCellType(c));
+        const bool quadratic = n == 10 || n == 15 || n == 20;
+        for (size_t f = 0; f < faces.size(); ++f) {
+            std::vector<vtkIdType> corners;
+            for (int k : faces[f].corners)
+                corners.push_back(pts[(*order)[size_t(k - 1)]]);
+            std::vector<vtkIdType> key = corners;
             std::sort(key.begin(), key.end());
             ++uses[key];
-            if (!on[key[0]] || !on[key[1]] || !on[key[2]])
+            if (!std::all_of(corners.begin(), corners.end(), [&](vtkIdType p) { return on[p]; }))
                 continue;
-            OuterFace face{c, f + 1, {key.begin(), key.end()}, {}, 0};
-            if (n == 10)
-                for (int k : middle[f])
-                    face.middles.push_back(pts[k]);
-            double a[3], b[3], d[3];
-            grid->GetPoint(pts[corner[f][0]], a);
-            grid->GetPoint(pts[corner[f][1]], b);
-            grid->GetPoint(pts[corner[f][2]], d);
-            const double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {d[0] - a[0], d[1] - a[1], d[2] - a[2]};
-            face.area = 0.5 * std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
-                                        + std::pow(u[0] * v[1] - u[1] * v[0], 2));
-            candidates.push_back(face);
+            OuterFace face{c, int(f) + 1, corners, {}, 0, {}};
+            if (quadratic)
+                for (int k : faces[f].middles)
+                    face.middles.push_back(pts[(*order)[size_t(k - 1)]]);
+            if (corners.size() == 4) {
+                quadShares(grid, face);
+            } else {
+                double p0[3], p1[3], p2[3];
+                grid->GetPoint(corners[0], p0);
+                grid->GetPoint(corners[1], p1);
+                grid->GetPoint(corners[2], p2);
+                const double u[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]},
+                             v[3] = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+                face.area = 0.5 * std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2)
+                                            + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                                            + std::pow(u[0] * v[1] - u[1] * v[0], 2));
+                // A third to each corner of a linear triangle, a third to
+                // each middle of a quadratic one (its corners take none).
+                for (vtkIdType p : face.middles.empty() ? face.corners : face.middles)
+                    face.shares.push_back({p, face.area / 3});
+            }
+            candidates.push_back({key, face});
         }
     }
     std::vector<OuterFace> out;
-    for (const OuterFace &f : candidates) {
-        std::array<vtkIdType, 3> key{f.corners[0], f.corners[1], f.corners[2]};
+    for (const auto &[key, f] : candidates)
         if (uses[key] == 1)
             out.push_back(f);
-    }
     return out;
 }
 
@@ -391,14 +492,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 for (const OuterFace &f : outerFaces(mesh, l.group))
                     dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
             } else if (l.kind == Kind::Force) {
-                // Each face's share by its area: a third to each corner of a
-                // linear face, a third to each middle node of a quadratic one
-                // (its corners take none under a uniform load).
+                // Each node's share of each face it is on (outerFaces: a
+                // quadratic triangle's corners take none, an 8-node
+                // quadrilateral's take less than none), over the whole area.
                 std::map<vtkIdType, double> weight;
                 double total = 0;
                 for (const OuterFace &f : outerFaces(mesh, l.group)) {
-                    for (vtkIdType p : f.middles.empty() ? f.corners : f.middles)
-                        weight[p] += f.area / 3;
+                    for (const auto &[p, share] : f.shares)
+                        weight[p] += share;
                     total += f.area;
                 }
                 std::map<long long, vtkIdType> byId;

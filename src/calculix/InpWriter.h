@@ -27,6 +27,8 @@
 
 #include <QString>
 
+#include <vector>
+
 namespace gf::calculix {
 
 // A name as a CalculiX deck can take it: spaces and commas become
@@ -39,6 +41,10 @@ QString inpName(const QString &name);
 // its last digits (14 significant digits left with a sign and a two-digit
 // exponent, 5e-14 of it at worst; 13 with a three-digit one, 5e-13).
 QString inpNumber(double x);
+
+// ccx's node order for a VTK cell: for each node of the element in ccx's
+// order, the cell's point in VTK's; null for a cell not written.
+const std::vector<int> *ccxOrder(int vtkCellType);
 
 // The deck's text; empty with *error set if the mesh cannot be written
 // (no grid, a cell type not written yet, two set names written alike).

@@ -1,0 +1,356 @@
+{
+    "apart": false,
+    "edges": [
+        {
+            "centre": [
+                0,
+                0,
+                15
+            ],
+            "ends": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                30
+            ],
+            "faces": [
+                1,
+                3
+            ],
+            "length": 30,
+            "straight": true
+        },
+        {
+            "centre": [
+                0,
+                10,
+                0
+            ],
+            "ends": [
+                0,
+                0,
+                0,
+                0,
+                20,
+                0
+            ],
+            "faces": [
+                1,
+                5
+            ],
+            "length": 20,
+            "straight": true
+        },
+        {
+            "centre": [
+                0,
+                20,
+                15
+            ],
+            "ends": [
+                0,
+                20,
+                0,
+                0,
+                20,
+                30
+            ],
+            "faces": [
+                1,
+                4
+            ],
+            "length": 30,
+            "straight": true
+        },
+        {
+            "centre": [
+                0,
+                10,
+                30
+            ],
+            "ends": [
+                0,
+                0,
+                30,
+                0,
+                20,
+                30
+            ],
+            "faces": [
+                1,
+                6
+            ],
+            "length": 20,
+            "straight": true
+        },
+        {
+            "centre": [
+                10,
+                0,
+                15
+            ],
+            "ends": [
+                10,
+                0,
+                0,
+                10,
+                0,
+                30
+            ],
+            "faces": [
+                2,
+                3
+            ],
+            "length": 30,
+            "straight": true
+        },
+        {
+            "centre": [
+                10,
+                10,
+                0
+            ],
+            "ends": [
+                10,
+                0,
+                0,
+                10,
+                20,
+                0
+            ],
+            "faces": [
+                2,
+                5
+            ],
+            "length": 20,
+            "straight": true
+        },
+        {
+            "centre": [
+                10,
+                20,
+                15
+            ],
+            "ends": [
+                10,
+                20,
+                0,
+                10,
+                20,
+                30
+            ],
+            "faces": [
+                2,
+                4
+            ],
+            "length": 30,
+            "straight": true
+        },
+        {
+            "centre": [
+                10,
+                10,
+                30
+            ],
+            "ends": [
+                10,
+                0,
+                30,
+                10,
+                20,
+                30
+            ],
+            "faces": [
+                2,
+                6
+            ],
+            "length": 20,
+            "straight": true
+        },
+        {
+            "centre": [
+                5,
+                0,
+                0
+            ],
+            "ends": [
+                0,
+                0,
+                0,
+                10,
+                0,
+                0
+            ],
+            "faces": [
+                3,
+                5
+            ],
+            "length": 10,
+            "straight": true
+        },
+        {
+            "centre": [
+                5,
+                0,
+                30
+            ],
+            "ends": [
+                0,
+                0,
+                30,
+                10,
+                0,
+                30
+            ],
+            "faces": [
+                3,
+                6
+            ],
+            "length": 10,
+            "straight": true
+        },
+        {
+            "centre": [
+                5,
+                20,
+                0
+            ],
+            "ends": [
+                0,
+                20,
+                0,
+                10,
+                20,
+                0
+            ],
+            "faces": [
+                4,
+                5
+            ],
+            "length": 10,
+            "straight": true
+        },
+        {
+            "centre": [
+                5,
+                20,
+                30
+            ],
+            "ends": [
+                0,
+                20,
+                30,
+                10,
+                20,
+                30
+            ],
+            "faces": [
+                4,
+                6
+            ],
+            "length": 10,
+            "straight": true
+        }
+    ],
+    "faces": [
+        {
+            "area": 600,
+            "centre": [
+                0,
+                10,
+                15
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 10
+        },
+        {
+            "area": 600,
+            "centre": [
+                10,
+                10,
+                15
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 10
+        },
+        {
+            "area": 300,
+            "centre": [
+                5,
+                0,
+                15
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 20
+        },
+        {
+            "area": 300,
+            "centre": [
+                5,
+                20,
+                15
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 20
+        },
+        {
+            "area": 199.99999999999997,
+            "centre": [
+                5,
+                10,
+                0
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 30
+        },
+        {
+            "area": 199.99999999999997,
+            "centre": [
+                5,
+                10,
+                30
+            ],
+            "kind": "plane",
+            "size": 0,
+            "solids": [
+                1
+            ],
+            "thickness": 30
+        }
+    ],
+    "format": "gridforge-geometry",
+    "solids": [
+        {
+            "centre": [
+                5,
+                10,
+                15
+            ],
+            "volume": 6000
+        }
+    ],
+    "source": "box.step",
+    "version": "1.0"
+}

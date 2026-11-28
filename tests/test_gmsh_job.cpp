@@ -1,0 +1,309 @@
+// The Gmsh toolkit's job (src/gmsh/GmshJob.h): Gmsh's entities found among
+// GridForge's faces, edges and solids by their measures, never guessed;
+// the script Gmsh is given; Gmsh's mesh named as gf_mesh names its own.
+//
+// Fixtures: fixtures/gmsh/measured/twoboxes-apart, GridForge's geometry of
+// the two boxes kept apart (gf-study geometry --apart) and what Gmsh 4.14
+// measured of the same part.brep (measure.log); and box-gmsh-tet-tension's
+// mesh.msh, Gmsh's mesh of the box (fixtures/calculix).
+
+#include "gmsh/GmshJob.h"
+#include "gmsh/MshReader.h"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <vtkCellType.h>
+#include <vtkFieldData.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <set>
+#include <vector>
+
+using namespace gf::gmsh;
+
+#ifndef GF_FIXTURES
+#error "GF_FIXTURES must point at tests/fixtures"
+#endif
+
+namespace {
+
+int failures = 0;
+std::vector<std::pair<const char *, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<const char *, std::function<void()>>> c;
+    return c;
+}
+struct Register {
+    Register(const char *n, std::function<void()> f) { cases().push_back({n, std::move(f)}); }
+};
+#define CASE(name)                                  \
+    void name();                                    \
+    static Register reg_##name(#name, name);        \
+    void name()
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);              \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+QString text(const QString &path)
+{
+    QFile f(QString(GF_FIXTURES) + "/" + path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+QJsonObject geometry() { return QJsonDocument::fromJson(text("gmsh/measured/twoboxes-apart/geometry.json").toUtf8()).object(); }
+QString measures() { return text("gmsh/measured/twoboxes-apart/measure.log"); }
+
+std::set<int> solidsOf(const QJsonObject &g, int face)
+{
+    std::set<int> out;
+    for (const QJsonValue &v : g["faces"].toArray()[face - 1].toObject()["solids"].toArray())
+        out.insert(v.toInt());
+    return out;
+}
+
+} // namespace
+
+CASE(two_faces_alike_in_every_measure_are_told_apart_by_the_solid_each_bounds)
+{
+    // The boxes touch at x = 10: Gmsh's surfaces 2 and 7 there are alike in
+    // area and centre (measure.log), one of each box.
+    QString error;
+    const Measured m = parseMeasured(measures(), &error);
+    CHECK(error.isEmpty() && m.volumes.size() == 2 && m.surfaces.size() == 12 && m.curves.size() == 24);
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(m, g, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    CHECK(match.faceOfSurface.size() == 12 && match.edgeOfCurve.size() == 24);
+    // Each surface's face bounds the solid its volume is.
+    for (const MeasuredEntity &v : m.volumes)
+        for (int s : v.bounds)
+            CHECK(solidsOf(g, match.faceOfSurface.at(s)) == std::set<int>{match.solidOfVolume.at(v.tag)});
+    // The two at x = 10 are two faces, not one.
+    CHECK(match.faceOfSurface.at(2) != match.faceOfSurface.at(7));
+    // And the solids by their centres: the box at x 0 to 10 is the file's
+    // first (twoboxes.geo), its volume Gmsh's 1 (centre 5, 5, 5).
+    CHECK(match.solidOfVolume.at(1) == 1 && match.solidOfVolume.at(2) == 2);
+}
+
+CASE(a_surface_gridforge_does_not_have_is_refused_by_name)
+{
+    QString error;
+    QJsonObject g = geometry();
+    QJsonArray faces = g["faces"].toArray();
+    QJsonObject first = faces[0].toObject();
+    first["area"] = first["area"].toDouble() * 1.001;  // a face that changed
+    faces[0] = first;
+    g["faces"] = faces;
+    gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    CHECK(error.startsWith("Gmsh's surface ") && error.contains("is none of GridForge's faces"));
+}
+
+CASE(a_face_gmsh_does_not_have_is_refused_by_name)
+{
+    QString error;
+    QStringList lines = measures().split('\n');
+    lines.removeIf([](const QString &l) { return l.startsWith("gridforge surface 12 ") || l.contains("bound surface 12 ")
+                                                || l == "gridforge bound volume 2 12"; });
+    for (QString &l : lines)
+        if (l.startsWith("gridforge counted"))
+            l = "gridforge counted 2 11 24";
+    const Measured m = parseMeasured(lines.join('\n'), &error);
+    CHECK(error.isEmpty());
+    gf::gmsh::match(m, geometry(), &error);
+    CHECK(error.startsWith("Gmsh has no surface for face "));
+}
+
+CASE(gmsh_stopping_part_way_through_its_measures_is_said)
+{
+    QString error;
+    QStringList lines = measures().split('\n');
+    lines.removeIf([](const QString &l) { return l.startsWith("gridforge counted"); });
+    parseMeasured(lines.join('\n'), &error);
+    CHECK(error == "Gmsh did not finish measuring the geometry");
+}
+
+CASE(faces_alike_that_their_owners_do_not_tell_apart_are_refused)
+{
+    // Both faces at x = 10 said to bound both solids: nothing left to tell
+    // them apart by, so nothing is guessed.
+    QString error;
+    QJsonObject g = geometry();
+    QJsonArray faces = g["faces"].toArray();
+    for (int f = 0; f < faces.size(); ++f) {
+        QJsonObject o = faces[f].toObject();
+        if (o["centre"].toArray()[0].toDouble() == 10)
+            o["solids"] = QJsonArray{1, 2};
+        faces[f] = o;
+    }
+    g["faces"] = faces;
+    gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    CHECK(error.contains("is none of GridForge's faces") || error.contains("is 2 of GridForge's faces"));
+}
+
+CASE(the_mesh_script_names_every_group_and_gives_every_setting)
+{
+    QString error, settings;
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    const QString script =
+        meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"order", 2}, {"apart", true}}, &settings, &error);
+    CHECK(error.isEmpty());
+    for (int k = 1; k <= 2; ++k)
+        CHECK(script.contains(QString("Physical Volume(\"Solid%1\") = {").arg(k)));
+    for (int f = 1; f <= 12; ++f)
+        CHECK(script.contains(QString("Physical Surface(\"Face%1\") = {").arg(f)));
+    for (const char *line : {"Mesh.MeshSizeMax = 5;", "Mesh.ElementOrder = 2;", "General.NumThreads = 1;",
+                             "Mesh.SecondOrderIncomplete = 1;"})
+        CHECK(script.contains(line) && settings.contains(QString(line).chopped(1)));
+    CHECK(!script.contains("Transfinite"));
+    // Hexahedra: transfinite, each curve cut by the largest element.
+    const QString hex = meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"elements", "hexahedra"}},
+                                   &settings, &error);
+    CHECK(hex.contains("Transfinite Curve{l(i)} = Ceil(length / 5 - 1e-9) + 1;") && hex.contains("Recombine Surface{:};")
+          && hex.contains("Transfinite Volume{:};"));
+    // A face's asked size (a thin wall, refine): a field on its surface.
+    QJsonObject sized = g;
+    QJsonArray faces = sized["faces"].toArray();
+    QJsonObject first = faces[0].toObject();
+    first["size"] = 0.5;
+    faces[0] = first;
+    sized["faces"] = faces;
+    int surface = 0;
+    for (const auto &[tag, f] : match.faceOfSurface)
+        if (f == 1)
+            surface = tag;
+    const QString fields = meshScript("part.brep", match, sized, QJsonObject{{"maxSize", 5}}, &settings, &error);
+    CHECK(fields.contains(QString("Field[1] = Constant;\nField[1].SurfacesList = {%1};\nField[1].VIn = 0.5;").arg(surface))
+          && fields.contains("Background Field = 2;"));
+}
+
+CASE(a_parameter_gmsh_is_not_given_is_refused)
+{
+    QString error, settings;
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"grading", 0.3}}, &settings, &error).isEmpty());
+    CHECK(error == "the mesh step's \"grading\" is not one Gmsh is given");
+    CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"elements", "prisms"}}, &settings, &error).isEmpty());
+    CHECK(error.contains("tetrahedra or hexahedra"));
+    CHECK(meshScript("part.brep", match, g, QJsonObject{{"order", 2}}, &settings, &error).isEmpty());
+    CHECK(error.contains("no largest element size"));
+}
+
+CASE(gmshs_mesh_is_named_as_gf_mesh_names_its_own)
+{
+    QString error;
+    const QJsonObject g =
+        QJsonDocument::fromJson(text("calculix/box-gmsh-tet-tension/geometry.json").toUtf8()).object();
+    const gf::core::ResultsSeries s =
+        namedMesh(readMsh(QString(GF_FIXTURES) + "/calculix/box-gmsh-tet-tension/mesh.msh"), g, {"mesher: (test)"}, &error);
+    CHECK(error.isEmpty() && s.points.size() == 1);
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *grid = s.points.front().grid;
+    // Solid1 (nodes, elements), Face1 to Face6 (nodes); no Edge sets.
+    std::vector<QString> names;
+    for (const gf::core::NamedSet &set : s.sets)
+        names.push_back(QString("%1%2").arg(set.name, set.nodes ? " nodes" : " elements"));
+    CHECK((names == std::vector<QString>{"Solid1 nodes", "Face1 nodes", "Face2 nodes", "Face3 nodes", "Face4 nodes",
+                                         "Face5 nodes", "Face6 nodes", "Solid1 elements"}));
+    // Each face's nodes on its plane, by hand (box.geo): 1 x = 0, 2 x = 10,
+    // 3 y = 0, 4 y = 20, 5 z = 0, 6 z = 30.
+    const int axis[6] = {0, 0, 1, 1, 2, 2};
+    const double at[6] = {0, 10, 0, 20, 0, 30};
+    for (const gf::core::NamedSet &set : s.sets)
+        if (set.name.startsWith("Face")) {
+            const int f = set.name.mid(4).toInt();
+            bool on = !set.members.empty();
+            for (vtkIdType p : set.members) {
+                double x[3];
+                grid->GetPoint(p, x);
+                on = on && std::abs(x[axis[f - 1]] - at[f - 1]) < 1e-9;
+            }
+            CHECK(on);
+        }
+    // The geometry's measures as gf_mesh hands them on, and the edges'
+    // segments, each on its edge's line between its ends.
+    vtkFieldData *fd = grid->GetFieldData();
+    for (const char *a : {"face kind", "face area", "face centre", "face thickness", "edge ends", "edge straight",
+                          "edge segments", "solid volume", "solid centre"})
+        CHECK(fd->GetAbstractArray(a));
+    vtkDataArray *segments = fd->GetArray("edge segments"), *ends = fd->GetArray("edge ends");
+    CHECK(segments && ends && ends->GetNumberOfTuples() == 12);
+    if (!segments || !ends)
+        return;
+    std::set<int> edges;
+    bool onLine = segments->GetNumberOfTuples() > 0;
+    for (vtkIdType k = 0; k < segments->GetNumberOfTuples(); ++k) {
+        const int e = int(segments->GetComponent(k, 0));
+        edges.insert(e);
+        for (int end = 1; end <= 2; ++end) {
+            double x[3];
+            grid->GetPoint(vtkIdType(segments->GetComponent(k, end)), x);
+            double a[3], b[3];
+            for (int d = 0; d < 3; ++d) {
+                a[d] = ends->GetComponent(e - 1, d);
+                b[d] = ends->GetComponent(e - 1, 3 + d);
+            }
+            // On the segment from a to b: the distance through x is the
+            // distance from a to b.
+            auto dist = [](const double *p, const double *q) {
+                return std::sqrt(std::pow(p[0] - q[0], 2) + std::pow(p[1] - q[1], 2) + std::pow(p[2] - q[2], 2));
+            };
+            onLine = onLine && std::abs(dist(a, x) + dist(x, b) - dist(a, b)) < 1e-9;
+        }
+    }
+    CHECK(onLine && edges.size() == 12);
+    // And chained through every node of the mesh on the edge (a quadratic
+    // edge's middle nodes too): as many segments as nodes less one.
+    for (int e = 1; e <= 12; ++e) {
+        double a[3], b[3];
+        for (int d = 0; d < 3; ++d) {
+            a[d] = ends->GetComponent(e - 1, d);
+            b[d] = ends->GetComponent(e - 1, 3 + d);
+        }
+        auto dist = [](const double *p, const double *q) {
+            return std::sqrt(std::pow(p[0] - q[0], 2) + std::pow(p[1] - q[1], 2) + std::pow(p[2] - q[2], 2));
+        };
+        std::set<vtkIdType> onEdge, chained;
+        for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+            double x[3];
+            grid->GetPoint(p, x);
+            if (std::abs(dist(a, x) + dist(x, b) - dist(a, b)) < 1e-9)
+                onEdge.insert(p);
+        }
+        int count = 0;
+        for (vtkIdType k = 0; k < segments->GetNumberOfTuples(); ++k)
+            if (int(segments->GetComponent(k, 0)) == e) {
+                ++count;
+                chained.insert(vtkIdType(segments->GetComponent(k, 1)));
+                chained.insert(vtkIdType(segments->GetComponent(k, 2)));
+            }
+        CHECK(chained == onEdge && count == int(onEdge.size()) - 1);
+    }
+    CHECK(s.provenance.first() == "mesher: (test)");
+}
+
+int main()
+{
+    for (auto &[name, run] : cases()) {
+        const int before = failures;
+        run();
+        std::printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

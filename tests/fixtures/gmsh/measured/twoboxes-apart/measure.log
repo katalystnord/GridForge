@@ -1,0 +1,106 @@
+Info    : Running '/usr/bin/gmsh measure.geo -parse_and_exit -nopopup' [Gmsh 4.14.0-git, 1 node, max. 1 thread]
+Info    : Started on Sat Nov 28 07:08:32 2026
+Info    : Reading 'measure.geo'...
+Info    : Reading '../geometry/part.brep'...
+Info    : Done reading '../geometry/part.brep'
+gridforge volume 1 999.99999999999977 5 5 5
+gridforge bound volume 1 1
+gridforge bound volume 1 2
+gridforge bound volume 1 3
+gridforge bound volume 1 4
+gridforge bound volume 1 5
+gridforge bound volume 1 6
+gridforge volume 2 999.99999999999977 15.000000000000002 5 5
+gridforge bound volume 2 7
+gridforge bound volume 2 8
+gridforge bound volume 2 9
+gridforge bound volume 2 10
+gridforge bound volume 2 11
+gridforge bound volume 2 12
+gridforge surface 1 99.999999999999986 0 5 5
+gridforge bound surface 1 1
+gridforge bound surface 1 2
+gridforge bound surface 1 3
+gridforge bound surface 1 4
+gridforge surface 2 99.999999999999986 10 5 5
+gridforge bound surface 2 5
+gridforge bound surface 2 6
+gridforge bound surface 2 7
+gridforge bound surface 2 8
+gridforge surface 3 99.999999999999986 5 0 5
+gridforge bound surface 3 9
+gridforge bound surface 3 1
+gridforge bound surface 3 10
+gridforge bound surface 3 5
+gridforge surface 4 99.999999999999986 5 10 5
+gridforge bound surface 4 11
+gridforge bound surface 4 3
+gridforge bound surface 4 12
+gridforge bound surface 4 7
+gridforge surface 5 99.999999999999986 5 5 0
+gridforge bound surface 5 2
+gridforge bound surface 5 9
+gridforge bound surface 5 6
+gridforge bound surface 5 11
+gridforge surface 6 99.999999999999986 5 5 10
+gridforge bound surface 6 4
+gridforge bound surface 6 10
+gridforge bound surface 6 8
+gridforge bound surface 6 12
+gridforge surface 7 99.999999999999986 10 5 5
+gridforge bound surface 7 13
+gridforge bound surface 7 14
+gridforge bound surface 7 15
+gridforge bound surface 7 16
+gridforge surface 8 99.999999999999986 20 5 5
+gridforge bound surface 8 17
+gridforge bound surface 8 18
+gridforge bound surface 8 19
+gridforge bound surface 8 20
+gridforge surface 9 99.999999999999986 15 0 5
+gridforge bound surface 9 21
+gridforge bound surface 9 13
+gridforge bound surface 9 22
+gridforge bound surface 9 17
+gridforge surface 10 99.999999999999986 15 10 5
+gridforge bound surface 10 23
+gridforge bound surface 10 15
+gridforge bound surface 10 24
+gridforge bound surface 10 19
+gridforge surface 11 99.999999999999986 15 5 0
+gridforge bound surface 11 14
+gridforge bound surface 11 21
+gridforge bound surface 11 18
+gridforge bound surface 11 23
+gridforge surface 12 99.999999999999986 15 5 10
+gridforge bound surface 12 16
+gridforge bound surface 12 22
+gridforge bound surface 12 20
+gridforge bound surface 12 24
+gridforge curve 1 10 0 0 5
+gridforge curve 2 10 0 5 0
+gridforge curve 3 10 0 10 5
+gridforge curve 4 10 0 5 10
+gridforge curve 5 10 10 0 5
+gridforge curve 6 10 10 5 0
+gridforge curve 7 10 10 10 5
+gridforge curve 8 10 10 5 10
+gridforge curve 9 10 5 0 0
+gridforge curve 10 10 5 0 10
+gridforge curve 11 10 5 10 0
+gridforge curve 12 10 5 10 10
+gridforge curve 13 10 10 0 5
+gridforge curve 14 10 10 5 0
+gridforge curve 15 10 10 10 5
+gridforge curve 16 10 10 5 10
+gridforge curve 17 10 20 0 5
+gridforge curve 18 10 20 5 0
+gridforge curve 19 10 20 10 5
+gridforge curve 20 10 20 5 10
+gridforge curve 21 10 15 0 0
+gridforge curve 22 10 15 0 10
+gridforge curve 23 10 15 10 0
+gridforge curve 24 10 15 10 10
+gridforge counted 2 12 24
+Info    : Done reading 'measure.geo'
+Info    : Stopped on Sat Nov 28 07:08:32 2026 (From start: Wall 0.0176063s, CPU 0.277278s)

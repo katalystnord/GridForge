@@ -31,7 +31,8 @@ namespace gf::mesh {
 
 struct Quality {
     long long tetrahedra = 0;           // linear and quadratic
-    long long notMeasured = 0;          // cells of other types
+    long long notMeasured = 0;          // cells of other types, not checked at all
+    long long shapeNotMeasured = 0;     // hexahedra and wedges: checked, their shape not measured
     long long inverted = 0;
     long long folded = 0;               // quadratic only
     double minMeanRatio = 0, averageMeanRatio = 0;
@@ -49,6 +50,11 @@ Quality measure(vtkUnstructuredGrid *grid);
 // For agents: the report as JSON ("format": "gridforge-mesh-quality").
 // Cells are named by their "element id" where the grid has one.
 QJsonObject toJson(const Quality &quality, vtkUnstructuredGrid *grid);
+
+// A mesh's elements in words, by kind: "229 tetrahedra", "48 hexahedra",
+// "12 hexahedra and 4 wedges" (tetrahedra, hexahedra, wedges, then any
+// other cells), linear and quadratic alike.
+QString elementsInWords(vtkUnstructuredGrid *grid);
 
 // For people: a few lines, the verdict first.
 QStringList summary(const Quality &quality);

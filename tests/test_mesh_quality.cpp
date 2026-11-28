@@ -10,6 +10,8 @@
 //   a quadratic edge      its middle node at a fraction m along the edge
 //                         keeps the Jacobian positive for 1/4 < m < 3/4
 
+#include "gmsh/MshReader.h"
+#include "gmsh/MshToVtk.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
 
@@ -161,11 +163,86 @@ CASE(an_element_folded_only_at_its_centre_is_folded)
 
 CASE(cells_other_than_tetrahedra_are_counted_not_measured)
 {
+    // A hexahedron is checked for turning inside out, its shape not
+    // measured; a pyramid neither.
     const Quality q = measure(grid({{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
                                      {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}},
                                     corner}));
-    CHECK(q.tetrahedra == 1 && q.notMeasured == 1);
+    CHECK(q.tetrahedra == 1 && q.notMeasured == 0 && q.shapeNotMeasured == 1);
     CHECK(q.meanRatio.size() == 2 && q.meanRatio[0] == -1);
+    const Quality pyramid = measure(grid({{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {.5, .5, 1}}}, VTK_PYRAMID));
+    CHECK(pyramid.notMeasured == 1 && pyramid.shapeNotMeasured == 0);
+}
+
+// The unit cube as VTK orders a hexahedron (bottom 0 1 2 3 counter-
+// clockwise seen from above, the top over it), and the unit wedge as VTK
+// orders one (its base 0 1 2 facing away from the top 3 4 5).
+const std::vector<P> cube = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+const std::vector<P> wedge = {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {0, 0, 1}, {0, 1, 1}, {1, 0, 1}};
+
+CASE(hexahedra_and_wedges_turned_inside_out_are_inverted)
+{
+    CHECK(measure(grid({cube})).inverted == 0);
+    CHECK(measure(grid({{cube[4], cube[5], cube[6], cube[7], cube[0], cube[1], cube[2], cube[3]}})).inverted == 1);
+    CHECK(measure(grid({wedge}, VTK_WEDGE)).inverted == 0);
+    CHECK(measure(grid({{wedge[0], wedge[2], wedge[1], wedge[3], wedge[5], wedge[4]}}, VTK_WEDGE)).inverted == 1);
+    // A corner pushed through the face opposite: inside out there only.
+    std::vector<P> dented = cube;
+    dented[6] = {0.2, 0.2, 0.2};
+    CHECK(measure(grid({dented})).inverted == 1);
+}
+
+CASE(a_hexahedron_folded_by_a_middle_node_is_folded)
+{
+    // The unit cube with 20 nodes (VTK: corners, then the middles of the
+    // bottom's sides, the top's, then the upright edges').
+    std::vector<P> h = cube;
+    const int edge[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (const auto &e : edge)
+        h.push_back({(cube[e[0]][0] + cube[e[1]][0]) / 2, (cube[e[0]][1] + cube[e[1]][1]) / 2,
+                     (cube[e[0]][2] + cube[e[1]][2]) / 2});
+    const Quality straight = measure(grid({h}, VTK_QUADRATIC_HEXAHEDRON));
+    CHECK(straight.inverted == 0 && straight.folded == 0 && straight.shapeNotMeasured == 1);
+    // The middle of side 0-1 moved along it past the quarter point, to 0.9:
+    // along that side x(r) = 0.9 + 0.5 r - 0.4 r^2, so dx/dr at corner 1
+    // (r = 1) is 0.5 - 0.8 = -0.3, and the element turns over there,
+    // though not at its centre (dx/dr = 0.5). (Pushed sideways instead, to
+    // (0.5, 0.9, 0), it only leans the side: the Jacobian at corner 0
+    // stays 0.125.)
+    h[8] = {0.9, 0, 0};
+    const Quality folded = measure(grid({h}, VTK_QUADRATIC_HEXAHEDRON));
+    CHECK(folded.inverted == 0 && folded.folded == 1);
+}
+
+CASE(a_meshs_elements_are_said_by_their_kind)
+{
+    CHECK(elementsInWords(grid({regular, corner})) == "2 tetrahedra");
+    CHECK(elementsInWords(grid({corner})) == "1 tetrahedron");
+    CHECK(elementsInWords(grid({cube})) == "1 hexahedron");
+    CHECK(elementsInWords(grid({wedge, wedge}, VTK_WEDGE)) == "2 wedges");
+    auto mixed = grid({cube, corner});
+    CHECK(elementsInWords(mixed) == "1 tetrahedron and 1 hexahedron");
+    CHECK(elementsInWords(grid({{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {.5, .5, 1}}}, VTK_PYRAMID))
+          == "1 other cell");
+}
+
+CASE(gmshs_hexahedra_and_wedges_are_ready_for_a_solver)
+{
+    for (const char *mesh : {"box-hex8", "box-hex20", "box-prism6", "box-prism15"}) {
+        QString error;
+        const auto s = gf::gmsh::toSeries(gf::gmsh::readMsh(QString(GF_FIXTURES) + "/gmsh/" + mesh + "/box.msh"),
+                                          "box.msh", &error);
+        CHECK(error.isEmpty() && !s.points.empty());
+        if (s.points.empty())
+            continue;
+        const Quality q = measure(s.points.front().grid);
+        CHECK(q.solverReady() && q.shapeNotMeasured == s.points.front().grid->GetNumberOfCells() && q.notMeasured == 0);
+        if (!q.solverReady())
+            std::printf("  (%s: %lld inverted, %lld folded)\n", mesh, q.inverted, q.folded);
+    }
+    const QStringList said = summary(measure(grid({cube})));
+    CHECK(said.value(0) == "ready for a solver: no inverted or folded elements");
+    CHECK(said.value(1) == "1 hexahedron or wedge: its shape not measured (version 1 measures the shape of tetrahedra)");
 }
 
 CASE(the_worst_cells_come_first)

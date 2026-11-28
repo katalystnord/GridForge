@@ -85,9 +85,15 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
     };
     if (p.value(0) == "mesh") {
         const StudyStep *s = study.step(p.value(1));
-        if (s && s->kind == "mesh" && s->by == "gridforge") {
+        if (s && s->kind == "mesh" && (s->by == "gridforge" || s->by == "gmsh")) {
+            // Who meshes: GridForge's own mesher, or the Gmsh toolkit.
+            out.push_back({"mesher", "Mesher", {}, s->by == "gmsh" ? 1.0 : 0.0, {}, {"GridForge (Netgen)", "Gmsh"}});
             out.push_back({"maxSize", "Largest element", u.length, number(s->parameters["maxSize"]), {}});
             out.push_back({"order", "Order (1 or 2)", {}, number(s->parameters["order"]), "1"});
+            std::optional<double> elements;
+            if (s->parameters.contains("elements"))
+                elements = s->parameters["elements"].toString() == "hexahedra" ? 1.0 : 0.0;
+            out.push_back({"elements", "Elements", {}, elements, "tetrahedra", {"tetrahedra", "hexahedra"}});
             out.push_back({"throughWall", "Elements through a wall", {}, number(s->parameters["throughWall"]), "2"});
             // Touching solids joined (one face between them), or kept apart
             // (a face each, for contact); automatic: apart with contact.
@@ -234,6 +240,26 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 continue;
             QJsonObject given = s["parameters"].toObject();
             Edit rest = edit;
+            if (const auto m = rest.find("mesher"); m != rest.end()) {
+                if (m->second && *m->second != 0 && *m->second != 1)
+                    return fail("the mesher is 0 (GridForge) or 1 (Gmsh)");
+                if (m->second && *m->second == 1)
+                    s["by"] = QJsonObject{{"toolkit", "gmsh"}};
+                else
+                    s["by"] = "gridforge";
+                rest.erase(m);
+            }
+            if (const auto e = rest.find("elements"); e != rest.end()) {
+                if (e->second && *e->second != 0 && *e->second != 1)
+                    return fail("the elements are 0 (tetrahedra) or 1 (hexahedra)");
+                if (e->second && *e->second == 1)
+                    given["elements"] = "hexahedra";
+                else
+                    given.remove("elements");
+                rest.erase(e);
+            }
+            if (given.value("elements").toString() == "hexahedra" && s.value("by").toString() == "gridforge")
+                return fail("GridForge's mesher makes tetrahedra; hexahedra are Gmsh's");
             if (const auto a = rest.find("apart"); a != rest.end()) {
                 if (a->second && *a->second != 0 && *a->second != 1)
                     return fail("apart is one of 0 (joined), 1 (kept apart), or none (automatic)");
@@ -252,13 +278,13 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 else
                     params->remove(name);
             }
-            if (!((*params)["maxSize"].toDouble() > 0))
+            if (!(params->value("maxSize").toDouble() > 0))
                 return fail("the largest element must be above 0");
-            const int order = (*params)["order"].toInt(1);
+            const int order = params->value("order").toInt(1);
             if (order != 1 && order != 2)
                 return fail("the order is 1 or 2");
             if (params->contains("throughWall")) {
-                const double n = (*params)["throughWall"].toDouble(-1);
+                const double n = params->value("throughWall").toDouble(-1);
                 if (n < 0 || n != std::floor(n))
                     return fail("the elements through a wall are a whole number, 0 or more (0: none added)");
             }
@@ -1139,7 +1165,8 @@ static void eachRefine(QJsonObject &root, const std::function<void(QJsonObject &
     QJsonArray steps = root["steps"].toArray();
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
-        if (step["kind"].toString() != "mesh" || step["by"].toString() != "gridforge")
+        if (step["kind"].toString() != "mesh"
+            || (step["by"].toString() != "gridforge" && step["by"].toObject()["toolkit"].toString() != "gmsh"))
             continue;
         QJsonObject parameters = step["parameters"].toObject();
         QJsonObject refine = parameters["refine"].toObject();

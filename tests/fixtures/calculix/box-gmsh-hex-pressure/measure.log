@@ -1,0 +1,57 @@
+Info    : Running '/usr/bin/gmsh measure.geo -parse_and_exit -nopopup' [Gmsh 4.14.0-git, 1 node, max. 1 thread]
+Info    : Started on Sat Nov 28 07:06:48 2026
+Info    : Reading 'measure.geo'...
+Info    : Reading '../geometry/part.brep'...
+Info    : Done reading '../geometry/part.brep'
+gridforge volume 1 6000 5 10 15
+gridforge bound volume 1 1
+gridforge bound volume 1 2
+gridforge bound volume 1 3
+gridforge bound volume 1 4
+gridforge bound volume 1 5
+gridforge bound volume 1 6
+gridforge surface 1 600 0 10 15
+gridforge bound surface 1 1
+gridforge bound surface 1 2
+gridforge bound surface 1 3
+gridforge bound surface 1 4
+gridforge surface 2 600 10 10 15
+gridforge bound surface 2 5
+gridforge bound surface 2 6
+gridforge bound surface 2 7
+gridforge bound surface 2 8
+gridforge surface 3 300 5 0 15
+gridforge bound surface 3 9
+gridforge bound surface 3 1
+gridforge bound surface 3 10
+gridforge bound surface 3 5
+gridforge surface 4 300 5 20 15
+gridforge bound surface 4 11
+gridforge bound surface 4 3
+gridforge bound surface 4 12
+gridforge bound surface 4 7
+gridforge surface 5 199.99999999999997 5 10 0
+gridforge bound surface 5 2
+gridforge bound surface 5 9
+gridforge bound surface 5 6
+gridforge bound surface 5 11
+gridforge surface 6 199.99999999999997 5 10 30
+gridforge bound surface 6 4
+gridforge bound surface 6 10
+gridforge bound surface 6 8
+gridforge bound surface 6 12
+gridforge curve 1 30 0 0 15
+gridforge curve 2 20 0 10 0
+gridforge curve 3 30 0 20 15
+gridforge curve 4 20 0 10 30
+gridforge curve 5 30 10 0 15
+gridforge curve 6 20 10 10 0
+gridforge curve 7 30 10 20 15
+gridforge curve 8 20 10 10 30
+gridforge curve 9 10 5 0 0
+gridforge curve 10 10 5 0 30
+gridforge curve 11 10 5 20 0
+gridforge curve 12 10 5 20 30
+gridforge counted 1 6 12
+Info    : Done reading 'measure.geo'
+Info    : Stopped on Sat Nov 28 07:06:48 2026 (From start: Wall 0.00906889s, CPU 0.279062s)

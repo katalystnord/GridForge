@@ -1,0 +1,45 @@
+** written by GridForge 0.0.1 (build 693f6b3dc6fb-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: YoungsModulus 210000 (entered in the study), PoissonRatio 0.3 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*ELASTIC
+210000, 0.3
+*SOLID SECTION, ELSET=Steel_part, MATERIAL=Steel
+*BOUNDARY
+Back, 1, 1, 0
+Side, 2, 2, 0
+Bottom, 3, 3, 0
+** step Pull
+*STEP
+*STATIC
+*DLOAD
+138, P2, -210
+140, P2, -210
+142, P2, -210
+144, P2, -210
+146, P2, -210
+148, P2, -210
+150, P2, -210
+152, P2, -210
+154, P2, -210
+156, P2, -210
+158, P2, -210
+160, P2, -210
+162, P2, -210
+164, P2, -210
+166, P2, -210
+168, P2, -210
+170, P2, -210
+172, P2, -210
+174, P2, -210
+176, P2, -210
+178, P2, -210
+180, P2, -210
+182, P2, -210
+184, P2, -210
+*NODE FILE
+U, RF
+*EL FILE
+S, E
+*END STEP

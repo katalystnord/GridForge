@@ -49,6 +49,9 @@ struct Recipe {
     // face where two touch a face of each, with nodes of its own. Solids
     // that overlap are refused all the same.
     bool apart = false;
+    // The elements asked for: "tetrahedra", all gf_mesh makes; a mesh
+    // toolkit may make others ("hexahedra": Gmsh's).
+    QString elements = "tetrahedra";
 };
 
 // A mesh step's parameters as study.json keeps them ("maxSize", "order",
@@ -71,5 +74,22 @@ QString engine();
 // *error set if it cannot: the file unreadable, no solid in it, a recipe
 // without a size, or the engine failing.
 gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error);
+
+// The geometry as a mesher outside GridForge is handed it (a mesh
+// toolkit's job folder, toolkits spec section 4), so that its mesh can be
+// named as gf_mesh's is: in `folder`, part.brep, the shape gf_mesh would
+// mesh (touching solids joined unless the recipe keeps them apart), and
+// geometry.json, every face, edge and solid in gf_mesh's numbering:
+//   faces   kind, area, centre (study spec 4.2), wall thickness, the
+//           file's solids it bounds, and "size", the largest element the
+//           recipe asks there (a thin wall, or refine; 0: none), as
+//           meshStep would ask it of Netgen
+//   edges   its ends (its curve's first and last points), whether
+//           straight, its length, the centre of its length, its faces
+//   solids  volume, centre, in the file's order
+// so that faces alike in every measure (two solids kept apart, where they
+// touch) are told apart by their owners. False, with *error, if it
+// cannot: the file unread, no solid, overlapping solids, an open surface.
+bool writeMesherGeometry(const QString &geometryPath, const Recipe &recipe, const QString &folder, QString *error);
 
 } // namespace gf::mesh

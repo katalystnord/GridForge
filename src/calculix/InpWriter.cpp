@@ -94,6 +94,12 @@ long long idOf(vtkDataArray *ids, vtkIdType at)
 
 } // namespace
 
+const std::vector<int> *ccxOrder(int vtkCellType)
+{
+    const Solid *s = solidFor(vtkCellType);
+    return s ? &s->order : nullptr;
+}
+
 QString inpName(const QString &name)
 {
     QString out = name;

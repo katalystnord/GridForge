@@ -8,7 +8,11 @@
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QTemporaryDir>
 #include <QJsonObject>
 #include <QRegularExpression>
 
@@ -707,12 +711,145 @@ CASE(a_recipe_without_a_size_is_refused)
     CHECK(error == "the recipe has no largest element size");
 }
 
+CASE(a_recipe_asking_for_hexahedra_is_refused_by_name)
+{
+    // gf_mesh makes tetrahedra; hexahedra are the Gmsh toolkit's. Asked
+    // for, they are refused, not quietly made tetrahedra.
+    Recipe recipe{5, 1};
+    recipe.elements = "hexahedra";
+    QString error;
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/box.step", recipe, &error).points.empty());
+    CHECK(error == "the recipe asks for hexahedra; GridForge's mesher makes tetrahedra (Gmsh, a mesh toolkit, "
+                   "makes hexahedra)");
+    CHECK(recipeFrom(QJsonObject{{"maxSize", 5}, {"elements", "hexahedra"}}).elements == "hexahedra");
+    CHECK(recipeFrom(QJsonObject{{"maxSize", 5}}).elements == "tetrahedra");
+}
+
 CASE(an_order_other_than_1_or_2_is_refused)
 {
     QString error;
     const ResultsSeries s = mesh("box.step", 3, 3, &error);
     CHECK(s.points.empty());
     CHECK(error == "the recipe's order is 3; only 1 and 2 are made");
+}
+
+// The geometry as another mesher is handed it (a mesh toolkit's job,
+// toolkits spec section 4): the shape as gf_mesh would mesh it and every
+// face, edge and solid numbered as gf_mesh numbers them, so a mesh made
+// elsewhere can be named as gf_mesh's is. Held to what meshStep says of
+// the same geometry.
+QJsonObject mesherGeometry(const char *step, bool apart, QString *error, QString *brep = nullptr)
+{
+    static QTemporaryDir dir;
+    const QString folder = dir.filePath(QString("%1-%2").arg(step).arg(apart));
+    QDir().mkpath(folder);
+    Recipe recipe{5, 1};
+    recipe.apart = apart;
+    if (!writeMesherGeometry(QString(GF_FIXTURES) + "/step/" + step, recipe, folder, error))
+        return {};
+    if (brep)
+        *brep = folder + "/part.brep";
+    QFile f(folder + "/geometry.json");
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+}
+
+CASE(another_mesher_is_handed_every_face_edge_and_solid_numbered_as_gf_mesh_numbers_them)
+{
+    for (const char *step : {"box.step", "boxhole.step", "twoboxes.step"}) {
+        QString error, brep;
+        const QJsonObject g = mesherGeometry(step, false, &error, &brep);
+        CHECK(error.isEmpty());
+        if (!error.isEmpty())
+            std::printf("  (%s: %s)\n", step, qPrintable(error));
+        CHECK(g["format"].toString() == "gridforge-geometry" && g["version"].toString() == "1.0");
+        CHECK(g["source"].toString() == step);
+        CHECK(QFileInfo(brep).size() > 0);
+        const ResultsSeries mesh = meshStep(QString(GF_FIXTURES) + "/step/" + step, {5, 1}, &error);
+        vtkFieldData *fd = mesh.points.empty() ? nullptr : mesh.points.front().grid->GetFieldData();
+        CHECK(fd);
+        if (!fd)
+            continue;
+        const QJsonArray faces = g["faces"].toArray(), edges = g["edges"].toArray(), solids = g["solids"].toArray();
+        CHECK(faces.size() == fd->GetArray("face area")->GetNumberOfTuples());
+        for (int f = 0; f < faces.size(); ++f) {
+            const auto sig = faceSignature(mesh, f + 1);
+            const QJsonObject j = faces[f].toObject();
+            const QJsonArray c = j["centre"].toArray();
+            CHECK(sig && j["kind"].toString() == sig->kind && j["area"].toDouble() == sig->area
+                  && c.size() == 3 && c[0].toDouble() == sig->centre[0] && c[1].toDouble() == sig->centre[1]
+                  && c[2].toDouble() == sig->centre[2]);
+            CHECK(j["thickness"].toDouble() == fd->GetArray("face thickness")->GetTuple1(f));
+        }
+        vtkDataArray *ends = fd->GetArray("edge ends"), *straight = fd->GetArray("edge straight");
+        CHECK(edges.size() == ends->GetNumberOfTuples());
+        for (int e = 0; e < edges.size(); ++e) {
+            const QJsonArray je = edges[e].toObject()["ends"].toArray();
+            bool same = je.size() == 6;
+            for (int k = 0; same && k < 6; ++k)
+                same = je[k].toDouble() == ends->GetComponent(e, k);
+            CHECK(same && edges[e].toObject()["straight"].toBool() == (straight->GetTuple1(e) != 0));
+        }
+        CHECK(solids.size() == fd->GetArray("solid volume")->GetNumberOfTuples());
+        for (int k = 0; k < solids.size(); ++k) {
+            const auto sig = solidSignature(mesh, k + 1);
+            CHECK(sig && solids[k].toObject()["volume"].toDouble() == sig->volume);
+        }
+    }
+}
+
+CASE(another_mesher_is_told_which_solids_own_each_face_and_which_faces_each_edge)
+{
+    // So that faces alike in every measure (two solids kept apart, where
+    // they touch) can be told apart by their owners. The two boxes, kept
+    // apart: boxes of 10 mm, side by side along x, so the faces at x = 10
+    // are two, one of each solid, alike in area and centre.
+    QString error;
+    const QJsonObject g = mesherGeometry("twoboxes.step", true, &error);
+    const QJsonArray faces = g["faces"].toArray(), edges = g["edges"].toArray();
+    int atTen = 0;
+    std::set<int> owners;
+    for (const QJsonValue &f : faces) {
+        const QJsonArray solids = f.toObject()["solids"].toArray();
+        CHECK(solids.size() == 1);
+        if (f.toObject()["centre"].toArray()[0].toDouble() == 10) {
+            ++atTen;
+            owners.insert(solids[0].toInt());
+        }
+    }
+    CHECK(atTen == 2 && owners == std::set<int>({1, 2}));
+    // Joined, the face at x = 10 is one, owned by both.
+    const QJsonObject joined = mesherGeometry("twoboxes.step", false, &error);
+    int shared = 0;
+    for (const QJsonValue &f : joined["faces"].toArray())
+        shared += f.toObject()["solids"].toArray().size() == 2 ? 1 : 0;
+    CHECK(shared == 1);
+    // Every edge of a box: 10 mm long, centred on its middle, between two
+    // faces.
+    for (const QJsonValue &e : edges) {
+        const QJsonObject o = e.toObject();
+        const QJsonArray ends = o["ends"].toArray(), c = o["centre"].toArray();
+        CHECK(std::abs(o["length"].toDouble() - 10) < 1e-9);
+        bool middle = c.size() == 3;
+        for (int k = 0; middle && k < 3; ++k)
+            middle = std::abs(c[k].toDouble() - (ends[k].toDouble() + ends[k + 3].toDouble()) / 2) < 1e-9;
+        CHECK(middle);
+        CHECK(o["faces"].toArray().size() == 2);
+    }
+    CHECK(error.isEmpty());
+}
+
+CASE(another_mesher_is_handed_touching_solids_joined_or_apart_as_asked)
+{
+    // The two boxes share one face when joined (11 faces), each keeps its
+    // own when kept apart (12), as gf_mesh meshes them.
+    QString error;
+    CHECK(mesherGeometry("twoboxes.step", false, &error)["faces"].toArray().size() == 11);
+    CHECK(mesherGeometry("twoboxes.step", true, &error)["faces"].toArray().size() == 12);
+    CHECK(mesherGeometry("twoboxes.step", true, &error)["apart"].toBool());
+    CHECK(error.isEmpty());
+    // Overlapping solids are refused as gf_mesh refuses them.
+    CHECK(mesherGeometry("overlapping.step", false, &error).isEmpty());
+    CHECK(error.contains("overlap"));
 }
 
 int main()

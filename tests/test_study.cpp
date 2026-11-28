@@ -389,18 +389,52 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!assignMaterial(folder, "Top", "Steel", &error) && error == "group Top holds no solids");
 }
 
+CASE(the_mesh_step_may_be_given_to_gmsh_and_its_hexahedra)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    // Gmsh: the step by the Gmsh toolkit, its parameters kept.
+    CHECK(editStudy(folder, "mesh:mesh", {{"mesher", 1.0}}, &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    const StudyStep *mesh = s.stepsOf("mesh").front();
+    CHECK(mesh->by == "gmsh" && mesh->parameters["maxSize"].toDouble() == 3);
+    CHECK(lines(studyOutline(s)).contains("Mesh | Gmsh, largest element 3 mm, quadratic"));
+    CHECK(editableFields(s, "mesh:mesh").size() == 6 && editableFields(s, "mesh:mesh")[0].value == 1.0);
+    // Its hexahedra, said in the tree.
+    CHECK(editStudy(folder, "mesh:mesh", {{"elements", 1.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.stepsOf("mesh").front()->parameters["elements"].toString() == "hexahedra");
+    CHECK(lines(studyOutline(s)).contains("Mesh | Gmsh, largest element 3 mm, quadratic, hexahedra"));
+    // Back to GridForge's mesher with hexahedra asked: refused, by name.
+    CHECK(!editStudy(folder, "mesh:mesh", {{"mesher", 0.0}}, &error)
+          && error == "GridForge's mesher makes tetrahedra; hexahedra are Gmsh's");
+    // Tetrahedra again (none: the default), then GridForge's.
+    CHECK(editStudy(folder, "mesh:mesh", {{"elements", std::nullopt}}, &error));
+    CHECK(editStudy(folder, "mesh:mesh", {{"mesher", 0.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.stepsOf("mesh").front()->by == "gridforge" && !s.stepsOf("mesh").front()->parameters.contains("elements"));
+    CHECK(!editStudy(folder, "mesh:mesh", {{"mesher", 2.0}}, &error) && error == "the mesher is 0 (GridForge) or 1 (Gmsh)");
+}
+
 CASE(what_can_be_edited_is_offered_with_its_value_and_unit)
 {
     QString error;
     const Study s = readStudy(dogbone, &error);
     auto fields = editableFields(s, "mesh:mesh");
-    CHECK(fields.size() == 4 && fields[0].name == "maxSize" && fields[0].label == "Largest element"
-          && fields[0].unit == "mm" && fields[0].value == 3.0);
-    CHECK(fields.size() == 4 && fields[1].name == "order" && fields[1].value == 2.0);
+    // Who meshes first: it says what the rest mean.
+    CHECK(fields.size() == 6 && fields[0].name == "mesher" && fields[0].label == "Mesher"
+          && fields[0].choices == QStringList({"GridForge (Netgen)", "Gmsh"}) && fields[0].value == 0.0);
+    CHECK(fields.size() == 6 && fields[1].name == "maxSize" && fields[1].label == "Largest element"
+          && fields[1].unit == "mm" && fields[1].value == 3.0);
+    CHECK(fields.size() == 6 && fields[2].name == "order" && fields[2].value == 2.0);
+    CHECK(fields.size() == 6 && fields[3].name == "elements" && fields[3].label == "Elements"
+          && fields[3].choices == QStringList({"tetrahedra", "hexahedra"}) && !fields[3].value
+          && fields[3].hint == "tetrahedra");
     // Not given in the study: blank, saying the default.
-    CHECK(fields.size() == 4 && fields[2].name == "throughWall" && fields[2].label == "Elements through a wall"
-          && !fields[2].value && fields[2].hint == "2");
-    CHECK(fields.size() == 4 && fields[3].name == "apart" && !fields[3].value && fields[3].hint == "automatic: joined");
+    CHECK(fields.size() == 6 && fields[4].name == "throughWall" && fields[4].label == "Elements through a wall"
+          && !fields[4].value && fields[4].hint == "2");
+    CHECK(fields.size() == 6 && fields[5].name == "apart" && !fields[5].value && fields[5].hint == "automatic: joined");
     fields = editableFields(s, "load:0:0");  // Displacement: Pulled grip, x 1.5, y 0, z 0
     CHECK(fields.size() == 3 && fields[0].name == "x" && fields[0].value == 1.5 && fields[0].unit == "mm");
     CHECK(fields.size() == 3 && fields[2].name == "z" && fields[2].value == 0.0);
@@ -643,9 +677,9 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     s = readStudy(folder, &error);
     CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic, solids joined"));
     const auto mesh = editableFields(s, "mesh:mesh");
-    CHECK(mesh.size() == 4 && mesh[3].name == "apart" && mesh[3].label == "Solids that touch"
-          && mesh[3].choices == QStringList({"joined", "kept apart"}) && mesh[3].value == 0.0
-          && mesh[3].hint == "automatic: kept apart, for contact");
+    CHECK(mesh.size() == 6 && mesh[5].name == "apart" && mesh[5].label == "Solids that touch"
+          && mesh[5].choices == QStringList({"joined", "kept apart"}) && mesh[5].value == 0.0
+          && mesh[5].hint == "automatic: kept apart, for contact");
     CHECK(editStudy(folder, "mesh:mesh", {{"apart", std::nullopt}}, &error));
 
     // Taken out: the section goes with the last pair.

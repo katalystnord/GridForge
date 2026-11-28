@@ -72,6 +72,10 @@ CASE(the_shipped_calculix_and_openfoam_manifests_are_read)
     CHECK(of && of->notices.size() == 2
           && of->notices[0].startsWith("This offering is not approved or endorsed by OpenCFD"));
     CHECK(of && of->stages.size() == 2);
+    // Gmsh: a mesh stage, its program named so it can be looked for.
+    const Toolkit *gmsh = set.find("gmsh");
+    CHECK(gmsh && gmsh->name == "Gmsh" && gmsh->stages.size() == 1 && gmsh->stages[0].stage == "mesh");
+    CHECK(gmsh && gmsh->requirements.size() == 1 && gmsh->requirements[0].oneOf == QStringList{"gmsh"});
 }
 
 CASE(the_shipped_toolkits_are_found_beside_the_program_first)

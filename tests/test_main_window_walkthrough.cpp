@@ -40,6 +40,7 @@
 #include <QTableWidget>
 #include <QTextBlock>
 #include <QSurfaceFormat>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -645,6 +646,55 @@ private slots:
         tree->setCurrentItem(findItem(tree, "Unload"));
         props = w.findChild<QWidget *>("properties");
         QVERIFY(!props->findChild<QPushButton *>("deleteStep")->isEnabled());
+    }
+
+    void the_mesh_is_made_by_gmsh_with_hexahedra_when_asked()
+    {
+        // The Gmsh toolkit runs Gmsh: without it, nothing to see here.
+        if (QStandardPaths::findExecutable("gmsh").isEmpty() && !qEnvironmentVariableIsSet("GF_GMSH"))
+            QSKIP("Gmsh is not installed");
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("box");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 5, &error), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Mesh"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *mesher = props->findChild<QComboBox *>("edit:mesher");
+        auto *elements = props->findChild<QComboBox *>("edit:elements");
+        QVERIFY(mesher && elements);
+        QCOMPARE(mesher->currentText(), QString("GridForge (Netgen)"));
+        QCOMPARE(elements->currentText(), QString("tetrahedra"));
+        mesher->setCurrentText("Gmsh");
+        elements->setCurrentText("hexahedra");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-gmsh-asked.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        // Meshed again, by Gmsh: the box 10 x 20 x 30 mm at 5 mm is 2 x 4 x 6
+        // hexahedra, named as GridForge's mesh is, its faces drawn.
+        QTRY_VERIFY_WITH_TIMEOUT(
+            w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Meshing inputs/box.step with Gmsh"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(!w.mesh().points.empty());
+        vtkUnstructuredGrid *grid = w.mesh().points.front().grid;
+        QCOMPARE(grid->GetNumberOfCells(), vtkIdType(48));
+        for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+            QCOMPARE(grid->GetCellType(c), int(VTK_QUADRATIC_HEXAHEDRON));  // a new study is quadratic
+        // 3 x 5 x 7 = 105 corners, and the middles of 2 x 5 x 7 + 3 x 4 x 7
+        // + 3 x 5 x 6 = 244 edges.
+        QCOMPARE(findItem(tree, "Mesh")->text(1), QString("48 hexahedra, 349 nodes; ready for a solver"));
+        // Each outer face of an element drawn as six triangles (an 8-node face).
+        QCOMPARE(gf::mesh::outerSurface(w.mesh())->GetNumberOfCells(), vtkIdType(2 * (2 * 4 + 2 * 6 + 4 * 6) * 6));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-gmsh.png");
+        }
     }
 
     void a_contact_is_added_between_two_blocks_edited_and_removed()

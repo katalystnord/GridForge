@@ -97,5 +97,10 @@ included, as NPL states no licence for them.
 Programs run, not included
 --------------------------
 
-None yet. CalculiX (GPL-2.0), Gmsh (GPL-2.0-or-later) and OpenFOAM
-(GPL-3.0-or-later) will be run as separate programs, never linked.
+CalculiX's ccx (GPL-2.0-only) is run by the CalculiX toolkit's adapter,
+gf-calculix, as a separate program, never linked; the AppImage carries
+one (above). Gmsh (GPL-2.0-or-later, https://gmsh.info/) is run by the
+Gmsh toolkit's adapter, gf-gmsh, as a separate program, never linked; it
+is not carried: the toolkit uses the gmsh installed on the system
+(Ubuntu's gmsh package, or one named by GF_GMSH). OpenFOAM
+(GPL-3.0-or-later) will be run the same way.

@@ -4,6 +4,7 @@
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkFieldData.h>
+#include <vtkGenericCell.h>
 #include <vtkIdList.h>
 #include <vtkIntArray.h>
 #include <vtkNew.h>
@@ -21,20 +22,22 @@ namespace gf::mesh {
 
 namespace {
 
-// A tetrahedron face seen once is on the outside: its corners as met (so
-// the normal points out), and for a quadratic tetrahedron the middle node
-// of each of its edges, corner 0-1, 1-2, 2-0.
+// An element face seen once is on the outside: its corners as met (so the
+// normal points out), three or four, and for a quadratic element the
+// middle node of each of its sides, corner 0-1, 1-2, ..., last-0.
 struct OuterFace {
-    std::array<vtkIdType, 3> corners;
-    std::array<vtkIdType, 3> middles;
+    std::vector<vtkIdType> corners;
+    std::vector<vtkIdType> middles;
     bool quadratic = false;
 };
 
-// The tetrahedra's faces nothing else shares, in the order first met, so
-// the same mesh gives the same surface.
+// The solid elements' faces nothing else shares, in the order first met,
+// so the same mesh gives the same surface. Tetrahedra by their own table
+// (as since the window was first drawn); hexahedra and wedges by VTK's
+// faces, whose normals point out of the cell (CellChecks).
 std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
 {
-    using Key = std::array<vtkIdType, 3>;
+    using Key = std::vector<vtkIdType>;
     std::map<Key, std::pair<int, OuterFace>> seen;  // sorted corners -> count, face
     std::vector<Key> order;
     // VTK's faces of a tetrahedron, normals outward, and its middle nodes:
@@ -44,25 +47,49 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
         static const int at[4][4] = {{-1, 4, 6, 7}, {4, -1, 5, 8}, {6, 5, -1, 9}, {7, 8, 9, -1}};
         return at[a][b];
     };
+    auto add = [&](const OuterFace &f) {
+        Key key = f.corners;
+        std::sort(key.begin(), key.end());
+        auto [at, fresh] = seen.try_emplace(key, 0, f);
+        if (fresh)
+            order.push_back(key);
+        ++at->second.first;
+    };
+    vtkNew<vtkGenericCell> cell;
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         const int type = grid->GetCellType(c);
-        if (type != VTK_TETRA && type != VTK_QUADRATIC_TETRA)
+        if (type == VTK_TETRA || type == VTK_QUADRATIC_TETRA) {
+            vtkIdType n;
+            const vtkIdType *p;
+            grid->GetCellPoints(c, n, p);
+            for (const auto &side : sides) {
+                OuterFace f;
+                f.corners = {p[side[0]], p[side[1]], p[side[2]]};
+                f.quadratic = type == VTK_QUADRATIC_TETRA;
+                if (f.quadratic)
+                    f.middles = {p[middle(side[0], side[1])], p[middle(side[1], side[2])],
+                                 p[middle(side[2], side[0])]};
+                add(f);
+            }
             continue;
-        vtkIdType n;
-        const vtkIdType *p;
-        grid->GetCellPoints(c, n, p);
-        for (const auto &side : sides) {
+        }
+        if (type != VTK_HEXAHEDRON && type != VTK_QUADRATIC_HEXAHEDRON && type != VTK_WEDGE
+            && type != VTK_QUADRATIC_WEDGE)
+            continue;
+        grid->GetCell(c, cell);
+        for (int k = 0; k < cell->GetNumberOfFaces(); ++k) {
+            vtkCell *face = cell->GetFace(k);
+            const int corners = face->GetCellType() == VTK_TRIANGLE || face->GetCellType() == VTK_QUADRATIC_TRIANGLE
+                                    ? 3
+                                    : 4;
             OuterFace f;
-            f.corners = {p[side[0]], p[side[1]], p[side[2]]};
-            f.quadratic = type == VTK_QUADRATIC_TETRA;
-            if (f.quadratic)
-                f.middles = {p[middle(side[0], side[1])], p[middle(side[1], side[2])], p[middle(side[2], side[0])]};
-            Key key = f.corners;
-            std::sort(key.begin(), key.end());
-            auto [at, fresh] = seen.try_emplace(key, 0, f);
-            if (fresh)
-                order.push_back(key);
-            ++at->second.first;
+            f.quadratic = face->GetNumberOfPoints() > corners;
+            for (int j = 0; j < corners; ++j)
+                f.corners.push_back(face->GetPointId(j));
+            // VTK's quadratic faces: the corners, then each side's middle.
+            for (int j = 0; f.quadratic && j < corners; ++j)
+                f.middles.push_back(face->GetPointId(corners + j));
+            add(f);
         }
     }
     std::vector<OuterFace> out;
@@ -70,6 +97,24 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
         if (const auto &[count, f] = seen.at(key); count == 1)
             out.push_back(f);
     return out;
+}
+
+// A face's triangles for drawing, each the way round the face is: a
+// triangle as it is; a quadrilateral as two; a quadratic triangle as four
+// through its middles; a quadratic quadrilateral as a triangle at each
+// corner and two across its middles.
+std::vector<std::array<vtkIdType, 3>> triangles(const OuterFace &f)
+{
+    const auto &c = f.corners;
+    const auto &m = f.middles;
+    if (c.size() == 3 && !f.quadratic)
+        return {{c[0], c[1], c[2]}};
+    if (c.size() == 3)
+        return {{c[0], m[0], m[2]}, {m[0], c[1], m[1]}, {m[2], m[1], c[2]}, {m[0], m[1], m[2]}};
+    if (!f.quadratic)
+        return {{c[0], c[1], c[2]}, {c[0], c[2], c[3]}};
+    return {{c[0], m[0], m[3]}, {m[0], c[1], m[1]}, {m[1], c[2], m[2]}, {m[2], c[3], m[3]},
+            {m[0], m[1], m[2]}, {m[0], m[2], m[3]}};
 }
 
 } // namespace
@@ -96,35 +141,25 @@ vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh)
                 facesOf[m].push_back(f);
     }
 
-    vtkNew<vtkCellArray> triangles;
+    vtkNew<vtkCellArray> drawn;
     vtkNew<vtkIntArray> face;
     face->SetName("face");
     for (const OuterFace &f : outerFaces(grid)) {
         const auto &c = f.corners;
-        // The face all three corners lie on; the lowest if several do.
+        // The face all its corners lie on; the lowest if several do.
         int on = 0;
         for (int g : facesOf[c[0]]) {
             const auto has = [g](const std::vector<int> &v) { return std::find(v.begin(), v.end(), g) != v.end(); };
-            if (has(facesOf[c[1]]) && has(facesOf[c[2]]) && (on == 0 || g < on))
+            if (std::all_of(c.begin() + 1, c.end(), [&](vtkIdType p) { return has(facesOf[p]); })
+                && (on == 0 || g < on))
                 on = g;
         }
-        if (f.quadratic) {
-            // Four triangles through the middle nodes, each the way round
-            // the face is.
-            const auto &m = f.middles;  // 0-1, 1-2, 2-0
-            for (const std::array<vtkIdType, 3> &t : {std::array<vtkIdType, 3>{c[0], m[0], m[2]},
-                                                     std::array<vtkIdType, 3>{m[0], c[1], m[1]},
-                                                     std::array<vtkIdType, 3>{m[2], m[1], c[2]},
-                                                     std::array<vtkIdType, 3>{m[0], m[1], m[2]}}) {
-                triangles->InsertNextCell({t[0], t[1], t[2]});
-                face->InsertNextValue(on);
-            }
-        } else {
-            triangles->InsertNextCell({c[0], c[1], c[2]});
+        for (const std::array<vtkIdType, 3> &t : triangles(f)) {
+            drawn->InsertNextCell({t[0], t[1], t[2]});
             face->InsertNextValue(on);
         }
     }
-    out->SetPolys(triangles);
+    out->SetPolys(drawn);
     out->GetCellData()->AddArray(face);
     return out;
 }
@@ -139,8 +174,8 @@ vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh)
     vtkNew<vtkCellArray> lines;
     std::set<std::pair<vtkIdType, vtkIdType>> drawn;
     for (const OuterFace &f : outerFaces(grid))
-        for (int k = 0; k < 3; ++k) {
-            const vtkIdType a = f.corners[k], b = f.corners[(k + 1) % 3];
+        for (size_t k = 0; k < f.corners.size(); ++k) {
+            const vtkIdType a = f.corners[k], b = f.corners[(k + 1) % f.corners.size()];
             if (!drawn.insert({std::min(a, b), std::max(a, b)}).second)
                 continue;  // the face beside it drew it
             if (f.quadratic) {

@@ -4,8 +4,14 @@
 // and 600 mm2, each flat on a plane x, y or z = 0 or its length; the two
 // boxes are 10 mm cubes touching at x = 10, which is inside, not outer.
 
+#include "gmsh/GmshJob.h"
+#include "gmsh/MshReader.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
@@ -355,6 +361,60 @@ CASE(a_curved_edge_has_no_one_direction)
     CHECK(straight == 28 && curved == 8);
     QString problem;
     CHECK(!edgeDirection(m, 37, &problem) && problem == "there is no edge 37");
+}
+
+// Gmsh's hexahedra (and so any element with four-cornered faces): the
+// box meshed by the Gmsh toolkit with 20-node hexahedra (fixture
+// calculix/box-gmsh-hex-force), its surface drawn as gf_mesh's is. By
+// hand: the box's surface is 2 (10 x 20 + 10 x 30 + 20 x 30) = 2200 mm2,
+// each face's its own (Face1 and 2: 600; 3 and 4: 300; 5 and 6: 200), and
+// the triangles turned outward enclose its 6000 mm3.
+CASE(a_mesh_of_hexahedra_has_its_surface_drawn_face_by_face)
+{
+    const QString dir = QString(GF_FIXTURES) + "/calculix/box-gmsh-hex-force/";
+    QFile f(dir + "geometry.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    QString error;
+    const gf::core::ResultsSeries mesh = gf::gmsh::namedMesh(gf::gmsh::readMsh(dir + "mesh.msh"),
+                                                             QJsonDocument::fromJson(f.readAll()).object(), {}, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        return;
+    vtkSmartPointer<vtkPolyData> surface = outerSurface(mesh);
+    vtkDataArray *face = surface->GetCellData()->GetArray("face");
+    CHECK(face && surface->GetNumberOfCells() > 0);
+    if (!face)
+        return;
+    std::map<int, double> area;
+    double volume = 0;
+    for (vtkIdType t = 0; t < surface->GetNumberOfCells(); ++t) {
+        vtkIdType n;
+        const vtkIdType *p;
+        surface->GetCellPoints(t, n, p);
+        double a[3], b[3], c[3];
+        surface->GetPoint(p[0], a);
+        surface->GetPoint(p[1], b);
+        surface->GetPoint(p[2], c);
+        area[int(face->GetTuple1(t))] += vtkTriangle::TriangleArea(a, b, c);
+        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                   + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                  / 6;
+    }
+    const std::map<int, double> byHand = {{1, 600}, {2, 600}, {3, 300}, {4, 300}, {5, 200}, {6, 200}};
+    CHECK(area.size() == 6);
+    for (const auto &[g, a] : byHand)
+        CHECK(area.count(g) && std::abs(area[g] - a) < 1e-9 * a);
+    CHECK(std::abs(volume - 6000) < 1e-9 * 6000);
+    // Its edges drawn once each, through the middle nodes: on a face of
+    // 4 x 6 hexahedra (Face1, 20 x 30 mm at 5 mm), 4 x 7 + 6 x 5 = 58
+    // sides, two lines each; the box's six faces share their rims.
+    vtkSmartPointer<vtkPolyData> edges = outerEdges(mesh);
+    // Sides on the box: each face a grid of i x j cells has i (j + 1) + j (i + 1)
+    // sides; a rim side is on two faces. Faces 1, 2: 4 x 6; 3, 4: 2 x 6; 5, 6: 2 x 4.
+    auto sides = [](int i, int j) { return i * (j + 1) + j * (i + 1); };
+    const int rims = 4 * (2 + 4 + 6);  // the 12 box edges, cut 2, 4 or 6 times, 4 of each
+    const int all = 2 * (sides(4, 6) + sides(2, 6) + sides(2, 4)) - rims;
+    CHECK(edges->GetNumberOfLines() == 2 * all);
 }
 
 int main()

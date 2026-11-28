@@ -625,6 +625,7 @@ bool MainWindow::openStudy(const QString &path)
         // a test's curve brought in for a comparison does not touch it.
         for (const core::StudyStep *m : s.stepsOf("mesh")) {
             o[m->id] = core::meshParameters(m->parameters, s.setup, nullptr);
+            o["by:" + m->id] = m->by;  // another mesher, another mesh
             for (const auto &[name, links] : m->inputs)
                 for (const QString &link : links)
                     if (const core::StudyStep *i = s.step(link.section('.', 0, 0)); i && i->kind == "input")
@@ -690,8 +691,8 @@ bool MainWindow::openStudy(const QString &path)
         lightFaces({});
         for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
             const mesh::Quality q = mesh::measure(m_mesh.points.front().grid);
-            const QString detail = tr("%1 tetrahedra, %2 nodes; %3")
-                                       .arg(m_mesh.points.front().grid->GetNumberOfCells())
+            const QString detail = tr("%1, %2 nodes; %3")
+                                       .arg(mesh::elementsInWords(m_mesh.points.front().grid))
                                        .arg(m_mesh.points.front().grid->GetNumberOfPoints())
                                        .arg(q.solverReady() ? tr("ready for a solver") : tr("NOT ready for a solver"));
             item->setText(1, detail);
@@ -1077,7 +1078,9 @@ void MainWindow::showStepEditing(int index)
 void MainWindow::startMeshing()
 {
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
-    if (meshes.empty() || meshes.front()->by != "gridforge")
+    // GridForge's own mesher, or the Gmsh toolkit through the same worker
+    // (gf-study mesh-worker runs it on a job folder beside the mesh file).
+    if (meshes.empty() || (meshes.front()->by != "gridforge" && meshes.front()->by != "gmsh"))
         return;
     const core::StudyStep &step = *meshes.front();
     const QString link = step.inputs.count("geometry") ? step.inputs.at("geometry").value(0) : QString();
@@ -1089,7 +1092,7 @@ void MainWindow::startMeshing()
     const QString file = QDir(m_study.folder).filePath(input->file);
     m_meshSetup = m_study.setup;
     m_meshOpening = m_opening;
-    say(tr("Meshing %1...").arg(input->file));
+    say(step.by == "gridforge" ? tr("Meshing %1...").arg(input->file) : tr("Meshing %1 with Gmsh...").arg(input->file));
     m_meshPending = true;
     // In a process of its own (core/MeshRun): the window keeps answering
     // (tenet 7), a crash in Netgen or OpenCASCADE ends that process and
@@ -1101,7 +1104,9 @@ void MainWindow::startMeshing()
                                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
     // The recipe as the mesher takes it: "refine"'s groups as their faces.
     QString unresolved;
-    const QJsonObject parameters = core::meshParameters(step.parameters, m_study.setup, &unresolved);
+    QJsonObject parameters = core::meshParameters(step.parameters, m_study.setup, &unresolved);
+    if (step.by != "gridforge")
+        parameters["toolkit"] = step.by;
     if (!unresolved.isEmpty()) {
         MeshDone done;
         done.opening = m_meshOpening;
@@ -1234,8 +1239,8 @@ void MainWindow::meshArrived(const MeshDone &done)
     if (!done.groupProblem.isEmpty() && m_changedGroup.isEmpty())
         say(tr("The groups do not fit the mesh: %1").arg(done.groupProblem), Tone::Problem);
 
-    const QString detail = tr("%1 tetrahedra, %2 nodes; %3")
-                               .arg(grid->GetNumberOfCells())
+    const QString detail = tr("%1, %2 nodes; %3")
+                               .arg(mesh::elementsInWords(grid))
                                .arg(grid->GetNumberOfPoints())
                                .arg(quality.solverReady() ? tr("ready for a solver") : tr("NOT ready for a solver"));
     for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
@@ -1837,7 +1842,8 @@ void MainWindow::showGroupEditing(const QString &group)
     // largest element there; empty, as the rest of the mesh.
     const core::Group *faceGroup = m_study.setup.group(group);
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
-    if (faceGroup && !faceGroup->faces.empty() && !meshes.empty() && meshes.front()->by == "gridforge") {
+    if (faceGroup && !faceGroup->faces.empty() && !meshes.empty()
+        && (meshes.front()->by == "gridforge" || meshes.front()->by == "gmsh")) {
         const QJsonValue now = meshes.front()->parameters["refine"].toObject()[group];
         const QString unit = m_study.setup.units == core::Units::MillimetreNewtonSecond ? "mm" : "m";
         auto *finer = new QLineEdit(now.isDouble() ? QString::number(now.toDouble()) : QString(), m_properties);

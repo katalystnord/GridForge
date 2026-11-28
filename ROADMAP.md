@@ -116,7 +116,26 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   (2026-11-28, `gf-study convert mesh.msh --inp`): hexahedra, wedges and
   tetrahedra of both orders, put from VTK's node order into ccx's, the
   physical groups as sets, each kind solved by ccx 2.23 to the box's hand
-  answer (fixtures box-gmsh-*). Not yet: running Gmsh.
+  answer (fixtures box-gmsh-*). Gmsh run as a mesher (2026-11-28): the
+  Gmsh toolkit (toolkits/gmsh, adapter gf-gmsh), a mesh stage behind the
+  toolkit door. GridForge hands it the geometry as gf_mesh would mesh it
+  (part.brep) with every face, edge and solid measured in gf_mesh's
+  numbering (geometry.json); Gmsh measures the same shape, each of its
+  entities is found among GridForge's by those measures (alike ones by the
+  solids or faces they bound), and the mesh comes back named as gf_mesh's,
+  so a study's groups hold whoever meshes. Tetrahedra of any solid,
+  hexahedra of blocks; one thread, the same mesh every time. A study's
+  mesh step by Gmsh (Mesher and Elements in its Properties;
+  `gf-study ... --mesher gmsh [--elements hexahedra]`). Solved by ccx
+  2.23 to the box's hand answers: tension on Gmsh's tetrahedra, pressure
+  and force on its 20-node hexahedra (fixtures box-gmsh-tet-tension,
+  box-gmsh-hex-pressure, box-gmsh-hex-force); loads and contact surfaces
+  on hexahedra and wedges' faces (ccx's own face tables), an 8-node
+  face's force shares from its shape functions (-1/12 at a corner). The
+  quality report checks hexahedra and wedges for turning inside out or
+  folding. Not yet: wedges' faces solved by ccx (no Gmsh path makes
+  wedges; the deck writer's test holds them), Gmsh's own refinement
+  options, a mesh file brought in with its own groups.
 - Exit: a plastic dogbone from a study file to ParaView with no hand edits,
   checked against a known answer.
   Reached 2026-11-17: the dogbone (examples/dogbone-plastic) from a

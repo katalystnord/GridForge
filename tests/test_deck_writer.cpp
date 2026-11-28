@@ -7,6 +7,8 @@
 #include "calculix/DeckWriter.h"
 #include "core/MaterialCard.h"
 #include "core/Setup.h"
+#include "gmsh/MshReader.h"
+#include "gmsh/MshToVtk.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
@@ -591,6 +593,117 @@ CASE(a_pressure_is_written_on_each_element_face_of_the_group)
                  && f[2] == "-210";
     }
     CHECK(shaped);
+}
+
+// A load on Gmsh's box (fixtures/gmsh), its physical groups already the
+// sets: the set-up's groups named as they are, so no sets are made.
+QString gmshDeckWithLoad(const char *mesh, const char *load, QString *error)
+{
+    QJsonObject o = json(R"({
+      "units": "mm-N-s",
+      "groups": {"Solid": {"solids": [1]}, "Fixed": {"faces": [1]}, "Pulled": {"faces": [2]}},
+      "materials": {"Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}},
+      "assign": {"Solid": "Steel"},
+      "supports": [{"group": "Fixed", "fixed": true}],
+      "steps": [{"name": "Pull", "kind": "static", "output": ["displacement"]}]
+    })");
+    QJsonArray steps = o["steps"].toArray();
+    QJsonObject st = steps[0].toObject();
+    st["loads"] = QJsonArray{QJsonDocument::fromJson(QByteArray("[") + load + "]").array().at(0)};
+    steps[0] = st;
+    o["steps"] = steps;
+    const Setup s = setup(o);
+    const ResultsSeries m = gf::gmsh::toSeries(
+        gf::gmsh::readMsh(QString(GF_FIXTURES) + "/gmsh/" + mesh + "/box.msh"), "box.msh", error);
+    return m.points.empty() ? QString() : analysisInp(s, m, "mesh.inp", error);
+}
+
+CASE(a_pressure_on_hexahedra_and_wedges_is_written_on_their_faces)
+{
+    // Pulled (x = 10) is 3 x 4 quadrilaterals of the hexahedra, and 3 x 4
+    // of the wedges' sides (fixtures/gmsh/README.md): one line each, on a
+    // face ccx numbers 1 to 6 (hexahedra) or 3 to 5 (a wedge's sides).
+    for (const char *mesh : {"box-hex8", "box-hex20", "box-prism6", "box-prism15"}) {
+        QString error;
+        const QStringList lines = block(gmshDeckWithLoad(mesh, R"({"group": "Pulled", "pressure": -210})", &error),
+                                        "*DLOAD");
+        CHECK(error.isEmpty());
+        if (!error.isEmpty())
+            std::printf("  (%s: %s)\n", mesh, qPrintable(error));
+        CHECK(lines.size() == 12);
+        const bool wedge = QString(mesh).startsWith("box-prism");
+        bool shaped = true;
+        for (const QString &line : lines) {
+            const QStringList f = line.split(", ");
+            shaped = shaped && f.size() == 3 && f[2] == "-210"
+                     && QRegularExpression(wedge ? "^P[3-5]$" : "^P[1-6]$").match(f[1]).hasMatch();
+        }
+        CHECK(shaped);
+    }
+}
+
+CASE(a_force_on_quadrilaterals_takes_each_nodes_share_of_its_face)
+{
+    // Pulled is 20 x 30 mm in 3 x 4 faces of 50 mm2: each face carries 50
+    // of 600 of the 126000 N, 10500 N. A 4-node face puts a quarter of it
+    // on each corner (2625); an 8-node one -1/12 on each corner (-875) and
+    // 1/3 on each middle (3500), the consistent loads of its shape
+    // functions under an even load. A node takes a share from each face
+    // it is on: one, two or four.
+    struct Expect {
+        const char *mesh;
+        std::set<long long> shares;
+    };
+    for (const Expect &x : {Expect{"box-hex8", {2625, 5250, 10500}}, Expect{"box-prism6", {2625, 5250, 10500}},
+                            Expect{"box-hex20", {-875, -1750, -3500, 3500, 7000}},
+                            Expect{"box-prism15", {-875, -1750, -3500, 3500, 7000}}}) {
+        QString error;
+        const QStringList lines = block(
+            gmshDeckWithLoad(x.mesh, R"({"group": "Pulled", "force": {"x": 126000}})", &error), "*CLOAD");
+        CHECK(error.isEmpty() && !lines.isEmpty());
+        double sum = 0;
+        bool known = true;
+        for (const QString &line : lines) {
+            const double f = line.split(", ").value(2).toDouble();
+            sum += f;
+            known = known && line.split(", ").value(1) == "1"
+                    && std::any_of(x.shares.begin(), x.shares.end(),
+                                   [&](long long v) { return std::abs(f - v) < 1e-9 * 126000; });
+            if (!known) {
+                std::printf("  (%s: %s)\n", x.mesh, qPrintable(line));
+                break;
+            }
+        }
+        CHECK(known);
+        CHECK(std::abs(sum - 126000) < 1e-9 * 126000);
+        // 4 x 5 corners on the face; an 8-node face adds 3 x 5 + 4 x 4 middles.
+        CHECK(lines.size() == (QString(x.mesh).endsWith("20") || QString(x.mesh).endsWith("15") ? 51 : 20));
+    }
+}
+
+CASE(a_contact_surface_of_hexahedra_names_their_faces)
+{
+    // Contact between the box's two end faces (meaningless, but the
+    // surfaces are what is checked): each a surface of 12 element faces.
+    QString error;
+    QJsonObject o = json(R"({
+      "units": "mm-N-s",
+      "groups": {"Solid": {"solids": [1]}, "Fixed": {"faces": [1]}, "Pulled": {"faces": [2]}},
+      "materials": {"Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}},
+      "assign": {"Solid": "Steel"},
+      "contact": [{"between": ["Fixed", "Pulled"], "stiffness": 1e6}],
+      "supports": [{"group": "Fixed", "fixed": true}],
+      "steps": [{"name": "Pull", "kind": "static", "loads": [{"group": "Pulled", "pressure": 1}]}]
+    })");
+    const ResultsSeries m = gf::gmsh::toSeries(
+        gf::gmsh::readMsh(QString(GF_FIXTURES) + "/gmsh/box-hex20/box.msh"), "box.msh", &error);
+    const QString deck = analysisInp(setup(o), m, "mesh.inp", &error);
+    CHECK(error.isEmpty());
+    const QStringList fixed = block(deck, "*SURFACE, NAME=Fixed, TYPE=ELEMENT"),
+                      pulled = block(deck, "*SURFACE, NAME=Pulled, TYPE=ELEMENT");
+    CHECK(fixed.size() == 12 && pulled.size() == 12);
+    for (const QString &line : fixed + pulled)
+        CHECK(QRegularExpression("^\\d+, S[1-6]$").match(line).hasMatch());
 }
 
 CASE(gravity_is_written_with_its_size_and_direction)

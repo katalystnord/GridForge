@@ -365,7 +365,7 @@ add_test(NAME gridforges_mesh_solves_in_ccx_as_by_hand COMMAND test_mesh_to_ccx)
 
 # A CalculiX job's deck from a study's set-up, around GridForge's mesh.
 add_executable(test_deck_writer test_deck_writer.cpp)
-target_link_libraries(test_deck_writer PRIVATE gf_calculix gf_mesh)
+target_link_libraries(test_deck_writer PRIVATE gf_calculix gf_mesh gf_gmsh)
 target_compile_definitions(test_deck_writer PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_setup_is_written_as_a_calculix_deck COMMAND test_deck_writer)
@@ -405,11 +405,46 @@ add_test(NAME job_progress_is_read_as_ccx_writes_it COMMAND test_job_progress)
 #   force and displacement columns swapped: the residuals case red;
 #   one .cvg header line too few: two cases red.
 
+# The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
+# measures (never guessed), the script Gmsh is given, its mesh named as
+# gf_mesh names its own.
+add_executable(test_gmsh_job test_gmsh_job.cpp)
+target_link_libraries(test_gmsh_job PRIVATE gf_gmsh)
+target_compile_definitions(test_gmsh_job PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME gmshs_mesh_is_named_as_gridforge_numbers_the_geometry COMMAND test_gmsh_job)
+# NEGATIVE CHECKS, 2026-11-28, the Gmsh toolkit (test_gmsh_job, the
+# box-gmsh-tet-tension, -hex-pressure and -hex-force cases of
+# test_gmsh_to_ccx, and the cases added to test_mesher, test_deck_writer,
+# test_outer_surface, test_mesh_quality and test_study): each written
+# before its code and seen red against it (the geometry hand-off's 2
+# cases, the deck writer's 3 on Gmsh's boxes, the quality's 4, the
+# study's mesher case). Two test expectations were wrong and corrected:
+# a 20-node hexahedron pushed sideways at a middle node does not fold
+# (the Jacobian at the corner stays 0.125; past the quarter point along
+# its side it does); VTK's reference wedge faces inward, so a cell type's
+# reference element alone does not give a valid cell's sign. Then each
+# rule broken, the tests run, restored:
+#   alike faces not told apart by their owners: 3 job cases red;
+#   alike within a tenth, not a millionth: the changed-face case red;
+#   complete second order asked of Gmsh: 4 cases red (the scripts);
+#   an 8-node face's force shared as a 4-node one's: the deck writer's
+#   case and the force fixture red;
+#   a quadratic edge not split at its middle: the naming case red (after
+#   the case was made to chain every node on the edge; at first it saw
+#   nothing);
+#   hexahedron faces 1 and 2 swapped: the pressure fixture red, and ccx
+#   on that deck puts the pressure on the opposite face (ux 0.0154 off);
+#   one of an 8-node face's inner triangles turned over: the surface's
+#   volume case red;
+#   a linear cell's corners not checked, a quadratic node's sign ignored:
+#   the inverted and folded cases red.
+
 # Gmsh's meshes through CalculiX and back: hexahedra, prisms and
 # tetrahedra of both orders written to a deck with their physical groups,
 # solved by ccx 2.23 (fixtures box-gmsh-*), uniaxial tension by hand.
 add_executable(test_gmsh_to_ccx test_gmsh_to_ccx.cpp)
-target_link_libraries(test_gmsh_to_ccx PRIVATE gf_calculix gf_gmsh)
+target_link_libraries(test_gmsh_to_ccx PRIVATE gf_calculix gf_gmsh gf_mesh)
 target_compile_definitions(test_gmsh_to_ccx PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gmshs_meshes_solve_in_ccx_as_by_hand COMMAND test_gmsh_to_ccx)
@@ -510,7 +545,7 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # The mesh's outer surface, each triangle on its geometry face: the box's
 # six faces have areas known without a mesher (fixtures/step/README.md).
 add_executable(test_outer_surface test_outer_surface.cpp)
-target_link_libraries(test_outer_surface PRIVATE gf_mesh)
+target_link_libraries(test_outer_surface PRIVATE gf_mesh gf_gmsh)
 target_compile_definitions(test_outer_surface PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_outer_surface_knows_its_geometry_faces COMMAND test_outer_surface)
@@ -541,7 +576,7 @@ add_test(NAME supports_and_loads_are_drawn_where_and_how_they_act COMMAND test_m
 # segment's ends ignored (measured to its line): red.
 
 add_executable(test_mesh_quality test_mesh_quality.cpp)
-target_link_libraries(test_mesh_quality PRIVATE gf_mesh)
+target_link_libraries(test_mesh_quality PRIVATE gf_mesh gf_gmsh)
 target_compile_definitions(test_mesh_quality PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME mesh_quality_is_measured_as_by_hand COMMAND test_mesh_quality)
@@ -732,7 +767,7 @@ target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui Qt6::Test)
 target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples"
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
-add_dependencies(test_main_window_walkthrough gf-calculix)
+add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh)
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
 # HEADLESS BY CONSTRUCTION (TenSense's and SurView's lesson): the test shows
 # real windows, so it runs on its own private X server (xvfb-run, 24-bit
