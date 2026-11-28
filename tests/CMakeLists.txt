@@ -405,6 +405,31 @@ add_test(NAME job_progress_is_read_as_ccx_writes_it COMMAND test_job_progress)
 #   force and displacement columns swapped: the residuals case red;
 #   one .cvg header line too few: two cases red.
 
+# The polyhedral dual of GridForge's tetrahedra and its hand-off as an
+# OpenFOAM case's mesh, read back by VTK's own OpenFOAM reader.
+add_executable(test_dual_mesh test_dual_mesh.cpp)
+target_link_libraries(test_dual_mesh PRIVATE gf_mesh gf_openfoam VTK::IOGeometry)
+target_compile_definitions(test_dual_mesh PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME the_polyhedral_dual_fills_the_part_cell_by_cell COMMAND test_dual_mesh)
+# NEGATIVE CHECKS, 2026-11-28, the dual: the cases written first, the
+# build red without Dual.cpp and PolyMeshWriter.cpp. Three test
+# expectations were wrong and corrected against what was measured: VTK
+# 9.5's reader reads a cell with six four-sided faces as a hexahedron; the
+# hole's patch is not within 2 % of the cylinder (the dual's fans pull in
+# by up to cos 15 across each fold of the 12 chords: now held between the
+# triangles' area and that times cos 15); the triangles around the hole
+# are 188.0000004, not 188 (the circle's nodes, to OpenCASCADE's
+# projection). Then each rule broken, the tests run, restored:
+#   no feature-edge middle in the inside faces: 2 cases red (not closed);
+#   inside faces not turned owner to neighbour: 3 red;
+#   the node left out of a boundary face at a feature edge: 3 red;
+#   a doubtful triangle given its lowest face: survived at first (no mesh
+#   here has one), so a case was made of one: red;
+#   inside faces not sorted: survives, and rightly: the edges are taken
+#   from an ordered map, owner then neighbour already; the sort keeps it
+#   so if that changes.
+
 # The Gmsh toolkit's job: Gmsh's entities found among GridForge's by their
 # measures (never guessed), the script Gmsh is given, its mesh named as
 # gf_mesh names its own.
@@ -984,6 +1009,18 @@ add_test(NAME cli_converts_a_frd_to_a_pvd_series
             -o ${CMAKE_CURRENT_BINARY_DIR}/convert-out-pvd --pvd)
 set_tests_properties(cli_converts_a_frd_to_a_pvd_series PROPERTIES
     PASS_REGULAR_EXPRESSION "wrote [^\n]*convert-out-pvd/bar\\.pvd \\(4 time points, 20 nodes, 4 elements, no sets: a \\.vtu series has no blocks\\)")
+# The polyhedral dual from the command line: the box at 5 mm, its 96 nodes
+# 96 cells, filling its 6000 mm3; quadratic tetrahedra refused.
+add_test(NAME cli_writes_the_polyhedral_dual_as_a_case
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --dual
+            -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out)
+set_tests_properties(cli_writes_the_polyhedral_dual_as_a_case PROPERTIES
+    PASS_REGULAR_EXPRESSION "dual-out/box-dual \\(the polyhedral dual: 96 cells, [0-9]+ faces, 6 patches; open box-dual\\.foam in ParaView\\)\n  sound: 0 cells not closed, 0 of no or negative volume, 0 faces out of order; volume 6000;")
+add_test(NAME cli_refuses_the_dual_of_quadratic_tetrahedra
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --dual
+            -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out-2)
+set_tests_properties(cli_refuses_the_dual_of_quadratic_tetrahedra PROPERTIES WILL_FAIL TRUE)
+
 add_test(NAME cli_converts_a_gmsh_mesh_with_its_physical_groups
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gmsh/box-hex20/box.msh
             -o ${CMAKE_CURRENT_BINARY_DIR}/convert-out-msh)

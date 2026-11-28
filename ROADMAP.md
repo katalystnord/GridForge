@@ -109,6 +109,23 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   every node (fixture box-gfmesh). Then, for OpenFOAM, in the study's
   order: the polyhedral dual, wall layers with coverage, an octree hex
   core.
+  The polyhedral dual (2026-11-28, mesh/Dual): a cell for each node of
+  linear tetrahedra (gf_mesh's or Gmsh's), a face for each edge, a patch
+  for each geometry face, its edges and corners kept by GridForge's own
+  face numbers, not an angle; checked as a finite-volume solver checks a
+  mesh (closed cells, positive volumes, face order, non-orthogonality).
+  The box's 229 tetrahedra give 96 cells filling its 6000 mm3 exactly,
+  each patch tiling its face; on the box with a hole, each flat patch
+  equals its triangles to 15 digits. Written as an OpenFOAM case's mesh
+  (openfoam/PolyMeshWriter, `gf-study mesh --dual`), read back by VTK's
+  own OpenFOAM reader with the same cells and volume, and opened in
+  ParaView 6.1. The dogbone: 24184 tetrahedra, 5849 cells, non-
+  orthogonality 46.4 degrees at most, 11.4 on average. Found: ParaView's
+  Cell Size filter gives these star-shaped cells more volume than their
+  faces enclose (9405 against 8702 mm3; VTK says it splits such cells
+  approximately); the faces' own volume is what a solver uses. Not yet:
+  checkMesh itself (OpenFOAM not installed here), quality control beyond
+  polyDualMesh's (merging small faces, flattening warped ones).
   Started 2026-11-17: the `.msh` 4.1 reader (ASCII and binary, every
   element type a ccx deck takes) and its hand-off to ParaView with the
   physical groups as sets (`gf-study convert mesh.msh`), against boxes

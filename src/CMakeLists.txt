@@ -74,10 +74,20 @@ add_library(gf_gmsh STATIC
 target_include_directories(gf_gmsh PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_gmsh PUBLIC gf_core)
 
+# --- gf_openfoam: the OpenFOAM(R) back end's files, headless -------------------
+# Written from OpenFOAM's user guide (the polyMesh format); OpenFOAM itself is
+# GPL-3.0-or-later and is run, never linked: nothing here comes from it.
+add_library(gf_openfoam STATIC
+    openfoam/PolyMeshWriter.cpp
+)
+target_include_directories(gf_openfoam PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(gf_openfoam PUBLIC gf_core)
+
 # --- gf_mesh: GridForge's mesher, headless -------------------------------------
 # Geometry in, a mesh out, the same every time. Netgen fills the volume
 # (linked: LGPL-2.1, from our fork); what GridForge adds around it is here.
 add_library(gf_mesh STATIC
+    mesh/Dual.cpp
     mesh/Mesher.cpp
     mesh/Quality.cpp
     mesh/Groups.cpp
@@ -131,7 +141,7 @@ target_link_libraries(gf-gmsh PRIVATE gf_gmsh)
 
 # --- gf-study: the same work without a window ----------------------------------
 add_executable(gf-study cli/main.cpp)
-target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh)
+target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_openfoam)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")

@@ -12,10 +12,12 @@
 //   Every command that meshes takes --mesher gmsh: the Gmsh toolkit meshes
 //   instead of gf_mesh, through its job folder (kept as <name>-mesh-job,
 //   mesh-job, or JOB-mesh), its mesh named as gf_mesh's (src/gmsh/GmshJob.h).
-//   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp]
+//   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
-//       <name>.inp, the mesh and its sets for a CalculiX deck to *INCLUDE
+//       <name>.inp, the mesh and its sets for a CalculiX deck to *INCLUDE;
+//       with --dual (linear tetrahedra), <name>-dual/, the mesh's polyhedral
+//       dual as an OpenFOAM case's mesh (constant/polyMesh), a patch per face
 //   gf-study deck setup.json part.step --size H [--order 2] [-o DIR]
 //       a CalculiX job from a set-up (study spec, section 4; the file holds
 //       the "setup" object): the part meshed, its groups as sets, written
@@ -61,6 +63,8 @@
 #include "mesh/Groups.h"
 #include "core/ApplicationInfo.h"
 #include "gmsh/MshToVtk.h"
+#include "mesh/Dual.h"
+#include "openfoam/PolyMeshWriter.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
 
@@ -292,6 +296,9 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
     return gf::core::readMeshFile(job.filePath("results/mesh.vtu"), error);
 }
 
+// --dual: the mesh's polyhedral dual written as an OpenFOAM case's mesh.
+bool dualOption = false;
+
 int mesh(const QString &input, const QString &size, const QString &order, const QString &throughWall,
          const QString &outDir, bool pvd, bool inp, bool apart)
 {
@@ -338,6 +345,24 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
             return 1;
         }
         std::printf("wrote %s (the mesh and its sets, for a CalculiX deck to *INCLUDE)\n", qPrintable(deck));
+    }
+    if (dualOption) {
+        const gf::core::PolyMesh dual = gf::mesh::dualMesh(series, &error);
+        const QString name = in.completeBaseName() + "-dual";
+        const QString folder = QFileInfo(written).absoluteDir().filePath(name);
+        if (!error.isEmpty() || !gf::openfoam::writeCase(dual, folder, name, &error)) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+            return 1;
+        }
+        const gf::mesh::PolyQuality q = gf::mesh::measure(dual);
+        std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
+                    qPrintable(folder), dual.cells, q.faces, dual.patches.size(), qPrintable(name));
+        std::printf("  %s: %d cells not closed, %d of no or negative volume, %d faces out of order; volume %s; "
+                    "non-orthogonality %.1f degrees at most, %.1f on average\n",
+                    q.sound() ? "sound" : "NOT sound", q.notClosed, q.notPositive, q.outOfOrder,
+                    qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
+        if (!q.sound())
+            return 1;
     }
     return reportQuality(quality, grid, written) ? 0 : 1;
 }
@@ -852,6 +877,9 @@ int main(int argc, char *argv[])
                                                  "folder kept beside what is written.",
                                        "NAME");
     parser.addOption(mesherOpt);
+    const QCommandLineOption dualOpt("dual", "mesh: also write the mesh's polyhedral dual (a cell for each node of "
+                                             "linear tetrahedra) as an OpenFOAM case's mesh, <name>-dual/.");
+    parser.addOption(dualOpt);
     const QCommandLineOption elementsOpt("elements", "mesh, deck, solve, converge: tetrahedra (the default) or "
                                                      "hexahedra (Gmsh's, of blocks: --mesher gmsh).",
                                          "KIND");
@@ -902,6 +930,7 @@ int main(int argc, char *argv[])
     }
     verbose = parser.isSet(verboseOpt);
     mesherOption = parser.value(mesherOpt);
+    dualOption = parser.isSet(dualOpt);
     elementsOption = parser.isSet(elementsOpt) ? parser.value(elementsOpt) : QString("tetrahedra");
     const QStringList args = parser.positionalArguments();
     if (args.size() == 2 && args[0] == "convert" && args[1].endsWith(".msh", Qt::CaseInsensitive)) {

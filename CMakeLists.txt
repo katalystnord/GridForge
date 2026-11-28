@@ -35,6 +35,7 @@ find_package(VTK REQUIRED COMPONENTS
     CommonExecutionModel      # the time series as a pipeline source, for the VTKHDF writer
     IOXML                     # .vtu/.pvd out, for ParaView and PyVista
     IOHDF                     # .vtkhdf out: one file, every time point, sets as blocks
+    IOGeometry                # tests only: VTK's own OpenFOAM reader, to read back what we write
     FiltersGeometry           # the mesh's surface for the view
     FiltersSources            # arrows and cones for supports and loads
     FiltersGeneral            # their placing (transform filter)
