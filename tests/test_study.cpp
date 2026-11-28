@@ -1030,6 +1030,39 @@ CASE(an_edit_never_leaves_a_study_that_will_not_open)
         std::printf("  (%s)\n", qPrintable(error));
 }
 
+// An edit writes what it changes and nothing else (tenet 10): reading a
+// key through QJsonObject's operator[] adds it, null, and study.json then
+// gained "supports": [] in steps that had none, "name": null in unnamed
+// ones (review 2026-11-28). The dogbone's material group renamed: only its
+// name changes, in groups and in assign.
+CASE(an_edit_writes_only_what_it_changes)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    auto json = [&] {
+        QFile f(QDir(folder).filePath("study.json"));
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    };
+    QJsonObject expected = json();
+    {
+        QJsonObject setup = expected["setup"].toObject();
+        QJsonObject groups = setup["groups"].toObject();
+        groups["Specimen"] = groups.take("Dogbone");
+        setup["groups"] = groups;
+        QJsonObject assign = setup["assign"].toObject();
+        assign["Specimen"] = assign.take("Dogbone");
+        setup["assign"] = assign;
+        expected["setup"] = setup;
+    }
+    QString error;
+    CHECK(renameGroup(folder, "Dogbone", "Specimen", &error) && error.isEmpty());
+    const QJsonObject after = json();
+    CHECK(after == expected);
+    if (after != expected)
+        std::printf("  (after the rename:\n%s)\n",
+                    QJsonDocument(after["setup"].toObject()["steps"].toArray()).toJson().constData());
+}
+
 // A finer mesh on a group's faces (study spec 2.1, the mesh's "refine"):
 // set, changed, taken out again; carried along by a rename; a delete
 // refused while the mesh uses the group.

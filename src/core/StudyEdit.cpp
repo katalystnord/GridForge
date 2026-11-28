@@ -92,14 +92,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             out.push_back({"order", "Order (1 or 2)", {}, number(s->parameters["order"]), "1"});
             std::optional<double> elements;
             if (s->parameters.contains("elements"))
-                elements = s->parameters["elements"].toString() == "hexahedra" ? 1.0 : 0.0;
+                elements = s->parameters.value("elements").toString() == "hexahedra" ? 1.0 : 0.0;
             out.push_back({"elements", "Elements", {}, elements, "tetrahedra", {"tetrahedra", "hexahedra"}});
             out.push_back({"throughWall", "Elements through a wall", {}, number(s->parameters["throughWall"]), "2"});
             // Touching solids joined (one face between them), or kept apart
             // (a face each, for contact); automatic: apart with contact.
             std::optional<double> apart;
             if (s->parameters.contains("apart"))
-                apart = s->parameters["apart"].toBool() ? 1.0 : 0.0;
+                apart = s->parameters.value("apart").toBool() ? 1.0 : 0.0;
             out.push_back({"apart", "Solids that touch", {}, apart,
                            study.setup.contacts.empty() ? "automatic: joined" : "automatic: kept apart, for contact",
                            {"joined", "kept apart"}});
@@ -233,12 +233,12 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
     };
 
     if (p.value(0) == "mesh") {
-        QJsonArray steps = root["steps"].toArray();
+        QJsonArray steps = root.value("steps").toArray();
         for (int i = 0; i < steps.size(); ++i) {
             QJsonObject s = steps[i].toObject();
-            if (s["id"].toString() != p.value(1) || s["kind"].toString() != "mesh")
+            if (s.value("id").toString() != p.value(1) || s.value("kind").toString() != "mesh")
                 continue;
-            QJsonObject given = s["parameters"].toObject();
+            QJsonObject given = s.value("parameters").toObject();
             Edit rest = edit;
             if (const auto m = rest.find("mesher"); m != rest.end()) {
                 if (m->second && *m->second != 0 && *m->second != 1)
@@ -296,15 +296,15 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         return fail("nothing to edit at " + key);
     }
 
-    QJsonObject setup = root["setup"].toObject();
+    QJsonObject setup = root.value("setup").toObject();
     if (p.value(0) == "step" && p.size() == 2) {
-        QJsonArray steps = setup["steps"].toArray();
+        QJsonArray steps = setup.value("steps").toArray();
         const int i = p[1].toInt();
         if (i < 0 || i >= steps.size())
             return fail("nothing to edit at " + key);
         QJsonObject step = steps[i].toObject();
-        QJsonObject increments = step["increments"].toObject();
-        const bool buckle = step["kind"].toString() == "buckle";
+        QJsonObject increments = step.value("increments").toObject();
+        const bool buckle = step.value("kind").toString() == "buckle";
         for (const auto &[name, value] : edit) {
             if (buckle != (name == "modes" || name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
@@ -350,7 +350,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         return root;
     }
     if (p.value(0) == "contact" && p.size() == 2) {
-        QJsonArray pairs = setup["contact"].toArray();
+        QJsonArray pairs = setup.value("contact").toArray();
         const int i = p[1].toInt();
         if (i < 0 || i >= pairs.size())
             return fail("nothing to edit at " + key);
@@ -380,10 +380,10 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         return root;
     }
     if (p.value(0) == "load" && p.size() == 3) {
-        QJsonArray steps = setup["steps"].toArray();
+        QJsonArray steps = setup.value("steps").toArray();
         const int i = p[1].toInt(), k = p[2].toInt();
         QJsonObject step = steps.at(i).toObject();
-        QJsonArray loads = step["loads"].toArray();
+        QJsonArray loads = step.value("loads").toArray();
         if (i < 0 || i >= steps.size() || k < 0 || k >= loads.size())
             return fail("nothing to edit at " + key);
         QJsonObject load = loads[k].toObject();
@@ -406,26 +406,26 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         steps[i] = step;
         setup["steps"] = steps;
     } else if (p.value(0) == "support" && p.size() == 2) {
-        QJsonArray supports = setup["supports"].toArray();
+        QJsonArray supports = setup.value("supports").toArray();
         const int i = p[1].toInt();
         if (i < 0 || i >= supports.size() || !supports[i].toObject().contains("displacement"))
             return fail("nothing to edit at " + key);
         QJsonObject s = supports[i].toObject();
-        const auto changed = apply(s["displacement"].toObject(), {"x", "y", "z"});
+        const auto changed = apply(s.value("displacement").toObject(), {"x", "y", "z"});
         if (!changed)
             return {};
         s["displacement"] = *changed;
         supports[i] = s;
         setup["supports"] = supports;
     } else if (p.value(0) == "material") {
-        QJsonObject materials = setup["materials"].toObject();
+        QJsonObject materials = setup.value("materials").toObject();
         const QString name = key.section(':', 1);
         if (!materials.contains(name))
             return fail("nothing to edit at " + key);
-        QJsonObject m = materials[name].toObject();
+        QJsonObject m = materials.value(name).toObject();
         if (m.contains("hyperfoam")) {
             // A foam: its terms by name (mu1, alpha1, nu1, ...), and its density.
-            QJsonArray terms = m["hyperfoam"].toArray();
+            QJsonArray terms = m.value("hyperfoam").toArray();
             Edit values;
             for (const auto &[field, value] : edit) {
                 const QRegularExpressionMatch at =
@@ -445,7 +445,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 }
             }
             m["hyperfoam"] = terms;
-            QJsonObject v = m["values"].toObject();
+            QJsonObject v = m.value("values").toObject();
             for (const auto &[field, value] : values) {
                 if (value)
                     v[field] = *value;
@@ -461,7 +461,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             root["setup"] = setup;
             return root;
         }
-        const auto changed = apply(m["values"].toObject(), {"YoungsModulus", "PoissonRatio", "Density"});
+        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density"});
         if (!changed)
             return {};
         m["values"] = *changed;
@@ -588,8 +588,8 @@ bool addGroup(const QString &folder, const Group &group, QString *error)
             if (group.faces.empty() && group.solids.empty())
                 return fail("a group needs faces or solids");
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (groups.contains(named))
                 return fail(QString("there is a group named %1 already").arg(named));
             QJsonObject g;
@@ -653,8 +653,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         folder,
         [&](const QJsonObject &study, QString *) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject materials = setup["materials"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject materials = setup.value("materials").toObject();
             QJsonObject m;
             if (!kept.isEmpty())
                 m["card"] = kept;
@@ -691,8 +691,8 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
         folder,
         [&](const QJsonObject &study, QString *) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonArray steps = setup["steps"].toArray();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonArray steps = setup.value("steps").toArray();
             QJsonObject step{{"name", named}, {"kind", kind}};
             if (!steps.isEmpty() && steps.last().toObject().contains("output"))
                 step["output"] = steps.last().toObject()["output"];
@@ -715,8 +715,8 @@ bool changeSteps(const QString &folder, int index, const std::function<bool(QJso
         folder,
         [&](const QJsonObject &study, QString *e) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonArray steps = setup["steps"].toArray();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonArray steps = setup.value("steps").toArray();
             if (index < 0 || index >= steps.size()) {
                 if (e)
                     *e = QString("nothing at step:%1").arg(index);
@@ -798,7 +798,7 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
         folder,
         [&](const QJsonObject &study, QString *) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
             QJsonObject pair{{"between", QJsonArray{contact.dependent, contact.independent}}};
             if (contact.stiffness > 0)
                 pair["stiffness"] = contact.stiffness;
@@ -810,14 +810,14 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
                 pair["stick slope"] = *contact.stickSlope;
             if (contact.tied)
                 pair["tied"] = true;
-            QJsonArray pairs = setup["contact"].toArray();
+            QJsonArray pairs = setup.value("contact").toArray();
             pairs.append(pair);
             setup["contact"] = pairs;
             // Each step asks for the contact results (the gap, the pressure).
-            QJsonArray steps = setup["steps"].toArray();
+            QJsonArray steps = setup.value("steps").toArray();
             for (int i = 0; i < steps.size(); ++i) {
                 QJsonObject step = steps[i].toObject();
-                QJsonArray output = step["output"].toArray();
+                QJsonArray output = step.value("output").toArray();
                 if (!output.contains("contact")) {
                     output.append("contact");
                     step["output"] = output;
@@ -837,8 +837,8 @@ bool removeContact(const QString &folder, int index, QString *error)
         folder,
         [&](const QJsonObject &study, QString *e) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonArray pairs = setup["contact"].toArray();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonArray pairs = setup.value("contact").toArray();
             if (index < 0 || index >= pairs.size()) {
                 if (e)
                     *e = QString("nothing at contact:%1").arg(index);
@@ -848,10 +848,10 @@ bool removeContact(const QString &folder, int index, QString *error)
             if (pairs.isEmpty()) {
                 setup.remove("contact");
                 // No contact left to ask results of.
-                QJsonArray steps = setup["steps"].toArray();
+                QJsonArray steps = setup.value("steps").toArray();
                 for (int i = 0; i < steps.size(); ++i) {
                     QJsonObject step = steps[i].toObject();
-                    QJsonArray output = step["output"].toArray();
+                    QJsonArray output = step.value("output").toArray();
                     for (int k = output.size() - 1; k >= 0; --k)
                         if (output[k].toString() == "contact")
                             output.removeAt(k);
@@ -887,8 +887,8 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
         folder,
         [&](const QJsonObject &study, QString *) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject materials = setup["materials"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject materials = setup.value("materials").toObject();
             QJsonArray list;
             for (const FoamTerm &t : terms)
                 list.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
@@ -911,15 +911,15 @@ bool assignMaterial(const QString &folder, const QString &group, const QString &
                 return QJsonObject();
             };
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            const QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            const QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(group))
                 return fail(QString("there is no group named %1").arg(group));
-            if (groups[group].toObject()["solids"].toArray().isEmpty())
+            if (groups.value(group).toObject()["solids"].toArray().isEmpty())
                 return fail(QString("group %1 holds no solids").arg(group));
-            if (!setup["materials"].toObject().contains(material))
+            if (!setup.value("materials").toObject().contains(material))
                 return fail(QString("there is no material named %1").arg(material));
-            QJsonObject assign = setup["assign"].toObject();
+            QJsonObject assign = setup.value("assign").toObject();
             assign[group] = material;
             setup["assign"] = assign;
             root["setup"] = setup;
@@ -935,16 +935,16 @@ bool signGroup(const QString &folder, const QString &name, const std::map<int, F
         folder,
         [&](const QJsonObject &study, QString *e) {
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(name)) {
                 if (e)
                     *e = QString("there is no group named %1").arg(name);
                 return QJsonObject();
             }
-            QJsonObject group = groups[name].toObject();
+            QJsonObject group = groups.value(name).toObject();
             QJsonObject signed_;
-            for (const QJsonValue &f : group["faces"].toArray())
+            for (const QJsonValue &f : group.value("faces").toArray())
                 if (const auto at = signatures.find(f.toInt()); at != signatures.end())
                     signed_[QString::number(f.toInt())] = faceSignatureJson(at->second);
             if (signed_.isEmpty())
@@ -991,20 +991,20 @@ bool replaceGeometry(const QString &folder, const QString &geometry, QString *er
         folder,
         [&](const QJsonObject &study, QString *e) {
             QJsonObject root = study;
-            QJsonArray steps = root["steps"].toArray();
+            QJsonArray steps = root.value("steps").toArray();
             // The input the mesh takes its geometry from.
             QString id;
             for (const QJsonValue &v : steps) {
                 const QJsonObject s = v.toObject();
-                if (s["kind"].toString() != "mesh")
+                if (s.value("kind").toString() != "mesh")
                     continue;
-                const QJsonValue link = s["inputs"].toObject()["geometry"];
+                const QJsonValue link = s.value("inputs").toObject()["geometry"];
                 id = (link.isArray() ? link.toArray().at(0).toString() : link.toString()).section('.', 0, 0);
                 break;
             }
             for (int i = 0; i < steps.size(); ++i) {
                 QJsonObject s = steps[i].toObject();
-                if (s["id"].toString() == id && s["kind"].toString() == "input") {
+                if (s.value("id").toString() == id && s.value("kind").toString() == "input") {
                     s["file"] = "inputs/" + name;
                     steps[i] = s;
                     root["steps"] = steps;
@@ -1029,20 +1029,20 @@ bool moveGroupFaces(const QString &folder, const QString &name, const std::map<i
                 return QJsonObject();
             };
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(name))
                 return fail(QString("there is no group named %1").arg(name));
-            QJsonObject group = groups[name].toObject();
+            QJsonObject group = groups.value(name).toObject();
             std::set<int> faces;
-            for (const QJsonValue &f : group["faces"].toArray())
+            for (const QJsonValue &f : group.value("faces").toArray())
                 faces.insert(f.toInt());
             for (const auto &[from, to] : moved)
                 if (!faces.count(from))
                     return fail(QString("group %1 has no face %2").arg(name).arg(from));
             // Each face to its new number, its signature with it: the same
             // face, numbered anew.
-            const QJsonObject was = group["signatures"].toObject();
+            const QJsonObject was = group.value("signatures").toObject();
             QJsonObject signatures;
             std::set<int> now;
             for (int f : faces) {
@@ -1087,8 +1087,8 @@ bool addFaceGroup(const QString &folder, const QString &name, const std::vector<
             if (*std::min_element(faces.begin(), faces.end()) < 1)
                 return fail("faces are numbered from 1");
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (groups.contains(named))
                 return fail(QString("there is a group named %1 already").arg(named));
             const std::set<int> once(faces.begin(), faces.end());
@@ -1122,25 +1122,25 @@ void eachUse(QJsonObject &setup, const QString &group,
 {
     if (!setup.contains("supports") && !setup.contains("steps"))
         return;
-    QJsonArray supports = setup["supports"].toArray();
+    QJsonArray supports = setup.value("supports").toArray();
     for (int i = 0; i < supports.size(); ++i) {
         QJsonObject o = supports[i].toObject();
-        if (o["group"].toString() == group) {
+        if (o.value("group").toString() == group) {
             use("the supports", o);
             supports[i] = o;
         }
     }
     if (setup.contains("supports"))
         setup["supports"] = supports;
-    QJsonArray steps = setup["steps"].toArray();
+    QJsonArray steps = setup.value("steps").toArray();
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
-        const QString name = step["name"].toString();
+        const QString name = step.value("name").toString();
         for (const char *list : {"supports", "loads"}) {
-            QJsonArray items = step[list].toArray();
+            QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();
-                if (o["group"].toString() != group)
+                if (o.value("group").toString() != group)
                     continue;
                 QString what = list;
                 for (const char *kind : {"displacement", "force", "pressure", "gravity"})
@@ -1164,14 +1164,14 @@ void eachUse(QJsonObject &setup, const QString &group,
 // taken out.
 static void eachRefine(QJsonObject &root, const std::function<void(QJsonObject &refine)> &change)
 {
-    QJsonArray steps = root["steps"].toArray();
+    QJsonArray steps = root.value("steps").toArray();
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
-        if (step["kind"].toString() != "mesh"
-            || (step["by"].toString() != "gridforge" && step["by"].toObject()["toolkit"].toString() != "gmsh"))
+        if (step.value("kind").toString() != "mesh"
+            || (step.value("by").toString() != "gridforge" && step.value("by").toObject()["toolkit"].toString() != "gmsh"))
             continue;
-        QJsonObject parameters = step["parameters"].toObject();
-        QJsonObject refine = parameters["refine"].toObject();
+        QJsonObject parameters = step.value("parameters").toObject();
+        QJsonObject refine = parameters.value("refine").toObject();
         change(refine);
         if (refine.isEmpty())
             parameters.remove("refine");
@@ -1195,8 +1195,8 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 return QJsonObject();
             };
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(from))
                 return fail(QString("there is no group named %1").arg(from));
             if (named.isEmpty())
@@ -1205,17 +1205,17 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 return fail(QString("there is a group named %1 already").arg(named));
             groups[named] = groups.take(from);
             setup["groups"] = groups;
-            QJsonObject assign = setup["assign"].toObject();
+            QJsonObject assign = setup.value("assign").toObject();
             if (assign.contains(from)) {
                 assign[named] = assign.take(from);
                 setup["assign"] = assign;
             }
             eachUse(setup, from, [&](const QString &, QJsonObject &item) { item["group"] = named; });
             if (setup.contains("contact")) {
-                QJsonArray pairs = setup["contact"].toArray();
+                QJsonArray pairs = setup.value("contact").toArray();
                 for (int i = 0; i < pairs.size(); ++i) {
                     QJsonObject pair = pairs[i].toObject();
-                    QJsonArray between = pair["between"].toArray();
+                    QJsonArray between = pair.value("between").toArray();
                     for (int k = 0; k < between.size(); ++k)
                         if (between[k].toString() == from)
                             between[k] = named;
@@ -1257,11 +1257,11 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
                 return QJsonObject();
             };
             QJsonObject root = study;
-            QJsonObject setup = root["setup"].toObject();
-            QJsonObject groups = setup["groups"].toObject();
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(name))
                 return fail(QString("there is no group named %1").arg(name));
-            QString usedBy = setup["assign"].toObject().contains(name) ? QString("the material assignment") : QString();
+            QString usedBy = setup.value("assign").toObject().contains(name) ? QString("the material assignment") : QString();
             QJsonObject probe = setup;
             QJsonObject probeRoot = root;
             eachUse(probe, name, [&](const QString &where, QJsonObject &) {
@@ -1324,8 +1324,8 @@ QString keyOf(const Slot &s)
 QJsonArray listAt(const QJsonObject &setup, const Slot &s)
 {
     if (s.step < 0)
-        return setup["supports"].toArray();
-    return setup["steps"].toArray().at(s.step).toObject()[s.list].toArray();
+        return setup.value("supports").toArray();
+    return setup.value("steps").toArray().at(s.step).toObject()[s.list].toArray();
 }
 
 void setListAt(QJsonObject &setup, const Slot &s, const QJsonArray &list)
@@ -1334,7 +1334,7 @@ void setListAt(QJsonObject &setup, const Slot &s, const QJsonArray &list)
         setup["supports"] = list;
         return;
     }
-    QJsonArray steps = setup["steps"].toArray();
+    QJsonArray steps = setup.value("steps").toArray();
     QJsonObject step = steps[s.step].toObject();
     if (list.isEmpty())
         step.remove(s.list);
@@ -1346,7 +1346,7 @@ void setListAt(QJsonObject &setup, const Slot &s, const QJsonArray &list)
 
 bool exists(const QJsonObject &setup, const Slot &s)
 {
-    if (s.step >= setup["steps"].toArray().size())
+    if (s.step >= setup.value("steps").toArray().size())
         return false;
     return s.index >= 0 && s.index < listAt(setup, s).size();
 }
@@ -1370,7 +1370,7 @@ QString listFor(const QJsonObject &entry, int step, QString *error)
 QJsonObject withSetup(const QJsonObject &study, const std::function<bool(QJsonObject &)> &change)
 {
     QJsonObject root = study;
-    QJsonObject setup = root["setup"].toObject();
+    QJsonObject setup = root.value("setup").toObject();
     if (!change(setup))
         return {};
     root["setup"] = setup;
@@ -1389,7 +1389,7 @@ QString addItem(const QString &folder, const QString &place, const QJsonObject &
                 Slot s;
                 if (place.startsWith("step:")) {
                     s.step = place.section(':', 1).toInt();
-                    if (s.step < 0 || s.step >= setup["steps"].toArray().size()) {
+                    if (s.step < 0 || s.step >= setup.value("steps").toArray().size()) {
                         if (e)
                             *e = QString("there is no step %1").arg(s.step + 1);
                         return false;
@@ -1491,8 +1491,8 @@ bool setFinerMesh(const QString &folder, const QString &group, double size, QStr
                 return QJsonObject();
             };
             QJsonObject root = study;
-            const QJsonObject g = root["setup"].toObject()["groups"].toObject()[group].toObject();
-            if (!root["setup"].toObject()["groups"].toObject().contains(group))
+            const QJsonObject g = root.value("setup").toObject()["groups"].toObject()[group].toObject();
+            if (!root.value("setup").toObject()["groups"].toObject().contains(group))
                 return fail(QString("there is no group named %1").arg(group));
             if (!g.contains("faces"))
                 return fail(QString("%1 is solids; a finer mesh is set on faces").arg(group));
@@ -1518,7 +1518,7 @@ namespace {
 // A face group's name checked for a comparison's force, and the share.
 QString comparisonFault(const QJsonObject &root, const QString &forceOn, int modelShare)
 {
-    const QJsonObject groups = root["setup"].toObject()["groups"].toObject();
+    const QJsonObject groups = root.value("setup").toObject()["groups"].toObject();
     if (!groups.contains(forceOn))
         return QString("there is no group named %1").arg(forceOn);
     if (!groups[forceOn].toObject().contains("faces"))
@@ -1598,7 +1598,7 @@ bool addComparison(const QString &folder, const QString &curve, const QString &f
             if (const QString why = comparisonFault(study, forceOn, modelShare); !why.isEmpty())
                 return fail(why);
             QJsonObject root = study;
-            QJsonArray steps = root["steps"].toArray();
+            QJsonArray steps = root.value("steps").toArray();
             QString solve;
             for (const QJsonValue &v : steps)
                 if (solve.isEmpty() && v.toObject()["kind"].toString() == "solve")
@@ -1637,10 +1637,10 @@ bool setComparison(const QString &folder, const QString &id, const QString &forc
             if (const QString why = comparisonFault(study, forceOn, modelShare); !why.isEmpty())
                 return fail(why);
             QJsonObject root = study;
-            QJsonArray steps = root["steps"].toArray();
+            QJsonArray steps = root.value("steps").toArray();
             for (int i = 0; i < steps.size(); ++i) {
                 QJsonObject step = steps[i].toObject();
-                if (step["id"].toString() != id || step["kind"].toString() != "compare")
+                if (step.value("id").toString() != id || step.value("kind").toString() != "compare")
                     continue;
                 step["parameters"] = comparisonParameters(forceOn, from, to, modelShare);
                 steps[i] = step;
@@ -1674,11 +1674,11 @@ bool removeComparison(const QString &folder, const QString &id, QString *error)
         folder,
         [&](const QJsonObject &study, QString *e) {
             QJsonObject root = study;
-            QJsonArray steps = root["steps"].toArray();
+            QJsonArray steps = root.value("steps").toArray();
             QString input;
             for (int i = 0; i < steps.size(); ++i) {
                 const QJsonObject step = steps[i].toObject();
-                if (step["id"].toString() == id && step["kind"].toString() == "compare") {
+                if (step.value("id").toString() == id && step.value("kind").toString() == "compare") {
                     input = linkedSteps(step.value("inputs").toObject().value("measured")).value(0);
                     steps.removeAt(i);
                     break;

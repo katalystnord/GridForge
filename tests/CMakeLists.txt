@@ -105,6 +105,9 @@ add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # NEGATIVE CHECK, 2026-11-28, edits leave a study that opens: an_edit_never_
 # leaves_a_study_that_will_not_open red before the fix (6 checks; readStudy:
 # "steps[3].inputs.measured: no step \"test\"" after the rename).
+# NEGATIVE CHECK, 2026-11-28, an edit writes only what it changes: an_edit_
+# writes_only_what_it_changes red before the fix (the rename added
+# "supports": [] to the dogbone's step).
 # NEGATIVE CHECK, 2026-11-17, addFaceGroup: both cases red against a stub
 # (6 checks).
 # NEGATIVE CHECKS, 2026-11-18, items from the form and directions: the 3
