@@ -1078,6 +1078,12 @@ target_link_libraries(test_results_handoff PRIVATE gf_calculix)
 target_compile_definitions(test_results_handoff PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME results_reach_paraview_as_ccx_wrote_them COMMAND test_results_handoff)
+# NEGATIVE CHECK, 2026-11-28, times that do not increase: every_time_point_
+# is_kept_when_the_times_do_not_increase red against the writer keyed by
+# time (a point's largest movement not its own: the press lost), and
+# increasing_times_are_kept_as_the_keys red without the "time" field;
+# test_results_file's time_points_that_do_not_increase_... red while the
+# window showed the keys as times.
 
 # gf-study convert: a .frd in, one .vtkhdf out with the sets of the deck
 # beside it (or, with --pvd, a .vtu series), said on the terminal.

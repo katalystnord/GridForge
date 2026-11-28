@@ -71,16 +71,25 @@ bool ResultsFile::open(const QString &path, QString *error)
                                       : QJsonArray();
         m_times.push_back(listed.size() == 1 ? listed.at(0).toDouble() : 0.0);
     }
+    // The keys pick a time point; its time is its own, from results.json
+    // where that lists one per point: a file whose times do not increase
+    // numbers its points 1 to N instead (core::writeVtkHdf).
+    m_keys = m_times;
     m_names.clear();
     {
         QFile report(QFileInfo(path).absoluteDir().filePath("results.json"));
-        if (report.open(QIODevice::ReadOnly))
-            for (const QJsonValue &n : QJsonDocument::fromJson(report.readAll()).object()["time point names"].toArray())
-                m_names.push_back(n.toString());
+        const QJsonObject listed =
+            report.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(report.readAll()).object() : QJsonObject();
+        for (const QJsonValue &n : listed.value("time point names").toArray())
+            m_names.push_back(n.toString());
         if (m_names.size() != m_times.size())
             m_names.clear();  // not one per time point: not trusted
+        const QJsonArray times = listed.value("time points").toArray();
+        if (size_t(times.size()) == m_keys.size())
+            for (size_t k = 0; k < m_keys.size(); ++k)
+                m_times[k] = times.at(qsizetype(k)).toDouble();
     }
-    m_reader->UpdateTimeStep(m_times.front());
+    m_reader->UpdateTimeStep(m_keys.front());
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)
         return fail(path + ": no Model block (not a GridForge results file)");
@@ -141,7 +150,7 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
 {
     if (!m_reader || k < 0 || k >= timeCount())
         return nullptr;
-    m_reader->UpdateTimeStep(m_times[k]);
+    m_reader->UpdateTimeStep(m_keys[size_t(k)]);
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)
         return nullptr;

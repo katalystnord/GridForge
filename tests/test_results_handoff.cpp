@@ -502,6 +502,80 @@ CASE(a_series_is_written_as_one_vtkhdf_file_with_its_sets_as_blocks)
         CHECK(fieldStrings(g, "provenance") == s.provenance + QStringList{"stored: fields in single precision"});
 }
 
+// A run's times need not increase: column-preload's static step ends at
+// time 1, then its buckling step's static solution is at 0 and each mode
+// at its factor, and a square column's two first modes share one. Keyed
+// by time, the writer stored the buckling static at 1 and lost the 5000 N
+// press (review 2026-11-28). Every point is kept: keyed by its order where
+// the times do not increase, its own time and name beside it, and said.
+CASE(every_time_point_is_kept_when_the_times_do_not_increase)
+{
+    const ResultsSeries s = convert("column-preload/preload.frd");
+    CHECK(s.points.size() == 5);
+    bool increasing = true;
+    for (size_t k = 1; k < s.points.size(); ++k)
+        increasing = increasing && s.points[k].time > s.points[k - 1].time;
+    CHECK(!increasing);  // the fixture is the case
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath("preload.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error));
+
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName(qPrintable(path));
+    reader->UpdateInformation();
+    vtkInformation *info = reader->GetOutputInformation(0);
+    const int steps = info->Length(vtkStreamingDemandDrivenPipeline::TIME_STEPS());
+    const double *keys = info->Get(vtkStreamingDemandDrivenPipeline::TIME_STEPS());
+    CHECK(steps == int(s.points.size()));
+    for (int k = 0; keys && k < steps; ++k)
+        CHECK(keys[k] == k + 1);
+    // Each point read back as its own: its largest movement, and its own
+    // time and name in its field data.
+    auto largest = [](vtkUnstructuredGrid *g) {
+        vtkDataArray *u = g ? g->GetPointData()->GetArray("DISP") : nullptr;
+        double m = 0;
+        for (vtkIdType p = 0; u && p < u->GetNumberOfTuples(); ++p)
+            m = std::max(m, std::abs(u->GetComponent(p, 2)));
+        return m;
+    };
+    for (int k = 0; keys && k < steps && k < int(s.points.size()); ++k) {
+        reader->UpdateTimeStep(keys[k]);
+        auto *c = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+        auto *model = c ? vtkUnstructuredGrid::SafeDownCast(c->GetPartition(0, 0)) : nullptr;
+        CHECK(model && largest(model) == double(float(largest(grid(s, size_t(k))))));
+        vtkDataArray *time = model ? model->GetFieldData()->GetArray("time") : nullptr;
+        CHECK(time && time->GetTuple1(0) == s.points[size_t(k)].time);
+        const QStringList name = fieldStrings(model, "time point");
+        CHECK(name == QStringList{s.points[size_t(k)].name});
+        if (k == 0)
+            CHECK(fieldStrings(model, "provenance").contains(
+                "stored: the times do not increase (1, 0, 5812.24, ...), so the time points are numbered 1 to 5 "
+                "in order, each with its own time and name in its field data"));
+    }
+}
+
+// Times that increase are the keys themselves, as ParaView shows them.
+CASE(increasing_times_are_kept_as_the_keys)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath("bar.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(increments(), path, &error));
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName(qPrintable(path));
+    reader->UpdateInformation();
+    vtkInformation *info = reader->GetOutputInformation(0);
+    const double *keys = info->Get(vtkStreamingDemandDrivenPipeline::TIME_STEPS());
+    CHECK(keys && keys[3] == 1);
+    reader->UpdateTimeStep(1);
+    auto *c = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    auto *model = c ? vtkUnstructuredGrid::SafeDownCast(c->GetPartition(0, 0)) : nullptr;
+    CHECK(model && model->GetFieldData()->GetArray("time") && model->GetFieldData()->GetArray("time")->GetTuple1(0) == 1);
+    for (const QString &line : fieldStrings(model, "provenance"))
+        CHECK(!line.contains("do not increase"));
+}
+
 CASE(a_vtkhdf_file_that_cannot_be_written_is_refused_by_name)
 {
     QString error;

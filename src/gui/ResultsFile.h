@@ -58,7 +58,8 @@ public:
 private:
     QString m_path;
     vtkSmartPointer<vtkHDFReader> m_reader;
-    std::vector<double> m_times;
+    std::vector<double> m_times;  // each time point's own time
+    std::vector<double> m_keys;   // the file's key for it (core::writeVtkHdf)
     std::vector<QString> m_names;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any

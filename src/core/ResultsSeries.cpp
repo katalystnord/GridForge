@@ -13,6 +13,7 @@
 #include <vtkDataAssembly.h>
 #include <vtkFieldData.h>
 #include <vtkFloatArray.h>
+#include <vtkDoubleArray.h>
 #include <vtkHDFWriter.h>
 #include <vtkInformation.h>
 #include <vtkInformationVector.h>
@@ -251,17 +252,50 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         meshes.push_back(meshOf(set, first));
     }
 
+    // The time points are keyed by their times where those increase, as
+    // ParaView then shows them; where not (a buckling step's static
+    // solution at 0 after a static step's 1, two modes of one factor),
+    // a key picks the last point at or before it, and a point would be
+    // lost, so they are keyed by their order, 1 to N, and said. Each
+    // keeps its own time and name in its field data either way.
+    bool increasing = true;
+    for (size_t k = 1; k < series.points.size(); ++k)
+        increasing = increasing && series.points[k].time > series.points[k - 1].time;
+    QString keyed;
+    if (!increasing) {
+        QStringList first;
+        for (size_t k = 0; k < std::min<size_t>(3, series.points.size()); ++k)
+            first << QString::number(series.points[k].time, 'g', 6);
+        if (series.points.size() > 3)
+            first << "...";
+        keyed = QString("stored: the times do not increase (%1), so the time points are numbered 1 to %2 in "
+                        "order, each with its own time and name in its field data")
+                    .arg(first.join(", "))
+                    .arg(series.points.size());
+    }
+
     vtkNew<SeriesSource> source;
-    for (const TimePoint &t : series.points) {
+    for (size_t k = 0; k < series.points.size(); ++k) {
+        const TimePoint &t = series.points[k];
         // The provenance travels in every block of every time point.
         vtkNew<vtkStringArray> provenance;
         provenance->SetName("provenance");
         for (const QString &line : series.provenance)
             provenance->InsertNextValue(line.toStdString());
         provenance->InsertNextValue("stored: fields in single precision");
+        if (!keyed.isEmpty())
+            provenance->InsertNextValue(keyed.toStdString());
         vtkNew<vtkFieldData> fields;
         fields->DeepCopy(t.grid->GetFieldData());
         fields->AddArray(provenance);
+        vtkNew<vtkDoubleArray> time;
+        time->SetName("time");
+        time->InsertNextValue(t.time);
+        fields->AddArray(time);
+        vtkNew<vtkStringArray> name;
+        name->SetName("time point");
+        name->InsertNextValue(t.name.toStdString());
+        fields->AddArray(name);
 
         const vtkSmartPointer<vtkUnstructuredGrid> grid = singlePrecision(t.grid);
         auto model = vtkSmartPointer<vtkUnstructuredGrid>::New();
@@ -274,7 +308,7 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         for (size_t k = 0; k < meshes.size(); ++k)
             c->SetPartition(unsigned(k + 1), 0, setGrid(meshes[k], grid, fields));
         c->SetDataAssembly(assembly);
-        source->times.push_back(t.time);
+        source->times.push_back(increasing ? t.time : double(k + 1));
         source->collections.push_back(c);
     }
 

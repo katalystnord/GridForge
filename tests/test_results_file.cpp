@@ -8,6 +8,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 #include <vtkDataArray.h>
@@ -132,6 +135,48 @@ CASE(a_single_time_point_keeps_its_time)
     ResultsFile r;
     CHECK(r.open(path, &error));
     CHECK(r.timeCount() == 1 && r.time(0) == 1.0);
+}
+
+// column-preload: times 1, 0, then the modes' factors; the file numbers
+// its time points 1 to 5 (core::writeVtkHdf), the run's results.json lists
+// their own times and names. Each point is shown as its own, under its own
+// time (review 2026-11-28: the 5000 N press had been lost).
+CASE(time_points_that_do_not_increase_are_each_shown_under_their_own_time)
+{
+    QTemporaryDir dir;
+    QString error;
+    gf::core::ResultsSeries s = gf::calculix::toSeries(
+        gf::calculix::readFrd(QString(GF_FIXTURES) + "/calculix/column-preload/preload.frd"), "preload.frd", &error);
+    CHECK(s.points.size() == 5);
+    const QString path = QDir(dir.path()).filePath("results.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error));
+    QJsonArray times, names;
+    for (const gf::core::TimePoint &t : s.points) {
+        times.append(t.time);
+        names.append(t.name);
+    }
+    QFile report(QDir(dir.path()).filePath("results.json"));
+    CHECK(report.open(QIODevice::WriteOnly));
+    report.write(QJsonDocument(QJsonObject{{"format", "gridforge-results"}, {"time points", times},
+                                           {"time point names", names}})
+                     .toJson());
+    report.close();
+    ResultsFile r;
+    CHECK(r.open(path, &error));
+    CHECK(r.timeCount() == 5);
+    auto largest = [](vtkUnstructuredGrid *g) {
+        vtkDataArray *u = g ? g->GetPointData()->GetArray("DISP") : nullptr;
+        double m = 0;
+        for (vtkIdType p = 0; u && p < u->GetNumberOfTuples(); ++p)
+            m = std::max(m, std::abs(u->GetComponent(p, 2)));
+        return m;
+    };
+    for (int k = 0; k < r.timeCount() && k < 5; ++k) {
+        CHECK(r.time(k) == s.points[size_t(k)].time);
+        CHECK(r.name(k) == s.points[size_t(k)].name);
+        vtkSmartPointer<vtkUnstructuredGrid> g = r.model(k, {});
+        CHECK(g && largest(g) == double(float(largest(s.points[size_t(k)].grid))));
+    }
 }
 
 CASE(a_file_that_cannot_be_read_is_said)
