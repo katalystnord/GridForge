@@ -38,3 +38,9 @@ fi
 cp "$from/$fixture.sta" "$job.sta"
 cp "$from/$fixture.cvg" "$job.cvg"
 cp "$from/$fixture.frd" "$job.frd"
+# FAKE_CCX_TERM_PARENT: a Stop pressed just as ccx ends. SIGTERM to the
+# adapter (this script's parent), then exit 0 at once: ccx has finished,
+# and the adapter has not yet read or offered its results.
+if [ -n "${FAKE_CCX_TERM_PARENT:-}" ]; then
+    kill -TERM "$PPID"
+fi

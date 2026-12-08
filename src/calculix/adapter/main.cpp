@@ -174,6 +174,17 @@ int main(int argc, char *argv[])
         }
     }
     follow();
+    // A Stop that comes once ccx has finished is a Stop all the same (review
+    // 2026-11-28: it was lost, and the results offered): nothing is offered,
+    // ccx's files are kept, and results not yet offered are taken away, so
+    // no one takes the run for a solved one.
+    auto stoppedAfterCcx = [&](const char *where) {
+        QFile::remove(job.filePath("results/results.vtkhdf"));
+        QFile::remove(job.filePath("results/results.json"));
+        return refuse(QString("cancelled: ccx had finished, %1; its files are kept in work/").arg(where), 3);
+    };
+    if (cancelled)
+        return stoppedAfterCcx("its results not yet read");
 
     const QString log = QString::fromUtf8(readAll(work.filePath("ccx.log")));
     const QRegularExpressionMatch version = QRegularExpression("CalculiX Version [0-9.]+").match(log);
@@ -207,6 +218,8 @@ int main(int argc, char *argv[])
     results.provenance << QString("toolkit: gf-calculix (%1 %2, build %3)")
                               .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                    gf::core::applicationBuild());
+    if (cancelled)
+        return stoppedAfterCcx("its results read but not written");
     const QString out = job.filePath("results/results.vtkhdf");
     const qsizetype points = qsizetype(results.points.size());
     say({{"type", "log"},
@@ -240,6 +253,8 @@ int main(int argc, char *argv[])
         report["time point names"] = names;
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
+    if (cancelled)
+        return stoppedAfterCcx("its results written but not offered");
     for (const QString &note : notes)
         say({{"type", "log"}, {"level", "warning"}, {"text", note}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});

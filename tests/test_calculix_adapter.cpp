@@ -379,6 +379,31 @@ CASE(a_solve_is_cancelled_by_sigterm_and_says_so)
     CHECK(d.exists("work/job.inp") && d.exists("work/job.sta"));  // kept
 }
 
+// Review 2026-11-28: a Stop that came as the solver ended was lost. ccx
+// done, the adapter read and wrote the results, and ended 0 with them
+// offered, as if no Stop had been asked for.
+CASE(a_cancel_as_ccx_ends_is_a_cancel_and_offers_no_results)
+{
+    QTemporaryDir dir;
+    makeJob(dir.path());
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("GF_CCX", fake);
+    env.insert("FAKE_CCX_FROM", fixtures + "/calculix/box-setup");
+    env.insert("FAKE_CCX_TERM_PARENT", "1");
+    p.setProcessEnvironment(env);
+    p.start(GF_ADAPTER, {dir.path()});
+    p.waitForFinished(60000);
+    const QByteArray out = p.readAllStandardOutput();
+    CHECK(p.exitStatus() == QProcess::NormalExit && p.exitCode() == 3);
+    CHECK(out.contains(R"("text":"cancelled: )"));
+    CHECK(!out.contains(R"("type":"file","path":"results/)") && !out.contains(R"("path":"results/results.vtkhdf")"));
+    const QDir d(dir.path());
+    CHECK(d.exists("work/job.frd") && d.exists("work/job.inp"));  // kept, as every cancel keeps them
+    if (p.exitCode() != 3)
+        std::printf("  (exit %d)\n", p.exitCode());
+}
+
 CASE(ctrl_c_cancels_a_solve_from_the_command_line)
 {
     QTemporaryDir dir;

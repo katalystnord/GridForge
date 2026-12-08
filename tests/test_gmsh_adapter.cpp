@@ -90,6 +90,30 @@ CASE(gmshs_own_settings_files_do_not_change_the_mesh)
     CHECK(model->GetCellType(0) == 10);  // VTK_TETRA, not subdivided into hexahedra
 }
 
+// Review 2026-11-28: a Stop that came as Gmsh's last run ended was lost;
+// gf-gmsh named and wrote the mesh, and ended 0 with it offered.
+CASE(a_cancel_as_gmsh_ends_is_a_cancel_and_offers_no_mesh)
+{
+    QTemporaryDir dir;
+    QProcess study;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const QString real = qEnvironmentVariableIsSet("GF_GMSH") ? qEnvironmentVariable("GF_GMSH")
+                                                               : QStandardPaths::findExecutable("gmsh");
+    env.insert("GF_TEST_REAL_GMSH", real);
+    env.insert("GF_GMSH", QString(GF_FIXTURES) + "/gmsh/stop-as-it-ends/gmsh");
+    study.setProcessEnvironment(env);
+    const QString out = QDir(dir.path()).filePath("out");
+    study.start(GF_STUDY, {"mesh", QString(GF_FIXTURES) + "/step/box.step", "--size", "10", "--mesher", "gmsh",
+                           "-o", out});
+    CHECK(study.waitForFinished(120000));
+    const QString said = QString::fromUtf8(study.readAllStandardOutput() + study.readAllStandardError());
+    CHECK(study.exitCode() != 0);
+    CHECK(said.contains("cancelled: "));
+    CHECK(!QFile::exists(QDir(out).filePath("box.vtkhdf")));
+    if (study.exitCode() == 0 || !said.contains("cancelled: "))
+        std::printf("  (exit %d: %s)\n", study.exitCode(), qPrintable(said.right(300)));
+}
+
 int main()
 {
     if (!gmshHere()) {

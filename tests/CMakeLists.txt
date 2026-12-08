@@ -1143,6 +1143,13 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # not found, while the adapters looked it up); green with core::
 # namedProgram read by the window and both adapters.
 
+# NEGATIVE CHECK, 2026-12-08, a Stop as the solver or mesher ends: the
+# stand-ins send SIGTERM to the adapter as they end (fake-ccx's
+# FAKE_CCX_TERM_PARENT; fixtures/gmsh/stop-as-it-ends around the real
+# Gmsh). a_cancel_as_ccx_ends_... and a_cancel_as_gmsh_ends_... written
+# first, red five times and three (exit 0, the results offered); green
+# with the adapters checking for a Stop after each step that follows.
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)

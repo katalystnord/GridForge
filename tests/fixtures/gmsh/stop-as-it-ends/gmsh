@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for Gmsh in the adapter's test of a Stop pressed just as Gmsh
+# ends: it runs the real Gmsh ($GF_TEST_REAL_GMSH) as asked, and after the
+# mesh run (the one writing with -o) sends SIGTERM to the adapter (this
+# script's parent) before handing back Gmsh's own exit code.
+"${GF_TEST_REAL_GMSH:?GF_TEST_REAL_GMSH must name the real gmsh}" "$@"
+code=$?
+case " $* " in
+*" -o "*) kill -TERM "$PPID" ;;
+esac
+exit $code

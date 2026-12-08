@@ -210,6 +210,16 @@ int main(int argc, char *argv[])
     if (!runGmsh(gmsh, work, {"mesh.geo", "-3", "-nopopup", "-format", "msh41", "-o", "mesh.msh"}, "gmsh.log", 0.05,
                  0.95, &why, &stopped))
         return stopped ? refuse("cancelled: while Gmsh meshed", 3) : refuse(why, 1);
+    // A Stop that comes once Gmsh has finished is a Stop all the same
+    // (review 2026-11-28: it was lost, and the mesh offered): nothing is
+    // offered, Gmsh's files are kept, a mesh not yet offered is taken away.
+    auto stoppedAfterGmsh = [&](const char *where) {
+        QFile::remove(job.filePath("results/mesh.vtu"));
+        QFile::remove(job.filePath("results/results.json"));
+        return refuse(QString("cancelled: Gmsh had finished, %1; its files are kept in work/").arg(where), 3);
+    };
+    if (cancelled)
+        return stoppedAfterGmsh("its mesh not yet read");
     // 4. Named.
     const gf::gmsh::MshFile msh = gf::gmsh::readMsh(work.filePath("mesh.msh"));
     if (!msh.ok())
@@ -244,6 +254,8 @@ int main(int argc, char *argv[])
         return refuse(error, 1);
     if (const QString other = gf::gmsh::elementsAsAsked(mesh, parameters); !other.isEmpty())
         return refuse(other, 1);
+    if (cancelled)
+        return stoppedAfterGmsh("its mesh named but not written");
     if (!gf::core::writeMeshFile(mesh, job.filePath("results/mesh.vtu"), &error))
         return refuse(error, 1);
     const QJsonObject report{{"format", "gridforge-results"},
@@ -255,6 +267,8 @@ int main(int argc, char *argv[])
                              {"provenance", QJsonArray::fromStringList(mesh.provenance)}};
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
+    if (cancelled)
+        return stoppedAfterGmsh("its mesh written but not offered");
     say({{"type", "progress"}, {"fraction", 1.0}, {"text", "meshed"}});
     say({{"type", "file"}, {"path", "results/mesh.vtu"}});
     return 0;
