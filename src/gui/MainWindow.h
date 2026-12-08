@@ -66,6 +66,12 @@ struct MeshDone {
     QString groupProblem;  // the groups do not fit the mesh (the mesh is fine)
     int opening = 0;
     size_t ownSets = 0;  // the mesh's own sets (Face<n>, Solid<n>) come first; the groups' after
+    // Worked out with the mesh, off the window's thread (tenet 7): its
+    // quality in words, and the surface and element edges it is drawn with.
+    QString detail;
+    QStringList summary;
+    bool solverReady = false;
+    vtkSmartPointer<vtkPolyData> surface, edges;
 };
 
 class MainWindow : public QMainWindow
@@ -87,7 +93,8 @@ public:
     bool meshing() const { return m_meshPending; }
 
     // Shows a run's results in the Results tab (and switches to it).
-    bool showResults(const QString &resultsFile);
+    // Shows a run's results; `loaded`: they are m_results already, kept as shown.
+    bool showResults(const QString &resultsFile, bool loaded = false);
 
     // The command that opens a file in ParaView: paraview where it is on
     // PATH, else ParaView's Flatpak (sharing the file's folder), else none.
@@ -130,6 +137,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    static void describeMesh(MeshDone &done);
     void buildActions();
     void buildDocks();
     void say(const QString &message, Tone tone = Tone::Normal);
@@ -242,6 +250,8 @@ private:
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
+    QString m_meshDetail;
+    QString m_resultsStamp;  // the size and time of the results file m_results read  // the mesh in words, as the tree says it (MeshDone::detail)
     std::vector<int> m_picked;  // faces picked in the view, in order
     std::vector<int> m_lit;     // faces lit in ember now
     int m_hovered = 0;          // the face under the mouse; 0 if none

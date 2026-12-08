@@ -425,18 +425,29 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        // While it meshes, the window's own event loop keeps running: a
-        // timer set before meshing fires during it (tenet 7).
+        // While it meshes, and as the mesh arrives, the window's own event
+        // loop keeps running: a timer set before meshing fires throughout
+        // (tenet 7), never held up long. Counting its ticks alone missed the
+        // 0.6 s the arriving mesh took on the window's thread (review
+        // 2026-11-28); now the longest wait between two is measured.
         int ticks = 0;
-        QTimer tick;
-        connect(&tick, &QTimer::timeout, [&] { ++ticks; });
-        tick.start(20);
+        qint64 last = 0, longest = 0;
         QElapsedTimer clock;
+        QTimer tick;
+        connect(&tick, &QTimer::timeout, [&] {
+            ++ticks;
+            longest = std::max(longest, clock.elapsed() - last);
+            last = clock.elapsed();
+        });
         clock.start();
+        tick.start(20);
         QVERIFY(w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone"));
         QVERIFY(w.meshing());
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
+        QTest::qWait(100);  // the mesh's first drawing, after it arrived
         QVERIFY2(ticks > 5, qPrintable(QString("only %1 ticks in %2 ms").arg(ticks).arg(clock.elapsed())));
+        // About 70 ms here (drawing the mesh the first time), 614 before.
+        QVERIFY2(longest < 300, qPrintable(QString("the window was held up %1 ms").arg(longest)));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *mesh = findItem(tree, "Mesh");
         QVERIFY(mesh);
@@ -1384,6 +1395,42 @@ private slots:
         QVERIFY(e);
         QCOMPARE(e->text(), QString("1234"));
         QVERIFY(w.findChild<QPushButton *>("apply")->isEnabled());
+    }
+
+    // Review 2026-11-28: every Apply opened the study again and read its
+    // latest results again (0.4 to 1.6 s on the dogbone's, on the window's
+    // thread), and the field chosen to colour by went back to the first.
+    void an_apply_keeps_the_results_shown_as_they_were()
+    {
+        stand_in_ccx(false);
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        QVERIFY(w.openStudy(boxStudy(dir)));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        auto *colourBy = w.findChild<QComboBox *>("colourBy");
+        colourBy->setCurrentText("DISP (magnitude)");
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+        vtkActor *shown = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
+        QVERIFY(shown);
+        // An edit applied: the study opened again, its results unchanged.
+        tree->setCurrentItem(findItem(tree, "Steel"));
+        auto *e = w.findChild<QLineEdit *>("edit:YoungsModulus");
+        QVERIFY(e);
+        e->setText("200000");
+        emit e->textEdited("200000");
+        QTest::mouseClick(w.findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QCOMPARE(findItem(tree, "Results")->text(1), QString("run 1, solved by CalculiX Version 2.23"));
+        QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"));
+        QCOMPARE(colourBy->currentText(), QString("DISP (magnitude)"));
+        w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
+        QCOMPARE(vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0)), shown);  // not read and drawn again
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 1);  // the legend
     }
 
     // Review 2026-11-28: only the generic form was spared; every other form

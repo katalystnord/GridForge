@@ -617,6 +617,17 @@ void MainWindow::say(const QString &message, Tone tone)
     statusBar()->showMessage(statusBar()->fontMetrics().elidedText(message, Qt::ElideRight, std::max(200, room)));
 }
 
+namespace {
+
+// A file as it is now: its size and when it was last written.
+QString fileStamp(const QString &path)
+{
+    const QFileInfo f(path);
+    return QStringLiteral("%1 %2").arg(f.size()).arg(f.lastModified().toMSecsSinceEpoch());
+}
+
+} // namespace
+
 bool MainWindow::openStudy(const QString &path)
 {
     QString error;
@@ -645,6 +656,7 @@ bool MainWindow::openStudy(const QString &path)
     };
     const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && meshInputs(study) == meshInputs(m_study);
     const core::ResultsSeries keptMesh = m_mesh;
+    const bool sameStudy = study.folder == m_study.folder;
     m_study = study;
     ++m_opening;
     m_meshProblem.clear();
@@ -680,20 +692,29 @@ bool MainWindow::openStudy(const QString &path)
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
     say(tr("Opened %1").arg(m_study.folder));
-    m_results = ResultsFile();
-    // Nothing of the last study's results stays on screen: its coloured
-    // model, legend, increment, fields and curves (review 2026-11-28).
-    for (vtkObject *o : std::initializer_list<vtkObject *>{m_resultsActor, m_scalarBar})
-        if (o)
-            o->UnRegister(nullptr);
-    m_resultsActor = nullptr;
-    m_scalarBar = nullptr;
-    m_increments->clear();
-    {
-        const QSignalBlocker quiet(m_colourBy);
-        m_colourBy->clear();
+    // The same study opened again (every Apply does) with the same latest
+    // results: they stay as shown, field, increment and shape, not read and
+    // drawn again on the window's thread (review 2026-11-28: 0.4 to 1.6 s).
+    const QString earlier = latestResults();
+    const bool keepResults = sameStudy && !earlier.isEmpty() && earlier == m_results.path() &&
+                             fileStamp(earlier) == m_resultsStamp;
+    if (!keepResults) {
+        m_results = ResultsFile();
+        m_resultsStamp.clear();
+        // Nothing of the last study's results stays on screen: its coloured
+        // model, legend, increment, fields and curves (review 2026-11-28).
+        for (vtkObject *o : std::initializer_list<vtkObject *>{m_resultsActor, m_scalarBar})
+            if (o)
+                o->UnRegister(nullptr);
+        m_resultsActor = nullptr;
+        m_scalarBar = nullptr;
+        m_increments->clear();
+        {
+            const QSignalBlocker quiet(m_colourBy);
+            m_colourBy->clear();
+        }
+        m_curvePlot->setCurves({}, {});
     }
-    m_curvePlot->setCurves({}, {});
     if (m_meshActor && !keepMesh) {
         m_meshActor->UnRegister(nullptr);
         m_meshActor = nullptr;
@@ -705,8 +726,7 @@ bool MainWindow::openStudy(const QString &path)
         m_hovered = 0;
     }
     m_layouts->setCurrentIndex(0);
-    const QString earlier = latestResults();
-    if (!earlier.isEmpty() && showResults(earlier))
+    if (!earlier.isEmpty() && showResults(earlier, keepResults))
         m_layouts->setCurrentIndex(0);  // the model first; the results are a tab away
     if (keepMesh) {
         m_mesh = keptMesh;
@@ -719,14 +739,10 @@ bool MainWindow::openStudy(const QString &path)
         if (!fits && m_changedGroup.isEmpty())
             say(tr("The groups do not fit the mesh: %1").arg(groupProblem), Tone::Problem);
         lightFaces({});
+        // The same mesh: said as measured when it arrived, not measured again.
         for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
-            const mesh::Quality q = mesh::measure(m_mesh.points.front().grid);
-            const QString detail = tr("%1, %2 nodes; %3")
-                                       .arg(mesh::elementsInWords(m_mesh.points.front().grid))
-                                       .arg(m_mesh.points.front().grid->GetNumberOfPoints())
-                                       .arg(q.solverReady() ? tr("ready for a solver") : tr("NOT ready for a solver"));
-            item->setText(1, detail);
-            item->setToolTip(1, detail);
+            item->setText(1, m_meshDetail);
+            item->setToolTip(1, m_meshDetail);
         }
         refreshMarkers();
         showLayer(m_layouts->currentIndex());
@@ -1150,6 +1166,23 @@ void MainWindow::startMeshing()
     updateActions();
 }
 
+// The mesh measured and in words, its surface and edges made: the slow
+// part of showing a mesh, done where the mesh is read (a worker thread).
+void MainWindow::describeMesh(MeshDone &done)
+{
+    vtkUnstructuredGrid *grid = done.mesh.points.front().grid;
+    const mesh::Quality quality = mesh::measure(grid);
+    done.solverReady = quality.solverReady();
+    done.summary = mesh::summary(quality);
+    done.detail = QCoreApplication::translate("gf::gui::MainWindow", "%1, %2 nodes; %3")
+                      .arg(mesh::elementsInWords(grid))
+                      .arg(grid->GetNumberOfPoints())
+                      .arg(done.solverReady ? QCoreApplication::translate("gf::gui::MainWindow", "ready for a solver")
+                                            : QCoreApplication::translate("gf::gui::MainWindow", "NOT ready for a solver"));
+    done.surface = mesh::outerSurface(done.mesh);
+    done.edges = mesh::outerEdges(done.mesh);
+}
+
 void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
 {
     if (m_meshOpening != m_opening)
@@ -1184,6 +1217,7 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
             // lengths (core/StudyLengths).
             core::toStudyLengths(done.mesh, setup.units);
             mesh::addGroupSets(done.mesh, setup, &done.groupProblem);
+            describeMesh(done);
         }
         return done;
     }));
@@ -1207,13 +1241,18 @@ void MainWindow::meshArrived(const MeshDone &done)
     }
     m_mesh = done.mesh;
     m_meshOwnSets = done.ownSets;
-    vtkUnstructuredGrid *grid = m_mesh.points.front().grid;
-    const mesh::Quality quality = mesh::measure(grid);
+    if (!done.surface) {
+        MeshDone described = done;  // a mesh not read by the worker: described here
+        describeMesh(described);
+        meshArrived(described);
+        return;
+    }
+    m_meshDetail = done.detail;
 
     // The surface with its edges, as ParaView's "Surface With Edges": the
     // outer faces of the elements, each knowing its geometry face, so a
     // face can be picked and a group's faces lit (in ember).
-    m_surface = mesh::outerSurface(m_mesh);
+    m_surface = done.surface;
     m_surfaceLocator = nullptr;
     // Drawn with three points of its own per triangle, coloured by point:
     // colours given per triangle (cell scalars) were not drawn at all on a
@@ -1258,7 +1297,7 @@ void MainWindow::meshArrived(const MeshDone &done)
     // The elements' own edges (through their middle nodes, for a quadratic
     // mesh), not the four triangles a curved face is drawn with.
     vtkNew<vtkPolyDataMapper> edgesMapper;
-    edgesMapper->SetInputData(mesh::outerEdges(m_mesh));
+    edgesMapper->SetInputData(done.edges);
     edgesMapper->ScalarVisibilityOff();
     vtkNew<vtkActor> edges;
     edges->SetMapper(edgesMapper);
@@ -1275,16 +1314,12 @@ void MainWindow::meshArrived(const MeshDone &done)
     if (!done.groupProblem.isEmpty() && m_changedGroup.isEmpty())
         say(tr("The groups do not fit the mesh: %1").arg(done.groupProblem), Tone::Problem);
 
-    const QString detail = tr("%1, %2 nodes; %3")
-                               .arg(mesh::elementsInWords(grid))
-                               .arg(grid->GetNumberOfPoints())
-                               .arg(quality.solverReady() ? tr("ready for a solver") : tr("NOT ready for a solver"));
     for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
-        item->setText(1, detail);
-        item->setToolTip(1, detail);
+        item->setText(1, done.detail);
+        item->setToolTip(1, done.detail);
     }
-    m_information->setText(mesh::summary(quality).join('\n'));
-    say(tr("Meshed: %1").arg(detail), quality.solverReady() ? Tone::Done : Tone::Warning);
+    m_information->setText(done.summary.join('\n'));
+    say(tr("Meshed: %1").arg(done.detail), done.solverReady ? Tone::Done : Tone::Warning);
     updateActions();
     emit meshReady();
 }
@@ -2669,12 +2704,15 @@ QString MainWindow::latestResults() const
     return best ? runs.filePath(QString("%1/results/results.vtkhdf").arg(best)) : QString();
 }
 
-bool MainWindow::showResults(const QString &resultsFile)
+bool MainWindow::showResults(const QString &resultsFile, bool loaded)
 {
     QString error;
-    if (!m_results.open(resultsFile, &error)) {
-        say(tr("Cannot show the results: %1").arg(error), Tone::Problem);
-        return false;
+    if (!loaded) {
+        if (!m_results.open(resultsFile, &error)) {
+            say(tr("Cannot show the results: %1").arg(error), Tone::Problem);
+            return false;
+        }
+        m_resultsStamp = fileStamp(resultsFile);
     }
     const QString run = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -2, -2);
     // Who solved them and how far to trust them (tenet 9): from results.json
@@ -2708,6 +2746,12 @@ bool MainWindow::showResults(const QString &resultsFile)
         showDeck(QFileInfo(resultsFile).absoluteDir().filePath("../" + r["deck"].toString()), run.toInt());
     for (const QJsonValue &note : r["notes"].toArray())
         say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
+    if (loaded) {
+        // Kept as shown: only what the study's own words say made again.
+        runComparisons(resultsFile);
+        updateActions();
+        return true;
+    }
     {
         const QSignalBlocker quiet(m_colourBy);
         m_colourBy->clear();

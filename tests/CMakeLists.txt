@@ -1100,6 +1100,13 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # the last one's picked faces (red: no "Runs" row); green with the picks
 # cleared before Properties is drawn.
 
+# NEGATIVE CHECK, 2026-12-08, the window's thread: the freeze test now
+# measures the longest wait between its timer's ticks; with the mesh's
+# quality, surface and edges made back on the window's thread it is red
+# ("held up 588 ms"), with them on the worker green (about 70 ms).
+# an_apply_keeps_the_results_shown_as_they_were written first, red (the
+# colour went back to von Mises stress: the results read again).
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)
