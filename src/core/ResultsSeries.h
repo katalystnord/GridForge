@@ -13,6 +13,8 @@
 
 #include <vector>
 
+class vtkPartitionedDataSetCollection;
+
 namespace gf::core {
 
 struct TimePoint {
@@ -46,9 +48,19 @@ QStringList writeVtuSeries(const ResultsSeries &series, const QString &dir, cons
 // Writes one VTKHDF file holding every time point: the whole model as the
 // block Model, each set as a block under NodeSets (vertices at its points)
 // or ElementSets (its cells), each with the point data and provenance.
+// A set's block is named as VTK allows (letters beyond ASCII and brackets
+// dropped, made unique) and carries the set's own name as the string
+// "set name" in its field data: find a set by that (setBlock).
 // Fields are stored in single precision (David, 2026-11-17), and the
 // provenance says so; ids and coordinates as they are.
 // False with *error set if it cannot.
 bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *error);
+
+// A set's block in a results file read back (the collection a reader gives
+// for one time point of a file writeVtkHdf wrote), a node set's or an
+// element set's: the one whose "set name" is `name`; in a file written
+// before blocks carried it, the one whose node name is VTK's of `name`.
+// Null if none.
+vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *collection, bool nodes, const QString &name);
 
 } // namespace gf::core

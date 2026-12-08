@@ -1,5 +1,6 @@
 #include "core/TestCurve.h"
 #include "core/Hdf5.h"
+#include "core/ResultsSeries.h"
 
 #include "core/Study.h"
 
@@ -110,9 +111,9 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
     if (!timed)
         times.push_back(0);  // a file of one time point may report none (VTK 9.5)
 
-    // The set as the deck names it: CalculiX's names have no spaces.
-    const std::string setPath = "NodeSets/" + group.toStdString(),
-                      deckPath = "NodeSets/" + QString(group).replace(' ', '_').toStdString();
+    // The set by its own name, or as the deck names it (spaces and commas
+    // to "_", as calculix's inpName does).
+    const QString deckName = QString(group).replace(' ', '_').replace(',', '_');
     const double length = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])
                                     + (b[2] - a[2]) * (b[2] - a[2]));
     if (!(length > 0))
@@ -129,9 +130,10 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
         else
             reader->Update();
         vtkUnstructuredGrid *model = block(reader, "Model");
-        vtkUnstructuredGrid *set = block(reader, setPath);
+        auto *collection = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+        vtkUnstructuredGrid *set = setBlock(collection, true, group);
         if (!set)
-            set = block(reader, deckPath);
+            set = setBlock(collection, true, deckName);
         if (!model)
             return fail(resultsPath + ": no Model block (not a GridForge results file)");
         if (!set)

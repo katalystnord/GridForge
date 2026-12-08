@@ -14,11 +14,16 @@
 #include "core/StudyEdit.h"
 #include "core/TestCurve.h"
 
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 
 #include <vtkDataArray.h>
+#include <vtkDataAssembly.h>
+#include <vtkNew.h>
+#include <vtkPartitionedDataSetCollection.h>
+#include <vtkUnstructuredGrid.h>
 #include <vtkPointData.h>
 
 #include <cmath>
@@ -104,6 +109,50 @@ int main()
         }
         CHECK(near(box.strain.back(), 0.05, 1e-5));
     }
+    // A group named with letters and brackets VTK's node names drop, as the
+    // deck writes it (spaces and commas to "_"): found by its own name
+    // (review 2026-11-28: not found). And a set VTK would give the same
+    // node name, "Dragen_nde", kept apart: one node of Pulled's only.
+    {
+        ResultsSeries named = series;
+        for (NamedSet &set : named.sets)
+            if (set.name == "Pulled")
+                set.name = "Dragen_(\u00e4nde)";
+        const auto pulled = std::find_if(series.sets.begin(), series.sets.end(),
+                                         [](const NamedSet &n) { return n.name == "Pulled"; });
+        CHECK(pulled != series.sets.end());
+        if (pulled != series.sets.end())
+            named.sets.insert(named.sets.begin(), NamedSet{"Dragen_nde", true, {pulled->members.front()}});
+        const QString file = dir.filePath("named.vtkhdf");
+        CHECK(writeVtkHdf(named, file, &error));
+        const TestCurve found = predictedCurve(file, QString::fromUtf8("Dragen (\u00e4nde)"), a, b, &error);
+        CHECK(error.isEmpty());
+        CHECK(found.force.size() == box.force.size() && !found.force.empty()
+              && found.force.back() == box.force.back());
+        const TestCurve one = predictedCurve(file, "Dragen_nde", a, b, &error);
+        CHECK(error.isEmpty());
+        CHECK(!one.force.empty() && !box.force.empty() && std::abs(one.force.back()) < std::abs(box.force.back()) / 2);
+    }
+
+    // A file written before blocks carried their sets' names: a set found
+    // by its node name, VTK's of the name asked for.
+    {
+        vtkNew<vtkDataAssembly> assembly;
+        assembly->SetRootNodeName("Results");
+        assembly->AddDataSetIndex(assembly->AddNode("Model"), 0);
+        const int sets = assembly->AddNode("NodeSets");
+        assembly->AddDataSetIndex(assembly->AddNode("Dragen_nde", sets), 1);
+        vtkNew<vtkPartitionedDataSetCollection> c;
+        c->SetNumberOfPartitionedDataSets(2);
+        vtkNew<vtkUnstructuredGrid> model, set;
+        c->SetPartition(0, 0, model);
+        c->SetPartition(1, 0, set);
+        c->SetDataAssembly(assembly);
+        CHECK(setBlock(c, true, QString::fromUtf8("Dragen_(\u00e4nde)")) == set.Get());
+        CHECK(setBlock(c, true, "Pulled") == nullptr);
+        CHECK(setBlock(c, false, QString::fromUtf8("Dragen_(\u00e4nde)")) == nullptr);
+    }
+
     // Faults said: a set not there, a gauge point outside the part.
     predictedCurve(results, "Nothing", a, b, &error);
     CHECK(error == "no node set \"Nothing\" in the results");

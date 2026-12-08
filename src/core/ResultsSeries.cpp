@@ -29,6 +29,7 @@
 #include <vtkUnsignedCharArray.h>
 #include <vtkXMLUnstructuredGridWriter.h>
 
+#include <set>
 #include <unordered_map>
 
 namespace gf::core {
@@ -242,12 +243,20 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     int nodeSets = -1, elementSets = -1;
     vtkUnstructuredGrid *first = series.points.front().grid;
     std::vector<SetMesh> meshes;
+    // A node name is what VTK allows of the set's name (letters beyond
+    // ASCII and brackets dropped), made unique: two the same were refused
+    // by HDF5 and the set lost without a word (review 2026-11-28). The
+    // set's own name travels in its block as "set name", and is what
+    // readers find it by.
+    std::set<std::string> used[2];
     for (const NamedSet &set : series.sets) {
         int &parent = set.nodes ? nodeSets : elementSets;
         if (parent < 0)
             parent = assembly->AddNode(set.nodes ? "NodeSets" : "ElementSets");
-        const std::string name =
-            vtkDataAssembly::MakeValidNodeName(set.name.toUtf8().constData());
+        const std::string base = vtkDataAssembly::MakeValidNodeName(set.name.toUtf8().constData());
+        std::string name = base;
+        for (int n = 2; !used[set.nodes].insert(name).second; ++n)
+            name = base + "_" + std::to_string(n);
         assembly->AddDataSetIndex(assembly->AddNode(name.c_str(), parent),
                                   unsigned(meshes.size() + 1));
         meshes.push_back(meshOf(set, first));
@@ -306,8 +315,15 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         auto c = vtkSmartPointer<vtkPartitionedDataSetCollection>::New();
         c->SetNumberOfPartitionedDataSets(unsigned(meshes.size() + 1));
         c->SetPartition(0, 0, model);
-        for (size_t k = 0; k < meshes.size(); ++k)
-            c->SetPartition(unsigned(k + 1), 0, setGrid(meshes[k], grid, fields));
+        for (size_t k = 0; k < meshes.size(); ++k) {
+            vtkNew<vtkFieldData> own;
+            own->ShallowCopy(fields);
+            vtkNew<vtkStringArray> setName;
+            setName->SetName("set name");
+            setName->InsertNextValue(series.sets[k].name.toStdString());
+            own->AddArray(setName);
+            c->SetPartition(unsigned(k + 1), 0, setGrid(meshes[k], grid, own));
+        }
         c->SetDataAssembly(assembly);
         source->times.push_back(increasing ? t.time : double(k + 1));
         source->collections.push_back(c);
@@ -341,6 +357,35 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         return false;
     }
     return true;
+}
+
+vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *c, bool nodes, const QString &name)
+{
+    vtkDataAssembly *a = c ? c->GetDataAssembly() : nullptr;
+    if (!a)
+        return nullptr;
+    const int parent =
+        a->GetFirstNodeByPath((std::string("/") + a->GetRootNodeName() + (nodes ? "/NodeSets" : "/ElementSets")).c_str());
+    if (parent < 0)
+        return nullptr;
+    const std::string own = name.toStdString(), valid = vtkDataAssembly::MakeValidNodeName(own.c_str());
+    vtkUnstructuredGrid *byNodeName = nullptr;
+    bool named = false;  // the file's blocks carry their sets' own names
+    for (const int child : a->GetChildNodes(parent, false)) {
+        const std::vector<unsigned int> sets = a->GetDataSetIndices(child, false);
+        auto *g = sets.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(c->GetPartition(sets[0], 0)) : nullptr;
+        if (!g)
+            continue;
+        if (auto *n = vtkStringArray::SafeDownCast(g->GetFieldData()->GetAbstractArray("set name"));
+            n && n->GetNumberOfValues() == 1) {
+            named = true;
+            if (n->GetValue(0) == own)
+                return g;
+        } else if (!byNodeName && valid == a->GetNodeName(child)) {
+            byNodeName = g;
+        }
+    }
+    return named ? nullptr : byNodeName;
 }
 
 } // namespace gf::core
