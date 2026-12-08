@@ -1,4 +1,5 @@
 #include "mesh/Mesher.h"
+#include "core/SideFaces.h"
 
 #include "core/FaceSignature.h"
 
@@ -1106,8 +1107,11 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     }
     grid->GetCellData()->AddArray(elementIds);
 
-    // The nodes of each geometry face, from the surface elements on it.
+    // The nodes of each geometry face, from the surface elements on it,
+    // and the face each such side is on, by its corners (core/SideFaces:
+    // the deck loads a face group's sides by it, not by their nodes).
     std::vector<std::set<vtkIdType>> faceNodes(faces);
+    std::map<gf::core::SideKey, int> sideFace;
     for (netgen::SurfaceElementIndex si : mesh->SurfaceElements().Range()) {
         const auto el = (*mesh)[si];
         const int face = mesh->GetFaceDescriptor(el.GetIndex()).SurfNr();  // 1-based
@@ -1116,7 +1120,14 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (int k = 0; k < el.GetNP(); ++k)
             if (const auto at = place.find(el[k]); at != place.end())
                 faceNodes[face - 1].insert(at->second);
+        std::vector<vtkIdType> corners;  // a triangle's corners come first, then its middles
+        for (int k = 0; k < 3 && k < el.GetNP(); ++k)
+            if (const auto at = place.find(el[k]); at != place.end())
+                corners.push_back(at->second);
+        if (corners.size() == 3)
+            sideFace[gf::core::sideKey(corners)] = face;
     }
+    gf::core::setSideFaces(grid, sideFace);
 
     // The geometry's edges, for drawing and picking one and for a load
     // along it: each mesh segment (once: Netgen's own list holds each

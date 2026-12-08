@@ -24,6 +24,7 @@ add_library(gf_core STATIC
     core/TestCurve.cpp
     core/StudyLengths.cpp
     core/Hdf5.cpp
+    core/SideFaces.cpp
 )
 target_include_directories(gf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_core PUBLIC Qt6::Core VTK::CommonCore VTK::CommonDataModel

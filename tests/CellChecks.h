@@ -12,7 +12,12 @@
 #include <vtkNew.h>
 #include <vtkGenericCell.h>
 
+#include "core/ResultsSeries.h"
+#include "core/SideFaces.h"
+
+#include <algorithm>
 #include <array>
+#include <map>
 #include <cmath>
 
 namespace gf::test {
@@ -163,6 +168,48 @@ inline double isoparametricVolume(vtkUnstructuredGrid *g, vtkIdType c)
             v += det(pc) * (1.0 / 6) * 0.5;  // a triangle point weighs 1/6 (of the unit triangle's 1/2), a t point 1/2
         }
     return std::abs(v);
+}
+
+// The outside sides of a mesh (each cell's faces, by VTK's definition,
+// used once) that it does not say the face of (core/SideFaces), or whose
+// corners the said face's node set ("Face<n>") does not hold: 0 when
+// every side is said, and said rightly. *sides counts the outside sides.
+inline int sidesUnsaid(const gf::core::ResultsSeries &mesh, int *sides = nullptr)
+{
+    vtkUnstructuredGrid *g = mesh.points.front().grid;
+    const std::map<gf::core::SideKey, int> said = gf::core::sideFaces(g);
+    std::map<gf::core::SideKey, int> uses;
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        g->GetCell(c, cell);
+        for (int f = 0; f < cell->GetNumberOfFaces(); ++f) {
+            vtkCell *face = cell->GetFace(f);
+            const int t = face->GetCellType();
+            const int corners = t == VTK_TRIANGLE || t == VTK_QUADRATIC_TRIANGLE ? 3 : 4;
+            std::vector<vtkIdType> ids;
+            for (int k = 0; k < corners; ++k)
+                ids.push_back(face->GetPointId(k));
+            ++uses[gf::core::sideKey(ids)];
+        }
+    }
+    int unsaid = 0, outside = 0;
+    for (const auto &[key, n] : uses) {
+        if (n != 1)
+            continue;
+        ++outside;
+        const auto at = said.find(key);
+        const gf::core::NamedSet *face = nullptr;
+        for (const gf::core::NamedSet &s : mesh.sets)
+            if (at != said.end() && s.nodes && s.name == QString("Face%1").arg(at->second))
+                face = &s;
+        bool held = face != nullptr;
+        for (vtkIdType p : key)
+            held = held && (p < 0 || std::binary_search(face->members.begin(), face->members.end(), p));
+        unsaid += held ? 0 : 1;
+    }
+    if (sides)
+        *sides = outside;
+    return unsaid;
 }
 
 } // namespace gf::test

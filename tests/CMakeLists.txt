@@ -415,6 +415,15 @@ target_link_libraries(test_deck_writer PRIVATE gf_calculix gf_mesh gf_gmsh)
 target_compile_definitions(test_deck_writer PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_setup_is_written_as_a_calculix_deck COMMAND test_deck_writer)
+# NEGATIVE CHECKS, 2026-12-08, face sides (review 2026-11-28, a load on
+# a curved face leaking onto its caps): a_pressure_acts_on_the_sides_the_
+# mesh_says_are_on_its_face red before the deck took sides by face (4
+# DLOAD lines for 2); every_outside_side_of_gridforges_mesh_says_its_face
+# red with Netgen's sides not recorded (every side unsaid: box 176,
+# dogbone 6782, column 1572), test_gmsh_to_ccx's kit cases red with the
+# Face<n> surfaces not recorded, and test_wall_layers' layers_leave_every_
+# outside_side_saying_its_face red (186 of 296 unsaid) before layers
+# carried the sides over.
 # NEGATIVE CHECKS, 2026-11-17, the deck from a set-up: the 13 cases
 # written first, all red against stubs (28 checks). Then each rule
 # broken, the tests run, restored: symmetry on the wrong axis; NLGEOM not

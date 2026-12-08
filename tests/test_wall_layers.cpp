@@ -142,6 +142,22 @@ CASE(the_layers_on_the_boxs_long_sides_fill_what_the_hand_says)
     std::printf("  (box: %d prisms, %lld tetrahedra)\n", wedges, (long long)(g->GetNumberOfCells() - wedges));
 }
 
+// Layers keep the mesh's word on which face each outside side is on
+// (core/SideFaces): the walls' sides are where they were, and every side
+// it says is said rightly.
+CASE(layers_leave_every_outside_side_saying_its_face)
+{
+    LayerReport report;
+    QString error;
+    const ResultsSeries m = addLayers(tetrahedra("box.step", 5), boxRecipe(), &report, &error);
+    if (m.points.empty())
+        return;
+    int sides = 0;
+    const int unsaid = gf::test::sidesUnsaid(m, &sides);
+    std::printf("  (layers: %d of %d outside sides unsaid)\n", unsaid, sides);
+    CHECK(unsaid == 0 && sides > 0);
+}
+
 CASE(the_first_layer_is_its_thickness_from_every_wall_it_is_on)
 {
     LayerReport report;

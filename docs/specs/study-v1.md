@@ -252,6 +252,16 @@ and a node set. Group names are what the user sees and what the deck
 uses; a name a solver cannot take (ccx: a space or a comma) is written
 with underscores in the deck, and the deck's comments say so.
 
+A group's faces on the outside of the mesh (for a pressure, a force
+spread over them, or a contact surface) are the element sides the mesh
+says lie on its faces (added 2026-12-08): each mesher records which
+geometry face each outside side is on (Netgen's surface elements; the
+Gmsh toolkit's `Face<n>` surfaces; carried over by wall layers), kept
+with the mesh as the field data "side faces" (`src/core/SideFaces.h`). A
+side the mesh does not say is taken by its nodes, all on the group's
+faces, which also takes a side with every corner on the group's edges
+(an end cap's at the rim of a curved face); the deck says when it did.
+
 Names are told apart as a solver tells them (added 2026-11-28, from the
 code review): by letters, digits, `-` and `.`, not by case, every other
 mark taken as `_` (ccx upper-cases every name). Two groups one name that

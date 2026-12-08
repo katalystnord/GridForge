@@ -1,4 +1,5 @@
 #include "mesh/Layers.h"
+#include "core/SideFaces.h"
 
 #include "mesh/Boundary.h"
 
@@ -533,7 +534,41 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
         if (onWall[size_t(v)])
             ratio->SetValue(v, scale[size_t(v)]);
     out3->GetPointData()->AddArray(ratio);
-    out3->SetFieldData(grid->GetFieldData());
+    // The input's field data, copied, so that the input keeps its own.
+    vtkNew<vtkFieldData> fields;
+    fields->ShallowCopy(grid->GetFieldData());
+    out3->SetFieldData(fields);
+    // The face of each outside side, carried over (core/SideFaces). A
+    // wall's triangles stay where they were, the prisms' bases. A side on
+    // a face without layers that touches a wall moves to its wall nodes'
+    // inner ends, and beside it each layer's quadrilateral stands on the
+    // same face, along each of its edges between two wall nodes.
+    if (const std::map<gf::core::SideKey, int> before = gf::core::sideFaces(grid); !before.empty()) {
+        std::map<gf::core::SideKey, int> after = before;
+        for (const auto &[key, face] : before) {
+            std::vector<vtkIdType> corners;
+            for (vtkIdType v : key)
+                if (v >= 0)
+                    corners.push_back(v);
+            const bool touches = std::any_of(corners.begin(), corners.end(), [&](vtkIdType v) { return onWall[size_t(v)]; });
+            if (walls.count(face) || !touches || corners.size() != 3)
+                continue;
+            after.erase(key);
+            std::vector<vtkIdType> moved;
+            for (vtkIdType v : corners)
+                moved.push_back(inner(v));
+            after[gf::core::sideKey(moved)] = face;
+            for (size_t i = 0; i < 3; ++i) {
+                const vtkIdType a = corners[i], b = corners[(i + 1) % 3];
+                if (!onWall[size_t(a)] || !onWall[size_t(b)])
+                    continue;
+                for (int k = 1; k <= recipe.layers; ++k)
+                    after[gf::core::sideKey({layerNode[size_t(a)][size_t(k - 1)], layerNode[size_t(b)][size_t(k - 1)],
+                                             layerNode[size_t(b)][size_t(k)], layerNode[size_t(a)][size_t(k)]})] = face;
+            }
+        }
+        gf::core::setSideFaces(out3, after);
+    }
 
     // The sets: a face's nodes with the layers' nodes on it (a face
     // without layers, where they end); a solid's with its prisms and

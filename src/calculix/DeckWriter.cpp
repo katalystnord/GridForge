@@ -1,4 +1,5 @@
 #include "calculix/DeckWriter.h"
+#include "core/SideFaces.h"
 
 #include "calculix/InpWriter.h"
 #include "core/ApplicationInfo.h"
@@ -70,6 +71,7 @@ struct OuterFace {
     std::vector<vtkIdType> corners, middles;
     double area;
     std::vector<std::pair<vtkIdType, double>> shares;
+    bool guessed = false;  // on the group by its nodes; the mesh did not say its face
 };
 
 // ccx's faces of each solid, in its own node numbering from 1: the
@@ -158,13 +160,31 @@ void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
         face.shares.push_back({nodes[k], share[k]});
 }
 
-std::vector<OuterFace> outerFaces(const gf::core::ResultsSeries &mesh, const QString &group)
+// The sides a group's faces are, on the outside of the mesh. Where the
+// mesh says which face each outside side is on (core/SideFaces), the
+// sides on the group's faces; otherwise every outside side whose corners
+// all lie in the group's nodes, which also takes a side with its corners
+// on the group's edges (an end cap's at the rim of a curved face), and
+// *byNodes is set so that the deck says so.
+std::vector<OuterFace> outerFaces(const gf::core::ResultsSeries &mesh, const gf::core::Setup &setup,
+                                  const std::map<gf::core::SideKey, int> &sides, const QString &group,
+                                  bool *byNodes)
 {
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
     const gf::core::NamedSet *set = find(mesh, group, true);
     std::vector<bool> on(grid->GetNumberOfPoints(), false);
     for (vtkIdType p : set ? set->members : std::vector<vtkIdType>{})
         on[p] = true;
+    const gf::core::Group *g = setup.group(group);
+    // On the group: by the side's face where the mesh says it (and the
+    // group is one of the set-up's), else by its nodes, said as guessed.
+    auto onGroup = [&](const std::vector<vtkIdType> &corners, bool *guessed) {
+        const auto at = g ? sides.find(gf::core::sideKey(corners)) : sides.end();
+        *guessed = at == sides.end();
+        if (*guessed)
+            return std::all_of(corners.begin(), corners.end(), [&](vtkIdType p) { return on[p]; });
+        return std::count(g->faces.begin(), g->faces.end(), at->second) > 0;
+    };
     // Faces used once are outside.
     std::map<std::vector<vtkIdType>, int> uses;
     std::vector<std::pair<std::vector<vtkIdType>, OuterFace>> candidates;
@@ -184,9 +204,10 @@ std::vector<OuterFace> outerFaces(const gf::core::ResultsSeries &mesh, const QSt
             std::vector<vtkIdType> key = corners;
             std::sort(key.begin(), key.end());
             ++uses[key];
-            if (!std::all_of(corners.begin(), corners.end(), [&](vtkIdType p) { return on[p]; }))
+            bool guessed = false;
+            if (!onGroup(corners, &guessed))
                 continue;
-            OuterFace face{c, int(f) + 1, corners, {}, 0, {}};
+            OuterFace face{c, int(f) + 1, corners, {}, 0, {}, guessed};
             if (quadratic)
                 for (int k : faces[f].middles)
                     face.middles.push_back(pts[(*order)[size_t(k - 1)]]);
@@ -212,8 +233,10 @@ std::vector<OuterFace> outerFaces(const gf::core::ResultsSeries &mesh, const QSt
     }
     std::vector<OuterFace> out;
     for (const auto &[key, f] : candidates)
-        if (uses[key] == 1)
+        if (uses[key] == 1) {
             out.push_back(f);
+            *byNodes = *byNodes || f.guessed;
+        }
     return out;
 }
 
@@ -242,6 +265,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 {
     if (mesh.points.empty() || !mesh.points.front().grid)
         fault("no mesh");
+    // Which face each outside side is on, where the mesh says (outerFaces).
+    const std::map<gf::core::SideKey, int> sides = gf::core::sideFaces(mesh.points.front().grid);
+    bool byNodes = false;
 
     // Every solid of the mesh has one material.
     std::map<int, QString> materialOf;
@@ -337,7 +363,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         auto surface = [&](const QString &group, int pair) {
             if (!surfaces.insert(group).second)
                 return QString();
-            const std::vector<OuterFace> faces = outerFaces(mesh, group);
+            const std::vector<OuterFace> faces = outerFaces(mesh, setup, sides, group, &byNodes);
             if (faces.empty())
                 fault(QString("contact %1: group \"%2\" has no face on the outside of the mesh; where solids "
                               "touch, contact needs them meshed apart")
@@ -483,13 +509,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         };
         for (const gf::core::Load &l : step.loads) {
             using Kind = gf::core::Load::Kind;
-            if ((l.kind == Kind::Pressure || l.kind == Kind::Force) && outerFaces(mesh, l.group).empty())
+            if ((l.kind == Kind::Pressure || l.kind == Kind::Force)
+                && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
             if (l.kind == Kind::Displacement) {
                 moves += boundary(mesh, l.group, false, false, l.displacement, "step " + step.name);
             } else if (l.kind == Kind::Pressure) {
-                for (const OuterFace &f : outerFaces(mesh, l.group))
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
             } else if (l.kind == Kind::Force) {
                 // Each node's share of each face it is on (outerFaces: a
@@ -497,7 +524,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 // quadrilateral's take less than none), over the whole area.
                 std::map<vtkIdType, double> weight;
                 double total = 0;
-                for (const OuterFace &f : outerFaces(mesh, l.group)) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes)) {
                     for (const auto &[p, share] : f.shares)
                         weight[p] += share;
                     total += f.area;
@@ -569,6 +596,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
         deck += "*END STEP\n";
     }
+    if (byNodes)
+        text += "** faces of groups taken from their nodes: the mesh does not say which face each side is on\n";
     return text + deck;
 }
 

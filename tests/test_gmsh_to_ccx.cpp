@@ -346,6 +346,10 @@ KIT_CASE(the_mesh_and_deck_are_what_gridforge_writes_today_of_gmshs_mesh)
     const gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
     CHECK(error.isEmpty());
     CHECK(body(meshInp(solve.mesh, &error)) == body(kitText("mesh.inp")));
+    // Every outside side says its face, as the Face<n> surfaces have them,
+    // through the job's mesh.vtu (the deck loads a group's sides by it).
+    int sides = 0;
+    CHECK(gf::test::sidesUnsaid(solve.mesh, &sides) == 0 && sides > 0);
     const QStringList deck = analysisInp(setup, solve.mesh, "mesh.inp", &error).split('\n'),
                       kept = kitText(QString(kit->job) + ".inp").split('\n');
     CHECK(deck.size() == kept.size() && deck.mid(1) == kept.mid(1));

@@ -4,9 +4,11 @@
 // fixtures/calculix/box-gfmesh/tension.inp is (by group names, not face
 // numbers); ccx solving it is fixture box-setup (test_mesh_to_ccx).
 
+#include "CellChecks.h"
 #include "calculix/DeckWriter.h"
 #include "core/MaterialCard.h"
 #include "core/Setup.h"
+#include "core/SideFaces.h"
 #include "gmsh/MshReader.h"
 #include "gmsh/MshToVtk.h"
 #include "mesh/Groups.h"
@@ -16,6 +18,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+
+#include <vtkCellType.h>
+#include <vtkPoints.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
 #include <cmath>
@@ -593,6 +599,89 @@ CASE(a_pressure_is_written_on_each_element_face_of_the_group)
                  && f[2] == "-210";
     }
     CHECK(shaped);
+}
+
+// A face group's sides are those the mesh says are on its faces, not
+// every outside side whose corners lie in its nodes: a side of an end cap
+// with its corners all on the rim of a curved face took the curved face's
+// pressure too (review 2026-11-28). One tetrahedron, made by hand: all
+// four corners on both faces' edges, sides {0,1,3} and {1,2,3} on face 1
+// (ccx's S2 and S3), {0,2,1} and {0,3,2} on face 2 (S1 and S4).
+namespace {
+ResultsSeries oneTetrahedron(bool sayingSides)
+{
+    auto points = vtkSmartPointer<vtkPoints>::New();
+    points->InsertNextPoint(0, 0, 0);
+    points->InsertNextPoint(1, 0, 0);
+    points->InsertNextPoint(0, 1, 0);
+    points->InsertNextPoint(0, 0, 1);
+    auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    grid->SetPoints(points);
+    const vtkIdType corners[4] = {0, 1, 2, 3};
+    grid->InsertNextCell(VTK_TETRA, 4, corners);
+    if (sayingSides)
+        gf::core::setSideFaces(grid, {{gf::core::sideKey({0, 1, 3}), 1},
+                                      {gf::core::sideKey({1, 2, 3}), 1},
+                                      {gf::core::sideKey({0, 2, 1}), 2},
+                                      {gf::core::sideKey({0, 3, 2}), 2}});
+    ResultsSeries m;
+    m.points.push_back({0.0, grid, {}});
+    m.sets = {{"Solid1", true, {0, 1, 2, 3}}, {"Solid1", false, {0}},
+              {"Face1", true, {0, 1, 2, 3}},  {"Face2", true, {0, 1, 2, 3}}};
+    return m;
+}
+
+QString tetrahedronDeck(bool sayingSides, QString *error)
+{
+    const Setup s = setup(json(R"({
+      "units": "mm-N-s",
+      "groups": {"Part": {"solids": [1]}, "Curved": {"faces": [1]}, "Cap": {"faces": [2]}},
+      "materials": {"Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}},
+      "assign": {"Part": "Steel"},
+      "supports": [{"group": "Cap", "fixed": true}],
+      "steps": [{"name": "Press", "kind": "static", "output": ["displacement"],
+                 "loads": [{"group": "Curved", "pressure": 1}]}]
+    })"));
+    ResultsSeries m = oneTetrahedron(sayingSides);
+    if (!gf::mesh::addGroupSets(m, s, error))
+        return {};
+    return analysisInp(s, m, "mesh.inp", error);
+}
+} // namespace
+
+// GridForge's mesher says the face of every outside side, from Netgen's
+// surface elements, straight and curved, linear and quadratic.
+CASE(every_outside_side_of_gridforges_mesh_says_its_face)
+{
+    for (const char *file : {"box.step", "dogbone.step", "column.step"})
+        for (int order : {1, 2}) {
+            QString error;
+            const ResultsSeries m = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/" + file, {5, order}, &error);
+            CHECK(error.isEmpty() && !m.points.empty());
+            if (m.points.empty())
+                continue;
+            int sides = 0;
+            const int unsaid = gf::test::sidesUnsaid(m, &sides);
+            if (unsaid != 0 || sides == 0)
+                std::printf("  %s, order %d: %d of %d sides unsaid\n", file, order, unsaid, sides);
+            CHECK(unsaid == 0 && sides > 0);
+        }
+}
+
+CASE(a_pressure_acts_on_the_sides_the_mesh_says_are_on_its_face)
+{
+    QString error;
+    const QString deck = tetrahedronDeck(true, &error);
+    CHECK(error.isEmpty());
+    CHECK(block(deck, "*DLOAD") == QStringList({"1, P2, 1", "1, P3, 1"}));
+    CHECK(!deck.contains("taken from their nodes"));
+    // A mesh that does not say: every side with its corners in the nodes,
+    // as before, and the deck says so.
+    const QString old = tetrahedronDeck(false, &error);
+    CHECK(error.isEmpty());
+    CHECK(block(old, "*DLOAD").size() == 4);
+    CHECK(old.contains("** faces of groups taken from their nodes: the mesh does not say which face each "
+                       "side is on"));
 }
 
 // A load on Gmsh's box (fixtures/gmsh), its physical groups already the

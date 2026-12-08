@@ -1,4 +1,7 @@
 #include "gmsh/MshToVtk.h"
+#include "core/SideFaces.h"
+
+#include <QRegularExpression>
 
 #include <vtkCellData.h>
 #include <vtkCellType.h>
@@ -175,6 +178,29 @@ ResultsSeries toSeries(const MshFile &msh, const QString &source, QString *error
             ++elementSets;
         }
     }
+    // The face each outside side is on (core/SideFaces), where a physical
+    // surface is named as GridForge names a geometry face ("Face3", as the
+    // Gmsh toolkit writes them): its 2D elements' corners, which Gmsh
+    // lists first. A file's own names say no face number.
+    static const QRegularExpression faceName("^Face([1-9][0-9]*)$");
+    std::map<gf::core::SideKey, int> sideFace;
+    for (const auto &[key, members] : groups) {
+        const QRegularExpressionMatch m = faceName.match(msh.physicalName(key.first, key.second));
+        if (key.first != 2 || !m.hasMatch())
+            continue;
+        const int face = m.captured(1).toInt();
+        for (size_t i : members) {
+            const int cell = cellFor(msh.elements[i].type).cell;
+            const size_t corners = cell == VTK_TRIANGLE || cell == VTK_QUADRATIC_TRIANGLE ? 3
+                                   : cell == VTK_QUAD || cell == VTK_QUADRATIC_QUAD || cell == VTK_BIQUADRATIC_QUAD
+                                       ? 4
+                                       : 0;
+            if (corners > 0 && pointsOf[i].size() >= corners)
+                sideFace[gf::core::sideKey({pointsOf[i].begin(), pointsOf[i].begin() + long(corners)})] = face;
+        }
+    }
+    if (!sideFace.empty())
+        gf::core::setSideFaces(grid, sideFace);
     // Node sets first, as the deck reader gives them.
     std::stable_sort(series.sets.begin(), series.sets.end(),
                      [](const NamedSet &a, const NamedSet &b) { return a.nodes && !b.nodes; });
