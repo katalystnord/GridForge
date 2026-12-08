@@ -222,6 +222,8 @@ private:
     QString m_jobStudy, m_jobToolkit;
     int m_jobRun = 0;
     bool jobIsThisStudys() const;
+    // Properties holds a form (something to type, choose or tick), not only words.
+    bool propertiesTakeInput() const;
     QString m_runFolder;
     QString m_meshProblem, m_progressText;
     QString m_changedGroup;  // the first group whose faces changed, if any

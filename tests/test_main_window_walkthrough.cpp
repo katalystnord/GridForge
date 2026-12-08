@@ -34,6 +34,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QPlainTextEdit>
 #include <QStatusBar>
@@ -45,6 +46,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <functional>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -1382,6 +1384,100 @@ private slots:
         QVERIFY(e);
         QCOMPARE(e->text(), QString("1234"));
         QVERIFY(w.findChild<QPushButton *>("apply")->isEnabled());
+    }
+
+    // Review 2026-11-28: only the generic form was spared; every other form
+    // (a load, a material being added, a group's rename, picked faces with
+    // a name) was drawn again when a run ended, and what was typed lost.
+    void a_finished_run_leaves_every_form_in_properties_as_typed()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir, gateDir;
+        const QString gate = QDir(gateDir.path()).filePath("go");
+        qputenv("FAKE_CCX_GATE", gate.toUtf8());
+        const auto ungate = qScopeGuard([] { qunsetenv("FAKE_CCX_GATE"); });  // also when a check fails
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(boxStudy(dir)));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        int run = 0;
+        // A solve started, the form filled in while it runs, then the
+        // solve let end; the form must be as it was left.
+        auto duringARun = [&](const std::function<void()> &fill) {
+            QFile::remove(gate);
+            ++run;
+            w.findChild<QAction *>("run")->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("step 1, increment 1"), 30000);
+            fill();
+            (void)QFile(gate).open(QIODevice::WriteOnly);  // opened even when fill() failed, so no solve is left waiting
+            if (QTest::currentTestFailed())
+                return;
+            QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run %1)").arg(run),
+                                      30000);
+        };
+
+        duringARun([&] {
+            tree->setCurrentItem(findItem(tree, "Displacement: Pulled"));
+            auto *size = props->findChild<QLineEdit *>("magnitude");
+            QVERIFY(size);
+            size->selectAll();
+            QTest::keyClicks(size, "0.02");
+        });
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(props->findChild<QLineEdit *>("magnitude"));
+        QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("0.02"));
+        QVERIFY(props->findChild<QPushButton *>("applyLoad")->isEnabled());
+
+        duringARun([&] {
+            w.findChild<QAction *>("addMaterial")->trigger();
+            QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Brass");
+        });
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(props->findChild<QLineEdit *>("materialName"));
+        QCOMPARE(props->findChild<QLineEdit *>("materialName")->text(), QString("Brass"));
+
+        duringARun([&] {
+            tree->setCurrentItem(findItem(tree, "Pulled"));
+            auto *name = props->findChild<QLineEdit *>("groupRename");
+            QVERIFY(name);
+            name->selectAll();
+            QTest::keyClicks(name, "Grip");
+        });
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(props->findChild<QLineEdit *>("groupRename"));
+        QCOMPARE(props->findChild<QLineEdit *>("groupRename")->text(), QString("Grip"));
+
+        duringARun([&] {
+            tree->clearSelection();
+            tree->setCurrentItem(nullptr);
+            w.findChild<QTabBar *>("layouts")->setCurrentIndex(0);  // the model, where faces are picked
+            QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 5, 22));
+            QCOMPARE(propertyValue(props, "Picked"), QString("face 2"));
+            QTest::keyClicks(props->findChild<QLineEdit *>("groupName"), "Grip");
+        });
+        if (QTest::currentTestFailed())
+            return;
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 2"));
+        QVERIFY(props->findChild<QLineEdit *>("groupName"));
+        QCOMPARE(props->findChild<QLineEdit *>("groupName")->text(), QString("Grip"));
+
+        // Properties showing only words (the study, on opening it again)
+        // still says the run that just ended.
+        QVERIFY(w.openStudy(QDir(dir.path()).filePath("box-tension")));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QCOMPARE(propertyValue(props, "Runs"), QString("latest: run %1").arg(run));
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run %1)").arg(run + 1),
+                                  30000);
+        QCOMPARE(propertyValue(props, "Runs"), QString("latest: run %1").arg(run + 1));
     }
 
     void the_results_are_shown_after_a_solve_and_on_reopening()

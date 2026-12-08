@@ -21,6 +21,8 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
@@ -674,6 +676,7 @@ bool MainWindow::openStudy(const QString &path)
     for (const core::AnalysisStep &s : m_study.setup.steps)
         m_step->addItem(s.name);
     m_units->setText(unitsText(m_study.setup.units));
+    m_picked.clear();         // the faces picked were the last study's, or before this edit
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
     say(tr("Opened %1").arg(m_study.folder));
@@ -705,7 +708,6 @@ bool MainWindow::openStudy(const QString &path)
     const QString earlier = latestResults();
     if (!earlier.isEmpty() && showResults(earlier))
         m_layouts->setCurrentIndex(0);  // the model first; the results are a tab away
-    m_picked.clear();
     if (keepMesh) {
         m_mesh = keptMesh;
         // The groups' sets made again, as they are in the study now.
@@ -1493,6 +1495,17 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
     }
 }
 
+bool MainWindow::propertiesTakeInput() const
+{
+    for (const QWidget *w : m_properties->findChildren<QWidget *>()) {
+        const auto *button = qobject_cast<const QAbstractButton *>(w);
+        if (qobject_cast<const QLineEdit *>(w) || qobject_cast<const QComboBox *>(w) ||
+            qobject_cast<const QAbstractSpinBox *>(w) || (button && button->isCheckable()))
+            return true;
+    }
+    return false;
+}
+
 bool MainWindow::jobIsThisStudys() const { return m_jobStudy == m_study.folder; }
 
 void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
@@ -1525,10 +1538,10 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
         showResults(results);
     }
-    // Properties says the run that just finished, unless it holds edits not
-    // yet applied: those are the user's, and never wiped.
-    const auto *apply = m_properties->findChild<QPushButton *>(QStringLiteral("apply"));
-    if (!apply || !apply->isEnabled())
+    // Properties says the run that just finished when it shows only words.
+    // A form is left as it is: what is typed, chosen or picked there is the
+    // user's, in every form, and never wiped (review 2026-11-28).
+    if (!propertiesTakeInput())
         showProperties(m_tree->currentItem());
     updateActions();
 }
