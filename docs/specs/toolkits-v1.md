@@ -93,7 +93,8 @@ Each toolkit is a folder holding `toolkit.json`:
   A program may be named by the environment variable `GF_<PROGRAM>`
   (upper case, other characters as `_`: `GF_CCX`), for one not on PATH
   (ccx from FreeCAD's Flatpak, through a wrapper); the adapter uses the
-  same variable.
+  same variable, read the same way: a value with a `/` is a path to the
+  program, a bare name is looked up on PATH (`GF_GMSH=gmsh-4.14`).
   (Later: the found version shown, "ccx 2.21 from /usr/bin".)
 - **`notices`**: text that must be shown where the toolkit is described
   (OpenFOAM's: OpenCFD's Disclaimer and Acknowledgement).

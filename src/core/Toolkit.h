@@ -7,6 +7,8 @@
 // same door as anyone else's.
 
 #include <QString>
+
+#include <optional>
 #include <QStringList>
 
 #include <vector>
@@ -76,6 +78,13 @@ struct Availability {
 // folder or on PATH) and each requirement (where GF_<PROGRAM> names it,
 // e.g. GF_CCX, else on PATH).
 Availability availability(const Toolkit &t);
+
+// The program GF_<PROGRAM> names (the name upper-cased, other than letters
+// and digits as "_": GF_CCX), read the same by the window and every
+// adapter (toolkits spec, section 3): a value with a "/" is a path, a bare
+// name is looked up on PATH. Not set: no value, each finds the program its
+// own way. Set, but naming nothing that runs: empty.
+std::optional<QString> namedProgram(const QString &program);
 
 // The first toolkit that can do a stage of a kind and whose programs are
 // there; null, and *why naming each candidate's reason, if none.

@@ -1137,6 +1137,12 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # hundredth of their thickness"); green with the node thinned most and its
 # own fraction said (0.00013, 0.8^40).
 
+# NEGATIVE CHECK, 2026-12-08, GF_<PROGRAM> read one way: a_program_named_
+# by_the_environment_means_the_same_everywhere written first, red at the
+# window's availability (a bare name on PATH, "sh", taken for a file and
+# not found, while the adapters looked it up); green with core::
+# namedProgram read by the window and both adapters.
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)

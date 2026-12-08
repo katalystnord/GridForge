@@ -21,6 +21,7 @@
 //
 // ccx is GPL-2.0-only and is run, never linked.
 
+#include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/InpSets.h"
@@ -34,6 +35,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+
+#include <optional>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -113,11 +116,13 @@ int main(int argc, char *argv[])
     // Where GF_CCX names it; else the ccx beside this adapter, as the
     // AppImage ships them (David, 2026-11-18: ccx bundled); else on PATH.
     const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath("ccx");
-    const QString named = qEnvironmentVariable("GF_CCX", "ccx");
-    const QString ccx = qEnvironmentVariableIsSet("GF_CCX") && (QFileInfo(named).isAbsolute() || named.contains('/'))
-                            ? (QFileInfo(named).isExecutable() ? QFileInfo(named).absoluteFilePath() : QString())
-                        : !qEnvironmentVariableIsSet("GF_CCX") && QFileInfo(beside).isExecutable() ? beside
-                                                                                                  : QStandardPaths::findExecutable(named);
+    const QString named = qEnvironmentVariable("GF_CCX", "ccx");  // as said when not found
+    // GF_CCX read as the window reads it (core::namedProgram): a path, or a
+    // name on PATH; not set, the ccx beside this adapter, else on PATH.
+    const std::optional<QString> fromVariable = gf::core::namedProgram("ccx");
+    const QString ccx = fromVariable                         ? *fromVariable
+                      : QFileInfo(beside).isExecutable() ? beside
+                                                          : QStandardPaths::findExecutable("ccx");
     if (ccx.isEmpty())
         return refuse("ccx not found: " + named, 2);
     for (const char *old : {"job.sta", "job.cvg", "job.frd", "job.dat"})

@@ -24,6 +24,7 @@
 //
 // Gmsh is GPL-2.0-or-later and is run, never linked.
 
+#include "core/Toolkit.h"
 #include "core/ApplicationInfo.h"
 #include "core/MeshRun.h"
 #include "gmsh/GmshJob.h"
@@ -33,6 +34,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+
+#include <optional>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -161,12 +164,13 @@ int main(int argc, char *argv[])
         return refuse("cannot make work/ and results/ in " + job.path(), 2);
 
     const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath("gmsh");
-    const QString named = qEnvironmentVariable("GF_GMSH", "gmsh");
-    const QString gmsh = qEnvironmentVariableIsSet("GF_GMSH") && (QFileInfo(named).isAbsolute() || named.contains('/'))
-                             ? (QFileInfo(named).isExecutable() ? QFileInfo(named).absoluteFilePath() : QString())
-                         : !qEnvironmentVariableIsSet("GF_GMSH") && QFileInfo(beside).isExecutable()
-                             ? beside
-                             : QStandardPaths::findExecutable(named);
+    const QString named = qEnvironmentVariable("GF_GMSH", "gmsh");  // as said when not found
+    // GF_GMSH read as the window reads it (core::namedProgram): a path, or a
+    // name on PATH; not set, the gmsh beside this adapter, else on PATH.
+    const std::optional<QString> fromVariable = gf::core::namedProgram("gmsh");
+    const QString gmsh = fromVariable                         ? *fromVariable
+                      : QFileInfo(beside).isExecutable() ? beside
+                                                          : QStandardPaths::findExecutable("gmsh");
     if (gmsh.isEmpty())
         return refuse("Gmsh not found: " + named, 2);
     QProcess versionOf;

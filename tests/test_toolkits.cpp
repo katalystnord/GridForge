@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QEventLoop>
 #include <QTemporaryDir>
@@ -174,6 +175,30 @@ CASE(a_required_program_may_be_named_by_the_environment)
     CHECK(!availability(*t).ready);  // named, but not there: still missing
     qunsetenv("GF_NO_SUCH_PROGRAM_GF_TEST");
     CHECK(!availability(*t).ready);
+}
+
+// GF_<PROGRAM> means one thing wherever it is read (review 2026-11-28: the
+// window read GF_GMSH as a path only, so a name on PATH left Gmsh "not
+// installed", while the adapter looked the same name up and ran it). A
+// value with a "/" is a path; a bare name is looked up on PATH.
+CASE(a_program_named_by_the_environment_means_the_same_everywhere)
+{
+    const QString sh = QStandardPaths::findExecutable("sh");
+    CHECK(!sh.isEmpty());
+    qunsetenv("GF_NO_SUCH_PROGRAM_GF_TEST");
+    CHECK(!namedProgram("no-such-program-gf-test"));  // not named: each finds it its own way
+    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", "sh");
+    CHECK(namedProgram("no-such-program-gf-test") == sh);
+    const ToolkitSet set = findToolkits({fixture("needs-missing/..")});
+    const Toolkit *t = set.find("needs-missing");
+    CHECK(t && availability(*t).ready);  // the window offers what the adapter would run
+    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", sh.toLocal8Bit());
+    CHECK(namedProgram("no-such-program-gf-test") == sh);
+    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", "/no/such/file");
+    CHECK(namedProgram("no-such-program-gf-test") == QString());  // named, and not there
+    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", "no-such-name-on-path-gf");
+    CHECK(namedProgram("no-such-program-gf-test") == QString());
+    qunsetenv("GF_NO_SUCH_PROGRAM_GF_TEST");
 }
 
 CASE(the_protocol_lines_are_read_by_type)

@@ -39,22 +39,31 @@ QString locate(const QString &folder, const QString &program)
     return QStandardPaths::findExecutable(program);
 }
 
-// A required program: where GF_<PROGRAM> names it (the name upper-cased,
-// other than letters and digits as "_": GF_CCX), else as locate finds it.
+// A required program: where GF_<PROGRAM> names it (namedProgram, as the
+// adapters read it too), else as locate finds it.
 QString locateRequired(const QString &folder, const QString &program)
+{
+    if (const std::optional<QString> named = namedProgram(program))
+        return *named;
+    return locate(folder, program);
+}
+
+} // namespace
+
+std::optional<QString> namedProgram(const QString &program)
 {
     QString variable = "GF_" + program.toUpper();
     for (QChar &c : variable)
         if (!c.isLetterOrNumber())
             c = '_';
-    if (qEnvironmentVariableIsSet(variable.toLocal8Bit().constData())) {
-        const QFileInfo named(qEnvironmentVariable(variable.toLocal8Bit().constData()));
-        return named.isFile() && named.isExecutable() ? named.absoluteFilePath() : QString();
-    }
-    return locate(folder, program);
+    if (!qEnvironmentVariableIsSet(variable.toLocal8Bit().constData()))
+        return std::nullopt;
+    const QString named = qEnvironmentVariable(variable.toLocal8Bit().constData());
+    if (!named.contains('/'))
+        return QStandardPaths::findExecutable(named);
+    const QFileInfo file(named);
+    return file.isFile() && file.isExecutable() ? file.absoluteFilePath() : QString();
 }
-
-} // namespace
 
 Toolkit readToolkit(const QString &folder, QString *error)
 {
