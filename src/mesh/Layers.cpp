@@ -413,12 +413,19 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
             }
         if (thin.empty())
             break;
-        if (rounds == 40)
-            return fail(QString("the layers do not fit behind the walls near (%1, %2, %3), even at a hundredth of "
+        if (rounds == 40) {
+            // Said at the node thinned most, and how far (forty cuts of 0.8
+            // at most: about 0.00013 of the thickness, not "a hundredth").
+            const vtkIdType most = *std::min_element(thin.begin(), thin.end(), [&](vtkIdType p, vtkIdType q) {
+                return scale[size_t(p)] < scale[size_t(q)];
+            });
+            return fail(QString("the layers do not fit behind the walls near (%1, %2, %3), even thinned to %4 of "
                                 "their thickness")
-                            .arg(x[size_t(*thin.begin())][0])
-                            .arg(x[size_t(*thin.begin())][1])
-                            .arg(x[size_t(*thin.begin())][2]));
+                            .arg(x[size_t(most)][0])
+                            .arg(x[size_t(most)][1])
+                            .arg(x[size_t(most)][2])
+                            .arg(scale[size_t(most)], 0, 'g', 2));
+        }
         for (vtkIdType v : thin) {
             scale[size_t(v)] *= 0.8;
             const QString turning = "a tetrahedron behind it would turn over";

@@ -27,7 +27,9 @@
 #include <vtkPoints.h>
 #include <vtkDataArray.h>
 #include <vtkPointData.h>
+#include <vtkIdList.h>
 #include <vtkPolyData.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <cmath>
 #include <cstdio>
@@ -420,6 +422,29 @@ CASE(the_face_between_two_solids_stays_where_it_is)
     }
     // And the layers are there: most of the walls got their thickness.
     CHECK(report.coverage() > 0.9);
+}
+
+// Review 2026-11-28: giving up, the layers said "even at a hundredth of
+// their thickness" after forty cuts of 0.8 each (0.8^40, about 0.00013).
+// A tetrahedron turned inside out is never mended by thinner layers: its
+// wall nodes are cut every round, and the words say how far.
+CASE(layers_that_cannot_fit_say_how_thin_they_were_tried)
+{
+    ResultsSeries tets = tetrahedra("box.step", 5);
+    vtkUnstructuredGrid *g = tets.points.front().grid;
+    vtkNew<vtkIdList> ids;
+    g->GetCellPoints(0, ids);
+    const vtkIdType a = ids->GetId(0), b = ids->GetId(1);
+    ids->SetId(0, b);
+    ids->SetId(1, a);
+    g->ReplaceCell(0, 4, ids->GetPointer(0));
+    LayerReport report;
+    QString error;
+    CHECK(addLayers(tets, boxRecipe(), &report, &error).points.empty());
+    CHECK(error.startsWith("the layers do not fit behind the walls near ("));
+    CHECK(error.endsWith(QString("), even thinned to %1 of their thickness").arg(std::pow(0.8, 40), 0, 'g', 2)));
+    if (!error.endsWith("0.00013 of their thickness"))
+        std::printf("  (%s)\n", qPrintable(error));
 }
 
 CASE(what_cannot_be_layered_is_refused_by_name)

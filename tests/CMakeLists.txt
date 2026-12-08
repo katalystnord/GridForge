@@ -1132,6 +1132,11 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # matcher. The curve cases, new: red with the matcher taking the first
 # alike edge and ignoring the faces each bounds; green with the real one.
 
+# NEGATIVE CHECK, 2026-12-08, the layers' give-up words: layers_that_
+# cannot_fit_say_how_thin_they_were_tried written first, red ("even at a
+# hundredth of their thickness"); green with the node thinned most and its
+# own fraction said (0.00013, 0.8^40).
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)
