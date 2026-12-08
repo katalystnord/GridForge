@@ -1124,6 +1124,14 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # and then in the sanitized suite. With the toolkit made to sleep 0.3 s
 # first: the old loop red, waitForEnd (an event loop, up to 10 s) green.
 
+# NEGATIVE CHECK, 2026-12-08, ties in the Gmsh matching (review
+# 2026-11-28: the tie test passed without forming a tie). The old faces
+# case got "is none of GridForge's faces" (GridForge's side changed only)
+# and stayed green with a matcher that guesses a tie; rewritten with Gmsh's
+# side alike too, it asks the tie's own words and is red with that
+# matcher. The curve cases, new: red with the matcher taking the first
+# alike edge and ignoring the faces each bounds; green with the real one.
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)

@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <algorithm>
 #include <set>
 #include <vector>
 
@@ -137,8 +138,11 @@ CASE(gmsh_stopping_part_way_through_its_measures_is_said)
 
 CASE(faces_alike_that_their_owners_do_not_tell_apart_are_refused)
 {
-    // Both faces at x = 10 said to bound both solids: nothing left to tell
-    // them apart by, so nothing is guessed.
+    // Both faces at x = 10 said to bound both solids, by GridForge and by
+    // Gmsh alike: nothing left to tell them apart by, so nothing is
+    // guessed. (Review 2026-11-28: this case had changed GridForge's side
+    // only, so no surface matched at all, "none", and it passed without
+    // two faces ever being alike to the end.)
     QString error;
     QJsonObject g = geometry();
     QJsonArray faces = g["faces"].toArray();
@@ -149,8 +153,83 @@ CASE(faces_alike_that_their_owners_do_not_tell_apart_are_refused)
         faces[f] = o;
     }
     g["faces"] = faces;
-    gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
-    CHECK(error.contains("is none of GridForge's faces") || error.contains("is 2 of GridForge's faces"));
+    // Gmsh's surfaces there, 2 and 7, each said to bound both volumes too.
+    const QString both = measures() + "gridforge bound volume 2 2\ngridforge bound volume 1 7\n";
+    const Measured m = parseMeasured(both, &error);
+    CHECK(error.isEmpty());
+    gf::gmsh::match(m, g, &error);
+    CHECK(error == "Gmsh's surface 2 (100 at (10, 5, 5)) is 2 of GridForge's faces");
+    if (error != "Gmsh's surface 2 (100 at (10, 5, 5)) is 2 of GridForge's faces")
+        std::printf("  (%s)\n", qPrintable(error));
+}
+
+// Where the boxes touch, each box has its own four edges, alike to the
+// other box's in length and centre (Gmsh's curves 5 and 13, 6 and 14, 7
+// and 15, 8 and 16): told apart by the faces they bound.
+CASE(curves_alike_in_every_measure_are_told_apart_by_the_faces_each_bounds)
+{
+    QString error;
+    const Measured m = parseMeasured(measures(), &error);
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(m, g, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        return;
+    const QJsonArray edges = g["edges"].toArray();
+    for (const auto &[a, b] : {std::pair{5, 13}, std::pair{6, 14}, std::pair{7, 15}, std::pair{8, 16}})
+        CHECK(match.edgeOfCurve.at(a) != match.edgeOfCurve.at(b));
+    // Every curve's edge bounds the faces its surfaces are.
+    for (const MeasuredEntity &c : m.curves) {
+        std::set<int> faces, expected;
+        for (const QJsonValue &f : edges[match.edgeOfCurve.at(c.tag) - 1].toObject()["faces"].toArray())
+            faces.insert(f.toInt());
+        for (const MeasuredEntity &sf : m.surfaces)
+            if (std::find(sf.bounds.begin(), sf.bounds.end(), c.tag) != sf.bounds.end())
+                expected.insert(match.faceOfSurface.at(sf.tag));
+        CHECK(faces == expected);
+    }
+}
+
+CASE(curves_alike_that_their_faces_do_not_tell_apart_are_refused)
+{
+    // The two edges at (10, 5, 10) said to bound all four faces there, by
+    // GridForge and by Gmsh alike: nothing is guessed.
+    QString error;
+    const Measured measured = parseMeasured(measures(), &error);
+    const Matching first = gf::gmsh::match(measured, geometry(), &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        return;
+    QJsonObject g = geometry();
+    QJsonArray edges = g["edges"].toArray();
+    std::set<int> fourFaces;
+    for (int e : {first.edgeOfCurve.at(8), first.edgeOfCurve.at(16)})
+        for (const QJsonValue &f : edges[e - 1].toObject()["faces"].toArray())
+            fourFaces.insert(f.toInt());
+    CHECK(fourFaces.size() == 4);
+    QJsonArray all;
+    for (int f : fourFaces)
+        all.append(f);
+    for (int e : {first.edgeOfCurve.at(8), first.edgeOfCurve.at(16)}) {
+        QJsonObject o = edges[e - 1].toObject();
+        o["faces"] = all;
+        edges[e - 1] = o;
+    }
+    g["edges"] = edges;
+    // Gmsh's side: each surface bounded by curve 8 or 16 said to be bounded by both.
+    QString log = measures();
+    for (const MeasuredEntity &sf : measured.surfaces) {
+        const bool by8 = std::find(sf.bounds.begin(), sf.bounds.end(), 8) != sf.bounds.end(),
+                   by16 = std::find(sf.bounds.begin(), sf.bounds.end(), 16) != sf.bounds.end();
+        if (by8 && !by16)
+            log += QString("gridforge bound surface %1 16\n").arg(sf.tag);
+        if (by16 && !by8)
+            log += QString("gridforge bound surface %1 8\n").arg(sf.tag);
+    }
+    gf::gmsh::match(parseMeasured(log, &error), g, &error);
+    CHECK(error == "Gmsh's curve 8 (10 long at (10, 5, 10)) is 2 of GridForge's edges");
+    if (error != "Gmsh's curve 8 (10 long at (10, 5, 10)) is 2 of GridForge's edges")
+        std::printf("  (%s)\n", qPrintable(error));
 }
 
 CASE(the_mesh_script_names_every_group_and_gives_every_setting)
