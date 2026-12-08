@@ -143,6 +143,13 @@ add_test(NAME a_measured_curve_is_set_beside_the_predicted_one COMMAND test_test
 # of "Dragen (ände)" beside "Dragen_nde" red before the fix (4 checks:
 # HDF5 refused the second link, the set not found); the older file's
 # lookup by node name red with setBlock's fallback taken out.
+# NEGATIVE CHECK, 2026-12-08, the read-back: missingFrom's cases red
+# against a stub (4 checks); end to end, with the old colliding node
+# names put back, writeVtkHdf now refuses ("read back, the node set
+# \"Dragen_nde\" is not in it") where it had said the file written. An
+# HDF5 error handler was tried first and dropped: VTK's writer swaps
+# HDF5's handler during a write, so the refusal was never heard. The
+# read-back costs about 0.1 s of 3.5 s converting crm661 (223 MB).
 # NEGATIVE CHECKS, 2026-11-18, measured against predicted: the cases
 # written first, red against a stub (10). Then each rule broken, the test
 # run, restored: the gauge's points not moved with the part: red (2); the

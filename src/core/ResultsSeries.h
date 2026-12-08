@@ -63,4 +63,11 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
 // Null if none.
 vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *collection, bool nodes, const QString &name);
 
+// What a results file read back (one time point's collection) lacks of
+// the series written: the model with all its points, and each set, found
+// by its own name, with all its members. Empty when nothing is missing.
+// writeVtkHdf reads back what it wrote and refuses a file that lacks any
+// (2026-12-08: HDF5 refused a set's link, and VTK's writer said nothing).
+QString missingFrom(vtkPartitionedDataSetCollection *read, const ResultsSeries &series);
+
 } // namespace gf::core

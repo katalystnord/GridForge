@@ -21,6 +21,10 @@
 
 #include <vtkDataArray.h>
 #include <vtkDataAssembly.h>
+#include <vtkFieldData.h>
+#include <vtkPoints.h>
+#include <vtkStringArray.h>
+#include <vtkCellType.h>
 #include <vtkNew.h>
 #include <vtkPartitionedDataSetCollection.h>
 #include <vtkUnstructuredGrid.h>
@@ -151,6 +155,58 @@ int main()
         CHECK(setBlock(c, true, QString::fromUtf8("Dragen_(\u00e4nde)")) == set.Get());
         CHECK(setBlock(c, true, "Pulled") == nullptr);
         CHECK(setBlock(c, false, QString::fromUtf8("Dragen_(\u00e4nde)")) == nullptr);
+    }
+
+    // A results file read back is checked against what was written: the
+    // model's points and each set, found by its own name, with all its
+    // members (2026-12-08: HDF5 refused a set's link and the writer said
+    // the file was written).
+    {
+        auto points = vtkSmartPointer<vtkPoints>::New();
+        for (int i = 0; i < 3; ++i)
+            points->InsertNextPoint(i, 0, 0);
+        auto whole = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        whole->SetPoints(points);
+        ResultsSeries written;
+        written.points.push_back({1.0, whole, {}});
+        written.sets = {{"A", true, {0}}, {"B", true, {1, 2}}};
+        auto blockOf = [](const char *name, int members) {
+            auto g = vtkSmartPointer<vtkUnstructuredGrid>::New();
+            auto p = vtkSmartPointer<vtkPoints>::New();
+            for (vtkIdType i = 0; i < members; ++i) {
+                p->InsertNextPoint(double(i), 0, 0);
+            }
+            g->SetPoints(p);
+            for (vtkIdType i = 0; i < members; ++i)
+                g->InsertNextCell(VTK_VERTEX, 1, &i);
+            vtkNew<vtkStringArray> n;
+            n->SetName("set name");
+            n->InsertNextValue(name);
+            g->GetFieldData()->AddArray(n);
+            return g;
+        };
+        auto read = [&](vtkUnstructuredGrid *model, const std::vector<std::pair<const char *, int>> &sets) {
+            vtkNew<vtkDataAssembly> assembly;
+            assembly->SetRootNodeName("Results");
+            assembly->AddDataSetIndex(assembly->AddNode("Model"), 0);
+            const int parent = assembly->AddNode("NodeSets");
+            auto c = vtkSmartPointer<vtkPartitionedDataSetCollection>::New();
+            c->SetNumberOfPartitionedDataSets(unsigned(sets.size() + 1));
+            c->SetPartition(0, 0, model);
+            for (size_t k = 0; k < sets.size(); ++k) {
+                assembly->AddDataSetIndex(assembly->AddNode(sets[k].first, parent), unsigned(k + 1));
+                c->SetPartition(unsigned(k + 1), 0, blockOf(sets[k].first, sets[k].second));
+            }
+            c->SetDataAssembly(assembly);
+            return c;
+        };
+        CHECK(missingFrom(read(whole, {{"A", 1}, {"B", 2}}), written).isEmpty());
+        CHECK(missingFrom(read(whole, {{"A", 1}}), written) == "the node set \"B\" is not in it");
+        CHECK(missingFrom(read(whole, {{"A", 1}, {"B", 1}}), written) == "the node set \"B\" holds 1 of its 2 members");
+        auto fewer = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        fewer->SetPoints(blockOf("x", 2)->GetPoints());
+        CHECK(missingFrom(read(fewer, {{"A", 1}, {"B", 2}}), written) == "the model holds 2 of its 3 points");
+        CHECK(missingFrom(nullptr, written) == "the model is not in it");
     }
 
     // Faults said: a set not there, a gauge point outside the part.

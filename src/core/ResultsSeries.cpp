@@ -15,6 +15,7 @@
 #include <vtkFieldData.h>
 #include <vtkFloatArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkHDFReader.h>
 #include <vtkHDFWriter.h>
 #include <vtkInformation.h>
 #include <vtkInformationVector.h>
@@ -350,7 +351,25 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     // against 198; single-precision fields compress poorly). Measured
     // 2026-11-19, examples/crm661-tension; larger chunks were worse still.
     writer->SetCompressionLevel(0);
-    const bool written = writer->Write() == 1 && failure.isEmpty();
+    bool written = writer->Write() == 1 && failure.isEmpty();
+    // Read back, its first time point: HDF5 may refuse part of a file
+    // without VTK's writer saying so (2026-12-08: a set's link refused,
+    // the file said written).
+    if (written) {
+        vtkNew<vtkHDFReader> reader;
+        reader->SetFileName(part.toUtf8().constData());
+        reader->UpdateInformation();
+        vtkInformation *info = reader->GetOutputInformation(0);
+        if (info->Has(vtkStreamingDemandDrivenPipeline::TIME_STEPS())
+            && info->Length(vtkStreamingDemandDrivenPipeline::TIME_STEPS()) > 0)
+            reader->UpdateTimeStep(info->Get(vtkStreamingDemandDrivenPipeline::TIME_STEPS())[0]);
+        else
+            reader->Update();
+        failure = missingFrom(vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0)), series);
+        if (!failure.isEmpty())
+            failure = "read back, " + failure;
+        written = failure.isEmpty();
+    }
     if (!written || (QFile::exists(path) && !QFile::remove(path)) || !QFile::rename(part, path)) {
         QFile::remove(part);
         *error = QString("cannot write %1%2").arg(path, failure.isEmpty() ? "" : ": " + failure.trimmed());
@@ -386,6 +405,32 @@ vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *c, bool nodes, co
         }
     }
     return named ? nullptr : byNodeName;
+}
+
+QString missingFrom(vtkPartitionedDataSetCollection *c, const ResultsSeries &series)
+{
+    vtkDataAssembly *a = c ? c->GetDataAssembly() : nullptr;
+    const int node = a ? a->GetFirstNodeByPath((std::string("/") + a->GetRootNodeName() + "/Model").c_str()) : -1;
+    const std::vector<unsigned int> ids = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
+    auto *model = ids.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(c->GetPartition(ids[0], 0)) : nullptr;
+    if (!model)
+        return "the model is not in it";
+    const vtkIdType points =
+        series.points.empty() || !series.points.front().grid ? 0 : series.points.front().grid->GetNumberOfPoints();
+    if (model->GetNumberOfPoints() != points)
+        return QString("the model holds %1 of its %2 points").arg(model->GetNumberOfPoints()).arg(points);
+    for (const NamedSet &set : series.sets) {
+        const QString kind = set.nodes ? "node set" : "element set";
+        vtkUnstructuredGrid *g = setBlock(c, set.nodes, set.name);
+        if (!g)
+            return QString("the %1 \"%2\" is not in it").arg(kind, set.name);
+        if (g->GetNumberOfCells() != vtkIdType(set.members.size()))
+            return QString("the %1 \"%2\" holds %3 of its %4 members")
+                .arg(kind, set.name)
+                .arg(g->GetNumberOfCells())
+                .arg(set.members.size());
+    }
+    return {};
 }
 
 } // namespace gf::core
