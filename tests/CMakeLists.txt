@@ -53,6 +53,11 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
+# NEGATIVE CHECK, 2026-12-08 (review 2026-11-28, the study file's
+# numbers and values): the new checks red before the fix (7: a material
+# value misspelt passed over; a face, modes and throughWall of 3e9 cast
+# unchecked; an order of 2.5 read as 1, of 3 accepted here); green with
+# core::wholeNumber and the values' keys checked.
 # NEGATIVE CHECK, 2026-11-28, names alike: names_a_solver_would_take_for_one_
 # are_refused red against a stub nameKey (10 checks). gf-study deck then
 # refuses a group "Face1" and materials "Steel" and "steel" by name (exit 1),
@@ -106,6 +111,8 @@ add_executable(test_study test_study.cpp)
 target_link_libraries(test_study PRIVATE gf_core)
 target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_study_is_read_and_checked COMMAND test_study)
+# NEGATIVE CHECK, 2026-12-08 (review 2026-11-28): a study of version 2.0,
+# or of none, red (read as 1.0) before the version was read; green after.
 # NEGATIVE CHECK, 2026-11-28, a study's folder: nothing_of_a_study_lies_
 # outside_its_folder red before the fix (5 checks: "../../outside" and
 # "a.b" as ids, an absolute and a "../" input file accepted, and

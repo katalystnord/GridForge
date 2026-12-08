@@ -1,4 +1,5 @@
 #include "core/Setup.h"
+#include "core/JsonNumber.h"
 
 #include <cmath>
 #include <QJsonArray>
@@ -48,11 +49,16 @@ std::vector<int> numbers(const QJsonValue &v, const QString &where, const char *
 {
     std::vector<int> out;
     for (const QJsonValue &n : v.toArray()) {
-        if (!n.isDouble() || n.toDouble() != static_cast<int>(n.toDouble()))
+        if (!n.isDouble() || n.toDouble() != std::floor(n.toDouble()))
             fault(where, QString("a %1 number is not a whole number").arg(what));
-        if (n.toInt() < 1)
-            fault(where, QString("%1 %2; %1s are numbered from 1").arg(what).arg(n.toInt()));
-        out.push_back(n.toInt());
+        const std::optional<int> k = wholeNumber(n, 1);
+        if (!k)
+            fault(where, QString(n.toDouble() < 1 ? "%1 %2; %1s are numbered from 1"
+                                                  : "%1 %2; %1s are numbered from 1 to %3")
+                             .arg(what)
+                             .arg(QString::number(n.toDouble()))
+                             .arg(INT_MAX));
+        out.push_back(*k);
     }
     return out;
 }
@@ -269,6 +275,10 @@ Setup read(const QJsonObject &o)
         Material material{it.key(), m["card"].toString(), m["plastic"].toString(), {}};
         const QJsonObject values = m["values"].toObject();
         for (auto v = values.begin(); v != values.end(); ++v) {
+            // Only what a material takes: a key misspelt was passed over,
+            // and a card's value used in its place (review 2026-11-28).
+            if (!QStringList{"YoungsModulus", "PoissonRatio", "Density"}.contains(v.key()))
+                fault(where + ".values." + v.key(), "not one of YoungsModulus, PoissonRatio, Density");
             if (!v.value().isDouble())
                 fault(where + ".values." + v.key(), "not a number");
             material.values[v.key()] = v.value().toDouble();
@@ -333,11 +343,11 @@ Setup read(const QJsonObject &o)
         if (st.contains("modes")) {
             if (!buckle)
                 fault(where + ".modes", "only a buckling step has modes");
-            const double n = st["modes"].toDouble(0);
-            if (!st["modes"].isDouble() || n < 1 || n != std::floor(n))
+            const std::optional<int> n = wholeNumber(st["modes"], 1);
+            if (!n)
                 fault(where + ".modes", st["modes"].toVariant().toString()
                                             + "; a buckling step finds 1 or more modes, a whole number");
-            step.modes = int(n);
+            step.modes = *n;
         }
         if (st.contains("preload")) {
             if (!buckle)
@@ -527,6 +537,20 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
     // Contact needs a surface on each side, so the solids are kept apart,
     // unless the mesh step says otherwise (and the deck then refuses).
     QJsonObject out = given;
+    // Whole numbers the mesher takes, refused when not one: an order of
+    // 2.5 was read as the default (review 2026-11-28).
+    if (given.contains("order") && !wholeNumber(given.value("order"), 1, 2)) {
+        if (error)
+            *error = QString("the mesh's order: %1; 1 (straight edges) or 2 (curved)")
+                         .arg(given.value("order").toVariant().toString());
+        return {};
+    }
+    if (given.contains("throughWall") && !wholeNumber(given.value("throughWall"), 0)) {
+        if (error)
+            *error = QString("the mesh's throughWall: %1; a whole number of elements, 0 or more")
+                         .arg(QString::number(given.value("throughWall").toDouble()));
+        return {};
+    }
     if (!setup.contacts.empty() && !out.contains("apart"))
         out["apart"] = true;
     if (given.contains("refine")) {

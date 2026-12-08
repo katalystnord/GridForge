@@ -154,6 +154,20 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(fault({{"Top", 1}}) == "the mesh's refine: no group \"Top\"");
     CHECK(fault({{"Steel part", 1}}) == "the mesh's refine: group \"Steel part\" is solids; a size is set on faces");
     CHECK(fault({{"Back", 0}}) == "the mesh's refine: \"Back\" asks a size of 0; a size is above 0");
+    // An order or a count through a wall that is no whole number is
+    // refused: an order of 2.5 was read as the default, 1 (review
+    // 2026-11-28).
+    auto given = [&](const char *key, const QJsonValue &v) {
+        QString e;
+        meshParameters(QJsonObject{{"maxSize", 5}, {key, v}}, s, &e);
+        return e;
+    };
+    CHECK(given("order", 2.5) == "the mesh's order: 2.5; 1 (straight edges) or 2 (curved)");
+    CHECK(given("order", 3) == "the mesh's order: 3; 1 (straight edges) or 2 (curved)");
+    CHECK(given("order", 2).isEmpty());
+    CHECK(given("throughWall", 1.5) == "the mesh's throughWall: 1.5; a whole number of elements, 0 or more");
+    CHECK(given("throughWall", 3e9) == "the mesh's throughWall: 3e+09; a whole number of elements, 0 or more");
+    CHECK(given("throughWall", 0).isEmpty());
 }
 
 // An SI study's mesh sizes are in metres, as every length of the study
@@ -297,6 +311,15 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("materials.Steel.values", "{\"YoungsModulus\": \"stiff\"}")
           == "materials.Steel.values.YoungsModulus: not a number");
     CHECK(errorWith("steps", "[]") == "steps: none; a study needs at least one");
+    // A value a material does not take is refused, not passed over (review
+    // 2026-11-28): misspelt, a card's value was used in its place.
+    CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
+          == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density");
+    // Whole numbers beyond what the program counts in are refused, not cast
+    // (review 2026-11-28: cast to int unchecked).
+    CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
+          == "groups.Back: face 3e+09; faces are numbered from 1 to 2147483647");
+    CHECK(errorWith("groups.Back", "{\"faces\": [2.5]}") == "groups.Back: a face number is not a whole number");
 }
 
 CASE(a_groups_face_signatures_are_read_and_checked)
@@ -420,6 +443,8 @@ CASE(a_buckling_step_is_read_and_checked)
           == "steps[0].modes: 0; a buckling step finds 1 or more modes, a whole number");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 1.5, )") + load + "}]").constData())
           == "steps[0].modes: 1.5; a buckling step finds 1 or more modes, a whole number");
+    CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 3e9, )") + load + "}]").constData())
+          == "steps[0].modes: 3000000000; a buckling step finds 1 or more modes, a whole number");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "modes": 2, )") + load + "}]").constData())
           == "steps[0].modes: only a buckling step has modes");
     // Without a load yet: read (added, then loaded), refused by the deck.

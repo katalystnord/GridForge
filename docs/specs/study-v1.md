@@ -62,6 +62,9 @@ read-mostly node view shows it.
 }
 ```
 
+`"version"` is read: this program reads 1.x and refuses any other, or
+none, by name (2026-12-08), as a toolkit's manifest is read.
+
 (The set-up the solve needs, its materials, steps, loads and supports by
 set name, is section 4; how it reaches the step is part of that.)
 
@@ -331,6 +334,10 @@ where it came from. A value the analysis needs and the card lacks is
 refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.
+Values entered in the study (`"values"`) are YoungsModulus,
+PoissonRatio and Density, each a number; another key is refused by name
+(2026-12-08), as a misspelt one would otherwise leave the card's value in
+its place.
 
 **Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
 given by its terms, 1 to 3, in the study's units, with no elastic values

@@ -155,6 +155,13 @@ CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith([](QJsonObject &o) { o["format"] = "something-else"; })
           == "study.json: not a GridForge study (its format is \"something-else\")");
+    // A version this program does not read, or none, is refused (review
+    // 2026-11-28: never read). 1.x is read, as a toolkit's manifest is.
+    CHECK(errorWith([](QJsonObject &o) { o["version"] = "2.0"; })
+          == "study.json: version 2.0 is not one this application reads (1.x)");
+    CHECK(errorWith([](QJsonObject &o) { o.remove("version"); })
+          == "study.json: version  is not one this application reads (1.x)");
+    CHECK(errorWith([](QJsonObject &o) { o["version"] = "1.3"; }).isEmpty());
     CHECK(errorWith([](QJsonObject &o) {
               QJsonArray st;
               QJsonObject s = stepAt(o, 2, st);

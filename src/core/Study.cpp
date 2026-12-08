@@ -67,6 +67,10 @@ Study fromJson(const QJsonObject &o, const QString &folder)
 {
     if (o["format"].toString() != "gridforge-study")
         fault(QString("study.json: not a GridForge study (its format is \"%1\")").arg(o["format"].toString()));
+    // Read, not passed over (review 2026-11-28): a study of a later
+    // version may mean what this program would read otherwise.
+    if (!o["version"].toString().startsWith("1."))
+        fault(QString("study.json: version %1 is not one this application reads (1.x)").arg(o["version"].toString()));
 
     Study study;
     study.folder = folder;
