@@ -16,8 +16,13 @@
 #include "mesh/Layers.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
+#include "mesh/Surface.h"
 
+#include <vtkCellArray.h>
+#include <vtkCellData.h>
 #include <vtkCellType.h>
+#include <vtkDataArray.h>
+#include <vtkPolyData.h>
 #include <vtkNew.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -130,6 +135,39 @@ CASE(the_shell_meets_each_cubes_square_in_two_triangles_and_all_fill_the_box)
         CHECK(std::abs(q.patchArea[p] - areas[p]) < 1e-9 * areas[p]);
     std::printf("  (box: non-orthogonality %.1f at most, %.1f on average)\n", q.maxNonOrthogonality,
                 q.averageNonOrthogonality);
+}
+
+// The window's surface is the part's outside only: the core's squares
+// met by the shell's triangles are inside, not drawn nor picked as
+// surface (review 2026-11-28).
+CASE(the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares)
+{
+    QString error;
+    const ResultsSeries m = withCore("box.step", 2.5, 2.5, &error);
+    if (m.points.empty())
+        return;
+    const vtkSmartPointer<vtkPolyData> s = outerSurface(m);
+    vtkDataArray *face = s->GetCellData()->GetArray("face");
+    double area = 0;
+    int off = 0;
+    vtkIdType n;
+    const vtkIdType *p;
+    vtkCellArray *polys = s->GetPolys();
+    polys->InitTraversal();
+    for (vtkIdType t = 0; polys->GetNextCell(n, p); ++t) {
+        std::array<double, 3> a, b, c;
+        s->GetPoint(p[0], a.data());
+        s->GetPoint(p[1], b.data());
+        s->GetPoint(p[2], c.data());
+        const std::array<double, 3> u{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        area += 0.5 * std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                                + std::pow(u[0] * v[1] - u[1] * v[0], 2));
+        if (!face || face->GetComponent(t, 0) == 0)
+            ++off;
+    }
+    CHECK(std::abs(area - 2200) < 1e-9 * 2200);  // 2 (600 + 300 + 200), the box's outside
+    CHECK(off == 0);                              // every triangle on a face of the box
+    std::printf("  (drawn: area %.6g, %d triangles on no face)\n", area, off);
 }
 
 CASE(a_core_inside_a_curved_part_stays_clear_of_it)

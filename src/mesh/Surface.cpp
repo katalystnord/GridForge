@@ -55,7 +55,52 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
             order.push_back(key);
         ++at->second.first;
     };
+    // The linear triangles of tetrahedra and wedges, sorted: a cube's square
+    // met by two of them (a core of cubes in a shell of tetrahedra) is
+    // given as those two, as Boundary's cellFaces does, so that it is
+    // shared and inside (review 2026-11-28: drawn and picked as surface).
+    std::set<Key> triangles;
     vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        const int type = grid->GetCellType(c);
+        if (type == VTK_TETRA) {
+            vtkIdType n;
+            const vtkIdType *p;
+            grid->GetCellPoints(c, n, p);
+            for (const auto &side : sides) {
+                Key key{p[side[0]], p[side[1]], p[side[2]]};
+                std::sort(key.begin(), key.end());
+                triangles.insert(key);
+            }
+        } else if (type == VTK_WEDGE) {
+            grid->GetCell(c, cell);
+            for (int k = 0; k < cell->GetNumberOfFaces(); ++k)
+                if (vtkCell *face = cell->GetFace(k); face->GetCellType() == VTK_TRIANGLE) {
+                    Key key{face->GetPointId(0), face->GetPointId(1), face->GetPointId(2)};
+                    std::sort(key.begin(), key.end());
+                    triangles.insert(key);
+                }
+        }
+    }
+    auto has = [&](vtkIdType a, vtkIdType b, vtkIdType c) {
+        Key key{a, b, c};
+        std::sort(key.begin(), key.end());
+        return triangles.count(key) > 0;
+    };
+    auto addSquare = [&](const OuterFace &f) {
+        const auto &q = f.corners;
+        if (!f.quadratic && q.size() == 4) {
+            for (int d = 0; d < 2; ++d) {
+                const vtkIdType a = q[d], b = q[d + 1], c = q[d + 2], e = q[(d + 3) % 4];
+                if (has(a, b, c) && has(a, c, e)) {
+                    add(OuterFace{{a, b, c}, {}, false});
+                    add(OuterFace{{a, c, e}, {}, false});
+                    return;
+                }
+            }
+        }
+        add(f);
+    };
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         const int type = grid->GetCellType(c);
         if (type == VTK_TETRA || type == VTK_QUADRATIC_TETRA) {
@@ -89,7 +134,7 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
             // VTK's quadratic faces: the corners, then each side's middle.
             for (int j = 0; f.quadratic && j < corners; ++j)
                 f.middles.push_back(face->GetPointId(corners + j));
-            add(f);
+            addSquare(f);
         }
     }
     std::vector<OuterFace> out;

@@ -503,6 +503,10 @@ target_link_libraries(test_hex_core PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_hex_core PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_core)
+# NEGATIVE CHECK, 2026-12-08 (review 2026-11-28):
+# the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares red
+# without the split in Surface's outerFaces (area 4500 drawn against the
+# box's 2200, 736 triangles on no face); green with it.
 # NEGATIVE CHECKS, 2026-11-28, the core of cubes: the cases written first,
 # red without the core (the recipe's hexCore unread). Measured, not a
 # test's error: half a cube of clearance left the dogbone's shell too thin
