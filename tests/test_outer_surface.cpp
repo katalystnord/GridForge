@@ -6,6 +6,8 @@
 
 #include "gmsh/GmshJob.h"
 #include "gmsh/MshReader.h"
+#include "core/SideFaces.h"
+#include "mesh/Boundary.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 
@@ -19,6 +21,10 @@
 #include <vtkMath.h>
 #include <vtkNew.h>
 #include <vtkTriangle.h>
+#include <vtkCellType.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
 #include <cmath>
@@ -130,6 +136,50 @@ CASE(each_box_face_is_its_own_flat_face_with_its_area)
         for (size_t i = 0; i < std::min(areas.size(), known.size()); ++i)
             CHECK(std::abs(areas[i] - known[i]) < 1e-9 * known[i]);
     }
+}
+
+// Each drawn triangle is on the face the mesh says its side is on
+// (core/SideFaces), not the lowest face whose nodes hold its corners: a
+// cap's triangle with every corner on the rim of a curved face was drawn,
+// picked and lit as the curved face. One tetrahedron, made by hand: all
+// four corners on both faces' edges, two sides on each.
+CASE(each_triangle_is_on_the_face_the_mesh_says)
+{
+    auto points = vtkSmartPointer<vtkPoints>::New();
+    points->InsertNextPoint(0, 0, 0);
+    points->InsertNextPoint(1, 0, 0);
+    points->InsertNextPoint(0, 1, 0);
+    points->InsertNextPoint(0, 0, 1);
+    auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    grid->SetPoints(points);
+    const vtkIdType corners[4] = {0, 1, 2, 3};
+    grid->InsertNextCell(VTK_TETRA, 4, corners);
+    gf::core::setSideFaces(grid, {{gf::core::sideKey({0, 1, 3}), 1},
+                                  {gf::core::sideKey({1, 2, 3}), 1},
+                                  {gf::core::sideKey({0, 2, 1}), 2},
+                                  {gf::core::sideKey({0, 3, 2}), 2}});
+    ResultsSeries m;
+    m.points.push_back({0.0, grid, {}});
+    m.sets = {{"Face1", true, {0, 1, 2, 3}}, {"Face2", true, {0, 1, 2, 3}}};
+    const vtkSmartPointer<vtkPolyData> s = outerSurface(m);
+    vtkDataArray *face = s->GetCellData()->GetArray("face");
+    std::map<std::set<vtkIdType>, int> drawn;
+    vtkNew<vtkIdList> ids;
+    for (vtkIdType t = 0; face && t < s->GetNumberOfCells(); ++t) {
+        s->GetCellPoints(t, ids);
+        drawn[{ids->GetId(0), ids->GetId(1), ids->GetId(2)}] = int(face->GetTuple1(t));
+    }
+    CHECK((drawn == std::map<std::set<vtkIdType>, int>{
+                        {{0, 1, 3}, 1}, {{1, 2, 3}, 1}, {{0, 1, 2}, 2}, {{0, 2, 3}, 2}}));
+    // The outside the layers and the dual start from (mesh/Boundary) takes
+    // the same word: by nodes alone, no neighbour settles these sides.
+    QString error;
+    const OutsideFaces outside = outsideFaces(m, &error);
+    CHECK(error.isEmpty());
+    std::map<std::set<vtkIdType>, int> found;
+    for (const OutsideFace &f : outside.faces)
+        found[{f.corners.begin(), f.corners.end()}] = f.face;
+    CHECK(found == drawn);
 }
 
 CASE(the_face_two_solids_share_is_not_on_the_outer_surface)

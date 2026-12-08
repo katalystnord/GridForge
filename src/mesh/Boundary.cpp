@@ -1,4 +1,5 @@
 #include "mesh/Boundary.h"
+#include "core/SideFaces.h"
 
 #include <vtkCell.h>
 #include <vtkCellType.h>
@@ -125,10 +126,17 @@ OutsideFaces outsideFaces(const gf::core::ResultsSeries &mesh, QString *error)
             for (vtkIdType m : s.members)
                 facesOf[size_t(m)].push_back(f);
     }
+    // The face each side is on, where the mesh says (core/SideFaces);
+    // else by its nodes, settled by its neighbours below.
+    const std::map<gf::core::SideKey, int> said = gf::core::sideFaces(grid);
     for (size_t t = 0; t < out.faces.size(); ++t) {
         const auto &c = out.faces[t].corners;
         for (size_t k = 0; k < c.size(); ++k)
             out.edges[edge(c[k], c[(k + 1) % c.size()])].push_back(int(t));
+        if (const auto at = said.find(gf::core::sideKey(c)); at != said.end()) {
+            out.faces[t].face = at->second;
+            continue;
+        }
         std::vector<int> both = facesOf[size_t(c[0])];
         for (size_t k = 1; k < c.size(); ++k) {
             std::vector<int> kept;

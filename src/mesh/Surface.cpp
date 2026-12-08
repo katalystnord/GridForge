@@ -1,4 +1,5 @@
 #include "mesh/Surface.h"
+#include "core/SideFaces.h"
 
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
@@ -189,11 +190,16 @@ vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh)
     vtkNew<vtkCellArray> drawn;
     vtkNew<vtkIntArray> face;
     face->SetName("face");
+    // The face each side is on, where the mesh says (core/SideFaces): a
+    // cap's triangle with every corner on a curved face's rim was taken
+    // for the curved face.
+    const std::map<gf::core::SideKey, int> said = gf::core::sideFaces(grid);
     for (const OuterFace &f : outerFaces(grid)) {
         const auto &c = f.corners;
-        // The face all its corners lie on; the lowest if several do.
-        int on = 0;
-        for (int g : facesOf[c[0]]) {
+        // Else the face all its corners lie on; the lowest if several do.
+        const auto at = said.find(gf::core::sideKey(c));
+        int on = at != said.end() ? at->second : 0;
+        for (int g : at != said.end() ? std::vector<int>{} : facesOf[c[0]]) {
             const auto has = [g](const std::vector<int> &v) { return std::find(v.begin(), v.end(), g) != v.end(); };
             if (std::all_of(c.begin() + 1, c.end(), [&](vtkIdType p) { return has(facesOf[p]); })
                 && (on == 0 || g < on))

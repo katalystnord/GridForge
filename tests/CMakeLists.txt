@@ -729,6 +729,10 @@ target_link_libraries(test_outer_surface PRIVATE gf_mesh gf_gmsh)
 target_compile_definitions(test_outer_surface PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_outer_surface_knows_its_geometry_faces COMMAND test_outer_surface)
+# NEGATIVE CHECK, 2026-12-08: each_triangle_is_on_the_face_the_mesh_says
+# red before Surface and Boundary took the mesh's side faces (every side
+# of the hand-made tetrahedron drawn as face 1; Boundary refused it, its
+# neighbours not settling which face).
 # NEGATIVE CHECK, 2026-11-17: red against a stub returning an empty surface
 # (8 checks). The flat-face check at first compared coordinates exactly;
 # loosened to 1e-9 mm before the first run, not after a failure.
