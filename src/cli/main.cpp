@@ -825,8 +825,11 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
     gf::core::Setup setup;
     QJsonObject setupJson;
     gf::core::ResultsSeries mesh;
+    // The deck beside the set-up unless -o says where; a mesh toolkit's job
+    // beside the deck (review 2026-11-28: it went where the command was run).
+    const QString dir = outDir.isEmpty() ? QFileInfo(setupFile).absolutePath() : outDir;
     if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh,
-                 QDir(outDir.isEmpty() ? "." : outDir).filePath("mesh-job")))
+                 QDir(dir).filePath("mesh-job")))
         return 1;
     QString error;
     const QString text = error.isEmpty() ? gf::calculix::analysisInp(setup, mesh, "mesh.inp", &error) : QString();
@@ -834,7 +837,6 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
-    const QString dir = outDir.isEmpty() ? QFileInfo(setupFile).absolutePath() : outDir;
     QDir().mkpath(dir);
     const QString meshPath = QDir(dir).filePath("mesh.inp");
     const QString deckPath = QDir(dir).filePath(QFileInfo(setupFile).completeBaseName() + ".inp");

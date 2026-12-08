@@ -114,6 +114,24 @@ CASE(a_cancel_as_gmsh_ends_is_a_cancel_and_offers_no_mesh)
         std::printf("  (exit %d: %s)\n", study.exitCode(), qPrintable(said.right(300)));
 }
 
+// Review 2026-11-28: deck without -o wrote the deck beside the set-up but
+// the Gmsh job into the folder the command was run from.
+CASE(the_mesh_job_of_a_deck_is_kept_beside_the_deck)
+{
+    QTemporaryDir setupDir, elsewhere;
+    const QString setup = QDir(setupDir.path()).filePath("tension.json");
+    CHECK(QFile::copy(QString(GF_FIXTURES) + "/calculix/box-setup/tension.json", setup));
+    QProcess study;
+    study.setWorkingDirectory(elsewhere.path());
+    study.start(GF_STUDY, {"deck", setup, QString(GF_FIXTURES) + "/step/box.step", "--size", "10", "--mesher", "gmsh"});
+    CHECK(study.waitForFinished(120000) && study.exitCode() == 0);
+    if (study.exitCode() != 0)
+        std::printf("  (%s)\n", study.readAllStandardError().constData());
+    CHECK(QFile::exists(QDir(setupDir.path()).filePath("tension.inp")));
+    CHECK(QDir(QDir(setupDir.path()).filePath("mesh-job")).exists());
+    CHECK(QDir(elsewhere.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());  // nothing left here
+}
+
 int main()
 {
     if (!gmshHere()) {

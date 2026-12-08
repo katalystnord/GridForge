@@ -1149,6 +1149,10 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # Gmsh). a_cancel_as_ccx_ends_... and a_cancel_as_gmsh_ends_... written
 # first, red five times and three (exit 0, the results offered); green
 # with the adapters checking for a Stop after each step that follows.
+#
+# the_mesh_job_of_a_deck_is_kept_beside_the_deck (test_gmsh_adapter)
+# written first, red (mesh-job/ made in the folder gf-study ran from);
+# green with deck() placing it beside the deck.
 
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
