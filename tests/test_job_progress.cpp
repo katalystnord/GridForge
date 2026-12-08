@@ -143,15 +143,45 @@ CASE(a_line_ccx_is_still_writing_is_left_for_the_next_read)
     CHECK(header.ok() && header.rows.empty());
 }
 
-CASE(a_line_that_is_no_row_is_refused_with_its_line)
+// One unreadable row is said, with its line, and the rows after it are
+// still read: it stopped progress for the rest of the run (review
+// 2026-11-28).
+CASE(a_line_that_is_no_row_is_said_and_the_rows_after_it_are_read)
 {
     QByteArray broken = bytes("cantilever-cutbacks/cantilever.sta");
     broken.replace("     1          4     1", "     1          x     1");
     const StaFile s = parseSta(broken);
     CHECK(!s.ok() && s.error.contains("line 8"));
+    CHECK(s.rows.size() + 1 == sta().rows.size());
+    CHECK(!s.rows.empty() && s.rows.back().totalTime == sta().rows.back().totalTime);
     // Its first line gone, the .cvg starts with a column header, not the summary line.
     const QByteArray noHeader = bytes("cantilever-cutbacks/cantilever.cvg").mid(36);
     CHECK(!parseCvg(noHeader).ok());
+}
+
+// How far a solve has got: the steps before whole, this one by its own
+// time over its own period. A step of period 2 half done is a quarter of
+// it, not the half that its total time over the step count said (review
+// 2026-11-28).
+CASE(a_steps_own_period_says_how_far_it_has_got)
+{
+    StaRow r;
+    r.step = 1;
+    r.stepTime = 0.5;
+    r.totalTime = 0.5;
+    CHECK(solvedFraction(r, {2.0, 1.0}) == 0.125);
+    r.step = 2;
+    r.totalTime = 2.5;
+    CHECK(solvedFraction(r, {2.0, 1.0}) == 0.75);
+    r.stepTime = 1.0;
+    CHECK(solvedFraction(r, {2.0, 1.0}) == 1.0);
+    r.stepTime = 1.5;  // past its period: done, no more
+    CHECK(solvedFraction(r, {2.0, 1.0}) == 1.0);
+    r.step = 3;  // a step the set-up does not have: done, no more
+    CHECK(solvedFraction(r, {2.0, 1.0}) == 1.0);
+    r.step = 1;
+    r.stepTime = 0.5;
+    CHECK(solvedFraction(r, {}) == 0.5);  // no periods: one step of period 1
 }
 
 int main()

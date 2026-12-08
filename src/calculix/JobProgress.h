@@ -36,7 +36,8 @@ struct CvgRow {
 struct StaFile {
     std::vector<StaRow> rows;
     qsizetype consumed = 0;  // bytes up to the end of the last complete line
-    QString error;           // empty when read; otherwise what, on which line
+    QString error;           // empty when read; otherwise what, on which line (the first
+                             // bad row; the rows after it are still read)
     bool ok() const { return error.isEmpty(); }
 };
 
@@ -48,6 +49,12 @@ struct CvgFile {
 };
 
 StaFile parseSta(const QByteArray &data);
+
+// How far a solve has got, 0 to 1, at a .sta row: the steps before it
+// whole, and its own step by the step's time over the step's period.
+// periods[k] is step k+1's (ccx's default is 1); a step past them is done.
+// None given: one step of period 1.
+double solvedFraction(const StaRow &row, const std::vector<double> &periods);
 CvgFile parseCvg(const QByteArray &data);
 
 } // namespace gf::calculix

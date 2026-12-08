@@ -2,6 +2,8 @@
 
 #include <QList>
 
+#include <algorithm>
+
 namespace gf::calculix {
 
 namespace {
@@ -59,10 +61,14 @@ bool parse(const QByteArray &data, const QList<QByteArray> &summaries, int heade
         const QList<QByteArray> fields = t.simplified().split(' ');
         Row r;
         if (fields.size() != columns || !row(fields, &r)) {
-            *error = QString("line %1: not a %2 row: \"%3\"")
-                         .arg(lineNo)
-                         .arg(what, QString::fromLatin1(t.left(80)));
-            return false;
+            // Said (the first such line), and passed over: the rows after
+            // it are still read (review 2026-11-28: one bad row stopped
+            // progress for the rest of the run).
+            if (error->isEmpty())
+                *error = QString("line %1: not a %2 row: \"%3\"")
+                             .arg(lineNo)
+                             .arg(what, QString::fromLatin1(t.left(80)));
+            continue;
         }
         rows->push_back(r);
     }
@@ -106,6 +112,19 @@ CvgFile parseCvg(const QByteArray &data)
                   {"SUMMARY OF C0NVERGENCE INFORMATION", "SUMMARY OF CONVERGENCE INFORMATION"},
                   3, 9, ".cvg", &c.consumed, &c.rows, &c.error, cvgRow);
     return c;
+}
+
+double solvedFraction(const StaRow &row, const std::vector<double> &periods)
+{
+    const std::vector<double> one{1.0};
+    const std::vector<double> &p = periods.empty() ? one : periods;
+    if (row.step < 1)
+        return 0;
+    if (size_t(row.step) > p.size())
+        return 1;
+    const double period = p[size_t(row.step) - 1];
+    const double within = period > 0 ? std::clamp(row.stepTime / period, 0.0, 1.0) : 1.0;
+    return (double(row.step - 1) + within) / double(p.size());
 }
 
 } // namespace gf::calculix

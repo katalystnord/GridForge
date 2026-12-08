@@ -273,6 +273,28 @@ CASE(progress_follows_the_steps)
     CHECK(progress == QStringList({"0.5 step 1, increment 1", "1 step 2, increment 1"}));
 }
 
+CASE(progress_follows_each_steps_own_period)
+{
+    // box-twosteps with its first step's period set to 2. The stand-in
+    // replays ccx's rows for period 1, so step 1 ends at step time 1: half
+    // of its period, a quarter of the solve. Total time over the step
+    // count said a half (review 2026-11-28).
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "box-twosteps", [](QJsonObject &o) {
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject first = steps[0].toObject();
+        first["increments"] = QJsonObject{{"period", 2}};
+        steps[0] = first;
+        o["steps"] = steps;
+    }));
+    const Run r = run(dir.path(), fake, {}, "box-twosteps");
+    QStringList progress;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "progress")
+            progress << QString("%1 %2").arg(o["fraction"].toDouble()).arg(o["text"].toString());
+    CHECK(progress == QStringList({"0.25 step 1, increment 1", "1 step 2, increment 1"}));
+}
+
 CASE(a_plastic_block_is_included_from_where_ccx_runs)
 {
     QTemporaryDir dir;

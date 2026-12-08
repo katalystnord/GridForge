@@ -425,6 +425,13 @@ target_link_libraries(test_job_progress PRIVATE gf_calculix)
 target_compile_definitions(test_job_progress PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME job_progress_is_read_as_ccx_writes_it COMMAND test_job_progress)
+# NEGATIVE CHECK, 2026-12-08 (review 2026-11-28, solve progress):
+# a_line_that_is_no_row_is_said_and_the_rows_after_it_are_read red
+# against the parser that stopped at the bad row (2 checks), and
+# a_steps_own_period_says_how_far_it_has_got red against solvedFraction
+# written as the adapter had it, total time over the step count (3
+# checks); test_calculix_adapter's progress_follows_each_steps_own_period
+# red too (0.5, not 0.25). Green with the period-aware fraction.
 # NEGATIVE CHECKS, 2026-11-16, job progress: the 6 cases written first,
 # five red against a stub (the sixth, the two files agreeing, held with
 # both empty). Then each rule undone, the test run, restored:

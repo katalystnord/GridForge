@@ -137,19 +137,31 @@ int main(int argc, char *argv[])
     say({{"type", "log"}, {"level", "info"}, {"text", "ccx started: " + ccx}});
 
     // Progress, from what ccx appends as it goes.
-    const int steps = std::max<int>(1, static_cast<int>(setup.steps.size()));
+    // Each step by its own period (review 2026-11-28: all were taken as 1).
+    std::vector<double> periods;
+    for (const gf::core::AnalysisStep &step : setup.steps)
+        periods.push_back(step.increments.period.value_or(1));
     size_t staSeen = 0, cvgSeen = 0;
     QString reached;  // the last increment done, for a cancel
+    QString staSaid, cvgSaid;  // a row not read, said once
+    auto unread = [&](const char *file, const QString &error, QString *said) {
+        if (error.isEmpty() || error == *said)
+            return;
+        *said = error;
+        say({{"type", "log"}, {"level", "warning"}, {"text", QString("%1 %2; the rows after it are still read").arg(file, error)}});
+    };
     auto follow = [&] {
         const gf::calculix::StaFile sta = gf::calculix::parseSta(readAll(work.filePath("job.sta")));
+        unread("job.sta", sta.error, &staSaid);
         for (; staSeen < sta.rows.size(); ++staSeen) {
             const auto &row = sta.rows[staSeen];
             if (!row.converged)
                 continue;
             reached = QString("step %1, increment %2").arg(row.step).arg(row.increment);
-            say({{"type", "progress"}, {"fraction", std::min(1.0, row.totalTime / steps)}, {"text", reached}});
+            say({{"type", "progress"}, {"fraction", gf::calculix::solvedFraction(row, periods)}, {"text", reached}});
         }
         const gf::calculix::CvgFile cvg = gf::calculix::parseCvg(readAll(work.filePath("job.cvg")));
+        unread("job.cvg", cvg.error, &cvgSaid);
         for (; cvgSeen < cvg.rows.size(); ++cvgSeen)
             say({{"type", "metric"},
                  {"name", "force residual"},
