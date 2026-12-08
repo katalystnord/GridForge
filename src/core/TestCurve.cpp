@@ -1,4 +1,5 @@
 #include "core/TestCurve.h"
+#include "core/Hdf5.h"
 
 #include "core/Study.h"
 
@@ -95,6 +96,7 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
         error->clear();
     if (!QFileInfo(resultsPath).isFile())
         return fail("cannot read " + resultsPath);
+    const auto hdf5 = lockHdf5();  // held until the reader is gone (core/Hdf5.h)
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(resultsPath.toUtf8().constData());
     reader->UpdateInformation();

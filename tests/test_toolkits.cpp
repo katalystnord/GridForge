@@ -9,6 +9,8 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QTimer>
+#include <QEventLoop>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -209,6 +211,24 @@ CASE(the_command_names_the_job_folder)
     CHECK(argv.value(1) == "/tmp/job 1");
 }
 
+namespace {
+
+// Until the runner says its job ended, at most 10 s, in an event loop.
+// (A loop of processEvents(AllEvents, 10) does not wait: it returns at
+// once when nothing is pending, so 500 of them took under a millisecond,
+// and a sanitized run's toolkit was sometimes not done by then.)
+void waitForEnd(JobRunner &runner, const bool &done)
+{
+    if (done)
+        return;
+    QEventLoop loop;
+    QObject::connect(&runner, &JobRunner::finished, &loop, &QEventLoop::quit);
+    QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+} // namespace
+
 CASE(a_deck_said_after_the_results_is_not_taken_for_them)
 {
     // A toolkit may say its files in any order; only a file without a role
@@ -227,8 +247,7 @@ CASE(a_deck_said_after_the_results_is_not_taken_for_them)
     });
     QString error;
     CHECK(runner.start(t, QDir::tempPath(), &error));
-    for (int i = 0; i < 500 && !done; ++i)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    waitForEnd(runner, done);
     CHECK(done && results == QDir(QDir::tempPath()).absoluteFilePath("results/r.vtkhdf"));
 }
 
@@ -253,8 +272,7 @@ Ran runScript(const QString &script, const QString &job)
     });
     QString error;
     CHECK(runner.start(t, job, &error));
-    for (int i = 0; i < 500 && !ran.done; ++i)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    waitForEnd(runner, ran.done);
     return ran;
 }
 

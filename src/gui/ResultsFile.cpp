@@ -1,4 +1,5 @@
 #include "gui/ResultsFile.h"
+#include "core/Hdf5.h"
 
 #include <QDir>
 #include <QFile>
@@ -8,12 +9,14 @@
 #include <QJsonObject>
 
 #include <vtkDataAssembly.h>
+#include <vtkDataSetSurfaceFilter.h>
 #include <vtkDoubleArray.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
 #include <vtkPartitionedDataSetCollection.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
+#include <vtkPolyData.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
 
 #include <cmath>
@@ -40,7 +43,13 @@ vtkUnstructuredGrid *modelBlock(vtkHDFReader *reader)
 } // namespace
 
 ResultsFile::ResultsFile() = default;
-ResultsFile::~ResultsFile() = default;
+
+ResultsFile::~ResultsFile()
+{
+    // The reader closes its file as it goes: inside HDF5 (core/Hdf5.h).
+    const auto hdf5 = core::lockHdf5();
+    m_reader = nullptr;
+}
 
 bool ResultsFile::open(const QString &path, QString *error)
 {
@@ -51,6 +60,7 @@ bool ResultsFile::open(const QString &path, QString *error)
     };
     if (!QFileInfo(path).isFile())
         return fail("cannot read " + path);
+    const auto hdf5 = core::lockHdf5();
     m_reader = vtkSmartPointer<vtkHDFReader>::New();
     m_reader->SetFileName(path.toUtf8().constData());
     m_reader->UpdateInformation();
@@ -150,6 +160,7 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
 {
     if (!m_reader || k < 0 || k >= timeCount())
         return nullptr;
+    const auto hdf5 = core::lockHdf5();
     m_reader->UpdateTimeStep(m_keys[size_t(k)]);
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)
@@ -192,6 +203,62 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
     out->GetPointData()->AddArray(shown);
     out->GetPointData()->SetActiveScalars("shown");
     return out;
+}
+
+int ResultsFile::firstShown() const
+{
+    // Buckling: the first mode, the one that matters, rather than the last.
+    for (int k = 0; k < timeCount(); ++k)
+        if (name(k).startsWith("buckling mode 1,"))
+            return k;
+    return timeCount() - 1;
+}
+
+ResultsFrame ResultsFile::frame(int k, const QString &field, double deform)
+{
+    ResultsFrame f;
+    f.k = k;
+    f.field = field;
+    f.deform = canDeform() ? deform : 0;
+    vtkSmartPointer<vtkUnstructuredGrid> g = model(k, field);  // read once, undeformed
+    if (!g)
+        return f;
+    f.length = g->GetLength();
+    if (vtkDataArray *shown = g->GetPointData()->GetArray("shown")) {
+        double r[2];
+        shown->GetRange(r);
+        f.range = {r[0], r[1]};
+    }
+    vtkDataArray *u = canDeform() ? g->GetPointData()->GetArray(m_displacement.toUtf8().constData()) : nullptr;
+    double largest = -1;
+    for (vtkIdType i = 0; u && i < u->GetNumberOfTuples(); ++i) {
+        double d[3];
+        u->GetTuple(i, d);
+        const double n = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        if (n > largest) {
+            largest = n;
+            f.largestDisplacementVector = {d[0], d[1], d[2]};
+        }
+    }
+    f.largestDisplacement = largest > 0 ? std::sqrt(largest) : 0;
+    if (u && f.deform != 0) {
+        vtkNew<vtkPoints> moved;
+        moved->SetDataTypeToDouble();
+        moved->SetNumberOfPoints(g->GetNumberOfPoints());
+        for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
+            double x[3], d[3];
+            g->GetPoint(i, x);
+            u->GetTuple(i, d);
+            moved->SetPoint(i, x[0] + f.deform * d[0], x[1] + f.deform * d[1], x[2] + f.deform * d[2]);
+        }
+        g->SetPoints(moved);  // g is model()'s own copy: the reader's points stay as read
+    }
+    vtkNew<vtkDataSetSurfaceFilter> surface;
+    surface->SetInputData(g);
+    surface->Update();
+    f.surface = vtkSmartPointer<vtkPolyData>::New();
+    f.surface->ShallowCopy(surface->GetOutput());
+    return f;
 }
 
 std::pair<double, double> ResultsFile::range(int k, const QString &field)

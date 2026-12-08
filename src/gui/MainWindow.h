@@ -21,6 +21,7 @@
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
 #include "core/Study.h"
+#include "core/TestCurve.h"
 
 #include <QFutureWatcher>
 #include <QJsonObject>
@@ -32,6 +33,8 @@
 #include <vtkSmartPointer.h>
 
 #include <array>
+#include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -60,6 +63,24 @@ class LoadForm;
 
 // What meshing on another thread hands back: the mesh, or why not, and
 // which opening of a study it was for.
+// A read of a run's results on the worker: a file opened and its first
+// time point, or another time point of the file already open.
+struct ResultsRead {
+    std::shared_ptr<ResultsFile> file;
+    bool opened = false;  // a file opened, not a time point of the one shown
+    QString path, error;
+    int opening = 0;
+    ResultsFrame frame;
+};
+
+// The study's comparisons with a run, made on a worker: what to say, and
+// the curves to plot.
+struct ComparisonsDone {
+    int opening = 0;
+    std::vector<std::pair<QString, Tone>> said;
+    std::optional<std::pair<gf::core::TestCurve, gf::core::TestCurve>> plot;  // measured, predicted
+};
+
 struct MeshDone {
     gf::core::ResultsSeries mesh;
     QString error;
@@ -92,9 +113,15 @@ public:
     // in (or said why not), not only while the meshing thread runs.
     bool meshing() const { return m_meshPending; }
 
-    // Shows a run's results in the Results tab (and switches to it).
-    // Shows a run's results; `loaded`: they are m_results already, kept as shown.
+    // Shows a run's results in the Results tab (and switches to it); they
+    // are read on a worker and drawn when read. `loaded`: they are
+    // m_results already, kept as shown.
     bool showResults(const QString &resultsFile, bool loaded = false);
+    // True while results asked for are still being read (or wait to be).
+    bool readingResults() const
+    {
+        return m_resultsBusy || !m_openWanted.isEmpty() || m_frameWanted || m_comparing || m_compareWanted;
+    }
 
     // The command that opens a file in ParaView: paraview where it is on
     // PATH, else ParaView's Flatpak (sharing the file's folder), else none.
@@ -155,6 +182,10 @@ private:
     void showLayer(int layout);
     void placeLegend();
     void showIncrement(int k);
+    void readNextResults();
+    void onResultsRead();
+    void drawFrame(const ResultsFrame &frame);
+    void exaggerate();
     QString latestResults() const;
     void updateBanner();
     void applyEdits();
@@ -199,7 +230,11 @@ private:
     void showCompareForm(const QString &id = {});
     // Every comparison kept in the study whose solve made `resultsFile`,
     // run on it: said, its CSV kept, and the first (or `shown`) plotted.
+    // The study's comparisons with a run, on a worker (each reads every time
+    // point: crm661's 1.8 s); said and plotted when done.
     void runComparisons(const QString &resultsFile, const QString &shown = {});
+    void compareNext();
+    void onCompared();
     // The picked faces' signatures, as the mesh measured them.
     std::map<int, gf::core::FaceSignature> signaturesOf(const std::vector<int> &faces) const;
     // Edge picking for a load along an edge: the geometry's edges drawn,
@@ -237,8 +272,20 @@ private:
     QString m_changedGroup;  // the first group whose faces changed, if any
     int m_percent = 0;
     WindowState::Outcome m_outcome = WindowState::Outcome::None;
-    ResultsFile m_results;
+    // The results shown. Read on a worker (ResultsRead), one read at a
+    // time: the window's thread uses only what open() fixed.
+    std::shared_ptr<ResultsFile> m_results = std::make_shared<ResultsFile>();
+    ResultsFrame m_frame;  // the time point drawn now
     int m_increment = 0;
+    QFutureWatcher<ResultsRead> m_resultsWatch;
+    bool m_resultsBusy = false;  // a read on the worker, its end not yet taken in
+    QString m_openWanted;        // a results file to open next
+    int m_openWantedOpening = 0;
+    bool m_frameWanted = false;  // the increment, field or shape changed: read it next
+    bool m_autoWanted = false;   // Auto asked for before its time point was read
+    QFutureWatcher<ComparisonsDone> m_compareWatch;
+    bool m_comparing = false;  // comparisons on the worker, their end not yet taken in
+    std::optional<std::pair<QString, QString>> m_compareWanted;  // results file, comparison to plot
     vtkActor *m_meshActor = nullptr;     // owned by the renderer while shown
     vtkActor *m_edgesActor = nullptr;    // the mesh's element edges, drawn over it
     vtkActor *m_resultsActor = nullptr;
@@ -250,8 +297,8 @@ private:
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
-    QString m_meshDetail;
-    QString m_resultsStamp;  // the size and time of the results file m_results read  // the mesh in words, as the tree says it (MeshDone::detail)
+    QString m_meshDetail;    // the mesh in words, as the tree says it (MeshDone::detail)
+    QString m_resultsStamp;  // the size and time of the results file m_results read
     std::vector<int> m_picked;  // faces picked in the view, in order
     std::vector<int> m_lit;     // faces lit in ember now
     int m_hovered = 0;          // the face under the mouse; 0 if none

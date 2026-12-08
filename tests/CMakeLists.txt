@@ -1107,6 +1107,23 @@ set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
 # an_apply_keeps_the_results_shown_as_they_were written first, red (the
 # colour went back to von Mises stress: the results read again).
 
+# NEGATIVE CHECK, 2026-12-08, results read on a worker:
+# the_results_are_read_off_the_windows_thread written first, red (no such
+# thing as reading results); with the read done inline on the window's
+# thread again, red ("w.readingResults()" false as openStudy returns).
+# a_frame_is_the_increment_drawn_with_its_sizes red with frame()'s surface
+# not moved by the displacements. The first run of the walkthrough with
+# the worker crashed in HDF5 ("Virtual Object Layer: Bad value", SIGSEGV):
+# the comparison read the results on the window's thread meanwhile, and
+# this HDF5 is built without H5_HAVE_THREADSAFE. With core/Hdf5.h's lock
+# around every HDF5 use, and the walkthrough run four times: green.
+
+# NEGATIVE CHECK, 2026-12-08, the toolkit tests' wait: their loop of
+# processEvents(AllEvents, 10) did not wait (about 250 of its 500 turns in
+# 0 ms), so a_deck_said_after_the_results_is_not_taken_for_them failed now
+# and then in the sanitized suite. With the toolkit made to sleep 0.3 s
+# first: the old loop red, waitForEnd (an event loop, up to 10 s) green.
+
 # Named groups from FreeCAD (docs/specs/groups-v1.md): the macro's group
 # file read against GridForge's mesh, each face found by its signature.
 add_executable(test_groups_file test_groups_file.cpp)

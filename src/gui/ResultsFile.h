@@ -20,7 +20,24 @@
 
 #include <vtkHDFReader.h>
 
+class vtkPolyData;
+
 namespace gf::gui {
+
+// One time point drawn: what reading it gives, made where it is read (a
+// worker thread: the window never waits on a file, tenet 7).
+struct ResultsFrame {
+    int k = -1;
+    QString field;
+    double deform = 0;
+    // The model's outer surface at time point k, moved by the
+    // displacements times deform, the field as point scalars ("shown").
+    vtkSmartPointer<vtkPolyData> surface;
+    std::pair<double, double> range{0, 0};  // of the field, over the whole model
+    double length = 0;                      // the undeformed model's diagonal
+    double largestDisplacement = 0;
+    std::array<double, 3> largestDisplacementVector{0, 0, 0};
+};
 
 class ResultsFile
 {
@@ -54,6 +71,12 @@ public:
     // The displacement of the point that moves most at time point k (0s if none).
     std::array<double, 3> largestDisplacementVector(int k);
     std::pair<double, double> range(int k, const QString &field);
+    // Time point k read once and made ready to draw, with its sizes. Uses
+    // the reader: one thread at a time. The rest of this class's const
+    // accessors are fixed once open() returns, so may be read meanwhile.
+    ResultsFrame frame(int k, const QString &field, double deform);
+    // The time point to show first: the last, or a buckling's first mode.
+    int firstShown() const;
 
 private:
     QString m_path;

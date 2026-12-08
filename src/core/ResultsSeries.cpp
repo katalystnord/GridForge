@@ -1,4 +1,5 @@
 #include "core/ResultsSeries.h"
+#include "core/Hdf5.h"
 
 #include <QDir>
 #include <QSaveFile>
@@ -321,6 +322,7 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         if (static_cast<QString *>(client)->isEmpty())
             *static_cast<QString *>(client) = QString::fromUtf8(static_cast<const char *>(call));
     });
+    const auto hdf5 = lockHdf5();  // held until the writer is gone (core/Hdf5.h)
     vtkNew<vtkHDFWriter> writer;
     writer->AddObserver(vtkCommand::ErrorEvent, onError);
     writer->SetInputConnection(source->GetOutputPort());

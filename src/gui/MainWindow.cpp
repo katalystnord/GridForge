@@ -249,6 +249,8 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->showMessage(tr("Open a study (File, Open Study)"));
 
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
+    connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
+    connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
     connect(&m_meshRun, &core::MeshRun::finished, this, &MainWindow::onMeshRunEnded);
     resize(1400, 900);
 }
@@ -263,6 +265,10 @@ MainWindow::~MainWindow()
     m_meshRun.disconnect(this);
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
+    m_resultsWatch.disconnect(this);
+    m_resultsWatch.waitForFinished();
+    m_compareWatch.disconnect(this);
+    m_compareWatch.waitForFinished();
     for (vtkObject *o : std::initializer_list<vtkObject *>{m_meshActor, m_edgesActor, m_resultsActor, m_scalarBar})
         if (o)
             o->UnRegister(nullptr);
@@ -502,7 +508,7 @@ void MainWindow::buildActions()
         a->setObjectName(b.name);
         const int step = b.step;
         connect(a, &QAction::triggered, this, [this, step] {
-            const int last = m_results.timeCount() - 1;
+            const int last = m_results->timeCount() - 1;
             showIncrement(step == -2 ? 0 : step == 2 ? last : std::clamp(m_increment + step, 0, last));
         });
         m_vcr << a;
@@ -554,47 +560,55 @@ void MainWindow::buildActions()
     // Lit while the shape is not at true scale, however the factor was set.
     m_autoDeform->setCheckable(true);
     connect(m_deform, &QDoubleSpinBox::valueChanged, this, [this](double f) { m_autoDeform->setChecked(f != 1); });
-    connect(m_autoDeform, &QAction::triggered, this, [this](bool exaggerate) {
-        if (!exaggerate) {
+    connect(m_autoDeform, &QAction::triggered, this, [this](bool on) {
+        if (!on) {
             m_deform->setValue(1);
             return;
         }
-        vtkSmartPointer<vtkUnstructuredGrid> g = m_results.model(m_increment, {});
-        m_deform->setValue(autoDeform(g ? g->GetLength() : 0, m_results.largestDisplacement(m_increment)));
-        // Seen end-on, a movement does not show however large it is drawn
-        // (a bend looked at from above it, 2026-11-18).
-        vtkCamera *c = m_renderer->GetActiveCamera();
-        std::array<double, 3> view, up;
-        c->GetDirectionOfProjection(view.data());
-        c->GetViewUp(up.data());
-        const auto [turned, upright] = viewAcross(view, up, m_results.largestDisplacementVector(m_increment));
-        if (turned != view) {
-            double focal[3];
-            c->GetFocalPoint(focal);
-            const double distance = c->GetDistance();
-            c->SetPosition(focal[0] - distance * turned[0], focal[1] - distance * turned[1],
-                           focal[2] - distance * turned[2]);
-            c->SetViewUp(upright.data());
-            m_renderer->ResetCamera();
-        }
-        m_view->renderWindow()->Render();
+        // From the time point's sizes, read with it on the worker; asked
+        // for before they are read, done when they are.
+        if (m_frame.surface && m_frame.k == m_increment && !m_frameWanted)
+            exaggerate();
+        else
+            m_autoWanted = true;
     });
     m_openParaView = results->addAction(icon("pqOpen"), tr("Open in ParaView"));
     m_openParaView->setObjectName(QStringLiteral("openInParaView"));
     m_openParaView->setToolTip(tr("Hand the results file to ParaView, for everything beyond a quick look"));
     connect(m_openParaView, &QAction::triggered, this, [this] {
         const QStringList cmd =
-            paraviewCommand(m_results.path(), !QStandardPaths::findExecutable("paraview").isEmpty(),
+            paraviewCommand(m_results->path(), !QStandardPaths::findExecutable("paraview").isEmpty(),
                             !QStandardPaths::findExecutable("flatpak").isEmpty()
                                 && QProcess::execute("flatpak", {"info", "org.paraview.ParaView"}) == 0);
         if (cmd.isEmpty())
             say(tr("ParaView was not found (neither paraview on PATH nor its Flatpak)"), Tone::Problem);
         else if (QProcess::startDetached(cmd.first(), cmd.mid(1)))
-            say(tr("Opened in ParaView: %1").arg(m_results.path()));
+            say(tr("Opened in ParaView: %1").arg(m_results->path()));
         else
             say(tr("ParaView did not start: %1").arg(cmd.join(' ')), Tone::Problem);
     });
     updateActions();  // every action and control now exists
+}
+
+void MainWindow::exaggerate()
+{
+    m_deform->setValue(autoDeform(m_frame.length, m_frame.largestDisplacement));
+    // Seen end-on, a movement does not show however large it is drawn
+    // (a bend looked at from above it, 2026-11-18).
+    vtkCamera *c = m_renderer->GetActiveCamera();
+    std::array<double, 3> view, up;
+    c->GetDirectionOfProjection(view.data());
+    c->GetViewUp(up.data());
+    const auto [turned, upright] = viewAcross(view, up, m_frame.largestDisplacementVector);
+    if (turned != view) {
+        double focal[3];
+        c->GetFocalPoint(focal);
+        const double distance = c->GetDistance();
+        c->SetPosition(focal[0] - distance * turned[0], focal[1] - distance * turned[1], focal[2] - distance * turned[2]);
+        c->SetViewUp(upright.data());
+        m_renderer->ResetCamera();
+    }
+    m_view->renderWindow()->Render();
 }
 
 void MainWindow::setCamera(double dx, double dy, double dz, double ux, double uy, double uz)
@@ -696,10 +710,14 @@ bool MainWindow::openStudy(const QString &path)
     // results: they stay as shown, field, increment and shape, not read and
     // drawn again on the window's thread (review 2026-11-28: 0.4 to 1.6 s).
     const QString earlier = latestResults();
-    const bool keepResults = sameStudy && !earlier.isEmpty() && earlier == m_results.path() &&
+    const bool keepResults = sameStudy && !earlier.isEmpty() && earlier == m_results->path() &&
                              fileStamp(earlier) == m_resultsStamp;
     if (!keepResults) {
-        m_results = ResultsFile();
+        // A read still on the worker keeps its own file, and is not taken.
+        m_results = std::make_shared<ResultsFile>();
+        m_frame = {};
+        m_openWanted.clear();
+        m_frameWanted = m_autoWanted = false;
         m_resultsStamp.clear();
         // Nothing of the last study's results stays on screen: its coloured
         // model, legend, increment, fields and curves (review 2026-11-28).
@@ -1417,14 +1435,14 @@ void MainWindow::updateActions()
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running()
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_runner.running() || m_meshRun.running());
-    const bool results = m_results.timeCount() > 0;
+    const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
         a->setEnabled(results);
     m_colourBy->setEnabled(results);
     m_rescale->setEnabled(results);
-    m_deform->setEnabled(results && m_results.canDeform());
-    m_autoDeform->setEnabled(results && m_results.canDeform());
+    m_deform->setEnabled(results && m_results->canDeform());
+    m_autoDeform->setEnabled(results && m_results->canDeform());
     m_openParaView->setEnabled(results);
     updateBanner();
 }
@@ -2351,8 +2369,8 @@ void MainWindow::showCompareForm(const QString &id)
                 m_tree->setCurrentItem(*it);
                 break;
             }
-        if (m_results.timeCount() > 0)
-            runComparisons(m_results.path(), kept);
+        if (m_results->timeCount() > 0)
+            runComparisons(m_results->path(), kept);
         if (auto *d = findChild<QDockWidget *>("compareDock")) {
             d->show();
             d->raise();
@@ -2706,14 +2724,6 @@ QString MainWindow::latestResults() const
 
 bool MainWindow::showResults(const QString &resultsFile, bool loaded)
 {
-    QString error;
-    if (!loaded) {
-        if (!m_results.open(resultsFile, &error)) {
-            say(tr("Cannot show the results: %1").arg(error), Tone::Problem);
-            return false;
-        }
-        m_resultsStamp = fileStamp(resultsFile);
-    }
     const QString run = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -2, -2);
     // Who solved them and how far to trust them (tenet 9): from results.json
     // beside them; if it is missing, that is said, never left blank.
@@ -2746,77 +2756,184 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
         showDeck(QFileInfo(resultsFile).absoluteDir().filePath("../" + r["deck"].toString()), run.toInt());
     for (const QJsonValue &note : r["notes"].toArray())
         say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
-    if (loaded) {
-        // Kept as shown: only what the study's own words say made again.
-        runComparisons(resultsFile);
-        updateActions();
-        return true;
-    }
-    {
-        const QSignalBlocker quiet(m_colourBy);
-        m_colourBy->clear();
-        m_colourBy->addItems(m_results.fields());
-        m_colourBy->setCurrentText(m_results.preferredField());
-    }
-    m_increment = m_results.timeCount() - 1;
-    // Buckling: the first mode, the one that matters, rather than the last.
-    for (int k = 0; k < m_results.timeCount(); ++k)
-        if (m_results.name(k).startsWith("buckling mode 1,")) {
-            m_increment = k;
-            break;
+    if (!loaded) {
+        // Read on the worker (the window never waits on a file, tenet 7);
+        // drawn by onResultsRead. Until then the old ones are not offered.
+        m_results = std::make_shared<ResultsFile>();
+        m_frame = {};
+        m_frameWanted = m_autoWanted = false;
+        m_openWanted = resultsFile;
+        m_openWantedOpening = m_opening;
+        m_increments->setText(tr(" reading the results of run %1... ").arg(run));
+        {
+            const QSignalBlocker quiet(m_colourBy);
+            m_colourBy->clear();
         }
-    m_layouts->setCurrentIndex(1);
-    showIncrement(m_increment);
+        m_layouts->setCurrentIndex(1);
+        readNextResults();
+    }
     updateActions();
-    // A mode's size is arbitrary (ccx scales each to its own): drawn so it
-    // shows, as Auto would.
-    if (m_results.name(m_increment).contains("mode") && m_deform->value() == 1 && m_results.canDeform())
-        m_autoDeform->trigger();
     runComparisons(resultsFile);
     return true;
 }
 
+void MainWindow::readNextResults()
+{
+    if (m_resultsBusy)
+        return;  // asked again when the read on the worker ends
+    ResultsRead ask;
+    if (!m_openWanted.isEmpty()) {
+        ask.file = std::make_shared<ResultsFile>();
+        ask.opened = true;
+        ask.path = m_openWanted;
+        ask.opening = m_openWantedOpening;
+        m_openWanted.clear();
+        m_frameWanted = false;  // the opened file's first time point comes with it
+        const double deform = m_deform->value();
+        m_resultsBusy = true;
+        m_resultsWatch.setFuture(QtConcurrent::run([ask, deform]() mutable {
+            if (!ask.file->open(ask.path, &ask.error))
+                return ask;
+            ask.frame = ask.file->frame(ask.file->firstShown(), ask.file->preferredField(), deform);
+            return ask;
+        }));
+    } else if (m_frameWanted && m_results->timeCount() > 0) {
+        m_frameWanted = false;
+        ask.file = m_results;
+        ask.opening = m_opening;
+        const int k = m_increment;
+        const QString field = m_colourBy->currentText();
+        const double deform = m_deform->value();
+        m_resultsBusy = true;
+        m_resultsWatch.setFuture(QtConcurrent::run([ask, k, field, deform]() mutable {
+            ask.frame = ask.file->frame(k, field, deform);
+            return ask;
+        }));
+    } else {
+        m_frameWanted = false;
+    }
+}
+
+void MainWindow::onResultsRead()
+{
+    m_resultsBusy = false;
+    const ResultsRead done = m_resultsWatch.result();
+    if (done.opened && done.opening == m_opening && m_openWanted.isEmpty()) {
+        if (!done.error.isEmpty()) {
+            say(tr("Cannot show the results: %1").arg(done.error), Tone::Problem);
+            m_increments->clear();
+        } else {
+            m_results = done.file;
+            m_resultsStamp = fileStamp(done.path);
+            {
+                const QSignalBlocker quiet(m_colourBy);
+                m_colourBy->clear();
+                m_colourBy->addItems(m_results->fields());
+                m_colourBy->setCurrentText(done.frame.field);
+            }
+            m_increment = done.frame.k;
+            drawFrame(done.frame);
+            // A mode's size is arbitrary (ccx scales each to its own): drawn
+            // so it shows, as Auto would.
+            if (m_results->name(m_increment).contains("mode") && m_deform->value() == 1 && m_results->canDeform())
+                m_autoDeform->trigger();
+        }
+    } else if (!done.opened && done.file == m_results) {
+        drawFrame(done.frame);
+    }
+    // A read for a study, run or file since replaced is let go.
+    readNextResults();
+    if (m_autoWanted && !readingResults() && m_frame.k == m_increment) {
+        m_autoWanted = false;
+        exaggerate();
+    }
+    updateActions();
+}
+
 void MainWindow::runComparisons(const QString &resultsFile, const QString &shown)
 {
-    // The run the results are from: <study>/steps/<solve>/runs/<n>/results/.
-    QDir runFolder = QFileInfo(resultsFile).absoluteDir();
-    runFolder.cdUp();
-    const int run = runFolder.dirName().toInt();
-    const QString solve = QFileInfo(runFolder.absolutePath()).absoluteDir().absolutePath().section('/', -2, -2);
-    bool plotted = false;
-    for (const core::StudyStep *c : m_study.stepsOf("compare")) {
-        const auto from = c->inputs.find("results");
-        if (from == c->inputs.end() || from->second.value(0).section('.', 0, 0) != solve)
-            continue;
-        QString error;
-        const core::ComparisonRun done = core::runComparison(m_study, *c, resultsFile, run, &error);
-        if (!error.isEmpty()) {
-            say(tr("Cannot compare %1 with run %2: %3").arg(c->id).arg(run).arg(error), Tone::Problem);
-            continue;
+    if (m_study.stepsOf("compare").empty())
+        return;  // nothing to compare: no worker started
+    m_compareWanted = std::make_pair(resultsFile, shown);
+    compareNext();
+}
+
+void MainWindow::compareNext()
+{
+    if (m_comparing || !m_compareWanted)
+        return;  // asked again when the comparisons on the worker end
+    const auto [resultsFile, shown] = *m_compareWanted;
+    m_compareWanted.reset();
+    const core::Study study = m_study;
+    const int opening = m_opening;
+    m_comparing = true;
+    m_compareWatch.setFuture(QtConcurrent::run([study, resultsFile, shown, opening] {
+        auto tr = [](const char *text) { return QCoreApplication::translate("gf::gui::MainWindow", text); };
+        ComparisonsDone out;
+        out.opening = opening;
+        // The run the results are from: <study>/steps/<solve>/runs/<n>/results/.
+        QDir runFolder = QFileInfo(resultsFile).absoluteDir();
+        runFolder.cdUp();
+        const int run = runFolder.dirName().toInt();
+        const QString solve = QFileInfo(runFolder.absolutePath()).absoluteDir().absolutePath().section('/', -2, -2);
+        for (const core::StudyStep *c : study.stepsOf("compare")) {
+            const auto from = c->inputs.find("results");
+            if (from == c->inputs.end() || from->second.value(0).section('.', 0, 0) != solve)
+                continue;
+            QString error;
+            const core::ComparisonRun done = core::runComparison(study, *c, resultsFile, run, &error);
+            if (!error.isEmpty()) {
+                out.said.push_back(
+                    {tr("Cannot compare %1 with run %2: %3").arg(c->id).arg(run).arg(error), Tone::Problem});
+                continue;
+            }
+            const core::StudyStep *test = study.step(c->inputs.at("measured").value(0).section('.', 0, 0));
+            out.said.push_back({tr("Run %1 against %2: %3")
+                                    .arg(run)
+                                    .arg(test ? QFileInfo(test->file).fileName() : c->id, done.words),
+                                Tone::Done});
+            if (!out.plot && (shown.isEmpty() || shown == c->id))
+                out.plot = std::make_pair(done.measured, done.predicted);
         }
-        const core::StudyStep *test = m_study.step(c->inputs.at("measured").value(0).section('.', 0, 0));
-        say(tr("Run %1 against %2: %3").arg(run).arg(test ? QFileInfo(test->file).fileName() : c->id, done.words),
-            Tone::Done);
-        if (!plotted && (shown.isEmpty() || shown == c->id)) {
-            m_curvePlot->setCurves(done.measured, done.predicted);
-            plotted = true;
-        }
+        return out;
+    }));
+}
+
+void MainWindow::onCompared()
+{
+    m_comparing = false;
+    const ComparisonsDone done = m_compareWatch.result();
+    // For a study since opened again (every Apply does), or replaced: let go,
+    // as comparisons asked for since say it again.
+    if (done.opening == m_opening && !m_compareWanted) {
+        for (const auto &[text, tone] : done.said)
+            say(text, tone);
+        if (done.plot)
+            m_curvePlot->setCurves(done.plot->first, done.plot->second);
     }
+    compareNext();
 }
 
 void MainWindow::showIncrement(int k)
 {
-    if (m_results.timeCount() == 0)
+    if (m_results->timeCount() == 0)
         return;
-    m_increment = std::clamp(k, 0, m_results.timeCount() - 1);
-    const QString field = m_colourBy->currentText();
-    const double deform = m_results.canDeform() ? m_deform->value() : 0;
-    vtkSmartPointer<vtkUnstructuredGrid> model = m_results.model(m_increment, field, deform);
-    if (!model)
+    m_increment = std::clamp(k, 0, m_results->timeCount() - 1);
+    // Read on the worker, drawn when read (onResultsRead); asked for again
+    // while a read runs, only the last asked is read next.
+    m_frameWanted = true;
+    readNextResults();
+    updateActions();
+}
+
+void MainWindow::drawFrame(const ResultsFrame &frame)
+{
+    if (!frame.surface)
         return;
-    double range[2] = {0, 1};
-    if (vtkDataArray *shown = model->GetPointData()->GetArray("shown"))
-        shown->GetRange(range);
+    m_frame = frame;
+    const QString field = frame.field;
+    const double deform = frame.deform;
+    double range[2] = {frame.range.first, frame.range.second};
     if (range[1] <= range[0])
         range[1] = range[0] + 1e-12;
 
@@ -2826,10 +2943,8 @@ void MainWindow::showIncrement(int k)
     colours->AddRGBPoint(range[0], 0.231373, 0.298039, 0.752941);
     colours->AddRGBPoint((range[0] + range[1]) / 2, 0.865003, 0.865003, 0.865003);
     colours->AddRGBPoint(range[1], 0.705882, 0.0156863, 0.14902);
-    vtkNew<vtkDataSetSurfaceFilter> surface;
-    surface->SetInputData(model);
     vtkNew<vtkPolyDataMapper> mapper;
-    mapper->SetInputConnection(surface->GetOutputPort());
+    mapper->SetInputData(frame.surface);
     mapper->SetLookupTable(colours);
     mapper->SetScalarModeToUsePointFieldData();
     mapper->SelectColorArray("shown");
@@ -2862,22 +2977,22 @@ void MainWindow::showIncrement(int k)
     m_scalarBar->SetTitle(field.toUtf8().constData());
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
-    const QString name = m_results.name(m_increment);
+    const QString name = m_results->name(frame.k);
     // A mode's shape has no size of its own: never "true scale".
     const bool mode = name.contains("mode");
-    const QString shape = !m_results.canDeform() ? tr("undeformed (no displacements)")
+    const QString shape = !m_results->canDeform() ? tr("undeformed (no displacements)")
                           : deform == 0          ? tr("undeformed")
                           : mode                 ? tr("drawn \u00d7%1, a mode's size is arbitrary").arg(deform)
                           : deform == 1          ? tr("true scale")
                                                  : tr("deformed \u00d7%1").arg(deform);
     if (name.isEmpty())
         m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
-                                  .arg(m_increment + 1)
-                                  .arg(m_results.timeCount())
-                                  .arg(m_results.time(m_increment))
+                                  .arg(frame.k + 1)
+                                  .arg(m_results->timeCount())
+                                  .arg(m_results->time(frame.k))
                                   .arg(shape));
     else
-        m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(m_increment + 1).arg(m_results.timeCount()).arg(shape));
+        m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape));
     showLayer(m_layouts->currentIndex());
     updateActions();
 }

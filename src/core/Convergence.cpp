@@ -1,4 +1,5 @@
 #include "core/Convergence.h"
+#include "core/Hdf5.h"
 
 #include <QFileInfo>
 
@@ -131,6 +132,7 @@ ResultPeaks resultPeaks(const QString &path)
         peaks.error = "cannot read " + path;
         return peaks;
     }
+    const auto hdf5 = lockHdf5();  // held until the reader is gone (core/Hdf5.h)
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(path.toUtf8().constData());
     reader->UpdateInformation();

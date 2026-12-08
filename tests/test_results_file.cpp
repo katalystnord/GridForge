@@ -16,6 +16,7 @@
 #include <vtkDataArray.h>
 #include <vtkIntArray.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 
 #include <array>
 #include <cmath>
@@ -110,6 +111,33 @@ CASE(the_model_at_each_increment_carries_the_field_asked_for)
     }
     const auto [lo, hi] = r.range(3, "DISP (magnitude)");
     CHECK(lo == 0 && hi >= 0.1 && hi < 0.1001);
+}
+
+// What the window draws, read once on a worker: the same as model() and
+// range() give, with the sizes Auto needs, the surface moved as asked.
+CASE(a_frame_is_the_increment_drawn_with_its_sizes)
+{
+    QTemporaryDir dir;
+    ResultsFile r;
+    QString error;
+    r.open(barResults(dir), &error);
+    CHECK(r.firstShown() == 3);  // the last increment
+    const gf::gui::ResultsFrame f = r.frame(3, "DISP (magnitude)", 2);
+    CHECK(f.k == 3 && f.field == "DISP (magnitude)" && f.deform == 2);
+    CHECK(f.range == r.range(3, "DISP (magnitude)"));
+    CHECK(f.largestDisplacement == r.largestDisplacement(3));
+    CHECK(f.largestDisplacementVector == r.largestDisplacementVector(3));
+    CHECK(std::abs(f.largestDisplacementVector[2] - 0.1) < 1e-6);  // the tip, along z
+    vtkSmartPointer<vtkUnstructuredGrid> undeformed = r.model(3, {}), deformed = r.model(3, {}, 2);
+    CHECK(undeformed && deformed && f.length == undeformed->GetLength());
+    CHECK(f.surface && f.surface->GetNumberOfPolys() > 0 && f.surface->GetPointData()->GetArray("shown"));
+    double drawn[6], moved[6];
+    if (f.surface && deformed) {
+        f.surface->GetBounds(drawn);
+        deformed->GetBounds(moved);
+        for (int i = 0; i < 6; ++i)
+            CHECK(drawn[i] == moved[i]);
+    }
 }
 
 CASE(a_single_time_point_keeps_its_time)

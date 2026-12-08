@@ -60,6 +60,7 @@
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
+#include <vtkScalarBarActor.h>
 
 #include <cmath>
 #include <array>
@@ -283,6 +284,7 @@ private slots:
         w.findChild<QAction *>("run")->trigger();
         auto *banner = w.findChild<QLabel *>("nextStep");
         QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 1 solved"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(compare->isEnabled());
         compare->trigger();
         auto *props = w.findChild<QWidget *>("properties");
@@ -320,7 +322,8 @@ private slots:
         // A test's curve does not touch the mesh: kept, not made again.
         QVERIFY(!w.meshing());
         QCOMPARE(w.findChild<QPlainTextEdit *>("messages")->toPlainText().count("Meshing box.step"), 1);
-        // Run on the results there are: plotted, said, kept.
+        // Run on the results there are (on a worker): plotted, said, kept.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         auto *plot = w.findChild<gf::gui::CurvePlot *>("curvePlot");
         QVERIFY(plot);
         QCOMPARE(plot->measured().strain.size(), size_t(1906));
@@ -340,6 +343,7 @@ private slots:
         // A second solve compares again, by itself.
         w.findChild<QAction *>("run")->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 2 solved"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QVERIFY(QFile::exists(QDir(study).filePath("steps/compare/runs/2/compare.csv")));
         // And the study opened again shows it at once.
         MainWindow again;
@@ -876,8 +880,10 @@ private slots:
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
         auto *colourBy = w.findChild<QComboBox *>("colourBy");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(colourBy->findText("CPRESS") >= 0 && colourBy->findText("COPEN") >= 0);
         colourBy->setCurrentText("CPRESS");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         QCOMPARE(r->GetActors()->GetNumberOfItems(), 1);
@@ -951,6 +957,7 @@ private slots:
         w.findChild<QAction *>("run")->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
         // The first mode shown, by its name, never "true scale".
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         const QString label = w.findChild<QLabel *>("incrementLabel")->text().trimmed();
         QVERIFY2(label.startsWith("buckling mode 1, factor 10813.54 (2 of 4), "), qPrintable(label));
         QVERIFY2(label.contains("a mode's size is arbitrary"), qPrintable(label));
@@ -964,6 +971,7 @@ private slots:
         }
         // The next time point is the second mode.
         w.findChild<QAction *>("nextIncrement")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QVERIFY(w.findChild<QLabel *>("incrementLabel")->text().contains("buckling mode 2, factor 10813.65 (3 of 4)"));
         qunsetenv("FAKE_CCX_JOB");
     }
@@ -1411,8 +1419,10 @@ private slots:
         w.findChild<QAction *>("run")->trigger();
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         auto *colourBy = w.findChild<QComboBox *>("colourBy");
         colourBy->setCurrentText("DISP (magnitude)");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         vtkActor *shown = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
@@ -1427,6 +1437,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         QCOMPARE(findItem(tree, "Results")->text(1), QString("run 1, solved by CalculiX Version 2.23"));
         QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"));
+        QVERIFY(!w.readingResults());  // nothing read again
         QCOMPARE(colourBy->currentText(), QString("DISP (magnitude)"));
         w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
         QCOMPARE(vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0)), shown);  // not read and drawn again
@@ -1527,6 +1538,47 @@ private slots:
         QCOMPARE(propertyValue(props, "Runs"), QString("latest: run %1").arg(run + 1));
     }
 
+    // Review 2026-12-08: a run's results were read on the window's thread
+    // (the dogbone's 0.5 s, 1.6 s from a cold disk; 0.25 s for each
+    // increment, field or shape). Now read on a worker and drawn as they come.
+    void the_results_are_read_off_the_windows_thread()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openStudy(study));
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+            w.findChild<QAction *>("run")->trigger();
+            auto *tree = w.findChild<QTreeWidget *>("studyTree");
+            QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        // Opened at once; the results still being read, and that said.
+        QVERIFY(w.readingResults());
+        auto *label = w.findChild<QLabel *>("incrementLabel");
+        QCOMPARE(label->text().trimmed(), QString("reading the results of run 1..."));
+        QVERIFY(!w.findChild<QAction *>("lastIncrement")->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QCOMPARE(label->text().trimmed(), QString("increment 1 of 1, time 1, true scale"));
+        QCOMPARE(w.findChild<QComboBox *>("colourBy")->currentText(), QString("von Mises stress (derived)"));
+        // A field chosen: read on the worker too, then drawn.
+        w.findChild<QComboBox *>("colourBy")->setCurrentText("DISP (magnitude)");
+        QVERIFY(w.readingResults());
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 1);
+        auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
+        QVERIFY(legend);
+        QCOMPARE(QString(legend->GetTitle()), QString("DISP (magnitude)"));
+    }
+
     void the_results_are_shown_after_a_solve_and_on_reopening()
     {
         stand_in_ccx(false);
@@ -1541,6 +1593,7 @@ private slots:
             auto *tree = w.findChild<QTreeWidget *>("studyTree");
             QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
             QCOMPARE(w.findChild<QTabBar *>("layouts")->currentIndex(), 1);  // Results
+            QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
             auto *colourBy = w.findChild<QComboBox *>("colourBy");
             QCOMPARE(colourBy->currentText(), QString("von Mises stress (derived)"));
             QVERIFY(colourBy->findText("DISP (magnitude)") >= 0);
@@ -1571,6 +1624,7 @@ private slots:
         QCOMPARE(findItem(tree, "Results")->text(1), QString("run 1, solved by CalculiX Version 2.23"));
         QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"));
         QCOMPARE(again.findChild<QTabBar *>("layouts")->currentIndex(), 0);  // the model first
+        QTRY_VERIFY_WITH_TIMEOUT(!again.readingResults(), 30000);
         QVERIFY(again.findChild<QAction *>("lastIncrement")->isEnabled());
         // The latest run's deck, as results.json names it.
         QVERIFY(again.findChild<QPlainTextEdit *>("deck")->toPlainText().contains("*STEP"));
@@ -1598,6 +1652,7 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(w.findChild<QAction *>("lastIncrement")->isEnabled());  // shown all the same
         QCOMPARE(findItem(w.findChild<QTreeWidget *>("studyTree"), "Results")->text(1),
                  QString("run 1, who solved it not known"));
@@ -1905,6 +1960,7 @@ private slots:
                  qPrintable(banner->text()));
         // The file for ParaView, and the way to it.
         QVERIFY(QFile::exists(folder + "/steps/solve/runs/1/results/results.vtkhdf"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(w.findChild<QAction *>("openInParaView")->isEnabled());
     }
 
@@ -2001,6 +2057,7 @@ private slots:
             QTest::qWait(100);
             w.grab().save(screenshot.chopped(4) + "-deformed.png");
         }
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY2(label->text().contains(QString("deformed \u00d7%1").arg(factor->value())), qPrintable(label->text()));
         // Clicked again: true scale, the view left where it is.
         double before[3], after[3];
@@ -2008,11 +2065,13 @@ private slots:
         exaggerate->trigger();
         QCOMPARE(factor->value(), 1.0);
         QVERIFY(!exaggerate->isChecked());
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QVERIFY2(label->text().contains("true scale"), qPrintable(label->text()));
         camera->GetDirectionOfProjection(after);
         QVERIFY(std::abs(before[0] - after[0]) + std::abs(before[1] - after[1]) + std::abs(before[2] - after[2]) < 1e-12);
         // A factor typed in lights it too.
         factor->setValue(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QVERIFY2(label->text().contains("undeformed"), qPrintable(label->text()));
         QVERIFY(exaggerate->isChecked());
     }
