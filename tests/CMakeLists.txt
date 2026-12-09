@@ -531,6 +531,11 @@ target_compile_definitions(test_hex_core PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_BENCH_MODELS="${CMAKE_SOURCE_DIR}/tools/mesh-bench/models")
 add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_core)
+# NEGATIVE CHECK, 2026-12-09: the_shell_around_a_core_has_no_row_of_
+# points_crowded_against_the_front red on the fork without the 0.3 bound
+# on new points (82.5 and 83.8 at most), green with it (67.6 and 64.8).
+# The benchmark baseline written again for it: bracket 33450 to 33411
+# cells (smallest dihedral 15.97 to 16.45); the other four the same.
 # NEGATIVE CHECK, 2026-12-09: the_shell_around_a_core_is_optimised_after_
 # netgen_recovers red on the fork without the release of fixed elements
 # (87.3 and 87.2 at most), green with it (72.9 and 68.0); the benchmark's

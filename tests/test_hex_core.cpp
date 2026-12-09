@@ -196,6 +196,30 @@ CASE(the_shell_around_a_core_is_optimised_after_netgen_recovers)
     }
 }
 
+// Nor does the advancing front leave slivers in the shell. At 1.96 and
+// 2.06, with no recovery, its rules for the hardest faces set down points
+// a twentieth of the size from the front (0.09 at 1.96), and the
+// optimisation could not undo the slivers: 74 and 19 faces over 70
+// degrees, worst 82.5 and 83.8 (2026-12-09). Our fork keeps a new point
+// 0.3 of the size from the front: none over 70, worst 67.6 and 64.8.
+CASE(the_shell_around_a_core_has_no_row_of_points_crowded_against_the_front)
+{
+    for (double size : {1.96, 2.06}) {
+        Recipe r{size, 1};
+        r.hexCore = 2;
+        QString error;
+        const ResultsSeries m = meshStep(QString(GF_BENCH_MODELS) + "/duct.step", r, &error);
+        CHECK(error.isEmpty() && !m.points.empty());
+        if (m.points.empty())
+            return;
+        const PolyQuality q = measure(cellsAsPolyMesh(m, &error));
+        std::printf("  (duct at %.2f, cubes of 2: non-orthogonality %.1f at most, %.1f on average)\n", size,
+                    q.maxNonOrthogonality, q.averageNonOrthogonality);
+        CHECK(error.isEmpty() && q.sound());
+        CHECK(q.maxNonOrthogonality < 80);
+    }
+}
+
 CASE(a_core_inside_a_curved_part_stays_clear_of_it)
 {
     // The dogbone (150 x 20 x 4 mm, R30 transitions) at 1 mm: cubes only

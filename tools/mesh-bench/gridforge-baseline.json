@@ -1,20 +1,20 @@
 {
     "format": "gridforge-mesh-benchmark",
-    "mesher": "Netgen 6.2.2608-104-g7420b2f9 (github.com/katalystnord/netgen at 7420b2f995f7b4a584c16022b576b9074b274b03)",
+    "mesher": "Netgen 6.2.2608-134-g84ac2ee3 (github.com/katalystnord/netgen at 84ac2ee3a81fc6c3296f7c25dd09ee387d0434c5)",
     "models": {
         "bracket": {
-            "average mean ratio": 0.8497342854125087,
-            "cells": 33450,
-            "mesh hash": "62be92dcdbc9cd87007bca8d2d1885074ac8c8fe969a79eb613486d9d2b6a62b",
-            "min dihedral": 15.972942062048759,
+            "average mean ratio": 0.8503124163251936,
+            "cells": 33411,
+            "mesh hash": "d35ca65391881f67331bb2df5ec887e442f3cfcbb655a26b2668c8acc7d69e92",
+            "min dihedral": 16.45086811093867,
             "min mean ratio": 0.4181821778495381,
-            "nodes": 54827,
+            "nodes": 54770,
             "order": 2,
             "outside error": 0.0008379535524574155,
-            "seconds": 7.069,
+            "seconds": 2.467,
             "size": 3,
             "solver ready": true,
-            "volume error": 6.338546936879297e-06
+            "volume error": 6.3385469140087025e-06
         },
         "dogbone": {
             "average mean ratio": 0.8664942472811679,
@@ -25,7 +25,7 @@
             "nodes": 39273,
             "order": 2,
             "outside error": 0.00012025082708078116,
-            "seconds": 7.107,
+            "seconds": 1.727,
             "size": 2,
             "solver ready": true,
             "volume error": 4.848091483822259e-09
@@ -39,7 +39,7 @@
             "nodes": 56196,
             "order": 2,
             "outside error": -0.0014338190644829218,
-            "seconds": 2.514,
+            "seconds": 2.808,
             "size": 2,
             "solver ready": true,
             "volume error": -8.043844640370779e-07
@@ -53,7 +53,7 @@
             "nodes": 1200713,
             "order": 2,
             "outside error": -7.327471962526033e-15,
-            "seconds": 120.338,
+            "seconds": 108.334,
             "size": 1.5,
             "solver ready": true,
             "volume error": 6.861178292183467e-14
@@ -67,7 +67,7 @@
             "nodes": 12733,
             "order": 2,
             "outside error": -0.0005366523037336757,
-            "seconds": 0.533,
+            "seconds": 0.581,
             "size": 3,
             "solver ready": true,
             "volume error": -1.5136220243849863e-06

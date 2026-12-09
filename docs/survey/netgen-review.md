@@ -153,8 +153,21 @@ with its source, not yet checked by us).
     - Ruled out on the way: the core's one-cube steps, points left fixed,
       the recovery's optimisation goal, Delaunay's lattice of inner
       points, Delaunay itself (without it, five times the tetrahedra).
-    - Still open: two sizes without any recovery, 1.96 and 2.06, give 74
-      and 19 faces over 70.
+    - The rest, at sizes with no recovery (1.96 and 2.06: 74 and 19
+      faces over 70): no point of the bad cluster existed after Delaunay;
+      the advancing front made them, with its rules for the hardest
+      faces (quality class 4 to 6), which accept new points ever nearer
+      to the front: a row 0.09 apart where the size was 1.96, against
+      1.4 to the core and 1.6 to the surface. The volume optimisation
+      cannot undo such slivers. Netgen's size guard (no element where
+      the size is under 0.4 of the wanted, for classes up to 3) changed
+      nothing when applied at every class. Fixed in the fork (84ac2ee3):
+      a new point keeps 0.3 of the size from the points of the front,
+      and where no rule passes the recovery takes over. At 18 sizes from
+      1.80 to 3.00: at most 2 faces over 70, worst 73.0. Of the
+      benchmark's plain parts four mesh exactly as before; the bracket
+      has 39 fewer elements and a smallest dihedral of 16.45 against
+      15.97 degrees.
 
 ## Contributing upstream
 
