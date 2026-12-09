@@ -68,6 +68,11 @@ struct Recipe {
     // at that size, grading out to the rest. From study.json's "refine",
     // its groups resolved to their faces (core::meshParameters).
     std::map<int, double> faceSizes;
+    // A largest element of their own for some solids (numbered as the
+    // mesh's Solid<n> sets, from 1): the whole solid at that size, inside
+    // as on its faces, grading out to the rest. From "refine" too, for a
+    // group of solids.
+    std::map<int, double> solidSizes;
     // Regions of space meshed at a size of their own, whatever faces are
     // in them; grading out to the rest. Sizes divided by finer too.
     std::vector<SizeRegion> regions;

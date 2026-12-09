@@ -53,6 +53,9 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
+# NEGATIVE CHECK, 2026-12-10: refine's group of solids (as solidSizes, and
+# in metres) red against the Setup.cpp that refused it ("is solids; a size
+# is set on faces"): 12 failures; green with it.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28, the study file's
 # numbers and values): the new checks red before the fix (7: a material
 # value misspelt passed over; a face, modes and throughWall of 3e9 cast
@@ -692,6 +695,11 @@ target_link_libraries(test_mesher PRIVATE gf_mesh)
 target_compile_definitions(test_mesher PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
+# NEGATIVE CHECK, 2026-12-10: a_solid_can_be_meshed_finer_than_the_rest red
+# on the fork without its two fixes to a solid's size (MaxHDomain counting
+# from 0; one domain not given it): the box asked 2 at 10, 3636 tetrahedra
+# against 4729 at 2 throughout; the last of two boxes 4201 against 4745.
+# Green with them: 4660 and 4559. Its recipe fields red before they were.
 
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a

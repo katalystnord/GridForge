@@ -369,6 +369,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.throughWall = 4;
     r.finer = 1.5;
     r.faceSizes = {{2, 0.5}, {7, 1}};
+    r.solidSizes = {{1, 0.75}, {3, 2}};
     r.regions = {{"ball", {1, 2, 3, 4}, 0.5}, {"box", {0, 0, 0, 1, 2, 3}, 0.25}};
     r.apart = true;
     r.elements = "hexahedra";
@@ -378,6 +379,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     const Recipe back = recipeFrom(j);
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
     CHECK(back.faceSizes == r.faceSizes && back.apart && back.elements == "hexahedra");
+    CHECK(back.solidSizes == r.solidSizes);
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
     CHECK(back.regions == r.regions);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
@@ -646,6 +648,55 @@ CASE(a_face_can_be_meshed_finer_than_the_rest)
     // From the parameters, as the window and gf-study resolve them.
     const Recipe read = recipeFrom(QJsonObject{{"maxSize", 5}, {"faceSizes", QJsonArray{QJsonArray{1, 1.0}, QJsonArray{3, 0.5}}}});
     CHECK(read.faceSizes.size() == 2 && read.faceSizes.at(1) == 1.0 && read.faceSizes.at(3) == 0.5);
+}
+
+// A finer size for chosen solids (a group of solids in study.json's
+// "refine"): the whole solid at that size, inside as well as on its
+// faces. Netgen's size per solid reached the faces only, for a part of
+// one solid and the last of several (its MaxHDomain counted domains from
+// 0, and one domain skipped it): the box at 10, asked 2, came out with
+// 3636 tetrahedra against 4729 at 2 throughout (2026-12-10). Our Netgen
+// fork applies it inside: 4660.
+CASE(a_solid_can_be_meshed_finer_than_the_rest)
+{
+    QString error;
+    auto cellsOf = [](const ResultsSeries &s, const char *name) {
+        const NamedSet *set = setOf(s, name, false);
+        return set ? set->members.size() : size_t(0);
+    };
+    // The two boxes at 5, the second asked for 1: the second as at 1
+    // throughout, the first far coarser.
+    Recipe recipe{5, 1};
+    recipe.solidSizes = {{2, 1.0}};
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", recipe, &error);
+    const ResultsSeries all = meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", Recipe{1, 1}, &error);
+    CHECK(error.isEmpty());
+    const size_t first = cellsOf(s, "Solid1"), second = cellsOf(s, "Solid2"), atOne = cellsOf(all, "Solid2");
+    std::printf("  (two boxes at 5, the second asked 1: %zu and %zu tetrahedra; the second at 1 throughout: %zu)\n",
+                first, second, atOne);
+    CHECK(second >= 0.92 * double(atOne) && first < second / 2);
+    CHECK(s.provenance.contains("finer solids: solid 2 at 1"));
+    CHECK(misplacedCells(grid(s)) == 0);
+    // A part of one solid: the box at 10, asked 2.
+    Recipe one{10, 1};
+    one.solidSizes = {{1, 2.0}};
+    const ResultsSeries box = meshStep(QString(GF_FIXTURES) + "/step/box.step", one, &error);
+    const ResultsSeries atTwo = meshStep(QString(GF_FIXTURES) + "/step/box.step", Recipe{2, 1}, &error);
+    CHECK(error.isEmpty());
+    const size_t asked = cellsOf(box, "Solid1"), plain = cellsOf(atTwo, "Solid1");
+    std::printf("  (the box at 10, asked 2: %zu tetrahedra; at 2 throughout: %zu)\n", asked, plain);
+    CHECK(asked >= 0.95 * double(plain));
+    // Faults: a solid the part does not have, a size not above 0.
+    Recipe bad{5, 1};
+    bad.solidSizes = {{3, 1.0}};
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", bad, &error).points.empty());
+    CHECK(error == "the recipe asks a size for solid 3, and twoboxes.step has solids 1 to 2");
+    bad.solidSizes = {{1, 0.0}};
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", bad, &error).points.empty());
+    CHECK(error == "the recipe asks a size of 0 for solid 1; a size is above 0");
+    // From the parameters, as the window and gf-study resolve them.
+    const Recipe read = recipeFrom(QJsonObject{{"maxSize", 5}, {"solidSizes", QJsonArray{QJsonArray{2, 1.0}}}});
+    CHECK(read.solidSizes.size() == 1 && read.solidSizes.at(2) == 1.0);
 }
 
 // A size in a region of space, whatever faces are there (a weld, a

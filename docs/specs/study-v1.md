@@ -75,7 +75,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `maxSize` | the largest element edge, in the study's lengths (4.1); above 0 | none: required |
 | `order` | 1, straight edges; 2, a middle node on every edge, on the geometry | 1 |
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
-| `refine` | groups of faces meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A face in two such groups takes the smaller (added 2026-11-18) | none |
+| `refine` | groups meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A group of solids: the whole of each solid at that size, inside as on its faces (added 2026-12-10). A face or solid in two such groups takes the smaller (added 2026-11-18) | none |
 | `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. GridForge's mesher only: Gmsh refuses it by name (added 2026-12-09) | none |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
@@ -90,7 +90,8 @@ shapes by name). GridForge's mesher makes tetrahedra and refuses
 `"hexahedra"`. Either way the mesh's sets and face numbers are
 GridForge's (toolkits spec, section 4), so the set-up does not change
 with the mesher; thin walls and `refine` are given to Gmsh as sizes on
-their faces. Gmsh runs on one thread, so the same job gives the same
+their faces (a group of solids in `refine` is not yet given to Gmsh, and
+it refuses the step, naming it). Gmsh runs on one thread, so the same job gives the same
 mesh (2.3; checked 2026-11-28).
 
 A thin wall is a face at least four times as wide (the root of its area)

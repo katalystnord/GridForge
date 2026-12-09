@@ -308,6 +308,11 @@ CASE(a_parameter_gmsh_is_not_given_is_refused)
     const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"grading", 0.3}}, &settings, &error).isEmpty());
     CHECK(error == "the mesh step's \"grading\" is not one Gmsh is given");
+    // A solid's own size (refine's group of solids) is not given to Gmsh
+    // yet: refused by name, never meshed without it.
+    CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"solidSizes", QJsonArray{QJsonArray{1, 1}}}},
+                     &settings, &error).isEmpty());
+    CHECK(error == "the mesh step's \"solidSizes\" is not one Gmsh is given");
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"elements", "prisms"}}, &settings, &error).isEmpty());
     CHECK(error.contains("tetrahedra or hexahedra"));
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"order", 2}}, &settings, &error).isEmpty());

@@ -420,6 +420,8 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.hexCoreRoom = parameters["hexCoreRoom"].toDouble(r.hexCoreRoom);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
+    for (const QJsonValue &pair : parameters["solidSizes"].toArray())
+        r.solidSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     for (const QJsonValue &v : parameters["regions"].toArray()) {
         const QJsonObject o = v.toObject();
         SizeRegion region;
@@ -481,6 +483,12 @@ QJsonObject recipeJson(const Recipe &recipe)
         for (const auto &[f, h] : recipe.faceSizes)
             sizes.append(QJsonArray{f, h});
         o["faceSizes"] = sizes;
+    }
+    if (!recipe.solidSizes.empty()) {
+        QJsonArray sizes;
+        for (const auto &[s, h] : recipe.solidSizes)
+            sizes.append(QJsonArray{s, h});
+        o["solidSizes"] = sizes;
     }
     if (!recipe.regions.empty()) {
         QJsonArray regions;
@@ -585,9 +593,22 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
                              recipe.faceSizes);
         thickness = walls.thickness;
         thinFaces = walls.thin;
-        if (sizeFaces)
+        for (const auto &[s, size] : recipe.solidSizes)
+            if (s < 1 || s > fileSolids)
+                return failed(QString("the recipe asks a size for solid %1, and %2 has solids 1 to %3")
+                                .arg(s).arg(file).arg(fileSolids));
+            else if (!(size > 0))
+                return failed(QString("the recipe asks a size of %1 for solid %2; a size is above 0").arg(size).arg(s));
+        if (sizeFaces) {
             for (const auto &[f, size] : walls.faceSize)
                 netgen::OCCGeometry::GetProperties(joinedFaces(f)).maxh = size;
+            // A solid's size, on each joined solid it became: Netgen sizes
+            // its faces by it, and (our fork) the volume inside too.
+            for (int k = 1; k <= joined.solids.Extent(); ++k)
+                if (const auto asked = recipe.solidSizes.find(joined.origin[size_t(k - 1)]);
+                    asked != recipe.solidSizes.end())
+                    netgen::OCCGeometry::GetProperties(joined.solids(k)).maxh = asked->second / recipe.finer;
+        }
         geometry = std::make_shared<netgen::OCCGeometry>(joined.shape);
     } catch (const std::exception &e) {
         return QString("Netgen could not read %1: %2").arg(file, e.what());
@@ -1357,6 +1378,12 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const auto &[f, size] : recipe.faceSizes)
             asked << QString("face %1 at %2").arg(f).arg(QString::number(size / recipe.finer, 'g', 6));
         series.provenance << "finer faces: " + asked.join(", ");
+    }
+    if (!recipe.solidSizes.empty()) {
+        QStringList asked;
+        for (const auto &[s, size] : recipe.solidSizes)
+            asked << QString("solid %1 at %2").arg(s).arg(QString::number(size / recipe.finer, 'g', 6));
+        series.provenance << "finer solids: " + asked.join(", ");
     }
     if (!recipe.regions.empty()) {
         QStringList asked;

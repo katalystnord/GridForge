@@ -596,28 +596,38 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
                 *error = "the mesh's refine: " + why;
             return QJsonObject();
         };
-        std::map<int, double> sizes;
+        std::map<int, double> sizes, solidSizes;
         const QJsonObject refine = given.value("refine").toObject();
         for (auto it = refine.begin(); it != refine.end(); ++it) {
             const Group *g = setup.group(it.key());
             if (!g)
                 return fail(QString("no group \"%1\"").arg(it.key()));
-            if (g->faces.empty())
-                return fail(QString("group \"%1\" is solids; a size is set on faces").arg(it.key()));
             const double size = it.value().toDouble();
             if (!(size > 0))
                 return fail(QString("\"%1\" asks a size of %2; a size is above 0").arg(it.key(), it.value().toVariant().toString()));
+            // A group of faces sizes its faces; a group of solids, the
+            // whole of each solid.
             for (int f : g->faces) {
                 auto [at, added] = sizes.emplace(f, size);
                 if (!added)
                     at->second = std::min(at->second, size);
             }
+            for (int s : g->solids) {
+                auto [at, added] = solidSizes.emplace(s, size);
+                if (!added)
+                    at->second = std::min(at->second, size);
+            }
         }
         out.remove("refine");
-        QJsonArray faceSizes;
+        QJsonArray faceSizes, solidSizesOut;
         for (const auto &[f, size] : sizes)
             faceSizes.append(QJsonArray{f, size});
-        out["faceSizes"] = faceSizes;
+        for (const auto &[s, size] : solidSizes)
+            solidSizesOut.append(QJsonArray{s, size});
+        if (!faceSizes.isEmpty())
+            out["faceSizes"] = faceSizes;
+        if (!solidSizesOut.isEmpty())
+            out["solidSizes"] = solidSizesOut;
     }
     // The study's lengths to the geometry's millimetres, which the meshers
     // work in (core/StudyLengths): 0.005 m is 5 mm. Multiplied by 1000,
@@ -642,12 +652,13 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             }
             out["regions"] = scaled;
         }
-        if (out.contains("faceSizes")) {
-            QJsonArray scaled;
-            for (const QJsonValue &pair : out.value("faceSizes").toArray())
-                scaled.append(QJsonArray{pair.toArray().at(0), pair.toArray().at(1).toDouble() * toGeometry});
-            out["faceSizes"] = scaled;
-        }
+        for (const char *key : {"faceSizes", "solidSizes"})
+            if (out.contains(key)) {
+                QJsonArray scaled;
+                for (const QJsonValue &pair : out.value(key).toArray())
+                    scaled.append(QJsonArray{pair.toArray().at(0), pair.toArray().at(1).toDouble() * toGeometry});
+                out[key] = scaled;
+            }
     }
     return out;
 }

@@ -128,9 +128,9 @@ CASE(the_specs_example_is_read_as_written)
     CHECK(pull.output == QStringList({"displacement", "reaction", "stress", "strain"}));
 }
 
-// A mesh step's "refine" names groups of faces and a size for each; the
-// mesher is given their faces (core::meshParameters). A face in two such
-// groups takes the smaller size.
+// A mesh step's "refine" names groups and a size for each; the mesher is
+// given their faces, or their solids (core::meshParameters). A face or a
+// solid in two such groups takes the smaller size.
 CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
 {
     QString error;
@@ -152,7 +152,10 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
         return r.isEmpty() ? e : QString("(accepted)");
     };
     CHECK(fault({{"Top", 1}}) == "the mesh's refine: no group \"Top\"");
-    CHECK(fault({{"Steel part", 1}}) == "the mesh's refine: group \"Steel part\" is solids; a size is set on faces");
+    // A group of solids: their sizes as solidSizes (added 2026-12-10;
+    // before, refused).
+    const QJsonObject solids = meshParameters(QJsonObject{{"maxSize", 5}, {"refine", QJsonObject{{"Steel part", 2}}}}, s, &error);
+    CHECK(error.isEmpty() && solids["solidSizes"].toArray() == QJsonArray({QJsonArray{1, 2}}) && !solids.contains("faceSizes"));
     CHECK(fault({{"Back", 0}}) == "the mesh's refine: \"Back\" asks a size of 0; a size is above 0");
     // An order or a count through a wall that is no whole number is
     // refused: an order of 2.5 was read as the default, 1 (review
@@ -204,7 +207,7 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     const QJsonObject resolved = meshParameters(
         QJsonObject{{"maxSize", 0.005}, {"hexCore", 0.0025}, {"hexCoreRoom", 0.001},
                     {"order", 2}, {"throughWall", 3}, {"finer", 1.5},
-                    {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}}},
+                    {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}, {"Steel part", 0.002}}},
                     {"regions", QJsonArray{QJsonObject{{"ball", QJsonArray{0.005, 0.01, 0.015, 0.003}}, {"size", 0.00075}}}}},
         s, &error);
     CHECK(error.isEmpty());
@@ -216,6 +219,9 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     CHECK(sizes.size() == 2);
     CHECK(sizes.at(0).toArray().at(0).toInt() == 1 && near(sizes.at(0).toArray().at(1), 0.5));
     CHECK(sizes.at(1).toArray().at(0).toInt() == 2 && near(sizes.at(1).toArray().at(1), 1));
+    const QJsonArray solidSizes = resolved["solidSizes"].toArray();
+    CHECK(solidSizes.size() == 1 && solidSizes.at(0).toArray().at(0).toInt() == 1
+          && near(solidSizes.at(0).toArray().at(1), 2));
     // A region's place and size are lengths too.
     const QJsonObject region = resolved["regions"].toArray().at(0).toObject();
     const QJsonArray at = region["ball"].toArray();

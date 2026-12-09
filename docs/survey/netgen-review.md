@@ -108,8 +108,18 @@ with its source, not yet checked by us).
    follow it; GridForge gives it the study's `regions` (a box or a ball
    at a size). A field seen only at samples must grow away from a region
    to be found from coarse boxes: measured, a slab at a box's end was
-   missed without that, found with it. Still to come: a size per solid
-   (upstream's #152) and a grid of sizes from a previous solve's results.
+   missed without that, found with it. Still to come: a grid of sizes
+   from a previous solve's results.
+   A size per solid (upstream's #152), 2026-12-10: Netgen has one
+   (`ShapeProperties::maxh` on a solid), and sized the solid's faces by
+   it, but not the volume inside for a part of one solid or the last of
+   several. Two bugs: `Mesh::MaxHDomain` tested `dom < size` and read
+   `dom - 1`, so the last domain got 1e10 (and domain 0 would read
+   before the array); and `DivideMesh`, for one domain, copied the
+   parameters without the domain's size at all. Fixed in the fork (9da790fb): the
+   box at 10, its solid asked 2, now 4660 tetrahedra against 4729 at 2
+   throughout (3636 before); the last of two boxes 4559 against 4745
+   (4201). GridForge's `refine` takes a group of solids for it.
 10. **Cancel and progress per meshing call** in place of the global
     `multithread` ([#73](https://github.com/NGSolve/netgen/issues/73)).
     Cancel no longer needs it (2026-11-18: the worker process is ended);
