@@ -178,9 +178,21 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   down nearly on the front. Measured again: the core at 1.6, 75.6 at
   most (2 faces over 70); with layers 72.9 (1); at 2, 67.1 and 68.9
   (none). What remains is the staircase's: the shell's faces average 24.5
-  degrees from square against the tetrahedra's 15.5 alone. Not yet: a
-  smoother transition from the cubes, an octree (smaller cubes near the
-  surface), more than one solid.
+  degrees from square against the tetrahedra's 15.5 alone. The shell is as
+  good as tetrahedra alone when the cubes are twice the size asked (the
+  duct at 1: 15.6 on average, 65.2 at most; cubes of 1: 21.1 and 73.5).
+  An octree tried and set aside (2026-12-09, local branch
+  octree-core-experiment): cubes doubling inward, a gap of tetrahedra
+  between sizes. Sound, but more cells, not fewer (the ball at 0.5:
+  75975 against 42646 in one level), because the shell holds 90 to 95 %
+  of the cells (the ball's 40373 of 42646, the dogbone's 32368 of 35968):
+  a shell about 3 elements thick holds some 25 A / h^2 tetrahedra, the
+  cubes V / (2h)^3, and for a block of side L the cubes outnumber the
+  shell only past L = 1200 h. Polyhedral transitions instead of gaps
+  could save at most the cubes' share. Fewer cells and a better shell
+  both lie in the shell itself: cubes carried to the surface and fitted
+  to it (as cfMesh does), or prisms there; to be decided. Not yet: more
+  than one solid.
   The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
   `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
   node-centred too: under each wall node a column of polygonal prisms,
