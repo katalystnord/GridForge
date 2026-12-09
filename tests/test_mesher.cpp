@@ -29,6 +29,10 @@
 #include <set>
 #include <thread>
 #include <vector>
+#include <iostream>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 using namespace gf::mesh;
 using namespace gf::test;
@@ -743,6 +747,46 @@ CASE(a_quadratic_mesh_of_a_slender_ring_has_no_folded_element)
     QString error;
     const ResultsSeries box = meshStep(QString(GF_FIXTURES) + "/step/box.step", Recipe{5, 2}, &error);
     CHECK(error.isEmpty() && box.provenance.filter("second order:").isEmpty());
+}
+
+// When Netgen cannot fill a part it says only that it failed. A thin
+// spherical shell meshed coarsely, with nothing added through its wall:
+// the two spheres' triangles pass through each other, and the volume
+// cannot be filled. The faces are named, and what keeps them apart.
+CASE(a_mesh_that_fails_names_the_faces_that_cross)
+{
+    Recipe recipe{5, 1};
+    recipe.throughWall = 0;
+    QString error;
+    // Netgen's own lines (its intersecting elements, by number) stay off
+    // the terminal: the reason is said once, in GridForge's words.
+    QTemporaryDir dir;
+    const QString said = dir.filePath("said.txt");
+    std::fflush(stdout);
+    std::fflush(stderr);
+    const int out = dup(1), err = dup(2), to = ::open(qPrintable(said), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    dup2(to, 1);
+    dup2(to, 2);
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/shell.step", recipe, &error);
+    std::cout.flush();
+    std::fflush(stdout);
+    std::fflush(stderr);
+    dup2(out, 1);
+    dup2(err, 2);
+    ::close(to);
+    ::close(out);
+    ::close(err);
+    QFile f(said);
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QByteArray printed = f.readAll();
+    if (!printed.isEmpty())
+        std::printf("  (printed: %s)\n", printed.left(200).constData());
+    CHECK(printed.isEmpty());
+    std::printf("  (%s)\n", qPrintable(error));
+    CHECK(s.points.empty());
+    CHECK(error == "Netgen could not mesh shell.step: the triangles of faces 1 and 2 pass through each other, "
+                   "where the part is thinner than they are wide; a smaller size there (refine, regions) or "
+                   "elements through thin walls (throughWall) keeps them apart");
 }
 
 // A recipe made in code, not read from a study, is held to the same: a

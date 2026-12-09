@@ -792,6 +792,13 @@ target_link_libraries(test_mesher_benchmark PRIVATE gf_mesh)
 target_compile_definitions(test_mesher_benchmark PRIVATE
     GF_BENCH="${CMAKE_SOURCE_DIR}/tools/mesh-bench")
 add_test(NAME the_mesher_holds_the_benchmark COMMAND test_mesher_benchmark)
+# NEGATIVE CHECKS, 2026-12-09, a failed mesh names its faces: before
+# whyNetgenFailed, red ("Netgen could not mesh shell.step" alone); with it
+# but Netgen's warnings on, red (" WARNING: Intersecting elements 45 and
+# 150" printed); with them off but the fork's cerr in MeshVolume, red
+# ("Meshing of domain 1 failed with error: ..."). The faces whose own
+# surface meshing fails (Netgen's facemeshstatus) are named by the same
+# code, but no file that does that has been found to test it.
 # NEGATIVE CHECKS, 2026-12-09, folded quadratic elements: without
 # RepairSecondOrder, the torus red at both recipes (1 folded each, no
 # "second order:" line). gf_mesh's Quality, written apart in VTK's order,

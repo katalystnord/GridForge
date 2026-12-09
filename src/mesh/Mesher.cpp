@@ -78,6 +78,41 @@ QString plural(int n, const char *one, const char *many)
     return QString("%1 %2").arg(n).arg(n == 1 ? one : many);
 }
 
+// Why Netgen failed, when it can be told: faces whose surface meshing
+// failed (Netgen keeps a status per face), or faces whose triangles pass
+// through each other, so that the volume between cannot be filled
+// (Netgen's own check of the surface, run again here). ": ..." to follow
+// "Netgen could not mesh X"; empty when neither.
+QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry)
+{
+    auto list = [](const std::set<int> &faces) {
+        QStringList n;
+        for (int f : faces)
+            n << QString::number(f);
+        const QString last = n.takeLast();
+        return n.isEmpty() ? last : n.join(", ") + " and " + last;
+    };
+    std::set<int> unmeshed;
+    for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
+        if (geometry.facemeshstatus[i] == -1)
+            unmeshed.insert(i + 1);
+    if (!unmeshed.empty())
+        return QString(": %1 %2 could not be covered with triangles")
+            .arg(unmeshed.size() == 1 ? "face" : "faces", list(unmeshed));
+    if (mesh.GetNSE() == 0 || !mesh.CheckOverlappingBoundary())
+        return {};
+    std::set<int> crossing;
+    for (netgen::SurfaceElementIndex si : mesh.SurfaceElements().Range())
+        if (mesh[si].Header().flags.badel)
+            crossing.insert(mesh.GetFaceDescriptor(mesh[si].GetIndex()).SurfNr());
+    if (crossing.empty())
+        return {};
+    return QString(": the triangles of %1 %2 pass through each other, where the part is thinner than they are "
+                   "wide; a smaller size there (refine, regions) or elements through thin walls (throughWall) keeps "
+                   "them apart")
+        .arg(crossing.size() == 1 ? "face" : "faces", list(crossing));
+}
+
 // Solids that touch are joined, so the face they share is one face, meshed
 // once, and both solids' elements use its nodes. OpenCASCADE's general
 // fuse does the joining; its history says which joined solid came from
@@ -975,6 +1010,9 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     // the background while another study opens): netgenLock().
     const std::lock_guard<std::mutex> one(netgenLock());
     ngcore::printmessage_importance = 0;  // Netgen's progress messages off
+    // and its warnings, which name elements by number: a failure is said
+    // in GridForge's words (whyNetgenFailed). Kept when tracing.
+    netgen::printwarnings = qEnvironmentVariableIsSet("GF_MESH_TRACE");
 
     const QString file = QFileInfo(stepPath).fileName();
     std::shared_ptr<netgen::OCCGeometry> geometry;
@@ -1068,7 +1106,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                 staged.perfstepsstart = stage.start;
                 staged.perfstepsend = stage.end;
                 if (geometry->GenerateMesh(mesh, staged) != 0)
-                    return fail("Netgen could not mesh " + file);
+                    return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry));
                 QCryptographicHash h(QCryptographicHash::Sha256);
                 for (netgen::PointIndex pi : mesh->Points().Range()) {
                     const netgen::Point<3> &p = (*mesh)[pi];
@@ -1084,12 +1122,12 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                 return fail(QString("a core of cubes is made in one solid; %1 has %2").arg(file).arg(fileSolids));
             parameters.perfstepsend = netgen::MESHCONST_OPTSURFACE;
             if (geometry->GenerateMesh(mesh, parameters) != 0)
-                return fail("Netgen could not mesh the surface of " + file);
+                return fail("Netgen could not mesh the surface of " + file + whyNetgenFailed(*mesh, *geometry));
             const QString why = addCore(*mesh, joined.shape, recipe.hexCore, recipe.hexCoreRoom, parameters, core);
             if (!why.isEmpty())
                 return fail(why + " (" + file + ")");
         } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
-            return fail("Netgen could not mesh " + file);
+            return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry));
         }
         if (recipe.order == 2) {
             geometry->GetRefinement().MakeSecondOrder(*mesh);

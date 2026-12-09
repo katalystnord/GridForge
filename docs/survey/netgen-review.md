@@ -80,7 +80,14 @@ with its source, not yet checked by us).
    (`basegeom.cpp:1611`): any Cancel must check that flag itself.
    Partly done 2026-11-18: an open surface is found before Netgen and
    its faces named; Stop ends the worker process, never using the flag.
-   Still open: naming the face when Netgen's own surface meshing fails.
+   Done 2026-12-09: when Netgen fails, the faces are named: those whose
+   triangles pass through each other (a thin spherical shell meshed
+   coarsely with nothing through its wall, the fixture `shell.step`:
+   "the triangles of faces 1 and 2 pass through each other ... keeps them
+   apart"), and those Netgen could not cover with triangles (its
+   facemeshstatus; no file found yet that does it, so untested). Netgen's
+   own lines, elements by number, are kept off the terminal; the fork
+   makes its last bare prints obey `printwarnings` (d2d48b40).
 8. **Global state.** A static XCAF application and a growing static
    property map (`occgeom.cpp:84-97`, `1617`) are the likely cause of the
    crash two concurrent meshes gave (not checked); keep the mutex, or
