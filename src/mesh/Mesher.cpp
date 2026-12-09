@@ -988,6 +988,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     std::vector<gf::core::SolidSignature> solidSignatures;
     Prepared prepared;
     Core core;
+    netgen::SecondOrderRepair secondOrder;
     try {
         if (const QString why = prepare(stepPath, recipe, file, true, prepared); !why.isEmpty())
             return fail(why);
@@ -1090,8 +1091,13 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
             return fail("Netgen could not mesh " + file);
         }
-        if (recipe.order == 2)
+        if (recipe.order == 2) {
             geometry->GetRefinement().MakeSecondOrder(*mesh);
+            // Middle nodes on the geometry can fold an element on a slender
+            // curved part (a torus, 2026-12-09); ccx refuses it. Mended in
+            // our Netgen fork, and said.
+            secondOrder = netgen::Refinement::RepairSecondOrder(*mesh);
+        }
     } catch (const std::exception &e) {
         return fail(QString("Netgen could not mesh %1: %2").arg(file, e.what()));
     }
@@ -1319,6 +1325,24 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const SizeRegion &region : recipe.regions)
             asked << describe(region, recipe.finer);
         series.provenance << "finer regions: " + asked.join(", ");
+    }
+    if (secondOrder.folded > 0) {
+        QString line = QString("second order: %1 folded by %2 middle nodes on the geometry; %3 mended")
+                           .arg(plural(secondOrder.folded, "element", "elements"),
+                                secondOrder.folded == 1 ? "its" : "their")
+                           .arg(secondOrder.mended);
+        QStringList how;
+        if (secondOrder.straightenedInside > 0)
+            how << plural(secondOrder.straightenedInside, "middle node", "middle nodes") + " inside put straight";
+        if (secondOrder.drawnIn > 0)
+            how << QString("%1 on the surface drawn in, moved at most %2 from the geometry")
+                       .arg(secondOrder.drawnIn)
+                       .arg(QString::number(secondOrder.maxOffset, 'g', 3));
+        if (!how.isEmpty())
+            line += " (" + how.join(", ") + ")";
+        if (secondOrder.left > 0)
+            line += QString("; %1 still folded").arg(secondOrder.left);
+        series.provenance << line;
     }
     if (!thinFaces.empty()) {
         const auto [thinnest, thickest] = std::minmax_element(thinFaces.begin(), thinFaces.end());

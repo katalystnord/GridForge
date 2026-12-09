@@ -6,6 +6,7 @@
 
 #include "CellChecks.h"
 #include "mesh/Mesher.h"
+#include "mesh/Quality.h"
 #include "mesh/Surface.h"
 
 #include <QDir>
@@ -703,6 +704,45 @@ CASE(a_region_of_space_is_meshed_at_its_own_size)
     CHECK(misplacedCells(g) == 0);
     CHECK(s.provenance.contains("finer regions: a ball at (5, 10, 15) of radius 3 at 0.75, a box from (0, 0, 0) to "
                                 "(10, 20, 4) at 1"));
+}
+
+// Netgen puts a quadratic element's middle nodes on the geometry, and on
+// a slender ring that folded one (2026-12-09: at sizes 3, 5 and 8, with
+// thin walls handled); ccx would refuse it. The mesher mends it: middle
+// nodes inside the part go straight first, which costs the geometry
+// nothing; then those on its surface are drawn towards straight, no
+// further than needed, and the provenance says how far off the surface
+// that left them.
+CASE(a_quadratic_mesh_of_a_slender_ring_has_no_folded_element)
+{
+    // At 3, its tube sized as a thin wall; at 5 with no thin walls, coarser.
+    for (int throughWall : {2, 0}) {
+        const double size = throughWall ? 3 : 5;
+        Recipe recipe{size, 2};
+        recipe.throughWall = throughWall;
+        QString error;
+        const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/torus.step", recipe, &error);
+        CHECK(error.isEmpty());
+        vtkUnstructuredGrid *g = grid(s);
+        CHECK(g);
+        if (!g)
+            return;
+        const Quality q = measure(g);
+        std::printf("  (size %g: %lld tetrahedra, %lld folded)\n", size, q.tetrahedra, q.folded);
+        CHECK(q.tetrahedra > 0 && q.folded == 0 && q.inverted == 0);
+        const QStringList said = s.provenance.filter("second order:");
+        CHECK(said.size() == 1);
+        for (const QString &line : said)
+            std::printf("  (%s)\n", qPrintable(line));
+        // How far off the surface: a fraction of the ring's 1.2 radius.
+        static const QRegularExpression off("moved at most ([0-9.e+-]+) from the geometry");
+        const auto m = said.isEmpty() ? QRegularExpressionMatch() : off.match(said.front());
+        CHECK(!m.hasMatch() || m.captured(1).toDouble() < 0.12);
+    }
+    // A mesh that folds nothing is left as Netgen made it, and says nothing.
+    QString error;
+    const ResultsSeries box = meshStep(QString(GF_FIXTURES) + "/step/box.step", Recipe{5, 2}, &error);
+    CHECK(error.isEmpty() && box.provenance.filter("second order:").isEmpty());
 }
 
 // A recipe made in code, not read from a study, is held to the same: a

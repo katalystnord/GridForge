@@ -54,6 +54,15 @@ with its source, not yet checked by us).
    is commented out (`secondorder.cpp:421`); its repair straightens middle
    nodes until elements are valid. Reported: 0 bad elements on the
    benchmark models today, so insurance.
+   Not insurance after all (2026-12-09): a slender ring (the fixture
+   `torus.step`, R 10, tube 1.2) folded one element at every size, with
+   thin walls handled; a 0.5 mm tube and shell without them folded 8 to
+   294. Mended in the fork (`Refinement::RepairSecondOrder`), each
+   element on its own: middle nodes inside straight first, then those on
+   the surface drawn towards straight, no further than needed; GridForge
+   says in the provenance how far they moved from the geometry (the
+   ring: 0.039; the 0.5 mm tube at size 8: 0.497). Every case tried came
+   out with none folded.
 6. **Reproducibility across machines is not covered by our tests.**
    Reported: bit-identical meshes at 1, 4 and 16 threads (the parallel
    searches sort their candidates; smoothing goes colour by colour). What

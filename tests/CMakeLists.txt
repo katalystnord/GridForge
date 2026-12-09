@@ -792,6 +792,10 @@ target_link_libraries(test_mesher_benchmark PRIVATE gf_mesh)
 target_compile_definitions(test_mesher_benchmark PRIVATE
     GF_BENCH="${CMAKE_SOURCE_DIR}/tools/mesh-bench")
 add_test(NAME the_mesher_holds_the_benchmark COMMAND test_mesher_benchmark)
+# NEGATIVE CHECKS, 2026-12-09, folded quadratic elements: without
+# RepairSecondOrder, the torus red at both recipes (1 folded each, no
+# "second order:" line). gf_mesh's Quality, written apart in VTK's order,
+# is the judge of the fork's own criterion.
 # NEGATIVE CHECKS, 2026-12-09, size regions: the recipe's regions read
 # and said but not given to Netgen: red (no tetrahedron centred in the
 # ball, the slab's mean edge 6.4 against 1). The field at the region's

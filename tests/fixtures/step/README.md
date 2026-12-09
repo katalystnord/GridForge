@@ -15,9 +15,10 @@ any mesher.
 | `boxhole.step` | `box.step` with a 4 mm round hole through it along z, at x 5, y 10 | 6000 - 120 pi mm3; the box's faces x = 0, x = 10, y = 0, y = 20 unchanged but numbered 1, 6, 2, 4; z = 0 and z = 30 pierced (200 - 4 pi mm2) |
 | `column.step` | a column 10 x 10 mm square, 200 mm tall, standing on the origin (base face 5 at z = 0, top face 6 at z = 200) | 20000 mm3; I = 833.33 mm4 about either axis |
 | `slanted.step` | a block y 0 to 20, z 0 to 30, x from 0 to the slanted plane x = 10 + y / 2 (faces 1: y = 0, 2: the slant, 3: y = 20, 4: x = 0, 5: z = 0, 6: z = 30) | 9000 mm3; the slant 30 x 500^0.5 = 670.82 mm2, at other than a right angle to y = 0 and y = 20 |
+| `torus.step` | a ring around the z axis, radius 10, its tube 1.2 in radius | 2 pi^2 R r^2 = 284.245 mm3; Netgen folded a quadratic element of it at every size tried |
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step` and `slanted.step` come from the `.geo` files through Gmsh
+`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step` and `torus.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

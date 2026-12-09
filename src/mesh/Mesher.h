@@ -108,7 +108,7 @@ QJsonObject recipeJson(const Recipe &recipe);
 double suggestedSize(const QString &path, QString *error);
 
 // The engine as it will be named in the provenance: "Netgen v6.2.2608-...
-// (github.com/katalystnord/netgen at fe12de92...)".
+// (github.com/katalystnord/netgen at <the commit>)".
 QString engine();
 
 // Meshes a STEP file's solids with tetrahedra. Safe from any thread; one
