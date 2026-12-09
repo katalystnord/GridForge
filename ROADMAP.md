@@ -168,13 +168,19 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   shell was then not filled. With wall layers (`--hex-core H --layers
   ...`): the cubes held still, a cube and the layers' thickness clear; the
   duct with the benchmark's layers: 98.7 % of its walls at the full
-  thickness, 5975 cubes, sound. Found, not yet mended: on curved parts the
-  shell around the core's staircase is poorer than tetrahedra alone (the
-  duct's core: non-orthogonality 79 at most against 55; 80 with layers;
-  two cubes clear gave 70, one and a half 88: Netgen's fill of such a
-  shell varies more than one setting mends). Not yet: a smoother
-  transition from the cubes, an octree (smaller cubes near the surface),
-  more than one solid.
+  thickness, 5975 cubes, sound. Found: on curved parts the shell around
+  the core's staircase was poorer than tetrahedra alone (the duct's
+  core: non-orthogonality 79 at most against 55; 80 with layers), and
+  varied from size to size, up to 405 faces over 70 degrees. Two Netgen
+  bugs under it, fixed in our fork (2026-12-09, docs/survey/netgen-review.md
+  item 15): after a recovery the volume optimisation skipped every
+  element away from the cavity, and the advancing front set new points
+  down nearly on the front. Measured again: the core at 1.6, 75.6 at
+  most (2 faces over 70); with layers 72.9 (1); at 2, 67.1 and 68.9
+  (none). What remains is the staircase's: the shell's faces average 24.5
+  degrees from square against the tetrahedra's 15.5 alone. Not yet: a
+  smoother transition from the cubes, an octree (smaller cubes near the
+  surface), more than one solid.
   The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
   `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
   node-centred too: under each wall node a column of polygonal prisms,
