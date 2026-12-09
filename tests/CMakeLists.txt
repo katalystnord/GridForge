@@ -1031,6 +1031,11 @@ vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES
 find_program(GF_XVFB_RUN xvfb-run)
 if(GF_XVFB_RUN)
     add_test(NAME the_window_is_walked_through
+# NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
+# the_solve_and_nothing_after red while another session's watcher loop ran
+# "sleep 60" (pgrep found it, exit code 0), twice; green beside the same
+# loop once the stand-in waits 60.<the test's process id> seconds and only
+# that is looked for. A leftover wait of that form is still found.
              COMMAND ${GF_XVFB_RUN} -a -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough>)
 else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")

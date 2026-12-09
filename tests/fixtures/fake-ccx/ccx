@@ -22,11 +22,13 @@ if [ -n "${FAKE_CCX_FAIL:-}" ]; then
     [ "$FAKE_CCX_FAIL" = quiet ] || exit 201
 fi
 cat "$from/ccx.log"
-# FAKE_CCX_SLOW: the first increment written, then a long wait, as ccx
-# deep in a long solve (to be cancelled).
+# FAKE_CCX_SLOW: the first increment written, then a wait of that many
+# seconds, as ccx deep in a long solve (to be cancelled). A test that
+# looks for the wait afterwards gives a number only it uses (60.<its
+# process id>): a bare "sleep 60" is also any shell's watcher loop.
 if [ -n "${FAKE_CCX_SLOW:-}" ]; then
     head -3 "$from/$fixture.sta" > "$job.sta"
-    exec sleep 60  # nothing after this runs: the slow mode is only ever cancelled
+    exec sleep "$FAKE_CCX_SLOW"  # nothing after this runs: the slow mode is only ever cancelled
 fi
 # FAKE_CCX_GATE: the first increment written, then a wait until the file
 # it names exists, then the rest as ccx would: a solve that ends when a

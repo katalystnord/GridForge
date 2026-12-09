@@ -91,13 +91,21 @@ QString boxStudy(QTemporaryDir &dir)
 
 // ccx stood in for by fixtures/fake-ccx, replaying ccx 2.23's own files for
 // box-setup (which has this study's mesh); slow, to be cancelled.
+// The stand-in's long wait, a number of seconds no other process on the
+// machine sleeps for: another session's watcher loop running "sleep 60"
+// failed the check that the solve was stopped (2026-12-09).
+QString slowWait()
+{
+    return QString("60.%1").arg(QCoreApplication::applicationPid());
+}
+
 void stand_in_ccx(bool slow)
 {
     qputenv("GF_CCX", QByteArray(GF_FIXTURES) + "/fake-ccx/ccx");
     qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-setup");
     qunsetenv("FAKE_CCX_JOB");
     if (slow)
-        qputenv("FAKE_CCX_SLOW", "1");
+        qputenv("FAKE_CCX_SLOW", slowWait().toUtf8());
     else
         qunsetenv("FAKE_CCX_SLOW");
 }
@@ -2199,7 +2207,7 @@ private slots:
         QVERIFY2(closing.elapsed() < 5000, qPrintable(QString("closing took %1 ms").arg(closing.elapsed())));
         // Nothing of the solve left running: no stand-in still waiting.
         QProcess ps;
-        ps.start("pgrep", {"-f", "^sleep 60$"});
+        ps.start("pgrep", {"-f", "^sleep " + QRegularExpression::escape(slowWait()) + "$"});
         ps.waitForFinished(5000);
         QCOMPARE(ps.exitCode(), 1);  // pgrep: none found
         stand_in_ccx(false);

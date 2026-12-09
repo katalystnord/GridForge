@@ -364,7 +364,7 @@ struct Slow {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert("GF_CCX", fake);
         env.insert("FAKE_CCX_FROM", fixtures + "/calculix/box-setup");
-        env.insert("FAKE_CCX_SLOW", "1");
+        env.insert("FAKE_CCX_SLOW", "60");
         p.setProcessEnvironment(env);
         p.start(program, args);
         for (int k = 0; k < 200 && !out.contains(ready); ++k) {
