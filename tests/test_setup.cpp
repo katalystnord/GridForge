@@ -168,6 +168,26 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(given("throughWall", 1.5) == "the mesh's throughWall: 1.5; a whole number of elements, 0 or more");
     CHECK(given("throughWall", 3e9) == "the mesh's throughWall: 3e+09; a whole number of elements, 0 or more");
     CHECK(given("throughWall", 0).isEmpty());
+    // Regions of space: a box by its corners, a ball by its centre and
+    // radius, each with a size; anything else said by its number.
+    auto regions = [&](const QJsonArray &a) { return given("regions", a); };
+    const QJsonArray box{0, 0, 0, 10, 20, 4}, ball{5, 10, 15, 3};
+    CHECK(regions({QJsonObject{{"box", box}, {"size", 1}}, QJsonObject{{"ball", ball}, {"size", 0.5}}}).isEmpty());
+    CHECK(regions({QJsonObject{{"box", box}, {"size", 1}}, QJsonObject{{"ball", QJsonArray{5, 10, 15}}, {"size", 1}}})
+          == "the mesh's regions: region 2: a ball is 4 numbers, its centre x, y, z and its radius above 0");
+    CHECK(regions({QJsonObject{{"ball", QJsonArray{5, 10, 15, 0}}, {"size", 1}}})
+          == "the mesh's regions: region 1: a ball is 4 numbers, its centre x, y, z and its radius above 0");
+    CHECK(regions({QJsonObject{{"box", QJsonArray{0, 0, 5, 10, 20, 4}}, {"size", 1}}})
+          == "the mesh's regions: region 1: a box is 6 numbers, its corners x0, y0, z0 and x1, y1, z1, each first "
+             "below its second");
+    CHECK(regions({QJsonObject{{"box", box}, {"size", 0}}})
+          == "the mesh's regions: region 1: its size is 0; a size is above 0");
+    CHECK(regions({QJsonObject{{"box", box}}}) == "the mesh's regions: region 1: its size is not given; a size is above 0");
+    CHECK(regions({QJsonObject{{"cylinder", box}, {"size", 1}}})
+          == "the mesh's regions: region 1: a region is a \"box\" or a \"ball\", with a \"size\"");
+    CHECK(regions({QJsonObject{{"box", box}, {"ball", ball}, {"size", 1}}})
+          == "the mesh's regions: region 1: a region is a \"box\" or a \"ball\", with a \"size\"");
+    CHECK(given("regions", QJsonObject{}) == "the mesh's regions: a list of regions");
 }
 
 // An SI study's mesh sizes are in metres, as every length of the study
@@ -184,7 +204,8 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     const QJsonObject resolved = meshParameters(
         QJsonObject{{"maxSize", 0.005}, {"hexCore", 0.0025}, {"hexCoreRoom", 0.001},
                     {"order", 2}, {"throughWall", 3}, {"finer", 1.5},
-                    {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}}}},
+                    {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}}},
+                    {"regions", QJsonArray{QJsonObject{{"ball", QJsonArray{0.005, 0.01, 0.015, 0.003}}, {"size", 0.00075}}}}},
         s, &error);
     CHECK(error.isEmpty());
     auto near = [](const QJsonValue &v, double want) { return std::abs(v.toDouble() - want) <= 1e-12 * want; };
@@ -195,6 +216,11 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     CHECK(sizes.size() == 2);
     CHECK(sizes.at(0).toArray().at(0).toInt() == 1 && near(sizes.at(0).toArray().at(1), 0.5));
     CHECK(sizes.at(1).toArray().at(0).toInt() == 2 && near(sizes.at(1).toArray().at(1), 1));
+    // A region's place and size are lengths too.
+    const QJsonObject region = resolved["regions"].toArray().at(0).toObject();
+    const QJsonArray at = region["ball"].toArray();
+    CHECK(at.size() == 4 && near(at[0], 5) && near(at[1], 10) && near(at[2], 15) && near(at[3], 3));
+    CHECK(near(region["size"], 0.75));
     // Numbers that are not lengths, as they were.
     CHECK(resolved["order"].toInt() == 2 && resolved["throughWall"].toInt() == 3 && resolved["finer"].toDouble() == 1.5);
 }

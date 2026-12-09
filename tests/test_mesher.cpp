@@ -364,6 +364,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.throughWall = 4;
     r.finer = 1.5;
     r.faceSizes = {{2, 0.5}, {7, 1}};
+    r.regions = {{"ball", {1, 2, 3, 4}, 0.5}, {"box", {0, 0, 0, 1, 2, 3}, 0.25}};
     r.apart = true;
     r.elements = "hexahedra";
     r.hexCore = 2.5;
@@ -373,6 +374,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
     CHECK(back.faceSizes == r.faceSizes && back.apart && back.elements == "hexahedra");
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
+    CHECK(back.regions == r.regions);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
     // The defaults stay out, as study.json keeps them.
     const QJsonObject plain = recipeJson(Recipe{5, 1});
@@ -639,6 +641,98 @@ CASE(a_face_can_be_meshed_finer_than_the_rest)
     // From the parameters, as the window and gf-study resolve them.
     const Recipe read = recipeFrom(QJsonObject{{"maxSize", 5}, {"faceSizes", QJsonArray{QJsonArray{1, 1.0}, QJsonArray{3, 0.5}}}});
     CHECK(read.faceSizes.size() == 2 && read.faceSizes.at(1) == 1.0 && read.faceSizes.at(3) == 0.5);
+}
+
+// A size in a region of space, whatever faces are there (a weld, a
+// notch's tip, a hole's surroundings): the elements in it at that size,
+// grading out to the rest. The box is 10 x 20 x 30; a ball of radius 3 at
+// its middle touches no face, so only Netgen's volume meshing can honour
+// it, and a slab at its z = 0 end holds the end face and four sides' ends.
+CASE(a_region_of_space_is_meshed_at_its_own_size)
+{
+    Recipe recipe{5, 1};
+    recipe.regions = {{"ball", {5, 10, 15, 3}, 0.75}, {"box", {0, 0, 0, 10, 20, 4}, 1}};
+    QString error;
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/box.step", recipe, &error);
+    CHECK(error.isEmpty());
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    // Each tetrahedron's mean edge, gathered by where its centre is.
+    auto meanEdge = [&](const std::function<bool(const std::array<double, 3> &)> &where, int *count) {
+        double sum = 0;
+        int n = 0;
+        for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+            vtkIdType np;
+            const vtkIdType *pts;
+            g->GetCellPoints(c, np, pts);
+            std::array<std::array<double, 3>, 4> p;
+            std::array<double, 3> mid{0, 0, 0};
+            for (int k = 0; k < 4; ++k) {
+                p[k] = point(g, pts[k]);
+                for (int d = 0; d < 3; ++d)
+                    mid[d] += p[k][d] / 4;
+            }
+            if (!where(mid))
+                continue;
+            for (int a = 0; a < 4; ++a)
+                for (int b = a + 1; b < 4; ++b)
+                    sum += std::sqrt((p[a][0] - p[b][0]) * (p[a][0] - p[b][0]) + (p[a][1] - p[b][1]) * (p[a][1] - p[b][1])
+                                     + (p[a][2] - p[b][2]) * (p[a][2] - p[b][2]))
+                           / 6;
+            ++n;
+        }
+        *count = n;
+        return n ? sum / n : 0.0;
+    };
+    int inBall = 0, inSlab = 0, far = 0;
+    const double ball = meanEdge([](const auto &m) {
+        return (m[0] - 5) * (m[0] - 5) + (m[1] - 10) * (m[1] - 10) + (m[2] - 15) * (m[2] - 15) < 2.5 * 2.5;
+    }, &inBall);
+    const double slab = meanEdge([](const auto &m) { return m[2] < 3.5; }, &inSlab);
+    const double rest = meanEdge([](const auto &m) { return m[2] > 25; }, &far);
+    std::printf("  (mean edge: ball %.3f over %d, slab %.3f over %d, far end %.3f over %d)\n", ball, inBall, slab, inSlab,
+                rest, far);
+    // Netgen's edges come out longer than the size asked: the whole box
+    // at 0.75 gave a mean edge of 0.99 (2026-12-09). Without the regions,
+    // no tetrahedron's centre was in the ball, and the slab's mean 6.4.
+    CHECK(inBall > 100 && ball < 0.75 * 1.35);
+    CHECK(inSlab > 500 && slab < 1.0 * 1.35);
+    CHECK(far > 0 && rest > 3);
+    CHECK(misplacedCells(g) == 0);
+    CHECK(s.provenance.contains("finer regions: a ball at (5, 10, 15) of radius 3 at 0.75, a box from (0, 0, 0) to "
+                                "(10, 20, 4) at 1"));
+}
+
+// A recipe made in code, not read from a study, is held to the same: a
+// region the mesher cannot place is refused, not skipped.
+CASE(a_region_the_mesher_cannot_place_is_refused)
+{
+    Recipe recipe{5, 1};
+    recipe.regions = {{"ball", {5, 10, 15, 3}, 0.75}, {"ball", {5, 10, 15}, 1}};
+    QString error;
+    meshStep(QString(GF_FIXTURES) + "/step/box.step", recipe, &error);
+    CHECK(error == "the recipe's region 2: a ball is 4 numbers, its centre x, y, z and its radius above 0");
+    recipe.regions = {{"box", {0, 0, 0, 10, 20, 4}, 0}};
+    meshStep(QString(GF_FIXTURES) + "/step/box.step", recipe, &error);
+    CHECK(error == "the recipe's region 1: its size is 0; a size is above 0");
+}
+
+// The size a region asks at a point: its own inside, growing by the
+// grading with the distance outside, so that a sampler far off is led
+// to it; the smallest over the regions; none (infinity) without any.
+CASE(a_regions_size_grows_with_the_distance_from_it)
+{
+    const std::vector<SizeRegion> regions = {{"ball", {0, 0, 0, 1}, 0.5}, {"box", {10, 0, 0, 12, 2, 2}, 2}};
+    CHECK(sizeAt(regions, 1, 0.3, {0, 0, 0.5}) == 0.5);
+    CHECK(std::abs(sizeAt(regions, 1, 0.3, {0, 0, 3}) - (0.5 + 0.3 * 2)) < 1e-12);
+    CHECK(sizeAt(regions, 1, 0.3, {11, 1, 1}) == 2);
+    // 1 from the box's x = 12 face: 2 + 0.3; from the ball, 12: 0.5 + 3.6.
+    CHECK(std::abs(sizeAt(regions, 1, 0.3, {13, 1, 1}) - 2.3) < 1e-12);
+    // finer divides the sizes, not the distances.
+    CHECK(std::abs(sizeAt(regions, 2, 0.3, {0, 0, 3}) - (0.25 + 0.3 * 2)) < 1e-12);
+    CHECK(std::isinf(sizeAt({}, 1, 0.3, {0, 0, 0})));
 }
 
 CASE(each_face_of_the_geometry_is_a_node_set_on_that_face)

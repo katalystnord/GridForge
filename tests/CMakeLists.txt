@@ -792,6 +792,12 @@ target_link_libraries(test_mesher_benchmark PRIVATE gf_mesh)
 target_compile_definitions(test_mesher_benchmark PRIVATE
     GF_BENCH="${CMAKE_SOURCE_DIR}/tools/mesh-bench")
 add_test(NAME the_mesher_holds_the_benchmark COMMAND test_mesher_benchmark)
+# NEGATIVE CHECKS, 2026-12-09, size regions: the recipe's regions read
+# and said but not given to Netgen: red (no tetrahedron centred in the
+# ball, the slab's mean edge 6.4 against 1). The field at the region's
+# size inside and none outside (no grading out): the ball, at the size
+# tree's middle, still found (0.92), the slab at the box's end missed
+# (5.8): the grading outside is what leads the sampler to a region.
 # 2026-12-09, Netgen pinned at cf0b2238 (from 7420b2f9): the five models'
 # meshes identical (their hashes held), so the baseline stands.
 # NEGATIVE CHECKS, 2026-11-17, benchmark: the baseline raised by hand

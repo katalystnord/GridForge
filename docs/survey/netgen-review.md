@@ -86,6 +86,14 @@ with its source, not yet checked by us).
    refinement and later learned sizing; upstream users ask for the same
    ([#152](https://github.com/NGSolve/netgen/issues/152),
    [PR #230](https://github.com/NGSolve/netgen/pull/230)). Fork first.
+   Done 2026-12-09, the fork's first commit (fe12de92):
+   `MeshingParameters::meshsize_function`, sampled over the mesh-size
+   tree after every other restriction, so edges, surfaces and volume all
+   follow it; GridForge gives it the study's `regions` (a box or a ball
+   at a size). A field seen only at samples must grow away from a region
+   to be found from coarse boxes: measured, a slab at a box's end was
+   missed without that, found with it. Still to come: a size per solid
+   (upstream's #152) and a grid of sizes from a previous solve's results.
 10. **Cancel and progress per meshing call** in place of the global
     `multithread` ([#73](https://github.com/NGSolve/netgen/issues/73)).
     Cancel no longer needs it (2026-11-18: the worker process is ended);

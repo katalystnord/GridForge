@@ -1,4 +1,5 @@
 #include "mesh/Mesher.h"
+#include "core/Setup.h"
 #include "core/SideFaces.h"
 
 #include "core/FaceSignature.h"
@@ -53,6 +54,8 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <cstdio>
 #include <array>
 #include <map>
@@ -382,7 +385,51 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.hexCoreRoom = parameters["hexCoreRoom"].toDouble(r.hexCoreRoom);
     for (const QJsonValue &pair : parameters["faceSizes"].toArray())
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
+    for (const QJsonValue &v : parameters["regions"].toArray()) {
+        const QJsonObject o = v.toObject();
+        SizeRegion region;
+        region.shape = o.contains("ball") ? "ball" : "box";
+        for (const QJsonValue &x : o.value(region.shape).toArray())
+            region.at.push_back(x.toDouble());
+        region.size = o.value("size").toDouble();
+        r.regions.push_back(region);
+    }
     return r;
+}
+
+double sizeAt(const std::vector<SizeRegion> &regions, double finer, double grading, const std::array<double, 3> &p)
+{
+    double h = std::numeric_limits<double>::infinity();
+    for (const SizeRegion &r : regions) {
+        double d = 0;
+        if (r.shape == "ball" && r.at.size() == 4) {
+            d = std::max(0.0, std::hypot(p[0] - r.at[0], p[1] - r.at[1], p[2] - r.at[2]) - r.at[3]);
+        } else if (r.shape == "box" && r.at.size() == 6) {
+            double d2 = 0;
+            for (int k = 0; k < 3; ++k) {
+                const double out = std::max({r.at[k] - p[k], 0.0, p[k] - r.at[k + 3]});
+                d2 += out * out;
+            }
+            d = std::sqrt(d2);
+        } else {
+            continue;
+        }
+        h = std::min(h, r.size / finer + grading * d);
+    }
+    return h;
+}
+
+QString describe(const SizeRegion &region, double finer)
+{
+    auto n = [](double x) { return QString::number(x, 'g', 6); };
+    const std::vector<double> &a = region.at;
+    const QString size = n(region.size / finer);
+    if (region.shape == "ball" && a.size() == 4)
+        return QString("a ball at (%1, %2, %3) of radius %4 at %5").arg(n(a[0]), n(a[1]), n(a[2]), n(a[3]), size);
+    if (region.shape == "box" && a.size() == 6)
+        return QString("a box from (%1, %2, %3) to (%4, %5, %6) at %7")
+            .arg(n(a[0]), n(a[1]), n(a[2]), n(a[3]), n(a[4]), n(a[5]), size);
+    return QString("a %1 of %2 numbers at %3").arg(region.shape).arg(a.size()).arg(size);
 }
 
 QJsonObject recipeJson(const Recipe &recipe)
@@ -399,6 +446,16 @@ QJsonObject recipeJson(const Recipe &recipe)
         for (const auto &[f, h] : recipe.faceSizes)
             sizes.append(QJsonArray{f, h});
         o["faceSizes"] = sizes;
+    }
+    if (!recipe.regions.empty()) {
+        QJsonArray regions;
+        for (const SizeRegion &region : recipe.regions) {
+            QJsonArray at;
+            for (double x : region.at)
+                at.append(x);
+            regions.append(QJsonObject{{region.shape, at}, {"size", region.size}});
+        }
+        o["regions"] = regions;
     }
     if (recipe.hexCore > 0)
         o["hexCore"] = recipe.hexCore;
@@ -904,6 +961,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         return fail(QString("the recipe's core of cubes is %1 at order %2; a core is of cubes above 0, at order 1")
                         .arg(recipe.hexCore)
                         .arg(recipe.order));
+    for (size_t i = 0; i < recipe.regions.size(); ++i)
+        if (const SizeRegion &r = recipe.regions[i];
+            !gf::core::regionProblem(r.shape, r.at, r.size).isEmpty())
+            return fail(QString("the recipe's region %1: %2").arg(i + 1).arg(gf::core::regionProblem(r.shape, r.at, r.size)));
     if (recipe.elements != "tetrahedra")
         return fail(QString("the recipe asks for %1; GridForge's mesher makes tetrahedra (Gmsh, a mesh toolkit, "
                             "makes hexahedra)").arg(recipe.elements));
@@ -957,6 +1018,14 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const auto &[p, h] : walls.finer)
             parameters.meshsize_points.Append(netgen::MeshingParameters::MeshSizePoint(
                 netgen::Point<3>(p.X(), p.Y(), p.Z()), h));
+        // Regions of space, as a size field our Netgen fork samples over its
+        // mesh-size tree (MeshingParameters::meshsize_function): every
+        // stage then sees them, the volume's too.
+        if (!recipe.regions.empty())
+            parameters.meshsize_function = [regions = recipe.regions, finer = recipe.finer,
+                                            grading = parameters.grading](const netgen::Point<3> &p) {
+                return sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
+            };
         // Said as used, for the provenance.
         settings = QString("settings: grading %1, curvature safety %2, segments per edge %3, smallest element %4, "
                            "close edges %5, surface optimisation %6 x%7, volume optimisation %8 x%9, %10 threads")
@@ -1244,6 +1313,12 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const auto &[f, size] : recipe.faceSizes)
             asked << QString("face %1 at %2").arg(f).arg(QString::number(size / recipe.finer, 'g', 6));
         series.provenance << "finer faces: " + asked.join(", ");
+    }
+    if (!recipe.regions.empty()) {
+        QStringList asked;
+        for (const SizeRegion &region : recipe.regions)
+            asked << describe(region, recipe.finer);
+        series.provenance << "finer regions: " + asked.join(", ");
     }
     if (!thinFaces.empty()) {
         const auto [thinnest, thickest] = std::minmax_element(thinFaces.begin(), thinFaces.end());

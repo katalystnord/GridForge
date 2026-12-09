@@ -146,6 +146,12 @@ Setup readSetup(const QJsonObject &setup, QString *error);
 // two materials with one key.
 QString nameKey(const QString &name);
 
+// What is wrong with a region of space meshed at its own size (study
+// spec 2.1, "regions"): shape "box" (at: x0, y0, z0, x1, y1, z1, each
+// first below its second) or "ball" (at: x, y, z, r above 0), size above
+// 0. Empty when nothing is. size NaN: not given.
+QString regionProblem(const QString &shape, const std::vector<double> &at, double size);
+
 // A GridForge mesh step's parameters as the mesher takes them: its
 // "refine" (a group of faces -> its largest element there, study spec
 // 2.1) turned into "faceSizes", [[face, size], ...] by face, the smaller

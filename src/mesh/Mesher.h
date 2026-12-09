@@ -24,9 +24,32 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <array>
 #include <map>
+#include <vector>
 
 namespace gf::mesh {
+
+// A region of space meshed at a size of its own (study.json's "regions"):
+// "box", at = {x0, y0, z0, x1, y1, z1}, its corners, x0 < x1 and so on;
+// "ball", at = {x, y, z, r}, its centre and radius. In the geometry's
+// units; size above 0.
+struct SizeRegion {
+    QString shape;
+    std::vector<double> at;
+    double size = 0;
+    bool operator==(const SizeRegion &) const = default;
+};
+
+// The size the regions ask at p: inside a region its size over finer,
+// outside it that plus grading times the distance to it, the smallest
+// over the regions; infinity with none. Grading outside is what leads a
+// sampler of the field to a region narrower than its samples are apart,
+// and is the rate Netgen grades sizes at anyway.
+double sizeAt(const std::vector<SizeRegion> &regions, double finer, double grading, const std::array<double, 3> &p);
+
+// "a ball at (5, 10, 15) of radius 3 at 0.75", as the provenance says it.
+QString describe(const SizeRegion &region, double finer);
 
 struct Recipe {
     double maxSize = 0;  // the largest element edge, in the geometry's units; must be > 0
@@ -45,6 +68,9 @@ struct Recipe {
     // at that size, grading out to the rest. From study.json's "refine",
     // its groups resolved to their faces (core::meshParameters).
     std::map<int, double> faceSizes;
+    // Regions of space meshed at a size of their own, whatever faces are
+    // in them; grading out to the rest. Sizes divided by finer too.
+    std::vector<SizeRegion> regions;
     // Touching solids kept apart, for contact: each meshed as it is, the
     // face where two touch a face of each, with nodes of its own. Solids
     // that overlap are refused all the same.
@@ -82,7 +108,7 @@ QJsonObject recipeJson(const Recipe &recipe);
 double suggestedSize(const QString &path, QString *error);
 
 // The engine as it will be named in the provenance: "Netgen v6.2.2608-...
-// (github.com/katalystnord/netgen at 7420b2f9...)".
+// (github.com/katalystnord/netgen at fe12de92...)".
 QString engine();
 
 // Meshes a STEP file's solids with tetrahedra. Safe from any thread; one

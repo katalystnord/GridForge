@@ -530,6 +530,22 @@ Setup readSetup(const QJsonObject &setup, QString *error)
     }
 }
 
+QString regionProblem(const QString &shape, const std::vector<double> &at, double size)
+{
+    auto finite = [&] { return std::all_of(at.begin(), at.end(), [](double x) { return std::isfinite(x); }); };
+    if (shape == "ball" && !(at.size() == 4 && finite() && at[3] > 0))
+        return "a ball is 4 numbers, its centre x, y, z and its radius above 0";
+    if (shape == "box" && !(at.size() == 6 && finite() && at[0] < at[3] && at[1] < at[4] && at[2] < at[5]))
+        return "a box is 6 numbers, its corners x0, y0, z0 and x1, y1, z1, each first below its second";
+    if (shape != "ball" && shape != "box")
+        return "a region is a \"box\" or a \"ball\", with a \"size\"";
+    if (std::isnan(size))
+        return "its size is not given; a size is above 0";
+    if (!(size > 0) || !std::isfinite(size))
+        return QString("its size is %1; a size is above 0").arg(size);
+    return {};
+}
+
 QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString *error)
 {
     if (error)
@@ -553,6 +569,27 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
     }
     if (!setup.contacts.empty() && !out.contains("apart"))
         out["apart"] = true;
+    if (given.contains("regions")) {
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's regions: " + why;
+            return QJsonObject();
+        };
+        if (!given.value("regions").isArray())
+            return fail("a list of regions");
+        const QJsonArray regions = given.value("regions").toArray();
+        for (qsizetype i = 0; i < regions.size(); ++i) {
+            const QJsonObject r = regions[i].toObject();
+            const bool box = r.contains("box"), ball = r.contains("ball");
+            const QString shape = box == ball ? QString() : box ? "box" : "ball";
+            std::vector<double> at;
+            for (const QJsonValue &x : r.value(shape).toArray())
+                at.push_back(x.isDouble() ? x.toDouble() : NAN);
+            const double size = r.value("size").isDouble() ? r.value("size").toDouble() : NAN;
+            if (const QString why = regionProblem(shape, at, size); !why.isEmpty())
+                return fail(QString("region %1: %2").arg(i + 1).arg(why));
+        }
+    }
     if (given.contains("refine")) {
         auto fail = [&](const QString &why) {
             if (error)
@@ -591,6 +628,20 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         for (const char *key : {"maxSize", "hexCore", "hexCoreRoom"})
             if (out.contains(key))
                 out[key] = out.value(key).toDouble() * toGeometry;
+        if (out.contains("regions")) {
+            QJsonArray scaled;
+            for (const QJsonValue &v : out.value("regions").toArray()) {
+                QJsonObject r = v.toObject();
+                const QString shape = r.contains("box") ? "box" : "ball";
+                QJsonArray at;
+                for (const QJsonValue &x : r.value(shape).toArray())
+                    at.append(x.toDouble() * toGeometry);
+                r[shape] = at;
+                r["size"] = r.value("size").toDouble() * toGeometry;
+                scaled.append(r);
+            }
+            out["regions"] = scaled;
+        }
         if (out.contains("faceSizes")) {
             QJsonArray scaled;
             for (const QJsonValue &pair : out.value("faceSizes").toArray())

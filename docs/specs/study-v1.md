@@ -76,7 +76,8 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `order` | 1, straight edges; 2, a middle node on every edge, on the geometry | 1 |
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
 | `refine` | groups of faces meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A face in two such groups takes the smaller (added 2026-11-18) | none |
-| `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s) divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
+| `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. GridForge's mesher only: Gmsh refuses it by name (added 2026-12-09) | none |
+| `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
@@ -235,7 +236,7 @@ plain numbers (ccx has no units).
 The geometry is such a value: it is read in millimetres (a STEP as
 OpenCASCADE converts it, a `.brep` as FreeCAD writes it). The meshers
 work in the geometry's millimetres, so a part meshes the same in either
-system: a mesh step's sizes (`maxSize`, `refine`'s) are given to them in
+system: a mesh step's sizes (`maxSize`, `refine`'s, and `regions`' places and sizes) are given to them in
 millimetres, and the mesh, its points and the lengths it carries (faces'
 areas and centres, solids' volumes and centres), comes back in the
 study's lengths, its provenance saying so (core/StudyLengths; changed
