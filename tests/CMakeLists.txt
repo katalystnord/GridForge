@@ -792,6 +792,8 @@ target_link_libraries(test_mesher_benchmark PRIVATE gf_mesh)
 target_compile_definitions(test_mesher_benchmark PRIVATE
     GF_BENCH="${CMAKE_SOURCE_DIR}/tools/mesh-bench")
 add_test(NAME the_mesher_holds_the_benchmark COMMAND test_mesher_benchmark)
+# 2026-12-09, Netgen pinned at cf0b2238 (from 7420b2f9): the five models'
+# meshes identical (their hashes held), so the baseline stands.
 # NEGATIVE CHECKS, 2026-11-17, benchmark: the baseline raised by hand
 # (dogbone's worst mean ratio +0.1, bracket's outside error a tenth): both
 # red; the solids not joined: the two parts red (outside +10.3 %, as every

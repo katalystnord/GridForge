@@ -1,7 +1,7 @@
 # Netgen: what to improve, for GridForge (2026-11-18)
 
-Two reviews of Netgen at our pin (7420b2f9, which is upstream master: our
-fork, `gridforge-dev`, carries no commits of its own yet). One read the
+Two reviews of Netgen at our pin of the time (7420b2f9, then upstream
+master; our fork, `gridforge-dev`, carried no commits of its own). One read the
 code against `src/mesh/Mesher.cpp` and ran small experiments; the other
 read upstream's commits, issues, pull requests and forum. Each finding
 below is marked **checked** (by us, since) or **reported** (by the review,
@@ -95,6 +95,11 @@ with its source, not yet checked by us).
 12. **On every pin bump, run the benchmark again**: upstream changed
     curvature sizing (6b346a65) and made OCC parsing parallel (0d2178c4)
     within the last months.
+    2026-12-09: pinned at cf0b2238 (upstream master, 25 commits on:
+    OpenCASCADE 8.1 compatibility, boundary-layer and curved-prism fixes,
+    undefined behaviour in archiving empty vectors). The benchmark's five
+    meshes and every committed fixture's mesh came out identical, node
+    for node; the fixtures keep the name of the Netgen that made them.
 13. **Wall layers** (later, for OpenFOAM): layers at re-entrant corners
     do not work upstream yet (`tests/pytest/test_boundarylayer.py`, its
     own "not working yet"). Measure first, fix in the fork what looks like

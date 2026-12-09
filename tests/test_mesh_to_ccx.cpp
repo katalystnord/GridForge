@@ -640,7 +640,18 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
                           keptDeck = fileLines(job(".inp"));
         CHECK(deck.size() == keptDeck.size() && deck.mid(1) == keptDeck.mid(1));
     }
-    const QStringList today = meshInp(mesh, &error).split('\n'), kept = fileLines(fixture("mesh.inp"));
+    QStringList today = meshInp(mesh, &error).split('\n'), kept = fileLines(fixture("mesh.inp"));
+    // The Netgen that meshed it is named; a newer pin that gives the same
+    // mesh is said, not failed: the fixture keeps the name of the one that
+    // made what ccx solved (tenet 10), and the nodes and elements below
+    // must be the same.
+    for (QStringList *lines : {&today, &kept})
+        for (QString &line : *lines)
+            if (line.startsWith("** mesher: Netgen ")) {
+                if (lines == &kept && !today.contains(line))
+                    std::printf("  (%s: made with %s)\n", dir, qPrintable(line.mid(11)));
+                line = "** mesher: Netgen";
+            }
     CHECK(today.size() == kept.size());
     CHECK(today.mid(1) == kept.mid(1));
     // Where they part, so a machine that meshes differently says how.
