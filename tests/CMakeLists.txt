@@ -682,6 +682,18 @@ target_link_libraries(test_mesher PRIVATE gf_mesh)
 target_compile_definitions(test_mesher PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
+
+# Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
+# and folded on purpose: the same on every machine, where whether a
+# part's mesh folds is not (the ring folded one here, none on CI).
+add_executable(test_second_order_repair test_second_order_repair.cpp)
+target_link_libraries(test_second_order_repair PRIVATE gf_mesh nglib ngcore)
+add_test(NAME a_folded_quadratic_element_is_mended COMMAND test_second_order_repair)
+# NEGATIVE CHECKS, 2026-12-09: the fork's draw-in at once to straight (no
+# steps): red (moved 0.5657, not 0.75 of it); no draw-in at all: red
+# (still folded, by GridForge's Quality). The ring test had required a
+# fold, and CI's machine meshed the ring with none: red there, so the
+# repair is held here instead.
 # NEGATIVE CHECKS, 2026-11-17, gf_mesh: the 12 cases written first, all red
 # against a stub (20 checks). Two expectations were wrong and corrected
 # against the meshes: Netgen's size is a target, not a bound (the box's

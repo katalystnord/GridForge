@@ -734,8 +734,11 @@ CASE(a_quadratic_mesh_of_a_slender_ring_has_no_folded_element)
         const Quality q = measure(g);
         std::printf("  (size %g: %lld tetrahedra, %lld folded)\n", size, q.tetrahedra, q.folded);
         CHECK(q.tetrahedra > 0 && q.folded == 0 && q.inverted == 0);
+        // Whether Netgen folds one here differs between machines (none on
+        // CI, 2026-12-09); the repair itself is held to hand-made elements
+        // in test_second_order_repair. Said once, when it is.
         const QStringList said = s.provenance.filter("second order:");
-        CHECK(said.size() == 1);
+        CHECK(said.size() <= 1);
         for (const QString &line : said)
             std::printf("  (%s)\n", qPrintable(line));
         // How far off the surface: a fraction of the ring's 1.2 radius.
