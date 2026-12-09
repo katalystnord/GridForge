@@ -170,6 +170,32 @@ CASE(the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares)
     std::printf("  (drawn: area %.6g, %d triangles on no face)\n", area, off);
 }
 
+// The shell around a core is optimised as any mesh is. On the benchmark's
+// duct, Netgen's advancing front left a small cavity at some sizes and
+// recovered from it; the recovery marked every element away from the
+// cavity fixed and nothing released them, so the volume optimisation
+// skipped 99 % of the shell: 394 and 405 faces over 70 degrees from
+// square at 2.00 and 2.02, worst 87 (2026-12-09). Released in our Netgen
+// fork: 2 and 0, worst 72.9 and 68.0. Whether a size needs the recovery
+// differs between machines; where it does not, the shell is as good.
+CASE(the_shell_around_a_core_is_optimised_after_netgen_recovers)
+{
+    for (double size : {2.00, 2.02}) {
+        Recipe r{size, 1};
+        r.hexCore = 2;
+        QString error;
+        const ResultsSeries m = meshStep(QString(GF_BENCH_MODELS) + "/duct.step", r, &error);
+        CHECK(error.isEmpty() && !m.points.empty());
+        if (m.points.empty())
+            return;
+        const PolyQuality q = measure(cellsAsPolyMesh(m, &error));
+        std::printf("  (duct at %.2f, cubes of 2: non-orthogonality %.1f at most, %.1f on average)\n", size,
+                    q.maxNonOrthogonality, q.averageNonOrthogonality);
+        CHECK(error.isEmpty() && q.sound());
+        CHECK(q.maxNonOrthogonality < 80);
+    }
+}
+
 CASE(a_core_inside_a_curved_part_stays_clear_of_it)
 {
     // The dogbone (150 x 20 x 4 mm, R30 transitions) at 1 mm: cubes only

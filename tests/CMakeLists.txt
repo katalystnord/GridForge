@@ -528,8 +528,13 @@ add_test(NAME wall_layers_fill_the_walls_and_say_where_they_could_not COMMAND te
 add_executable(test_hex_core test_hex_core.cpp)
 target_link_libraries(test_hex_core PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_hex_core PRIVATE
-    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_BENCH_MODELS="${CMAKE_SOURCE_DIR}/tools/mesh-bench/models")
 add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_core)
+# NEGATIVE CHECK, 2026-12-09: the_shell_around_a_core_is_optimised_after_
+# netgen_recovers red on the fork without the release of fixed elements
+# (87.3 and 87.2 at most), green with it (72.9 and 68.0); the benchmark's
+# meshes the same either way.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28):
 # the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares red
 # without the split in Surface's outerFaces (area 4500 drawn against the
