@@ -131,6 +131,31 @@ with its source, not yet checked by us).
 14. **MMG**, linked as a library, for adaptation and metric remeshing
     (LGPL; its exact version not checked).
 
+## Open, from our own measuring
+
+15. **Netgen's fill of the shell around a core of cubes is chaotic**
+    (2026-12-09, being traced). On the benchmark's duct, size 2, cubes of
+    2: the faces between cubes and tetrahedra are sound (47.8 degrees at
+    most); every bad face is between two of the shell's tetrahedra, which
+    reach a smallest dihedral of 0.29 degrees (tetrahedra alone: 17.7).
+    Measured so far:
+    - The size moves it erratically: 1.90 to 2.10 in steps of 0.02 gave
+      0 to 405 faces over 70 degrees of non-orthogonality.
+    - The bad runs are exactly those where the advancing front, after
+      Delaunay, left open faces and Netgen went into its recovery (14
+      open faces in a cavity half a millimetre across, at 2.02); 6 of 11
+      sizes, 267 to 405 faces over 70; the others 0 to 74.
+    - Not the cause: the core's one-cube steps (keeping only cubes in
+      whole 2 x 2 x 2 blocks still left 4 of 11 in recovery); points left
+      fixed by the recovery (as many free inner points either way); the
+      recovery itself (3 of 405 bad faces within 5 of the cavity);
+      Delaunay (without it, the advancing front alone made five times the
+      tetrahedra and 4361 faces over 70).
+    - More optimisation passes, or one smaller size for the whole shell,
+      move the numbers about as much as the size does.
+    So the failure and the bad faces seem to share a cause before the
+    recovery; still looked for.
+
 ## Contributing upstream
 
 NGSolve asks for a signed CLA that lets TU Wien relicense
