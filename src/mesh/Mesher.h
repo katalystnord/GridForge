@@ -125,6 +125,11 @@ double suggestedSize(const QString &path, QString *error);
 // (github.com/katalystnord/netgen at <the commit>)".
 QString engine();
 
+// Who meshes, as a mesh step's fingerprint keeps it (study spec 2.2):
+// GridForge (core::gridforgeWho) and the engine, Netgen's version and
+// commit, so a Netgen built anew puts the mesh out of date.
+QJsonObject mesherWho();
+
 // Meshes a STEP file's solids with tetrahedra. Safe from any thread; one
 // meshing runs at a time (Netgen keeps global state). An empty series with
 // *error set if it cannot: the file unreadable, no solid in it, a recipe

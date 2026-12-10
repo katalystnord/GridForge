@@ -8,6 +8,8 @@
 # ccx does on a bad deck: an *ERROR line and a non-zero exit (or, with
 # FAKE_CCX_FAIL=quiet, exit 0).
 set -eu
+# Asked its version, as ccx 2.23 answers -v.
+[ "${1:-}" = "-v" ] && { echo "This is Version 2.23"; echo; exit 0; }
 [ "$1" = "-i" ] || { echo "fake ccx: called without -i" >&2; exit 2; }
 job=$2
 [ -f "$job.inp" ] || { echo "fake ccx: no $job.inp" >&2; exit 2; }

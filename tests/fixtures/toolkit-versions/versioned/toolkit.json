@@ -1,0 +1,13 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "versioned",
+  "name": "Versioned",
+  "toolkit_version": "0.2.0",
+  "stages": [
+    {"stage": "derive", "kinds": ["derive.count"], "trust": "derived", "repeatable": true}
+  ],
+  "command": ["run.sh", "{job}"],
+  "requires": [{"program": "fakeprog", "version": {"arguments": ["--version"], "pattern": "fakeprog ([0-9][0-9.]*)"}}],
+  "notices": []
+}

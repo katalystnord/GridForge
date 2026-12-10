@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for a toolkit's program that says its version when asked.
+[ "${1:-}" = "--version" ] && { echo "fakeprog 3.1.4 (built for a test)"; exit 0; }
+exit 2

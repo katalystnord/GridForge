@@ -4,6 +4,7 @@
 #include "core/SideFaces.h"
 
 #include "core/FaceSignature.h"
+#include "core/StudyRun.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -183,6 +184,13 @@ Joined join(const TopoDS_Shape &shape, const QString &file)
 }
 
 } // namespace
+
+QJsonObject mesherWho()
+{
+    QJsonObject who = gf::core::gridforgeWho();
+    who["engine"] = engine();
+    return who;
+}
 
 QString engine()
 {

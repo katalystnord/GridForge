@@ -15,6 +15,6 @@
     }
   ],
   "command": ["gf-calculix", "{job}"],
-  "requires": [{"program": "ccx"}],
+  "requires": [{"program": "ccx", "version": {"arguments": ["-v"], "pattern": "Version ([0-9][0-9.]*)"}}],
   "notices": []
 }

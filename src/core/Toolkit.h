@@ -11,6 +11,7 @@
 #include <optional>
 #include <QStringList>
 
+#include <map>
 #include <vector>
 
 namespace gf::core {
@@ -20,11 +21,18 @@ struct ToolkitStage {
     QStringList kinds;    // e.g. "structural.static", "fluid.incompressible.steady"
     QStringList features; // e.g. "plasticity", "contact"
     QString trust;        // "solved", "surrogate", "derived"
+    // The same job gives the same outputs, byte for byte (study spec 2.3);
+    // a stage that does not say so is not taken to.
+    bool repeatable = false;
 };
 
 // A program the toolkit needs: one name, or any one of several.
 struct ToolkitRequirement {
     QStringList oneOf;
+    // How to ask the program its version, if the manifest says: run with
+    // these arguments, the first group of the pattern in what it says.
+    QStringList versionArguments;
+    QString versionPattern;
 };
 
 struct Toolkit {
@@ -89,6 +97,12 @@ std::optional<QString> namedProgram(const QString &program);
 // The first toolkit that can do a stage of a kind and whose programs are
 // there; null, and *why naming each candidate's reason, if none.
 const Toolkit *readyToolkit(const ToolkitSet &set, const QString &stage, const QString &kind, QString *why);
+
+// The versions of the programs a toolkit requires and says how to ask
+// (each requirement's "version"): program -> version; a null version for
+// one not found here, "unknown" for one that would not say. Asked once
+// per program and process.
+std::map<QString, QString> programVersions(const Toolkit &t);
 
 // The command to run for a job folder.
 QStringList commandFor(const Toolkit &t, const QString &jobFolder);

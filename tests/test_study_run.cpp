@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QDateTime>
 
 #include <cstdio>
 #include <functional>
@@ -243,6 +244,91 @@ CASE(a_run_that_did_not_finish_is_kept_and_passed_over)
     QString why;
     CHECK(linkedFile(s, "mesh.mesh", &why) == c.path("steps/mesh/runs/1/mesh.vtu"));
     CHECK(QDir(nextRunFolder(s, "mesh")).dirName() == "3");
+}
+
+// Spec 5.4: a file is hashed when written; after that, one whose size and
+// time are unchanged is taken as unchanged. The full check hashes every
+// file again and finds what changed under the same size and time.
+CASE(a_file_is_known_by_its_size_and_time_until_a_full_check)
+{
+    Copy c;
+    const QString step = c.path("dogbone.step");
+    QString error;
+    {
+        HashCache cache(c.dir.path());
+        CHECK(cache.of(step) == sha256Of(step));
+        CHECK(cache.save(&error));
+    }
+    CHECK(QFile::exists(c.path("steps/hashes.json")));
+    // One byte changed, the size and the time put back as they were.
+    QFile f(step);
+    CHECK(f.open(QIODevice::ReadWrite));
+    const QDateTime when = f.fileTime(QFileDevice::FileModificationTime);
+    const QByteArray first = f.read(1);
+    f.seek(0);
+    f.write(first == "I" ? "J" : "I");
+    f.close();
+    CHECK(f.open(QIODevice::ReadWrite));
+    CHECK(f.setFileTime(when, QFileDevice::FileModificationTime));
+    f.close();
+    HashCache cache(c.dir.path());
+    const QString now = sha256Of(step);
+    CHECK(cache.of(step) != now);  // taken as unchanged, as the spec says
+    // A file whose time moved is hashed again.
+    const QString other = c.path("materials/tensense-ro.FCMat");
+    CHECK(cache.of(other) == sha256Of(other));
+    CHECK(cache.save(&error));
+    const Study s = c.read();
+    const StudyCheck check = checkStudy(s, &error);
+    CHECK(error.isEmpty());
+    CHECK(check.files == 2);  // the two files kept; no runs
+    CHECK(check.changed == QStringList{"dogbone.step"});
+    // The check keeps what it found: the next look sees the new bytes.
+    HashCache after(c.dir.path());
+    CHECK(after.of(step) == now);
+}
+
+// The full check also hashes every run's outputs against its record: an
+// output changed since it was made is named.
+CASE(a_full_check_finds_an_output_changed_since_its_run)
+{
+    Copy c;
+    const Study s = c.read();
+    recordRun(s, "mesh", "mesh", "abc");
+    QString error;
+    CHECK(checkStudy(s, &error).outputs.isEmpty());
+    QFile f(c.path("steps/mesh/runs/1/mesh.vtu"));
+    CHECK(f.open(QIODevice::Append));
+    f.write("d");
+    f.close();
+    const StudyCheck check = checkStudy(s, &error);
+    CHECK(check.outputs == QStringList{"steps/mesh/runs/1/mesh.vtu"});
+}
+
+// A program a step was run with, not found here: its version cannot be
+// asked, and the step is not put out of date for that alone; it is said.
+CASE(a_program_not_found_here_does_not_put_a_step_out_of_date)
+{
+    Copy c;
+    const Study s = c.read();
+    const StudyStep &mesh = *s.step("mesh");
+    QString why;
+    const QJsonObject then{{"toolkit", "calculix"}, {"version", "0.0.1"}, {"programs", QJsonObject{{"ccx", "2.23"}}}};
+    const QJsonObject missing{{"toolkit", "calculix"}, {"version", "0.0.1"}, {"programs", QJsonObject{{"ccx", QJsonValue::Null}}}};
+    const QJsonObject other{{"toolkit", "calculix"}, {"version", "0.0.1"}, {"programs", QJsonObject{{"ccx", "2.22"}}}};
+    const QJsonObject fp = fingerprint(s, mesh, then, &why);
+    const QString folder = nextRunFolder(s, "mesh");
+    QFile out(QDir(folder).filePath("mesh.vtu"));
+    CHECK(out.open(QIODevice::WriteOnly));
+    out.write("abc");
+    out.close();
+    QString error;
+    CHECK(writeRunRecord(folder, mesh, fp, {{"mesh", "mesh.vtu"}}, 1, &error));
+    QString note;
+    CHECK(!outOfDate(s, mesh, fingerprint(s, mesh, then, &why), &note) && note.isEmpty());
+    CHECK(!outOfDate(s, mesh, fingerprint(s, mesh, missing, &why), &note));
+    CHECK(note == "ccx is not found here, so its version (2.23 when run) is not checked");
+    CHECK(outOfDate(s, mesh, fingerprint(s, mesh, other, &why), &note));
 }
 
 int main()

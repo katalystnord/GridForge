@@ -164,16 +164,21 @@ the solve's run (2.5). The record, `run.json`:
 A mesh step's parameters are kept as its mesher takes them (a refined
 group's faces, the sizes in the geometry's millimetres); a solve's
 fingerprint adds the set-up as written and the hash of each material
-card and plastic table it reads; a toolkit is named by its id and its
-manifest's version. A link names the output of its step's latest run
+card and plastic table it reads. A toolkit is named by its id, its
+manifest's version and the version of each program it runs, asked as
+its manifest says (toolkits spec 3: ccx's `-v`); a program not found
+here is taken as it was when run, and said so ("ccx is not found here,
+so its version (2.23 when run) is not checked"), so a study is up to
+date where its solver is not installed. GridForge's own mesher is named
+with its engine, Netgen's version and commit. A link names the output of its step's latest run
 with a record; a run folder without one (stopped, or failed) is kept and
 passed over. A step made again with the same bytes leaves the steps
-after it up to date. Not yet: steps on separate branches at the same
-time; the version of the program a toolkit runs (ccx 2.23) in the
-fingerprint, known only once it has run and kept in the run's
-`results/results.json`; the log; files known by size and time instead
-of hashed again every run (5.4); the check of a repeatable step (2.3);
-and `derive` steps, which nothing runs yet.
+after it up to date. Files are known by their size and time as 5.4
+says, in `steps/hashes.json`; `gf-study check STUDY` is the full check,
+every file kept and every run's outputs hashed again, naming what
+changed unseen. Not yet: steps on separate branches at the same time;
+the log; the check of a repeatable step (2.3); and `derive` steps,
+which nothing runs yet.
 
 The window keeps the same records: it meshes a study's first mesh step
 in that step's run folder and records it, and reads the mesh of the

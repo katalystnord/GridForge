@@ -82,6 +82,9 @@ Each toolkit is a folder holding `toolkit.json`:
 - **`trust`**: `solved` (a numerical solution of the equations),
   `surrogate` (a trained model's prediction), `derived` (computed from
   other results). Shown with every result (tenet 9); see section 6.
+- **`repeatable`** (added 2026-12-10): `true` when the same job gives
+  the same outputs, byte for byte (study spec 2.3); absent, not taken
+  to. Gmsh's is (one thread, checked 2026-11-28).
 - **`parameters`** (not read yet): a JSON Schema for the stage's own settings. The window
   draws its panel from it (as ElmerGUI and su2gui do), so a new toolkit
   needs no new window code.
@@ -95,7 +98,13 @@ Each toolkit is a folder holding `toolkit.json`:
   (ccx from FreeCAD's Flatpak, through a wrapper); the adapter uses the
   same variable, read the same way: a value with a `/` is a path to the
   program, a bare name is looked up on PATH (`GF_GMSH=gmsh-4.14`).
-  (Later: the found version shown, "ccx 2.21 from /usr/bin".)
+  A requirement may say how to ask the program its version (added
+  2026-12-10): `"version": {"arguments": ["-v"], "pattern": "Version
+  ([0-9][0-9.]*)"}`, run with those arguments and the version read as
+  the pattern's first group (ccx 2.23 answers `-v` with "This is
+  Version 2.23"). The version is part of what a study's step is made
+  from (study spec 2.2): a step run with ccx 2.22 is out of date under
+  ccx 2.23. (Later: the found version shown, "ccx 2.21 from /usr/bin".)
 - **`notices`**: text that must be shown where the toolkit is described
   (OpenFOAM's: OpenCFD's Disclaimer and Acknowledgement).
 

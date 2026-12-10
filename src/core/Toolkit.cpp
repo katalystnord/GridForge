@@ -1,6 +1,7 @@
 #include "core/Toolkit.h"
 
 #include <QDir>
+#include <QProcess>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -103,7 +104,8 @@ Toolkit readToolkit(const QString &folder, QString *error)
     for (const QJsonValue &sv : o.value("stages").toArray()) {
         const QJsonObject so = sv.toObject();
         ToolkitStage s{so.value("stage").toString(), strings(so.value("kinds")),
-                       strings(so.value("features")), so.value("trust").toString()};
+                       strings(so.value("features")), so.value("trust").toString(),
+                       so.value("repeatable").toBool(false)};
         if (!kStages.contains(s.stage))
             return fail(who + ": stage \"" + s.stage + "\" is not one of " + kStages.join(", "));
         if (!kTrust.contains(s.trust))
@@ -127,6 +129,14 @@ Toolkit readToolkit(const QString &folder, QString *error)
         if (ro.contains("program"))
             r.oneOf << ro.value("program").toString();
         r.oneOf << strings(ro.value("one_of"));
+        if (ro.contains("version")) {
+            const QJsonObject v = ro.value("version").toObject();
+            r.versionArguments = strings(v.value("arguments"));
+            r.versionPattern = v.value("pattern").toString();
+            if (!QRegularExpression(r.versionPattern).isValid() || QRegularExpression(r.versionPattern).captureCount() < 1)
+                return fail(who + ": the version pattern of " + r.oneOf.join(" or ")
+                            + " is not a pattern with a group for the version: " + r.versionPattern);
+        }
         if (!r.oneOf.isEmpty())
             t.requirements.push_back(r);
     }
@@ -239,6 +249,44 @@ const Toolkit *readyToolkit(const ToolkitSet &set, const QString &stage, const Q
         *why = QString("no %1 toolkit for %2 is ready%3%4")
                    .arg(stage, kind, reasons.isEmpty() ? "" : "; ", reasons.join("; "));
     return nullptr;
+}
+
+std::map<QString, QString> programVersions(const Toolkit &t)
+{
+    // Asked once per program found and process: ccx from a Flatpak takes
+    // a second to start.
+    static std::map<QString, QString> asked;
+    std::map<QString, QString> out;
+    for (const ToolkitRequirement &r : t.requirements) {
+        if (r.versionArguments.isEmpty() && r.versionPattern.isEmpty())
+            continue;
+        QString found, name = r.oneOf.value(0);
+        for (const QString &p : r.oneOf)
+            if (found.isEmpty()) {
+                found = locateRequired(t.folder, p);
+                if (!found.isEmpty())
+                    name = p;
+            }
+        if (found.isEmpty()) {
+            out[name] = QString();
+            continue;
+        }
+        const QString key = found + "\n" + r.versionArguments.join("\n") + "\n" + r.versionPattern;
+        if (!asked.count(key)) {
+            QProcess p;
+            p.setProcessChannelMode(QProcess::MergedChannels);
+            p.start(found, r.versionArguments);
+            QString said;
+            if (p.waitForFinished(60000))
+                said = QString::fromLocal8Bit(p.readAll());
+            else
+                p.kill();
+            const QRegularExpressionMatch m = QRegularExpression(r.versionPattern).match(said);
+            asked[key] = m.hasMatch() && !m.captured(1).isEmpty() ? m.captured(1) : QStringLiteral("unknown");
+        }
+        out[name] = asked[key];
+    }
+    return out;
 }
 
 QStringList commandFor(const Toolkit &t, const QString &jobFolder)

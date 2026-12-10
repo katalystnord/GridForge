@@ -338,6 +338,49 @@ CASE(a_toolkits_standard_error_is_kept_as_its_log)
     CHECK(logged == (QStringList{"info: Traceback (most recent call last):", "info: ValueError: no mesh"}));
 }
 
+// The version of a program a toolkit runs (ccx 2.23) is part of what a
+// step is made from (study spec 2.2): a requirement may say how to ask
+// it, and the answer is read by its pattern.
+CASE(a_required_programs_version_is_asked_as_its_manifest_says)
+{
+    const QString root = QString(GF_FIXTURES) + "/toolkit-versions";
+    const ToolkitSet set = findToolkits({root});
+    const Toolkit *t = set.find("versioned");
+    CHECK(t);
+    if (!t)
+        return;
+    CHECK(t->requirements.size() == 1 && t->requirements[0].versionArguments == QStringList{"--version"});
+    CHECK(t->stages.size() == 1 && t->stages[0].repeatable);
+    qputenv("GF_FAKEPROG", (root + "/fakeprog").toLocal8Bit());
+    std::map<QString, QString> v = programVersions(*t);
+    CHECK(v.size() == 1 && v["fakeprog"] == "3.1.4");
+    qputenv("GF_FAKEPROG", "/no/such/fakeprog");
+    v = programVersions(*t);
+    CHECK(v.size() == 1 && v["fakeprog"].isNull());  // not found: no version, not a made-up one
+    qunsetenv("GF_FAKEPROG");
+    // A stage that says nothing of repeating is not taken as repeatable.
+    const Toolkit *elastic = findToolkits({fixture("elastic-only/..")}).find("elastic-only");
+    CHECK(elastic && !elastic->stages.empty() && !elastic->stages[0].repeatable);
+}
+
+// The shipped toolkits ask their programs' versions: ccx says "This is
+// Version 2.23" to -v (ccx 2.23 from FreeCAD's Flatpak, 2026-12-10), and
+// the stand-in ccx the same.
+CASE(the_shipped_toolkits_ask_their_programs_versions)
+{
+    const ToolkitSet set = findToolkits({GF_SHIPPED_TOOLKITS});
+    const Toolkit *ccx = set.find("calculix");
+    CHECK(ccx && ccx->requirements.size() == 1 && ccx->requirements[0].versionArguments == QStringList{"-v"});
+    if (!ccx)
+        return;
+    qputenv("GF_CCX", QByteArray(GF_FIXTURES) + "/fake-ccx/ccx");
+    std::map<QString, QString> v = programVersions(*ccx);
+    CHECK(v["ccx"] == "2.23");
+    qunsetenv("GF_CCX");
+    const Toolkit *gmsh = set.find("gmsh");
+    CHECK(gmsh && gmsh->requirements.size() == 1 && gmsh->requirements[0].versionArguments == QStringList{"--version"});
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);

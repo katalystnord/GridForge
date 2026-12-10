@@ -11,10 +11,11 @@
       "stage": "mesh",
       "kinds": ["solid.tetrahedra"],
       "features": ["second-order", "contact-apart"],
-      "trust": "solved"
+      "trust": "solved",
+      "repeatable": true
     }
   ],
   "command": ["gf-gmsh", "{job}"],
-  "requires": [{"program": "gmsh"}],
+  "requires": [{"program": "gmsh", "version": {"arguments": ["--version"], "pattern": "([0-9]+\\.[0-9][^\\s]*)"}}],
   "notices": []
 }

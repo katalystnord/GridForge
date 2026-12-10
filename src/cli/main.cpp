@@ -55,6 +55,11 @@
 //       steps/<id>/runs/<n>/ with its record (core/StudyRun); the rest
 //       said to be up to date. A mesh step sized by a solve's error is
 //       meshed from that solve's latest results
+//   gf-study check STUDY
+//       the full check of study spec 5.4: every file the study's hashes
+//       keep (steps/hashes.json, a file known by its size and time) and
+//       every run's outputs hashed again; what changed unseen is named,
+//       and the exit code is 1
 //   gf-study mesh-worker part.step --recipe JSON -o mesh.vtu
 //       what the window runs to mesh (core/MeshRun): the part meshed by
 //       the mesh step's parameters as study.json keeps them, to one .vtu
@@ -942,6 +947,12 @@ int runStudy(const QString &path)
     QStringList found;
     for (const gf::core::Toolkit &t : toolkits.toolkits)
         found << t.id;
+    // Files known by size and time (spec 5.4), kept as the run goes.
+    gf::core::HashCache hashes(study.folder);
+    struct SaveHashes {
+        gf::core::HashCache &h;
+        ~SaveHashes() { h.save(nullptr); }
+    } saveHashes{hashes};
     for (const gf::core::StudyStep &step : study.steps) {
         if (step.kind == "input") {
             std::printf("%s: %s\n", qPrintable(step.id), qPrintable(step.file));
@@ -963,12 +974,16 @@ int runStudy(const QString &path)
             if (!toolkit)
                 return fail(step, QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", ")));
         }
-        const QJsonObject who = toolkit ? gf::core::toolkitWho(*toolkit) : gf::core::gridforgeWho();
-        const QJsonObject fingerprint = gf::core::fingerprint(study, step, who, &why);
+        const QJsonObject who = toolkit                ? gf::core::toolkitWho(*toolkit)
+                                : step.kind == "mesh" ? gf::mesh::mesherWho()
+                                                      : gf::core::gridforgeWho();
+        const QJsonObject fingerprint = gf::core::fingerprint(study, step, who, &why, &hashes);
         if (fingerprint.isEmpty())
             return fail(step, why);
-        if (!gf::core::outOfDate(study, step, fingerprint)) {
-            std::printf("%s: up to date (run %d)\n", qPrintable(step.id), gf::core::latestRun(study, step.id).run);
+        QString note;
+        if (!gf::core::outOfDate(study, step, fingerprint, &note)) {
+            std::printf("%s: up to date (run %d%s)\n", qPrintable(step.id), gf::core::latestRun(study, step.id).run,
+                        note.isEmpty() ? "" : qPrintable("; " + note));
             continue;
         }
         QElapsedTimer clock;
@@ -984,7 +999,7 @@ int runStudy(const QString &path)
                 return fail(step, error);
             const QString folder = QFileInfo(done.csv).absolutePath();
             if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"comparison", QFileInfo(done.csv).fileName()}},
-                                          clock.elapsed() / 1000.0, &error))
+                                          clock.elapsed() / 1000.0, &error, &hashes))
                 return fail(step, error);
             std::printf("%s: %s run %d against the test: %s\n", qPrintable(step.id), qPrintable(solveId), solved.run,
                         qPrintable(done.words));
@@ -1017,7 +1032,7 @@ int runStudy(const QString &path)
                 gf::core::writeMeshFile(mesh, QDir(folder).filePath("mesh.vtu"), &error);
             if (error.isEmpty())
                 gf::core::writeRunRecord(folder, step, fingerprint, {{"mesh", "mesh.vtu"}}, clock.elapsed() / 1000.0,
-                                         &error);
+                                         &error, &hashes);
             if (!error.isEmpty())
                 return fail(step, error);
             vtkUnstructuredGrid *grid = mesh.points.front().grid;
@@ -1056,10 +1071,36 @@ int runStudy(const QString &path)
         if (QFileInfo(results).absoluteFilePath() != QDir(folder).filePath(gf::core::outputFile("solve", "results")))
             return fail(step, QString("the results came back as %1, not in the run's results/").arg(results));
         if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"results", gf::core::outputFile("solve", "results")}},
-                                      clock.elapsed() / 1000.0, &error))
+                                      clock.elapsed() / 1000.0, &error, &hashes))
             return fail(step, error);
     }
     return 0;
+}
+
+// The full check (study spec 5.4): every file the study's hashes keep,
+// and every run's outputs, hashed again. 0 when nothing changed unseen,
+// 1 when something did (each named), or on a fault.
+int checkStudyFiles(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    const gf::core::StudyCheck check = gf::core::checkStudy(study, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    std::printf("%d file%s hashed again\n", check.files, check.files == 1 ? "" : "s");
+    for (const QString &f : check.changed)
+        std::printf("changed under the same size and time: %s\n", qPrintable(f));
+    for (const QString &f : check.outputs)
+        std::printf("no longer what its run made: %s\n", qPrintable(f));
+    if (check.changed.isEmpty() && check.outputs.isEmpty())
+        std::printf("nothing changed unseen\n");
+    return check.changed.isEmpty() && check.outputs.isEmpty() ? 0 : 1;
 }
 
 int convert(const QString &input, const QString &outDir, QString deck, bool pvd)
@@ -1141,6 +1182,8 @@ int main(int argc, char *argv[])
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
                                      "  run STUDY   a study's out-of-date steps run, in order, each "
                                      "in steps/<id>/runs/<n> with its run record\n"
+                                     "  check STUDY   every file the study's runs know hashed again: "
+                                     "what changed unseen\n"
                                      "  mesh-worker part.step --recipe JSON -o mesh.vtu   what the "
                                      "window runs to mesh, in a process of its own\n\n"
                                      "A part is a STEP file or a .brep (as FreeCAD's exportBrep "
@@ -1296,6 +1339,7 @@ int main(int argc, char *argv[])
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
             {"mesh-worker", out + QStringList{"recipe"}},
             {"run", QStringList{"verbose"}},
+            {"check", QStringList{}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
         if (command != takes.end())
@@ -1372,6 +1416,8 @@ int main(int argc, char *argv[])
     }
     if (args.size() == 2 && args[0] == "run")
         return runStudy(args[1]);
+    if (args.size() == 2 && args[0] == "check")
+        return checkStudyFiles(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")
         return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "mesh")

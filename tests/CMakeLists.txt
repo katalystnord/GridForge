@@ -1087,7 +1087,20 @@ add_test(NAME cli_runs_only_a_studys_out_of_date_steps
 set_tests_properties(cli_runs_only_a_studys_out_of_date_steps PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_a_study_meshed_again_by_its_own_error
     ENVIRONMENT "GF_CCX=/nowhere/ccx"
-    PASS_REGULAR_EXPRESSION "^part: box\\.step\ntest: Zx3\\.vtp\nmesh: up to date \\(run 1\\)\nsolve: up to date \\(run 1\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
+    PASS_REGULAR_EXPRESSION "^part: box\\.step\ntest: Zx3\\.vtp\nmesh: up to date \\(run 1\\)\nsolve: up to date \\(run 1; ccx is not found here, so its version \\(2\\.23 when run\\) is not checked\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1; ccx is not found here, so its version \\(2\\.23 when run\\) is not checked\\)\ncompare: up to date \\(run 1\\)\n$")
+# NEGATIVE CHECK, 2026-12-10, hashes and versions: test_toolkits's
+# a_required_programs_version_is_asked_as_its_manifest_says and
+# the_shipped_toolkits_ask_their_programs_versions red against stubs
+# (7 checks); test_study_run's three new cases red against stubs (the
+# cache, the full check, a program not found); the up-to-date run's
+# regex red before the note was said.
+# The full check (study spec 5.4): every file known by size and time, and
+# every run's outputs, hashed again; nothing changed unseen.
+add_test(NAME cli_checks_every_file_a_study_knows
+    COMMAND gf-study check ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+set_tests_properties(cli_checks_every_file_a_study_knows PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_only_a_studys_out_of_date_steps
+    PASS_REGULAR_EXPRESSION "^1[0-9] files hashed again\nnothing changed unseen\n$")
 # NEGATIVE CHECK, 2026-12-10, study runs: test_study_run red against a
 # stub (52 checks, all 6 cases); outOfDate always true: test_study_run and
 # cli_runs_only_a_studys_out_of_date_steps red; the sized mesh not given

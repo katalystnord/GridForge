@@ -1198,7 +1198,7 @@ void MainWindow::startMeshing()
     // that was made from what the step is made from now; else made in a
     // run folder of its own, with its record when done. A study whose
     // folder cannot be written is meshed in the window's own, unrecorded.
-    QJsonObject who = core::gridforgeWho();
+    QJsonObject who = mesh::mesherWho();
     if (step.by != "gridforge") {
         const core::ToolkitSet toolkits = core::findToolkits(
             core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
@@ -1206,7 +1206,9 @@ void MainWindow::startMeshing()
         who = t ? core::toolkitWho(*t) : QJsonObject{{"toolkit", step.by}};
     }
     QString why;
-    const QJsonObject fingerprint = core::fingerprint(m_study, step, who, &why);
+    core::HashCache hashes(m_study.folder);
+    const QJsonObject fingerprint = core::fingerprint(m_study, step, who, &why, &hashes);
+    hashes.save(nullptr);
     if (!fingerprint.isEmpty() && !core::outOfDate(m_study, step, fingerprint)) {
         const core::RunRecord last = core::latestRun(m_study, step.id);
         if (QFileInfo(last.output("mesh")).isFile()) {
@@ -1269,8 +1271,10 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
     const QString made = QDir(m_meshRunFolder).filePath("mesh.vtu");
     if (!m_meshFingerprint.isEmpty()) {
         QString error;
+        core::HashCache hashes(m_study.folder);
         if (!core::writeRunRecord(m_meshRunFolder, m_meshStepRun, m_meshFingerprint, {{"mesh", "mesh.vtu"}},
-                                  m_meshClock.elapsed() / 1000.0, &error))
+                                  m_meshClock.elapsed() / 1000.0, &error, &hashes)
+            || !hashes.save(&error))
             say(tr("The mesh's run is not recorded: %1").arg(error), Tone::Warning);
     }
     readMesh(made);
@@ -1548,8 +1552,11 @@ void MainWindow::run()
     const QString meshLink = step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString();
     m_solveFingerprint = {};
     m_solveStepRun = step;
-    if (!m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile)
-        m_solveFingerprint = core::fingerprint(m_study, step, core::toolkitWho(*toolkit), &why);
+    if (!m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile) {
+        core::HashCache hashes(m_study.folder);
+        m_solveFingerprint = core::fingerprint(m_study, step, core::toolkitWho(*toolkit), &why, &hashes);
+        hashes.save(nullptr);
+    }
     m_solveClock.start();
     const QString folder = core::nextRunFolder(m_study, step.id);
     if (!core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup,
@@ -1709,9 +1716,11 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
     m_progress->setVisible(false);
     if (exitCode == 0 && !results.isEmpty() && !m_solveFingerprint.isEmpty()) {
         QString error;
+        core::HashCache hashes(m_jobStudy);
         if (!core::writeRunRecord(QDir::cleanPath(QFileInfo(results).absolutePath() + "/.."), m_solveStepRun,
                                   m_solveFingerprint, {{"results", core::outputFile("solve", "results")}},
-                                  m_solveClock.elapsed() / 1000.0, &error))
+                                  m_solveClock.elapsed() / 1000.0, &error, &hashes)
+            || !hashes.save(&error))
             say(tr("Run %1 is not recorded: %2").arg(m_jobRun).arg(error), Tone::Warning);
     }
     if (!jobIsThisStudys()) {

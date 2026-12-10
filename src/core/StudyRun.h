@@ -44,6 +44,37 @@ QString sha256Of(const QString &path);
 QJsonObject gridforgeWho();
 QJsonObject toolkitWho(const Toolkit &toolkit);
 
+// Files known by their size and time (study spec 5.4): a file is hashed
+// when written or first seen, and after that one whose size and time are
+// unchanged is taken as unchanged. Kept in <study>/steps/hashes.json.
+class HashCache
+{
+public:
+    explicit HashCache(const QString &studyFolder);
+    // The file's SHA-256: the one kept, when its size and time are those
+    // kept with it; else hashed now, and kept. Empty if it cannot be read.
+    QString of(const QString &path);
+    // Kept as hashed now, whatever was kept before (a full check).
+    QString again(const QString &path);
+    bool save(QString *error);
+    QStringList files() const;  // absolute, every file kept
+
+private:
+    QString m_folder;
+    QJsonObject m_files;  // path relative to the study -> {size, modified, sha256}
+    bool m_changed = false;
+};
+
+// The full check (5.4): every file the hashes keep hashed again, and every
+// run's outputs against its record. `changed`: files whose bytes changed
+// under the same size and time (relative to the study); `outputs`: run
+// outputs that are no longer what their run made (relative to the study).
+struct StudyCheck {
+    int files = 0;
+    QStringList changed, outputs;
+};
+StudyCheck checkStudy(const Study &study, QString *error);
+
 // A step's latest finished run: the highest-numbered run folder with a
 // record. run 0 when it has none.
 struct RunRecord {
@@ -66,15 +97,19 @@ QString linkedFile(const Study &study, const QString &link, QString *why);
 // the study's lengths are in them; a solve's with the set-up and the hash
 // of every material card and plastic table it reads); who does it. Empty,
 // and *why, when an input is not made yet or the parameters are refused.
-QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonObject &who, QString *why);
+QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonObject &who, QString *why,
+                        HashCache *hashes = nullptr);
 
 // Whether a step must run: no record, or a record made from anything
-// else.
-bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow);
+// else. A program the record names (who.programs) that is not found here
+// now (null) is taken as it was, and *note says so.
+bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow,
+               QString *note = nullptr);
 
 // The record of a run that finished, written to <folder>/run.json: its
 // outputs (name -> file, relative to the folder) hashed now.
 bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObject &fingerprint,
-                    const std::map<QString, QString> &outputs, double seconds, QString *error);
+                    const std::map<QString, QString> &outputs, double seconds, QString *error,
+                    HashCache *hashes = nullptr);
 
 } // namespace gf::core
