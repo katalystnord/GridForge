@@ -1,0 +1,72 @@
+#pragma once
+
+// Running a study's steps (study spec, 2.2): each run in its own folder,
+// steps/<id>/runs/<n>/, with a run record (run.json) keeping the
+// fingerprint of what it was made from and the hash of what it made. A
+// step is out of date when its fingerprint now differs from its latest
+// record's, or it has none; running a study runs only those, in the
+// file's order (every link names a step before it, Study.h).
+//
+// The record, as written:
+//
+//   {"format": "gridforge-run", "version": "1.0", "step": "mesh", "run": 2,
+//    "fingerprint": {"inputs": {"geometry": [{"link": "part.file", "sha256": "..."}]},
+//                    "parameters": {...}, "by": "gridforge",
+//                    "who": {"program": "GridForge", "version": "...", "build": "..."}},
+//    "outputs": {"mesh": {"file": "mesh.vtu", "sha256": "..."}},
+//    "seconds": 1.2, "finished": "2026-12-10T12:00:00Z"}
+//
+// A run folder without a record is a run that did not finish: kept, and
+// passed over.
+
+#include "core/Study.h"
+
+#include <QJsonObject>
+#include <QString>
+
+#include <map>
+
+namespace gf::core {
+
+// The file a step's output is, in its run folder: a mesh's "mesh",
+// mesh.vtu; a solve's "results", results/results.vtkhdf (the toolkit's
+// hand-off, toolkits spec 4). Empty for an output kept elsewhere.
+QString outputFile(const QString &kind, const QString &output);
+
+// A file's SHA-256, in hex; empty when it cannot be read.
+QString sha256Of(const QString &path);
+
+// A step's latest finished run: the highest-numbered run folder with a
+// record. run 0 when it has none.
+struct RunRecord {
+    int run = 0;
+    QString folder;  // absolute
+    QJsonObject json;
+    // An output's file, absolute; empty when the record has none so named.
+    QString output(const QString &name) const;
+};
+RunRecord latestRun(const Study &study, const QString &stepId);
+
+// The file a link ("step.output") names as it stands: an input step's
+// file, or that output of the linked step's latest run. Empty, and *why,
+// when the step has not run.
+QString linkedFile(const Study &study, const QString &link, QString *why);
+
+// What a step is made from now, as its record keeps it: each input's
+// link and the hash of its file; its parameters (a mesh step's as the
+// mesher takes them, core::meshParameters, so a refined group's faces and
+// the study's lengths are in them; a solve's with the set-up and the hash
+// of every material card and plastic table it reads); who does it. Empty,
+// and *why, when an input is not made yet or the parameters are refused.
+QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonObject &who, QString *why);
+
+// Whether a step must run: no record, or a record made from anything
+// else.
+bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow);
+
+// The record of a run that finished, written to <folder>/run.json: its
+// outputs (name -> file, relative to the folder) hashed now.
+bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObject &fingerprint,
+                    const std::map<QString, QString> &outputs, double seconds, QString *error);
+
+} // namespace gf::core

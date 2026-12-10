@@ -48,6 +48,13 @@
 //       job): DIR/part.brep, the shape as gf_mesh would mesh it, and
 //       DIR/geometry.json, its faces, edges and solids in gf_mesh's
 //       numbering (touching solids joined, unless --apart)
+//   gf-study run STUDY
+//       a study (its folder or its study.json) run as study spec 2.2 says:
+//       each step whose fingerprint differs from its latest run record's,
+//       or that has none, run in the file's order into
+//       steps/<id>/runs/<n>/ with its record (core/StudyRun); the rest
+//       said to be up to date. A mesh step sized by a solve's error is
+//       meshed from that solve's latest results
 //   gf-study mesh-worker part.step --recipe JSON -o mesh.vtu
 //       what the window runs to mesh (core/MeshRun): the part meshed by
 //       the mesh step's parameters as study.json keeps them, to one .vtu
@@ -62,6 +69,8 @@
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
 #include "core/TestCurve.h"
+#include "core/Study.h"
+#include "core/StudyRun.h"
 #include "core/Job.h"
 #include "core/MeshRun.h"
 #include "core/JobRunner.h"
@@ -649,8 +658,9 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
     return true;
 }
 
-int solvePrepared(const QString &setupFile, const gf::core::Setup &setup, const QJsonObject &setupJson,
-                  const gf::core::ResultsSeries &mesh, const QString &jobDir, QString *resultsOut);
+int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::Setup &setup,
+                  const QJsonObject &setupJson, const gf::core::ResultsSeries &mesh, const QString &jobDir,
+                  QString *resultsOut, const QString &toolkitId = {});
 
 volatile std::sig_atomic_t interrupted = 0;
 extern "C" void onInterrupt(int) { interrupted = 1; }
@@ -668,18 +678,19 @@ int solve(const QString &setupFile, const QString &part, const QString &size, co
     if (!prepare(setupFile, part, size, order, throughWall, &setup, &setupJson, &mesh,
                  QDir(jobDir).absolutePath() + "-mesh"))
         return 1;
-    return solvePrepared(setupFile, setup, setupJson, mesh, jobDir, nullptr);
+    return solvePrepared(QFileInfo(setupFile).absolutePath(), "structural.static", setup, setupJson, mesh, jobDir,
+                         nullptr);
 }
 
 // A prepared set-up and mesh solved in jobDir by its toolkit, as the
 // window does; 0 when solved (the results file in *results), 3 when
 // cancelled, 1 otherwise.
-int solvePrepared(const QString &setupFile, const gf::core::Setup &setup, const QJsonObject &setupJson,
-                  const gf::core::ResultsSeries &mesh, const QString &jobDir, QString *resultsOut)
+int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::Setup &setup,
+                  const QJsonObject &setupJson, const gf::core::ResultsSeries &mesh, const QString &jobDir,
+                  QString *resultsOut, const QString &toolkitId)
 {
     QString error;
-    if (!gf::core::writeSolveJob(jobDir, "structural.static", setup, setupJson,
-                                 QFileInfo(setupFile).absolutePath(), mesh, &error)) {
+    if (!gf::core::writeSolveJob(jobDir, kind, setup, setupJson, studyDir, mesh, &error)) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
@@ -692,7 +703,23 @@ int solvePrepared(const QString &setupFile, const gf::core::Setup &setup, const 
     qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
-    const gf::core::Toolkit *toolkit = gf::core::readyToolkit(toolkits, "solve", "structural.static", &why);
+    // The toolkit a study's step names (toolkitId), or any ready one.
+    const gf::core::Toolkit *toolkit = nullptr;
+    if (toolkitId.isEmpty()) {
+        toolkit = gf::core::readyToolkit(toolkits, "solve", kind, &why);
+    } else {
+        why = QString("the toolkit %1 does not solve %2").arg(toolkitId, kind);
+        for (const gf::core::Offer &o : toolkits.offers("solve", kind, {}))
+            if (o.toolkit->id == toolkitId) {
+                const gf::core::Availability a = gf::core::availability(*o.toolkit);
+                if (!o.can)
+                    why = QString("%1: %2").arg(o.toolkit->name, o.why);
+                else if (!a.ready)
+                    why = QString("%1 cannot solve here: not found: %2").arg(o.toolkit->name, a.missing.join(", "));
+                else
+                    toolkit = o.toolkit;
+            }
+    }
     if (!toolkit) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
         return 1;
@@ -797,7 +824,8 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
             return 1;
         const QString job = QDir(outDir).filePath(QString("mesh-%1").arg(k + 1));
         QString results;
-        if (const int code = solvePrepared(setupFile, setup, setupJson, mesh, job, &results); code != 0)
+        if (const int code = solvePrepared(QFileInfo(setupFile).absolutePath(), "structural.static", setup, setupJson, mesh,
+                                                 job, &results); code != 0)
             return code;
         const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
         if (!peaks.error.isEmpty()) {
@@ -891,6 +919,153 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
     return 0;
 }
 
+// A study run (study spec 2.2): its out-of-date steps, in the file's
+// order, each in steps/<id>/runs/<n>/ with its run record; a step whose
+// fingerprint is its latest record's is said to be up to date and left.
+// 0 when every step is made, 3 when a solve is cancelled, 1 otherwise.
+int runStudy(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    auto fail = [](const gf::core::StudyStep &step, const QString &why) {
+        std::fprintf(stderr, "gf-study: %s: %s\n", qPrintable(step.id), qPrintable(why));
+        return 1;
+    };
+    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+        gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+    const QJsonObject gridforge{{"program", gf::core::applicationName()},
+                                {"version", gf::core::applicationVersion()},
+                                {"build", gf::core::applicationBuild()}};
+    QStringList found;
+    for (const gf::core::Toolkit &t : toolkits.toolkits)
+        found << t.id;
+    auto toolkitWho = [](const gf::core::Toolkit &t) {
+        return QJsonObject{{"toolkit", t.id}, {"version", t.toolkitVersion}};
+    };
+    for (const gf::core::StudyStep &step : study.steps) {
+        if (step.kind == "input") {
+            std::printf("%s: %s\n", qPrintable(step.id), qPrintable(step.file));
+            continue;
+        }
+        if (step.kind == "derive") {
+            std::printf("%s: a derive step; nothing runs one yet, so it is left\n", qPrintable(step.id));
+            continue;
+        }
+        // Who does it, as the fingerprint keeps it.
+        const gf::core::Toolkit *toolkit = nullptr;
+        QString why;
+        const QString kind = step.parameters["kind"].toString("structural.static");
+        // The toolkit the step names, by its manifest: whether it can run
+        // here is asked only when it runs, so a study up to date is said
+        // so where its solver is not installed.
+        if (step.kind == "solve" || (step.kind == "mesh" && step.by != "gridforge")) {
+            toolkit = toolkits.find(step.by);
+            if (!toolkit)
+                return fail(step, QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", ")));
+        }
+        const QJsonObject fingerprint = gf::core::fingerprint(study, step, toolkit ? toolkitWho(*toolkit) : gridforge, &why);
+        if (fingerprint.isEmpty())
+            return fail(step, why);
+        if (!gf::core::outOfDate(study, step, fingerprint)) {
+            std::printf("%s: up to date (run %d)\n", qPrintable(step.id), gf::core::latestRun(study, step.id).run);
+            continue;
+        }
+        QElapsedTimer clock;
+        clock.start();
+
+        if (step.kind == "compare") {
+            // Kept by the run of the solve it compares (2.5).
+            const QString solveId = step.inputs.at("results").value(0).section('.', 0, 0);
+            const gf::core::RunRecord solved = gf::core::latestRun(study, solveId);
+            const QString results = solved.output("results");
+            const gf::core::ComparisonRun done = gf::core::runComparison(study, step, results, solved.run, &error);
+            if (!error.isEmpty())
+                return fail(step, error);
+            const QString folder = QFileInfo(done.csv).absolutePath();
+            if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"comparison", QFileInfo(done.csv).fileName()}},
+                                          clock.elapsed() / 1000.0, &error))
+                return fail(step, error);
+            std::printf("%s: %s run %d against the test: %s\n", qPrintable(step.id), qPrintable(solveId), solved.run,
+                        qPrintable(done.words));
+            std::fflush(stdout);
+            continue;
+        }
+
+        const QString folder = gf::core::nextRunFolder(study, step.id);
+        const int run = QDir(folder).dirName().toInt();
+        if (step.kind == "mesh") {
+            const QString geometry = gf::core::linkedFile(study, step.inputs.count("geometry")
+                                                                     ? step.inputs.at("geometry").value(0)
+                                                                     : QString(),
+                                                          &why);
+            if (geometry.isEmpty())
+                return fail(step, why.isEmpty() ? "no geometry" : why);
+            QJsonObject given = step.parameters;
+            if (step.inputs.count("sizeFrom"))
+                given["sizeFrom"] = gf::core::linkedFile(study, step.inputs.at("sizeFrom").value(0), &why);
+            const QJsonObject resolved = gf::core::meshParameters(given, study.setup, &error);
+            if (!error.isEmpty())
+                return fail(step, error);
+            std::printf("%s: run %d, meshing %s%s...\n", qPrintable(step.id), run,
+                        qPrintable(QFileInfo(geometry).fileName()),
+                        toolkit ? qPrintable(" with " + toolkit->name) : "");
+            std::fflush(stdout);
+            const gf::core::ResultsSeries mesh = meshWith(geometry, gf::mesh::recipeFrom(resolved), step.by,
+                                                          QDir(folder).filePath("mesh-job"), false, &error);
+            if (error.isEmpty())
+                gf::core::writeMeshFile(mesh, QDir(folder).filePath("mesh.vtu"), &error);
+            if (error.isEmpty())
+                gf::core::writeRunRecord(folder, step, fingerprint, {{"mesh", "mesh.vtu"}}, clock.elapsed() / 1000.0,
+                                         &error);
+            if (!error.isEmpty())
+                return fail(step, error);
+            vtkUnstructuredGrid *grid = mesh.points.front().grid;
+            std::printf("%s: run %d made %s, %lld nodes (%.1f s)\n", qPrintable(step.id), run,
+                        qPrintable(gf::mesh::elementsInWords(grid)), static_cast<long long>(grid->GetNumberOfPoints()),
+                        clock.elapsed() / 1000.0);
+            for (const QString &line : mesh.provenance)
+                if (line.startsWith("sizes from results"))
+                    std::printf("  %s\n", qPrintable(line));
+            std::fflush(stdout);
+            continue;
+        }
+
+        // A solve: its mesh, brought to the study's lengths with the
+        // groups as sets, and the set-up filled from its cards.
+        const QString meshFile = gf::core::linkedFile(
+            study, step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString(), &why);
+        if (meshFile.isEmpty())
+            return fail(step, why.isEmpty() ? "no mesh" : why);
+        gf::core::ResultsSeries mesh = gf::core::readMeshFile(meshFile, &error);
+        gf::core::Setup setup = study.setup;
+        if (error.isEmpty()) {
+            gf::core::toStudyLengths(mesh, setup.units);
+            gf::mesh::addGroupSets(mesh, setup, &error);
+        }
+        if (error.isEmpty())
+            gf::core::fillFromCards(setup, study.folder, &error);
+        if (!error.isEmpty())
+            return fail(step, error);
+        std::printf("%s: run %d\n", qPrintable(step.id), run);
+        std::fflush(stdout);
+        QString results;
+        if (const int code = solvePrepared(study.folder, kind, setup, study.setupJson, mesh, folder, &results, step.by);
+            code != 0)
+            return code;
+        if (QFileInfo(results).absoluteFilePath() != QDir(folder).filePath(gf::core::outputFile("solve", "results")))
+            return fail(step, QString("the results came back as %1, not in the run's results/").arg(results));
+        if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"results", gf::core::outputFile("solve", "results")}},
+                                      clock.elapsed() / 1000.0, &error))
+            return fail(step, error);
+    }
+    return 0;
+}
+
 int convert(const QString &input, const QString &outDir, QString deck, bool pvd)
 {
     const QFileInfo in(input);
@@ -968,6 +1143,8 @@ int main(int argc, char *argv[])
                                      "results can be trusted against the mesh\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
+                                     "  run STUDY   a study's out-of-date steps run, in order, each "
+                                     "in steps/<id>/runs/<n> with its run record\n"
                                      "  mesh-worker part.step --recipe JSON -o mesh.vtu   what the "
                                      "window runs to mesh, in a process of its own\n\n"
                                      "A part is a STEP file or a .brep (as FreeCAD's exportBrep "
@@ -1122,6 +1299,7 @@ int main(int argc, char *argv[])
             {"compare", out + QStringList{"force-on", "gauge", "times"}},
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
             {"mesh-worker", out + QStringList{"recipe"}},
+            {"run", QStringList{"verbose"}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
         if (command != takes.end())
@@ -1196,6 +1374,8 @@ int main(int argc, char *argv[])
                     qPrintable(out), qPrintable(out), qPrintable(QString::number(recipe.maxSize, 'g', 6)), sized);
         return 0;
     }
+    if (args.size() == 2 && args[0] == "run")
+        return runStudy(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")
         return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "mesh")

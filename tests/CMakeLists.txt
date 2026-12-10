@@ -144,6 +144,12 @@ add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # red against stubs. Then: a link's output not checked; a plastic step not
 # shown with large displacements: each red.
 
+# A study's steps run (study spec 2.2): run records, out of date, links.
+add_executable(test_study_run test_study_run.cpp)
+target_link_libraries(test_study_run PRIVATE gf_core)
+target_compile_definitions(test_study_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_study_runs_only_its_out_of_date_steps COMMAND test_study_run)
+
 # A solve stage's job folder: written from a set-up and mesh, read back.
 add_executable(test_test_curve test_test_curve.cpp)
 target_link_libraries(test_test_curve PRIVATE gf_calculix)
@@ -1057,6 +1063,35 @@ add_test(NAME cli_solves_a_setup_through_its_toolkit
 set_tests_properties(cli_solves_a_setup_through_its_toolkit PROPERTIES
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "solving with CalculiX .*100%  step 1, increment 1\n.*results: [^\n]*solve-out/results/results\\.vtkhdf \\(solved by CalculiX Version 2\\.23\\)")
+
+# A study run as study spec 2.2 says (gf-study run): every step the first
+# time, a mesh step sized by the first solve's error and a comparison with
+# a test among them, each in
+# steps/<id>/runs/1 with its record; then nothing, every step up to date,
+# said so with no solver to be found. On a copy, so the runs never land in the fixture.
+add_test(NAME cli_run_study_copy_cleared
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+add_test(NAME cli_run_study_copy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/box-sized
+            ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+set_tests_properties(cli_run_study_copy_cleared PROPERTIES FIXTURES_SETUP run_study_copy)
+set_tests_properties(cli_run_study_copy PROPERTIES FIXTURES_SETUP run_study_copy DEPENDS cli_run_study_copy_cleared)
+add_test(NAME cli_runs_a_study_meshed_again_by_its_own_error
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+set_tests_properties(cli_runs_a_study_meshed_again_by_its_own_error PROPERTIES
+    FIXTURES_REQUIRED run_study_copy
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    PASS_REGULAR_EXPRESSION "part: box\\.step\ntest: Zx3\\.vtp\nmesh: run 1, meshing box\\.step\\.\\.\\.\nmesh: run 1 made 229 tetrahedra, 508 nodes [^\n]*\nsolve: run 1\n.*results: [^\n]*run-study/steps/solve/runs/1/results/results\\.vtkhdf [^\n]*\nfiner: run 1, meshing box\\.step\\.\\.\\.\nfiner: run 1 made [^\n]*\n  sizes from results: results\\.vtkhdf \\(sha256 [0-9a-f]+\\), [^\n]* over the target of 5 % at 0 of 508 nodes[^\n]*\nsolve-finer: run 1\n.*results: [^\n]*run-study/steps/solve-finer/runs/1/results/results\\.vtkhdf [^\n]*\ncompare: solve-finer run 1 against the test: predicted against measured, ")
+add_test(NAME cli_runs_only_a_studys_out_of_date_steps
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+set_tests_properties(cli_runs_only_a_studys_out_of_date_steps PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_a_study_meshed_again_by_its_own_error
+    ENVIRONMENT "GF_CCX=/nowhere/ccx"
+    PASS_REGULAR_EXPRESSION "^part: box\\.step\ntest: Zx3\\.vtp\nmesh: up to date \\(run 1\\)\nsolve: up to date \\(run 1\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
+# NEGATIVE CHECK, 2026-12-10, study runs: test_study_run red against a
+# stub (52 checks, all 6 cases); outOfDate always true: test_study_run and
+# cli_runs_only_a_studys_out_of_date_steps red; the sized mesh not given
+# the solve's results: cli_runs_a_study_meshed_again_by_its_own_error red.
 
 # The banner's next step for each state of the window.
 add_executable(test_next_step test_next_step.cpp)

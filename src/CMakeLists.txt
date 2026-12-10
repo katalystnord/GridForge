@@ -13,6 +13,7 @@ add_library(gf_core STATIC
     core/MaterialCard.cpp
     core/Job.cpp
     core/Study.cpp
+    core/StudyRun.cpp
     core/StudyOutline.cpp
     core/StudyEdit.cpp
     core/Direction.cpp

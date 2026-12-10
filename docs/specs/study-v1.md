@@ -95,9 +95,10 @@ Refused, before anything runs: a link to anything but a solve; no
 `targetError`, or one without `sizeFrom`; a mesher other than
 GridForge's; a set-up whose steps ask no `stress error`; a solve meshed
 as linear tetrahedra (ccx estimates none for them, 0 everywhere).
-Linear hexahedra and quadratic elements are estimated. Read and checked
-now; the window and `gf-study` run the first mesh step only, and
-`gf-study --size-from` does the same work by hand meanwhile.
+Linear hexahedra and quadratic elements are estimated. `gf-study run`
+runs it (2.2), meshing from the solve's latest results; the window runs
+only a study's first mesh step and first solve so far, and `gf-study
+mesh --size-from` does the same work by hand.
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
 mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh
@@ -139,6 +140,42 @@ Every step downstream of an out-of-date step is out of date too.
 Running a study runs only the out-of-date steps, in the graph's order;
 steps on separate branches may run at the same time. A step that has
 never run is out of date.
+
+**Built** (2026-12-10: core/StudyRun, `gf-study run STUDY`). Steps run
+one after another in the file's order, which is the graph's (every link
+names an earlier step). A step's output is a file in its run folder: a
+mesh step's `mesh`, `mesh.vtu`; a solve's `results`,
+`results/results.vtkhdf`, the run folder being the toolkit's job folder;
+a comparison's `comparison`, `compare.csv`, in the folder numbered as
+the solve's run (2.5). The record, `run.json`:
+
+```json
+{"format": "gridforge-run", "version": "1.0", "step": "finer", "run": 1,
+ "fingerprint": {
+   "inputs": {"geometry": [{"link": "part.file", "sha256": "..."}],
+              "sizeFrom": [{"link": "solve.results", "sha256": "..."}]},
+   "parameters": {"maxSize": 5, "order": 2, "targetError": 5},
+   "by": "gridforge",
+   "who": {"program": "GridForge", "version": "0.0.1", "build": "..."}},
+ "outputs": {"mesh": {"file": "mesh.vtu", "sha256": "..."}},
+ "seconds": 0.98, "finished": "2026-12-10T19:34:18Z"}
+```
+
+A mesh step's parameters are kept as its mesher takes them (a refined
+group's faces, the sizes in the geometry's millimetres); a solve's
+fingerprint adds the set-up as written and the hash of each material
+card and plastic table it reads; a toolkit is named by its id and its
+manifest's version. A link names the output of its step's latest run
+with a record; a run folder without one (stopped, or failed) is kept and
+passed over. A step made again with the same bytes leaves the steps
+after it up to date. Not yet: steps on separate branches at the same
+time; the version of the program a toolkit runs (ccx 2.23) in the
+fingerprint, known only once it has run and kept in the run's
+`results/results.json`; the log; files known by size and time instead
+of hashed again every run (5.4); the check of a repeatable step (2.3);
+`derive` steps, which nothing runs yet; and the window, which still
+meshes and solves a study's first mesh and solve steps itself, without
+records.
 
 ### 2.3 Repeatable, and saying when not
 

@@ -1,0 +1,169 @@
+{
+  "format": "gridforge-study",
+  "version": "1.0",
+  "steps": [
+    {
+      "id": "part",
+      "kind": "input",
+      "file": "box.step"
+    },
+    {
+      "id": "test",
+      "kind": "input",
+      "file": "Zx3.vtp"
+    },
+    {
+      "id": "mesh",
+      "kind": "mesh",
+      "by": "gridforge",
+      "inputs": {
+        "geometry": "part.file"
+      },
+      "parameters": {
+        "maxSize": 5,
+        "order": 2
+      }
+    },
+    {
+      "id": "solve",
+      "kind": "solve",
+      "by": {
+        "toolkit": "calculix"
+      },
+      "inputs": {
+        "mesh": "mesh.mesh"
+      },
+      "parameters": {
+        "kind": "structural.static"
+      }
+    },
+    {
+      "id": "finer",
+      "kind": "mesh",
+      "by": "gridforge",
+      "inputs": {
+        "geometry": "part.file",
+        "sizeFrom": "solve.results"
+      },
+      "parameters": {
+        "maxSize": 5,
+        "order": 2,
+        "targetError": 5
+      }
+    },
+    {
+      "id": "solve-finer",
+      "kind": "solve",
+      "by": {
+        "toolkit": "calculix"
+      },
+      "inputs": {
+        "mesh": "finer.mesh"
+      },
+      "parameters": {
+        "kind": "structural.static"
+      }
+    },
+    {
+      "id": "compare",
+      "kind": "compare",
+      "by": "gridforge",
+      "inputs": {
+        "results": "solve-finer.results",
+        "measured": "test.file"
+      },
+      "parameters": {
+        "forceOn": "Pulled",
+        "gauge": [
+          [
+            2,
+            10,
+            15
+          ],
+          [
+            8,
+            10,
+            15
+          ]
+        ],
+        "modelShare": 4
+      }
+    }
+  ],
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Steel part": {
+        "solids": [
+          1
+        ]
+      },
+      "Back": {
+        "faces": [
+          1
+        ]
+      },
+      "Side": {
+        "faces": [
+          3
+        ]
+      },
+      "Bottom": {
+        "faces": [
+          5
+        ]
+      },
+      "Pulled": {
+        "faces": [
+          2
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3
+        }
+      }
+    },
+    "assign": {
+      "Steel part": "Steel"
+    },
+    "supports": [
+      {
+        "group": "Back",
+        "symmetry": true
+      },
+      {
+        "group": "Side",
+        "symmetry": true
+      },
+      {
+        "group": "Bottom",
+        "symmetry": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Pull",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Pulled",
+            "force": {
+              "x": 126000
+            }
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "strain",
+          "stress error"
+        ]
+      }
+    ]
+  }
+}
