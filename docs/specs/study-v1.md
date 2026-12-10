@@ -78,7 +78,26 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `refine` | groups meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A group of solids: the whole of each solid at that size, inside as on its faces (added 2026-12-10). A face or solid in two such groups takes the smaller (added 2026-11-18) | none |
 | `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. GridForge's mesher only: Gmsh refuses it by name (added 2026-12-09) | none |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
+| `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
+
+**A mesh sized by a solve's error** (added 2026-12-10): a mesh step's
+input `sizeFrom` links one solve's results (`"sizeFrom":
+"solve.results"`), and its `targetError` says how far to go. ccx's
+estimate at each node (the output `stress error`, 4.5) is weighed by the
+node's von Mises stress over the part's largest, so that it is the error
+relative to the part's highest stress; each node's size becomes its mean
+edge times `targetError` over that, no larger than it was and no smaller
+than a quarter in one pass; and the mesh's provenance names the results
+by their hash. One pass a step: a second remeshing is a further mesh
+step, and when the peak has settled is what a convergence check says.
+Refused, before anything runs: a link to anything but a solve; no
+`targetError`, or one without `sizeFrom`; a mesher other than
+GridForge's; a set-up whose steps ask no `stress error`; a solve meshed
+as linear tetrahedra (ccx estimates none for them, 0 everywhere).
+Linear hexahedra and quadratic elements are estimated. Read and checked
+now; the window and `gf-study` run the first mesh step only, and
+`gf-study --size-from` does the same work by hand meanwhile.
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
 mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh
@@ -393,7 +412,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
-| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). `gf-study` sizes a new mesh by it (`--size-from`, `--target-error`; a mesh step's input to come). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
+| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
 What a step changes **stays** for the following steps, as in CalculiX,

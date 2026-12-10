@@ -213,6 +213,82 @@ CASE(each_fault_is_refused_saying_what_and_where)
           == "setup.units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");
 }
 
+// A second mesh step sized by the solve's stress error (mesh/ResultsSizes):
+// its input sizeFrom links one solve's results, its parameter targetError
+// is the error in percent to bring each node under. The solve must ask for
+// the error, at quadratic order (ccx gives none for linear tetrahedra);
+// GridForge's mesher only. Said before anything runs (added 2026-12-10).
+CASE(a_mesh_step_sized_by_a_solves_error_is_read_and_checked)
+{
+    auto remesh = [](const std::function<void(QJsonObject &step, QJsonObject &study)> &change) {
+        return errorWith([&](QJsonObject &o) {
+            QJsonObject setup = o["setup"].toObject();
+            QJsonArray analysis = setup["steps"].toArray();
+            QJsonObject pull = analysis[0].toObject();
+            QJsonArray output = pull["output"].toArray();
+            output.append("stress error");
+            pull["output"] = output;
+            analysis[0] = pull;
+            setup["steps"] = analysis;
+            o["setup"] = setup;
+            QJsonObject step{{"id", "remesh"},
+                             {"kind", "mesh"},
+                             {"by", "gridforge"},
+                             {"inputs", QJsonObject{{"geometry", "part.file"}, {"sizeFrom", "solve.results"}}},
+                             {"parameters", QJsonObject{{"maxSize", 3}, {"order", 2}, {"targetError", 5}}}};
+            change(step, o);
+            QJsonArray steps = o["steps"].toArray();
+            steps.append(step);
+            o["steps"] = steps;
+        });
+    };
+    CHECK(remesh([](QJsonObject &, QJsonObject &) {}).isEmpty());
+    const QString at = "steps[3]";
+    CHECK(remesh([](QJsonObject &s, QJsonObject &) {
+              s["inputs"] = QJsonObject{{"geometry", "part.file"}, {"sizeFrom", "mesh.mesh"}};
+          })
+          == at + ".inputs.sizeFrom: a mesh is sized by a solve's results, and mesh is a mesh step");
+    CHECK(remesh([](QJsonObject &s, QJsonObject &) {
+              s["parameters"] = QJsonObject{{"maxSize", 3}, {"order", 2}};
+          })
+          == at + ".parameters.targetError: the stress error to bring each node under, in percent, above 0");
+    CHECK(remesh([](QJsonObject &s, QJsonObject &) {
+              s["inputs"] = QJsonObject{{"geometry", "part.file"}};
+          })
+          == at + ".parameters.targetError: only with inputs.sizeFrom, the solve whose error sizes the mesh");
+    CHECK(remesh([](QJsonObject &s, QJsonObject &) { s["by"] = QJsonObject{{"toolkit", "gmsh"}}; })
+          == at + ".inputs.sizeFrom: GridForge's mesher sizes by a solve's error; Gmsh is not given it");
+    CHECK(remesh([](QJsonObject &, QJsonObject &o) {
+              QJsonObject setup = o["setup"].toObject();
+              QJsonArray analysis = setup["steps"].toArray();
+              QJsonObject pull = analysis[0].toObject();
+              pull["output"] = QJsonArray{"displacement", "stress"};
+              analysis[0] = pull;
+              setup["steps"] = analysis;
+              o["setup"] = setup;
+          })
+          == at + ".inputs.sizeFrom: the set-up's steps ask no \"stress error\"; add it to a step's output");
+    CHECK(remesh([](QJsonObject &, QJsonObject &o) {
+              QJsonArray steps = o["steps"].toArray();
+              QJsonObject mesh = steps[1].toObject();
+              mesh["parameters"] = QJsonObject{{"maxSize", 3}, {"order", 1}};
+              steps[1] = mesh;
+              o["steps"] = steps;
+          })
+          == at + ".inputs.sizeFrom: solve is meshed by mesh at order 1, and ccx estimates no stress error for "
+                  "linear tetrahedra; mesh it at order 2");
+    // Linear hexahedra have eight integration points: estimated.
+    CHECK(remesh([](QJsonObject &, QJsonObject &o) {
+              QJsonArray steps = o["steps"].toArray();
+              QJsonObject mesh = steps[1].toObject();
+              mesh["by"] = QJsonObject{{"toolkit", "gmsh"}};
+              mesh["parameters"] = QJsonObject{{"maxSize", 3}, {"order", 1}, {"elements", "hexahedra"}};
+              steps[1] = mesh;
+              o["steps"] = steps;
+          })
+              .isEmpty());
+}
+
 // The outline as indented lines, "title | detail".
 QStringList lines(const std::vector<OutlineItem> &items, int depth = 0)
 {

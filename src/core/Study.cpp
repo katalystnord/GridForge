@@ -180,6 +180,53 @@ Study fromJson(const QJsonObject &o, const QString &folder)
             fault(QString("%1.parameters.modelShare: the model's share is 1 or more (a quarter by symmetry: 4)")
                       .arg(where));
     }
+
+    // A mesh sized by a solve's stress error (mesh/ResultsSizes): one
+    // solve's results, a target, GridForge's mesher, and a solve that asks
+    // for the error on elements ccx estimates it for.
+    for (size_t i = 0; i < study.steps.size(); ++i) {
+        const StudyStep &m = study.steps[i];
+        if (m.kind != "mesh")
+            continue;
+        const QString where = QString("steps[%1]").arg(i);
+        const auto from = m.inputs.find("sizeFrom");
+        if (from == m.inputs.end()) {
+            if (m.parameters.contains("targetError"))
+                fault(QString("%1.parameters.targetError: only with inputs.sizeFrom, the solve whose error sizes "
+                              "the mesh")
+                          .arg(where));
+            continue;
+        }
+        if (from->second.size() != 1)
+            fault(QString("%1.inputs.sizeFrom: one solve's results").arg(where));
+        const StudyStep *solve = study.step(from->second.front().section('.', 0, 0));
+        if (solve->kind != "solve")
+            fault(QString("%1.inputs.sizeFrom: a mesh is sized by a solve's results, and %2 is a %3 step")
+                      .arg(where, solve->id, solve->kind));
+        if (!(m.parameters["targetError"].toDouble(0) > 0))
+            fault(QString("%1.parameters.targetError: the stress error to bring each node under, in percent, "
+                          "above 0")
+                      .arg(where));
+        if (m.by != "gridforge")
+            fault(QString("%1.inputs.sizeFrom: GridForge's mesher sizes by a solve's error; %2 is not given it")
+                      .arg(where, m.by == "gmsh" ? QString("Gmsh") : m.by));
+        bool asked = false;
+        for (const AnalysisStep &a : study.setup.steps)
+            asked = asked || a.output.contains("stress error");
+        if (!asked)
+            fault(QString("%1.inputs.sizeFrom: the set-up's steps ask no \"stress error\"; add it to a step's "
+                          "output")
+                      .arg(where));
+        const auto meshed = solve->inputs.find("mesh");
+        const StudyStep *mesh = meshed == solve->inputs.end() || meshed->second.empty()
+                                    ? nullptr
+                                    : study.step(meshed->second.front().section('.', 0, 0));
+        if (mesh && mesh->kind == "mesh" && mesh->parameters["order"].toInt(1) == 1
+            && mesh->parameters["elements"].toString("tetrahedra") == "tetrahedra")
+            fault(QString("%1.inputs.sizeFrom: %2 is meshed by %3 at order 1, and ccx estimates no stress error "
+                          "for linear tetrahedra; mesh it at order 2")
+                      .arg(where, solve->id, mesh->id));
+    }
     return study;
 }
 

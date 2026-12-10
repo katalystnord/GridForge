@@ -112,6 +112,11 @@ add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_
 # had one); poisson-unit.FCMat added, now red.
 
 # A study read from study.json and checked (study spec, sections 1, 2).
+# NEGATIVE CHECK (2026-12-10): a mesh step sized by a solve's error; each
+# of its six refusals taken out in turn (targetError alone, a link to no
+# solve, no target, another mesher, no "stress error" asked, a solve on
+# linear tetrahedra): a_mesh_step_sized_by_a_solves_error_is_read_and_checked
+# red each time; and linear hexahedra refused too: red.
 add_executable(test_study test_study.cpp)
 target_link_libraries(test_study PRIVATE gf_core)
 target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
