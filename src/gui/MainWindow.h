@@ -261,11 +261,14 @@ private:
     QString m_meshRunFolder, m_meshFile;  // m_meshFile: the file m_mesh was read from
     QJsonObject m_meshFingerprint;
     gf::core::StudyStep m_meshStepRun;
+    bool m_meshRepeatable = true;  // its mesher says it repeats
     QElapsedTimer m_meshClock;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;
     gf::core::StudyStep m_solveStepRun;
     QElapsedTimer m_solveClock;
+    QStringList m_solveLog;          // the solve's lines, its run's log.txt
+    bool m_solveRepeatable = false;  // its toolkit's solve stage says it repeats
     // The rest of a study after its first solve (a mesh sized by its
     // error, a solve on that mesh), run by gf-study run in a process.
     QProcess *m_rest = nullptr;

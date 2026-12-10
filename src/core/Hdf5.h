@@ -7,10 +7,23 @@
 // Every HDF5 read or write in GridForge, and every HDF5 reader or writer's
 // destruction (it closes its file), happens while this lock is held.
 
+#include <QString>
+
 #include <mutex>
 
 namespace gf::core {
 
 std::unique_lock<std::recursive_mutex> lockHdf5();
+
+// The times HDF5 keeps in every object's header (its "object modification
+// time" message, unless an object is made with times untracked, which
+// VTK's writer does not ask) cleared to 0 in the file at `path`, so the
+// same contents written twice are the same bytes (study spec 2.3). The
+// headers are found through HDF5 (each object's address), and each read
+// as the format specifies a version 1 object header: messages of 8 bytes'
+// head, continuation chunks followed. False, and *error, on any header
+// not of version 1 or a file not as expected; the file is then unchanged
+// only if no header was touched yet.
+bool clearObjectTimes(const QString &path, QString *error);
 
 } // namespace gf::core

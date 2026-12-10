@@ -340,6 +340,8 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
             *static_cast<QString *>(client) = QString::fromUtf8(static_cast<const char *>(call));
     });
     const auto hdf5 = lockHdf5();  // held until the writer is gone (core/Hdf5.h)
+    bool written = false;
+    {
     vtkNew<vtkHDFWriter> writer;
     writer->AddObserver(vtkCommand::ErrorEvent, onError);
     writer->SetInputConnection(source->GetOutputPort());
@@ -351,7 +353,17 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     // against 198; single-precision fields compress poorly). Measured
     // 2026-11-19, examples/crm661-tension; larger chunks were worse still.
     writer->SetCompressionLevel(0);
-    bool written = writer->Write() == 1 && failure.isEmpty();
+    written = writer->Write() == 1 && failure.isEmpty();
+    }  // the writer gone, its file closed
+    // The same results, the same bytes (study spec 2.3): HDF5's times in
+    // the objects' headers cleared (core/Hdf5).
+    if (written) {
+        QString why;
+        if (!clearObjectTimes(part, &why)) {
+            failure = "its times could not be cleared: " + why;
+            written = false;
+        }
+    }
     // Read back, its first time point: HDF5 may refuse part of a file
     // without VTK's writer saying so (2026-12-08: a set's link refused,
     // the file said written).

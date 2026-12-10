@@ -75,6 +75,11 @@ ToolkitSet findToolkits(const QStringList &folders);
 // never both (a toolkit in the second would replace the first's).
 QStringList shippedToolkitFolders(const QString &programDir, const QString &compiled);
 
+// Where a study's toolkits are found, in order (spec section 3): shipped
+// (shippedToolkitFolders), the user's (<data>/GridForge/toolkits, as
+// ~/.local/share/GridForge/toolkits), and the study's own toolkits/.
+QStringList studyToolkitFolders(const QString &programDir, const QString &compiled, const QString &studyFolder);
+
 // One toolkit's manifest, or an empty id and the reason in *error.
 Toolkit readToolkit(const QString &folder, QString *error);
 

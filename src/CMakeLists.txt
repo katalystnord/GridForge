@@ -29,7 +29,8 @@ add_library(gf_core STATIC
 )
 target_include_directories(gf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_core PUBLIC Qt6::Core VTK::CommonCore VTK::CommonDataModel
-    VTK::CommonExecutionModel VTK::IOXML VTK::IOHDF PRIVATE yaml-cpp::yaml-cpp)
+    VTK::CommonExecutionModel VTK::IOXML VTK::IOHDF PRIVATE yaml-cpp::yaml-cpp
+    VTK::hdf5)  # the HDF5 VTK's writer uses, to clear its objects' times (core/Hdf5)
 
 # The build stamp (git describe) is taken at every build, not at configure
 # time: the files GridForge writes carry it as provenance.
@@ -147,7 +148,7 @@ add_executable(gf-gmsh gmsh/adapter/main.cpp)
 target_link_libraries(gf-gmsh PRIVATE gf_gmsh)
 
 # --- gf-study: the same work without a window ----------------------------------
-add_executable(gf-study cli/main.cpp)
+add_executable(gf-study cli/main.cpp cli/StudyRunner.cpp)
 target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_openfoam)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.

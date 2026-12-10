@@ -1440,6 +1440,18 @@ private slots:
             QVERIFY(text.contains("compare: solve-finer run 1 against the test"));
             QVERIFY(QFile::exists(study + "/steps/solve/runs/1/run.json"));
             QVERIFY(QFile::exists(study + "/steps/solve-finer/runs/1/run.json"));
+            // Each run keeps its log (study spec 2.2), the window's own runs
+            // too, and says whether it repeats.
+            for (const char *run : {"mesh", "solve", "finer", "solve-finer"}) {
+                QFile f(study + "/steps/" + run + "/runs/1/run.json");
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
+                const QString log = record["log"].toString();
+                QVERIFY2(!log.isEmpty() && QFileInfo(study + "/steps/" + run + "/runs/1/" + log).size() > 0, run);
+                QVERIFY2(record["repeatable"].toBool(), run);
+            }
+            QFile solveLog(study + "/steps/solve/runs/1/log.txt");
+            QVERIFY(solveLog.open(QIODevice::ReadOnly) && solveLog.readAll().contains("100%"));
             QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
             QVERIFY(!w.findChild<QAction *>("stop")->isEnabled());
             auto *tree = w.findChild<QTreeWidget *>("studyTree");

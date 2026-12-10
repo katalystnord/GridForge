@@ -331,6 +331,43 @@ CASE(a_program_not_found_here_does_not_put_a_step_out_of_date)
     CHECK(outOfDate(s, mesh, fingerprint(s, mesh, other, &why), &note));
 }
 
+// Two branches (study spec 2.2: "steps on separate branches may run at
+// the same time"): a step may start once every step it takes from is
+// done, whatever else runs; a failed step stops only what comes after it.
+CASE(steps_on_separate_branches_may_start_together)
+{
+    Copy c;
+    QFile f(c.path("study.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonArray steps = o["steps"].toArray();
+    QJsonObject coarse = steps[1].toObject();
+    coarse["id"] = "coarse";
+    QJsonObject solveCoarse = steps[2].toObject();
+    solveCoarse["id"] = "solve-coarse";
+    solveCoarse["inputs"] = QJsonObject{{"mesh", "coarse.mesh"}};
+    steps.append(coarse);
+    steps.append(solveCoarse);
+    o["steps"] = steps;
+    QString error;
+    const Study s = readStudyJson(o, c.dir.path(), &error);
+    CHECK(error.isEmpty());
+    auto ids = [](const std::vector<const StudyStep *> &v) {
+        QStringList out;
+        for (const StudyStep *x : v)
+            out << x->id;
+        return out;
+    };
+    CHECK(stepsTaken(*s.step("solve-coarse")) == QStringList{"coarse"});
+    CHECK(ids(readySteps(s, {}, {})) == QStringList{"part"});
+    CHECK(ids(readySteps(s, {"part"}, {"part"})) == (QStringList{"mesh", "coarse"}));
+    CHECK(ids(readySteps(s, {"part", "coarse"}, {"part", "mesh", "coarse"})) == QStringList{"solve-coarse"});
+    CHECK(ids(readySteps(s, {"part", "mesh", "coarse"}, {"part", "mesh", "coarse"})) == (QStringList{"solve", "solve-coarse"}));
+    CHECK(stepsAfter(s, "mesh") == QStringList{"solve"});
+    CHECK(stepsAfter(s, "part") == (QStringList{"mesh", "solve", "coarse", "solve-coarse"}));
+}
+
 int main()
 {
     for (auto &[name, run] : cases()) {

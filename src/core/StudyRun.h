@@ -23,9 +23,11 @@
 #include "core/Toolkit.h"
 
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 
 #include <map>
+#include <vector>
 
 namespace gf::core {
 
@@ -100,6 +102,20 @@ QString linkedFile(const Study &study, const QString &link, QString *why);
 QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonObject &who, QString *why,
                         HashCache *hashes = nullptr);
 
+// The steps a step takes from: the steps its links name, each once, in
+// the order its inputs name them.
+QStringList stepsTaken(const StudyStep &step);
+
+// The steps that may start now, in the file's order: not started, and
+// every step they take from done (study spec 2.2: steps on separate
+// branches may run at the same time).
+std::vector<const StudyStep *> readySteps(const Study &study, const QSet<QString> &done,
+                                          const QSet<QString> &started);
+
+// Every step that takes from `failed`, at one remove or more, in the
+// file's order: what cannot run when it fails.
+QStringList stepsAfter(const Study &study, const QString &failed);
+
 // Whether a step must run: no record, or a record made from anything
 // else. A program the record names (who.programs) that is not found here
 // now (null) is taken as it was, and *note says so.
@@ -107,9 +123,11 @@ bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fin
                QString *note = nullptr);
 
 // The record of a run that finished, written to <folder>/run.json: its
-// outputs (name -> file, relative to the folder) hashed now.
+// outputs (name -> file, relative to the folder) hashed now, and `extra`'s
+// keys beside the rest ("log": the log's file in the folder; "repeatable";
+// "repeated": the check of 2.3).
 bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObject &fingerprint,
                     const std::map<QString, QString> &outputs, double seconds, QString *error,
-                    HashCache *hashes = nullptr);
+                    HashCache *hashes = nullptr, const QJsonObject &extra = {});
 
 } // namespace gf::core

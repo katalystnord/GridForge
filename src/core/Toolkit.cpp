@@ -299,6 +299,13 @@ QStringList commandFor(const Toolkit &t, const QString &jobFolder)
     return argv;
 }
 
+QStringList studyToolkitFolders(const QString &programDir, const QString &compiled, const QString &studyFolder)
+{
+    return shippedToolkitFolders(programDir, compiled)
+           << QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("GridForge/toolkits")
+           << QDir(studyFolder).filePath("toolkits");
+}
+
 QStringList shippedToolkitFolders(const QString &programDir, const QString &compiled)
 {
     QStringList out;

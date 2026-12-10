@@ -176,9 +176,26 @@ passed over. A step made again with the same bytes leaves the steps
 after it up to date. Files are known by their size and time as 5.4
 says, in `steps/hashes.json`; `gf-study check STUDY` is the full check,
 every file kept and every run's outputs hashed again, naming what
-changed unseen. Not yet: steps on separate branches at the same time;
-the log; the check of a repeatable step (2.3); and `derive` steps,
-which nothing runs yet.
+changed unseen.
+
+`gf-study run` starts each step as soon as every step it takes from is
+done, so steps on separate branches run at the same time, as many at
+once as `--jobs` says (2 by default; a mesh in a mesh worker process of
+its own, a solve or a derive through its toolkit, a comparison in
+place). Every line it says begins with the step's id. A step that fails
+stops only the steps that take from it, which are said not run, and why.
+Each run keeps its log in its folder, named in its record (`"log"`): a
+mesh's is the mesher's own account, `mesh.log` (its provenance, every
+stage and choice); any other step's is `log.txt`, what was said for it.
+A run that failed keeps its folder and `log.txt`, without a record. The
+record also says whether the step is `"repeatable"` (2.3).
+
+A `derive` step runs through the toolkit door (toolkits spec 4): its
+inputs are put in a job folder, its kind is the step's parameter
+`"kind"` (else the stage's first), and its output `results` is the file
+its toolkit names. Toolkits are found as section 3 of the toolkits spec
+says: shipped, the user's (`~/.local/share/GridForge/toolkits`), and the
+study's own `toolkits/` folder.
 
 The window keeps the same records: it meshes a study's first mesh step
 in that step's run folder and records it, and reads the mesh of the
@@ -198,6 +215,20 @@ one thread is not (the meshing study, section 5). When a repeatable
 step is run again with an unchanged fingerprint and its outputs differ,
 that is reported as a fault, not passed over. A step that is not
 repeatable is shown as such wherever its outputs are used (tenet 9).
+
+Built (2026-12-10): `gf-study run STUDY --again STEP,...` runs steps that
+are up to date again. A repeatable step's new outputs are compared with
+its last run's; the same bytes are said ("run 2 made the same bytes as
+run 1 from the same fingerprint (repeatable, checked)"), a difference is
+said as a fault and the run ends with exit code 1. Either way the record
+keeps the check (`"repeated": {"run": 1, "same": true}`). A step taking
+from a run that does not say it repeats says so ("takes solve.results
+from run 3 of solve, which does not repeat itself byte for byte").
+CalculiX's solve is repeatable: ccx 2.23 writes the same numbers, and its
+results file now is the same bytes too. HDF5 keeps a time in each
+object's header, which VTK's writer leaves on, and GridForge clears them
+after writing (core/Hdf5's clearObjectTimes; measured: two solves of one
+deck a second apart, 744 bytes apart before, none after).
 
 ### 2.4 Who edits the graph
 

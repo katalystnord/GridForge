@@ -76,6 +76,7 @@
 #include "core/TestCurve.h"
 #include "core/Study.h"
 #include "core/StudyRun.h"
+#include "cli/StudyRunner.h"
 #include "core/Job.h"
 #include "core/MeshRun.h"
 #include "core/JobRunner.h"
@@ -512,6 +513,17 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
                  QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error);
     if (error.isEmpty())
         gf::core::writeMeshFile(series, out, &error);
+    // The mesher's account beside the mesh (<name>.log): its provenance,
+    // every stage and choice it said, or why it could not; a run's log
+    // (study spec 2.2).
+    QSaveFile log(QFileInfo(out).absoluteDir().filePath(QFileInfo(out).completeBaseName() + ".log"));
+    if (log.open(QIODevice::WriteOnly)) {
+        QStringList lines = series.provenance;
+        if (!error.isEmpty())
+            lines << "could not mesh: " + error;
+        log.write((lines.join('\n') + '\n').toUtf8());
+        log.commit();
+    }
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
@@ -925,11 +937,13 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
     return 0;
 }
 
-// A study run (study spec 2.2): its out-of-date steps, in the file's
-// order, each in steps/<id>/runs/<n>/ with its run record; a step whose
-// fingerprint is its latest record's is said to be up to date and left.
-// 0 when every step is made, 3 when a solve is cancelled, 1 otherwise.
-int runStudy(const QString &path)
+// A study run (study spec 2.2) by cli/StudyRunner: its out-of-date steps
+// as they become ready, branches at the same time (--jobs, 2 by
+// default), each in steps/<id>/runs/<n>/ with its run record; --again
+// runs steps up to date again, a repeatable one held to its last run's
+// bytes. Ctrl+C or SIGTERM stops it. 0 when every step is made, 3 when
+// stopped, 1 otherwise.
+int runStudy(const QString &path, const QString &jobsText, const QStringList &again)
 {
     QString error;
     const gf::core::Study study = gf::core::readStudy(path, &error);
@@ -937,144 +951,55 @@ int runStudy(const QString &path)
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
-    auto fail = [](const gf::core::StudyStep &step, const QString &why) {
-        std::fprintf(stderr, "gf-study: %s: %s\n", qPrintable(step.id), qPrintable(why));
+    gf::cli::RunOptions options;
+    bool ok = true;
+    options.jobs = jobsText.isEmpty() ? 2 : jobsText.toInt(&ok);
+    if (!ok || options.jobs < 1) {
+        std::fprintf(stderr, "gf-study: --jobs is how many steps may run at once, 1 or more; not %s\n",
+                     qPrintable(jobsText));
         return 1;
-    };
-    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
-    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
-        gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
-    QStringList found;
-    for (const gf::core::Toolkit &t : toolkits.toolkits)
-        found << t.id;
-    // Files known by size and time (spec 5.4), kept as the run goes.
-    gf::core::HashCache hashes(study.folder);
-    struct SaveHashes {
-        gf::core::HashCache &h;
-        ~SaveHashes() { h.save(nullptr); }
-    } saveHashes{hashes};
-    for (const gf::core::StudyStep &step : study.steps) {
-        if (step.kind == "input") {
-            std::printf("%s: %s\n", qPrintable(step.id), qPrintable(step.file));
-            continue;
-        }
-        if (step.kind == "derive") {
-            std::printf("%s: a derive step; nothing runs one yet, so it is left\n", qPrintable(step.id));
-            continue;
-        }
-        // Who does it, as the fingerprint keeps it.
-        const gf::core::Toolkit *toolkit = nullptr;
-        QString why;
-        const QString kind = step.parameters["kind"].toString("structural.static");
-        // The toolkit the step names, by its manifest: whether it can run
-        // here is asked only when it runs, so a study up to date is said
-        // so where its solver is not installed.
-        if (step.kind == "solve" || (step.kind == "mesh" && step.by != "gridforge")) {
-            toolkit = toolkits.find(step.by);
-            if (!toolkit)
-                return fail(step, QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", ")));
-        }
-        const QJsonObject who = toolkit                ? gf::core::toolkitWho(*toolkit)
-                                : step.kind == "mesh" ? gf::mesh::mesherWho()
-                                                      : gf::core::gridforgeWho();
-        const QJsonObject fingerprint = gf::core::fingerprint(study, step, who, &why, &hashes);
-        if (fingerprint.isEmpty())
-            return fail(step, why);
-        QString note;
-        if (!gf::core::outOfDate(study, step, fingerprint, &note)) {
-            std::printf("%s: up to date (run %d%s)\n", qPrintable(step.id), gf::core::latestRun(study, step.id).run,
-                        note.isEmpty() ? "" : qPrintable("; " + note));
-            continue;
-        }
-        QElapsedTimer clock;
-        clock.start();
-
-        if (step.kind == "compare") {
-            // Kept by the run of the solve it compares (2.5).
-            const QString solveId = step.inputs.at("results").value(0).section('.', 0, 0);
-            const gf::core::RunRecord solved = gf::core::latestRun(study, solveId);
-            const QString results = solved.output("results");
-            const gf::core::ComparisonRun done = gf::core::runComparison(study, step, results, solved.run, &error);
-            if (!error.isEmpty())
-                return fail(step, error);
-            const QString folder = QFileInfo(done.csv).absolutePath();
-            if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"comparison", QFileInfo(done.csv).fileName()}},
-                                          clock.elapsed() / 1000.0, &error, &hashes))
-                return fail(step, error);
-            std::printf("%s: %s run %d against the test: %s\n", qPrintable(step.id), qPrintable(solveId), solved.run,
-                        qPrintable(done.words));
-            std::fflush(stdout);
-            continue;
-        }
-
-        const QString folder = gf::core::nextRunFolder(study, step.id);
-        const int run = QDir(folder).dirName().toInt();
-        if (step.kind == "mesh") {
-            const QString geometry = gf::core::linkedFile(study, step.inputs.count("geometry")
-                                                                     ? step.inputs.at("geometry").value(0)
-                                                                     : QString(),
-                                                          &why);
-            if (geometry.isEmpty())
-                return fail(step, why.isEmpty() ? "no geometry" : why);
-            QJsonObject given = step.parameters;
-            if (step.inputs.count("sizeFrom"))
-                given["sizeFrom"] = gf::core::linkedFile(study, step.inputs.at("sizeFrom").value(0), &why);
-            const QJsonObject resolved = gf::core::meshParameters(given, study.setup, &error);
-            if (!error.isEmpty())
-                return fail(step, error);
-            std::printf("%s: run %d, meshing %s%s...\n", qPrintable(step.id), run,
-                        qPrintable(QFileInfo(geometry).fileName()),
-                        toolkit ? qPrintable(" with " + toolkit->name) : "");
-            std::fflush(stdout);
-            const gf::core::ResultsSeries mesh = meshWith(geometry, gf::mesh::recipeFrom(resolved), step.by,
-                                                          QDir(folder).filePath("mesh-job"), false, &error);
-            if (error.isEmpty())
-                gf::core::writeMeshFile(mesh, QDir(folder).filePath("mesh.vtu"), &error);
-            if (error.isEmpty())
-                gf::core::writeRunRecord(folder, step, fingerprint, {{"mesh", "mesh.vtu"}}, clock.elapsed() / 1000.0,
-                                         &error, &hashes);
-            if (!error.isEmpty())
-                return fail(step, error);
-            vtkUnstructuredGrid *grid = mesh.points.front().grid;
-            std::printf("%s: run %d made %s, %lld nodes (%.1f s)\n", qPrintable(step.id), run,
-                        qPrintable(gf::mesh::elementsInWords(grid)), static_cast<long long>(grid->GetNumberOfPoints()),
-                        clock.elapsed() / 1000.0);
-            for (const QString &line : mesh.provenance)
-                if (line.startsWith("sizes from results"))
-                    std::printf("  %s\n", qPrintable(line));
-            std::fflush(stdout);
-            continue;
-        }
-
-        // A solve: its mesh, brought to the study's lengths with the
-        // groups as sets, and the set-up filled from its cards.
-        const QString meshFile = gf::core::linkedFile(
-            study, step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString(), &why);
-        if (meshFile.isEmpty())
-            return fail(step, why.isEmpty() ? "no mesh" : why);
-        gf::core::ResultsSeries mesh = gf::core::readMeshFile(meshFile, &error);
-        gf::core::Setup setup = study.setup;
-        if (error.isEmpty()) {
-            gf::core::toStudyLengths(mesh, setup.units);
-            gf::mesh::addGroupSets(mesh, setup, &error);
-        }
-        if (error.isEmpty())
-            gf::core::fillFromCards(setup, study.folder, &error);
-        if (!error.isEmpty())
-            return fail(step, error);
-        std::printf("%s: run %d\n", qPrintable(step.id), run);
-        std::fflush(stdout);
-        QString results;
-        if (const int code = solvePrepared(study.folder, kind, setup, study.setupJson, mesh, folder, &results, step.by);
-            code != 0)
-            return code;
-        if (QFileInfo(results).absoluteFilePath() != QDir(folder).filePath(gf::core::outputFile("solve", "results")))
-            return fail(step, QString("the results came back as %1, not in the run's results/").arg(results));
-        if (!gf::core::writeRunRecord(folder, step, fingerprint, {{"results", gf::core::outputFile("solve", "results")}},
-                                      clock.elapsed() / 1000.0, &error, &hashes))
-            return fail(step, error);
     }
-    return 0;
+    for (const QString &a : again)
+        for (const QString &id : a.split(',', Qt::SkipEmptyParts)) {
+            const gf::core::StudyStep *s = study.step(id.trimmed());
+            if (!s || s->kind == "input") {
+                std::fprintf(stderr, "gf-study: --again names steps that run; %s is %s\n", qPrintable(id),
+                             s ? "an input" : "no step of the study");
+                return 1;
+            }
+            options.again << s->id;
+        }
+    options.worker = QCoreApplication::applicationFilePath();
+    options.verbose = verbose;
+    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    options.toolkitFolders = gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS,
+                                                           study.folder);
+    gf::cli::StudyRunner runner(study, options);
+    int code = 1;
+    QEventLoop loop;
+    QObject::connect(&runner, &gf::cli::StudyRunner::said, [](const QString &line, bool problem) {
+        std::fprintf(problem ? stderr : stdout, "%s\n", qPrintable(line));
+        std::fflush(problem ? stderr : stdout);
+    });
+    QObject::connect(&runner, &gf::cli::StudyRunner::finished, [&](int c) {
+        code = c;
+        loop.quit();
+    });
+    struct sigaction interrupt = {};
+    interrupt.sa_handler = onInterrupt;
+    sigaction(SIGINT, &interrupt, nullptr);
+    sigaction(SIGTERM, &interrupt, nullptr);  // the window's Stop
+    QTimer watchInterrupt;
+    QObject::connect(&watchInterrupt, &QTimer::timeout, [&] {
+        if (interrupted) {
+            interrupted = 0;
+            runner.stop();
+        }
+    });
+    watchInterrupt.start(100);
+    runner.start();
+    loop.exec();
+    return code;
 }
 
 // The full check (study spec 5.4): every file the study's hashes keep,
@@ -1287,6 +1212,15 @@ int main(int argc, char *argv[])
                                       "N");
     parser.addOption(timesOpt);
     parser.addOption(gaugeOpt);
+    const QCommandLineOption jobsOpt("jobs", "run: how many steps may run at once, on separate branches "
+                                             "(default 2).",
+                                     "N");
+    parser.addOption(jobsOpt);
+    const QCommandLineOption againOpt("again", "run: these steps run again though up to date (a comma list, "
+                                               "or the option given again); a repeatable one must make its last "
+                                               "run's bytes.",
+                                      "STEPS");
+    parser.addOption(againOpt);
     parser.addPositionalArgument("command", "convert, mesh, deck or solve");
     parser.addPositionalArgument("file", "The input file.");
     parser.process(app);
@@ -1338,7 +1272,7 @@ int main(int argc, char *argv[])
             {"compare", out + QStringList{"force-on", "gauge", "times"}},
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
             {"mesh-worker", out + QStringList{"recipe"}},
-            {"run", QStringList{"verbose"}},
+            {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
@@ -1415,7 +1349,7 @@ int main(int argc, char *argv[])
         return 0;
     }
     if (args.size() == 2 && args[0] == "run")
-        return runStudy(args[1]);
+        return runStudy(args[1], parser.value(jobsOpt), parser.values(againOpt));
     if (args.size() == 2 && args[0] == "check")
         return checkStudyFiles(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")

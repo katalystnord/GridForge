@@ -264,6 +264,46 @@ QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonOb
     return out;
 }
 
+QStringList stepsTaken(const StudyStep &step)
+{
+    QStringList out;
+    for (const auto &[name, links] : step.inputs)
+        for (const QString &link : links)
+            if (const QString id = link.section('.', 0, 0); !out.contains(id))
+                out << id;
+    return out;
+}
+
+std::vector<const StudyStep *> readySteps(const Study &study, const QSet<QString> &done,
+                                          const QSet<QString> &started)
+{
+    std::vector<const StudyStep *> out;
+    for (const StudyStep &s : study.steps) {
+        if (started.contains(s.id))
+            continue;
+        bool ready = true;
+        for (const QString &id : stepsTaken(s))
+            ready = ready && done.contains(id);
+        if (ready)
+            out.push_back(&s);
+    }
+    return out;
+}
+
+QStringList stepsAfter(const Study &study, const QString &failed)
+{
+    // Links name earlier steps only (Study.h): one pass in the file's order.
+    QSet<QString> stopped{failed};
+    QStringList out;
+    for (const StudyStep &s : study.steps)
+        for (const QString &id : stepsTaken(s))
+            if (stopped.contains(id) && !stopped.contains(s.id)) {
+                stopped.insert(s.id);
+                out << s.id;
+            }
+    return out;
+}
+
 bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow, QString *note)
 {
     if (note)
@@ -293,7 +333,8 @@ bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fin
 }
 
 bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObject &fingerprint,
-                    const std::map<QString, QString> &outputs, double seconds, QString *error, HashCache *hashes)
+                    const std::map<QString, QString> &outputs, double seconds, QString *error, HashCache *hashes,
+                    const QJsonObject &extra)
 {
     auto fail = [&](const QString &why) {
         if (error)
@@ -308,7 +349,7 @@ bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObj
             return fail(QString("the step %1 made no %2 (%3)").arg(step.id, name, QDir(folder).filePath(file)));
         made[name] = QJsonObject{{"file", file}, {"sha256", hash}};
     }
-    const QJsonObject record{{"format", "gridforge-run"},
+    QJsonObject record{{"format", "gridforge-run"},
                              {"version", "1.0"},
                              {"step", step.id},
                              {"run", QDir(folder).dirName().toInt()},
@@ -316,6 +357,8 @@ bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObj
                              {"outputs", made},
                              {"seconds", seconds},
                              {"finished", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+    for (auto it = extra.begin(); it != extra.end(); ++it)
+        record[it.key()] = it.value();
     QSaveFile f(QDir(folder).filePath("run.json"));
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(record).toJson()) < 0 || !f.commit())
         return fail("cannot write " + f.fileName());

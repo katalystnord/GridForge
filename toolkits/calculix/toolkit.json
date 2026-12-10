@@ -11,7 +11,8 @@
       "stage": "solve",
       "kinds": ["structural.static"],
       "features": ["plasticity", "contact", "large-deformation", "multi-step"],
-      "trust": "solved"
+      "trust": "solved",
+      "repeatable": true
     }
   ],
   "command": ["gf-calculix", "{job}"],

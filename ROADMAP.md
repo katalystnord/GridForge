@@ -213,7 +213,12 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   `"sizeFrom": "<solve>.results"`, run by `gf-study run` and by the
   window after its first solve, through the run records of study spec
   2.2 (core/StudyRun: every step in steps/<id>/runs/<n> with its
-  fingerprint; only steps out of date run).
+  fingerprint; only steps out of date run). Since 2026-12-10 steps on
+  separate branches run at the same time (`--jobs`), every run keeps its
+  log, a solve's results repeat byte for byte (HDF5's object times
+  cleared) so CalculiX is declared repeatable and `--again` holds a
+  repeatable step to its last run's bytes, and `derive` steps run
+  through the toolkit door, by a study's own toolkits too.
   The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
   `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
   node-centred too: under each wall node a column of polygonal prisms,

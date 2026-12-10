@@ -84,7 +84,8 @@ Each toolkit is a folder holding `toolkit.json`:
   other results). Shown with every result (tenet 9); see section 6.
 - **`repeatable`** (added 2026-12-10): `true` when the same job gives
   the same outputs, byte for byte (study spec 2.3); absent, not taken
-  to. Gmsh's is (one thread, checked 2026-11-28).
+  to. Gmsh's is (one thread, checked 2026-11-28); CalculiX's solve is
+  (ccx 2.23, its results' HDF5 object times cleared, 2026-12-10).
 - **`parameters`** (not read yet): a JSON Schema for the stage's own settings. The window
   draws its panel from it (as ElmerGUI and su2gui do), so a new toolkit
   needs no new window code.
@@ -130,6 +131,16 @@ job/
   work/            the toolkit's own files: its deck, case folder, logs.
                    Kept, never cleaned (tenet 10)
 ```
+
+A **derive stage** (built 2026-12-10) is handed its step's inputs:
+`job.json` holds `"stage": "derive"`, its `"kind"`, the step's
+`"parameters"`, and `"inputs"`, each input's name with a list of
+`{"link": "solve.results", "file": "inputs/results/1-results.vtkhdf"}`,
+the files in `inputs/<name>/`, numbered from 1 in the order the step
+names them (a hard link to the output where the file system allows,
+else a copy; outputs are never written again). The toolkit writes its
+result under `results/` and names it with a `file` line (section 5), and
+`results/results.json` with its `trust`.
 
 A **mesh stage** (added 2026-11-28, built for Gmsh) is handed the
 geometry as GridForge would mesh it: `geometry/part.brep`, the shape

@@ -1,5 +1,7 @@
 #include "core/Job.h"
 
+#include <unistd.h>  // link(): a derive job's inputs
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -101,6 +103,47 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
     writer->SetInputData(copy);
     if (writer->Write() != 1)
         return fail("cannot write " + job.filePath("mesh/mesh.vtu"));
+    if (error)
+        error->clear();
+    return true;
+}
+
+bool writeDeriveJob(const QString &folder, const QString &kind, const QJsonObject &parameters,
+                    const std::map<QString, std::vector<std::pair<QString, QString>>> &inputs, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    const QDir job(folder);
+    for (const char *sub : {"results", "work"})
+        if (!job.mkpath(sub))
+            return fail(QString("cannot make %1").arg(job.filePath(sub)));
+    QJsonObject named;
+    for (const auto &[name, files] : inputs) {
+        if (!job.mkpath("inputs/" + name))
+            return fail("cannot make " + job.filePath("inputs/" + name));
+        QJsonArray list;
+        int k = 0;
+        for (const auto &[link, file] : files) {
+            const QString inJob = QString("inputs/%1/%2-%3").arg(name).arg(++k).arg(QFileInfo(file).fileName());
+            const QString to = job.filePath(inJob);
+            QFile::remove(to);
+            // A hard link: the same bytes, never written again; else a copy.
+            if (::link(QFile::encodeName(file).constData(), QFile::encodeName(to).constData()) != 0
+                && !QFile::copy(file, to))
+                return fail(QString("cannot put %1 (%2) into the job").arg(file, link));
+            list.append(QJsonObject{{"link", link}, {"file", inJob}});
+        }
+        named[name] = list;
+    }
+    const QJsonObject document{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "derive"},
+                               {"kind", kind},              {"parameters", parameters},
+                               {"inputs", named}};
+    QSaveFile json(job.filePath("job.json"));
+    if (!json.open(QIODevice::WriteOnly) || json.write(QJsonDocument(document).toJson()) < 0 || !json.commit())
+        return fail("cannot write " + job.filePath("job.json"));
     if (error)
         error->clear();
     return true;

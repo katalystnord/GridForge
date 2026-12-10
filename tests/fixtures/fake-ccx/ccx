@@ -6,7 +6,8 @@
 # then .sta, .cvg and
 # .frd under the job name asked for. With FAKE_CCX_FAIL set it fails as
 # ccx does on a bad deck: an *ERROR line and a non-zero exit (or, with
-# FAKE_CCX_FAIL=quiet, exit 0).
+# FAKE_CCX_FAIL=quiet, exit 0). FAKE_CCX_RENDEZVOUS and FAKE_CCX_DIFFER
+# are said where they act.
 set -eu
 # Asked its version, as ccx 2.23 answers -v.
 [ "${1:-}" = "-v" ] && { echo "This is Version 2.23"; echo; exit 0; }
@@ -39,9 +40,28 @@ if [ -n "${FAKE_CCX_GATE:-}" ]; then
     head -3 "$from/$fixture.sta" > "$job.sta"
     while [ ! -e "$FAKE_CCX_GATE" ]; do sleep 0.1; done
 fi
+# FAKE_CCX_RENDEZVOUS: a folder where each solve leaves its mark, then
+# waits (60 s at most, else fails) until $FAKE_CCX_RENDEZVOUS_COUNT (2 if
+# unset) solves have: proof that they ran at the same time.
+if [ -n "${FAKE_CCX_RENDEZVOUS:-}" ]; then
+    mkdir -p "$FAKE_CCX_RENDEZVOUS"
+    : > "$FAKE_CCX_RENDEZVOUS/$$"
+    waited=0
+    while [ "$(ls "$FAKE_CCX_RENDEZVOUS" | wc -l)" -lt "${FAKE_CCX_RENDEZVOUS_COUNT:-2}" ]; do
+        [ "$waited" -ge 600 ] && { echo " *ERROR fake ccx: alone at the rendezvous after 60 s"; exit 9; }
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+fi
 cp "$from/$fixture.sta" "$job.sta"
 cp "$from/$fixture.cvg" "$job.cvg"
-cp "$from/$fixture.frd" "$job.frd"
+if [ -n "${FAKE_CCX_DIFFER:-}" ]; then
+    # FAKE_CCX_DIFFER: a solver that does not repeat itself; the last
+    # value line's first number changed in its last digit.
+    tac "$from/$fixture.frd" | awk 'done != 1 && /^ -1/ { sub(/[0-9]E/, "7E"); done = 1 } { print }' | tac > "$job.frd"
+else
+    cp "$from/$fixture.frd" "$job.frd"
+fi
 # FAKE_CCX_TERM_PARENT: a Stop pressed just as ccx ends. SIGTERM to the
 # adapter (this script's parent), then exit 0 at once: ccx has finished,
 # and the adapter has not yet read or offered its results.

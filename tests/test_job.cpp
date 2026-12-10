@@ -9,6 +9,8 @@
 #include "mesh/Mesher.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QJsonObject>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -172,6 +174,41 @@ CASE(a_folder_that_is_not_a_job_is_said)
     const SolveJob job = readSolveJob(empty.path(), &error);
     CHECK(job.kind.isEmpty());
     CHECK(error == "no job.json in " + empty.path());
+}
+
+// A derive job (toolkits spec 4): job.json names the stage, its kind and
+// parameters, and each input with the link it came from; the files are in
+// inputs/<name>/, numbered so two of one name stay two.
+CASE(a_derive_job_holds_its_inputs_and_where_they_came_from)
+{
+    QTemporaryDir dir, from;
+    auto make = [&](const QString &name, const QByteArray &bytes) {
+        QDir(from.path()).mkpath(QFileInfo(name).path());
+        QFile f(QDir(from.path()).filePath(name));
+        CHECK(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+        return f.fileName();
+    };
+    const QString a = make("a/results.vtkhdf", "first"), b = make("b/results.vtkhdf", "second");
+    const QString job = QDir(dir.path()).filePath("job");
+    QString error;
+    CHECK(writeDeriveJob(job, "derive.count", QJsonObject{{"what", "bytes"}},
+                         {{"results", {{"solve.results", a}, {"other.results", b}}}}, &error));
+    CHECK(error.isEmpty());
+    QFile json(QDir(job).filePath("job.json"));
+    CHECK(json.open(QIODevice::ReadOnly));
+    const QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();
+    CHECK(o["format"].toString() == "gridforge-job" && o["stage"].toString() == "derive");
+    CHECK(o["kind"].toString() == "derive.count" && o["parameters"].toObject()["what"].toString() == "bytes");
+    const QJsonArray results = o["inputs"].toObject()["results"].toArray();
+    CHECK(results.size() == 2);
+    CHECK(results[0].toObject()["link"].toString() == "solve.results");
+    CHECK(results[0].toObject()["file"].toString() == "inputs/results/1-results.vtkhdf");
+    CHECK(results[1].toObject()["file"].toString() == "inputs/results/2-results.vtkhdf");
+    QFile second(QDir(job).filePath("inputs/results/2-results.vtkhdf"));
+    CHECK(second.open(QIODevice::ReadOnly) && second.readAll() == "second");
+    for (const char *sub : {"results", "work"})
+        CHECK(QDir(QDir(job).filePath(sub)).exists());
 }
 
 int main()

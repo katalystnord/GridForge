@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QXmlStreamReader>
 
 #include <vtkCell.h>
@@ -508,6 +509,32 @@ CASE(a_series_is_written_as_one_vtkhdf_file_with_its_sets_as_blocks)
 // by time, the writer stored the buckling static at 1 and lost the 5000 N
 // press (review 2026-11-28). Every point is kept: keyed by its order where
 // the times do not increase, its own time and name beside it, and said.
+// The same results written twice, a second apart, are the same bytes
+// (study spec 2.3: a repeatable step is checked byte for byte). HDF5 keeps
+// a time in every object's header unless told not to, and VTK's writer
+// does not tell it: two solves by ccx 2.23 of the same deck, the same
+// numbers, gave files differing in 744 bytes, all of them those times
+// (2026-12-10). The writer clears them.
+CASE(the_same_results_written_twice_are_the_same_bytes)
+{
+    const ResultsSeries s = withSets("bar-increments/bar.frd", "bar-increments/bar.inp");
+    QTemporaryDir dir;
+    QString error;
+    const QString first = dir.filePath("first.vtkhdf"), second = dir.filePath("second.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, first, &error));
+    QThread::msleep(1100);
+    CHECK(gf::core::writeVtkHdf(s, second, &error));
+    QFile a(first), b(second);
+    CHECK(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+    const QByteArray x = a.readAll(), y = b.readAll();
+    CHECK(!x.isEmpty() && x == y);
+    // And still read as written.
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName(qPrintable(second));
+    reader->UpdateInformation();
+    CHECK(reader->GetOutputInformation(0)->Length(vtkStreamingDemandDrivenPipeline::TIME_STEPS()) == 4);
+}
+
 CASE(every_time_point_is_kept_when_the_times_do_not_increase)
 {
     const ResultsSeries s = convert("column-preload/preload.frd");

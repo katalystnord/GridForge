@@ -1204,6 +1204,11 @@ void MainWindow::startMeshing()
             core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
         const core::Toolkit *t = toolkits.find(step.by);
         who = t ? core::toolkitWho(*t) : QJsonObject{{"toolkit", step.by}};
+        m_meshRepeatable = false;
+        for (const core::ToolkitStage &stage : t ? t->stages : std::vector<core::ToolkitStage>{})
+            m_meshRepeatable = m_meshRepeatable || (stage.stage == "mesh" && stage.repeatable);
+    } else {
+        m_meshRepeatable = true;  // study spec 2.3: gf_mesh is (tested)
     }
     QString why;
     core::HashCache hashes(m_study.folder);
@@ -1272,8 +1277,12 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
     if (!m_meshFingerprint.isEmpty()) {
         QString error;
         core::HashCache hashes(m_study.folder);
+        // The mesh worker's account, mesh.log, is the run's log.
+        QJsonObject extra{{"repeatable", m_meshRepeatable}};
+        if (QFileInfo(QDir(m_meshRunFolder).filePath("mesh.log")).isFile())
+            extra["log"] = "mesh.log";
         if (!core::writeRunRecord(m_meshRunFolder, m_meshStepRun, m_meshFingerprint, {{"mesh", "mesh.vtu"}},
-                                  m_meshClock.elapsed() / 1000.0, &error, &hashes)
+                                  m_meshClock.elapsed() / 1000.0, &error, &hashes, extra)
             || !hashes.save(&error))
             say(tr("The mesh's run is not recorded: %1").arg(error), Tone::Warning);
     }
@@ -1558,6 +1567,10 @@ void MainWindow::run()
         hashes.save(nullptr);
     }
     m_solveClock.start();
+    m_solveLog.clear();
+    m_solveRepeatable = false;
+    for (const core::ToolkitStage &stage : toolkit->stages)
+        m_solveRepeatable = m_solveRepeatable || (stage.stage == "solve" && stage.repeatable);
     const QString folder = core::nextRunFolder(m_study, step.id);
     if (!core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup,
                              m_study.setupJson, m_study.folder, m_mesh, &why)) {
@@ -1625,7 +1638,11 @@ void MainWindow::runRest()
                 continue;
             const bool problem = line.startsWith("gf-study:");
             appendLine(m_job, line, problem ? Tone::Problem : Tone::Detail);
-            if (!line.startsWith(' ') && !problem && m_restStudy == m_study.folder) {
+            // "<step>: <what>": a step's own lines lead the status bar, its
+            // tool's (indented after the id) only the Job dock.
+            const qsizetype colon = line.indexOf(": ");
+            const bool detail = colon > 0 && line.mid(colon + 2).startsWith(' ');
+            if (!detail && !problem && m_restStudy == m_study.folder) {
                 m_restLine = line;
                 m_progressText = line;
                 updateBanner();
@@ -1671,6 +1688,15 @@ void MainWindow::onRestFinished(int exitCode)
 void MainWindow::onJobLine(const core::ProtocolLine &l)
 {
     using Type = core::ProtocolLine::Type;
+    // Kept for the run's log (study spec 2.2), as gf-study keeps it.
+    if (l.type == Type::Progress)
+        m_solveLog << QString("  %1%  %2").arg(100 * l.fraction, 3, 'f', 0).arg(l.text);
+    else if (l.type == Type::Metric)
+        m_solveLog << QString("        %1: %2 (%3)").arg(l.name).arg(l.value).arg(l.text);
+    else if (l.type == Type::Log)
+        m_solveLog << QString("  %1: %2").arg(l.level, l.text);
+    else if (l.type == Type::Other)
+        m_solveLog << "  " + l.text;
     switch (l.type) {
     case Type::Progress:
         appendLine(m_job, QString("%1%  %2").arg(100 * l.fraction, 3, 'f', 0).arg(l.text), toneOf(l));
@@ -1717,9 +1743,16 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
     if (exitCode == 0 && !results.isEmpty() && !m_solveFingerprint.isEmpty()) {
         QString error;
         core::HashCache hashes(m_jobStudy);
-        if (!core::writeRunRecord(QDir::cleanPath(QFileInfo(results).absolutePath() + "/.."), m_solveStepRun,
-                                  m_solveFingerprint, {{"results", core::outputFile("solve", "results")}},
-                                  m_solveClock.elapsed() / 1000.0, &error, &hashes)
+        const QString folder = QDir::cleanPath(QFileInfo(results).absolutePath() + "/..");
+        QSaveFile log(QDir(folder).filePath("log.txt"));
+        const bool logged = log.open(QIODevice::WriteOnly) && log.write((m_solveLog.join('\n') + '\n').toUtf8()) >= 0
+                            && log.commit();
+        QJsonObject extra{{"repeatable", m_solveRepeatable}};
+        if (logged)
+            extra["log"] = "log.txt";
+        if (!core::writeRunRecord(folder, m_solveStepRun, m_solveFingerprint,
+                                  {{"results", core::outputFile("solve", "results")}},
+                                  m_solveClock.elapsed() / 1000.0, &error, &hashes, extra)
             || !hashes.save(&error))
             say(tr("Run %1 is not recorded: %2").arg(m_jobRun).arg(error), Tone::Warning);
     }

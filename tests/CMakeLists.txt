@@ -1081,7 +1081,7 @@ add_test(NAME cli_runs_a_study_meshed_again_by_its_own_error
 set_tests_properties(cli_runs_a_study_meshed_again_by_its_own_error PROPERTIES
     FIXTURES_REQUIRED run_study_copy
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
-    PASS_REGULAR_EXPRESSION "part: box\\.step\ntest: Zx3\\.vtp\nmesh: run 1, meshing box\\.step\\.\\.\\.\nmesh: run 1 made 229 tetrahedra, 508 nodes [^\n]*\nsolve: run 1\n.*results: [^\n]*run-study/steps/solve/runs/1/results/results\\.vtkhdf [^\n]*\nfiner: run 1, meshing box\\.step\\.\\.\\.\nfiner: run 1 made [^\n]*\n  sizes from results: results\\.vtkhdf \\(sha256 [0-9a-f]+\\), [^\n]* over the target of 5 % at 0 of 508 nodes[^\n]*\nsolve-finer: run 1\n.*results: [^\n]*run-study/steps/solve-finer/runs/1/results/results\\.vtkhdf [^\n]*\ncompare: solve-finer run 1 against the test: predicted against measured, ")
+    PASS_REGULAR_EXPRESSION "part: box\\.step\ntest: Zx3\\.vtp\nmesh: run 1, meshing box\\.step\\.\\.\\.\nmesh: run 1 made 229 tetrahedra, 508 nodes [^\n]*\nsolve: run 1, solving with CalculiX \\(508 nodes, 229 elements\\)\n.*solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\nfiner: run 1, meshing box\\.step\\.\\.\\.\nfiner: run 1 made [^\n]*\nfiner:   sizes from results: results\\.vtkhdf \\(sha256 [0-9a-f]+\\), [^\n]* over the target of 5 % at 0 of 508 nodes[^\n]*\nsolve-finer: run 1, solving with CalculiX \\([0-9]+ nodes, [0-9]+ elements\\)\n.*solve-finer: run 1 made steps/solve-finer/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\ncompare: solve-finer run 1 against the test: predicted against measured, ")
 add_test(NAME cli_runs_only_a_studys_out_of_date_steps
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
 set_tests_properties(cli_runs_only_a_studys_out_of_date_steps PROPERTIES
@@ -1101,6 +1101,59 @@ add_test(NAME cli_checks_every_file_a_study_knows
 set_tests_properties(cli_checks_every_file_a_study_knows PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_only_a_studys_out_of_date_steps
     PASS_REGULAR_EXPRESSION "^1[0-9] files hashed again\nnothing changed unseen\n$")
+# Run again though up to date (study spec 2.3): a repeatable step's new
+# outputs are its last run's bytes, and the steps after it stay up to
+# date; a solver that does not repeat itself is a fault, said and exit 1.
+add_test(NAME cli_runs_steps_again_and_finds_the_same_bytes
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study --again mesh,solve)
+set_tests_properties(cli_runs_steps_again_and_finds_the_same_bytes PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_checks_every_file_a_study_knows
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    PASS_REGULAR_EXPRESSION "mesh: run 2 made the same bytes as run 1 from the same fingerprint \\(repeatable, checked\\)\n.*solve: run 2 made the same bytes as run 1 from the same fingerprint \\(repeatable, checked\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
+add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study --again solve --jobs 1)
+set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_steps_again_and_finds_the_same_bytes
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_DIFFER=1"
+    PASS_REGULAR_EXPRESSION "gf-study: solve: run 3 is not what run 2 made from the same fingerprint \\(results/results\\.vtkhdf differ\\), and CalculiX is to repeat itself byte for byte \\(study spec 2\\.3\\)
+")
+add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat_by_name
+    COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/run-study/steps/solve/runs/3/run.json)
+set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat_by_name PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_says_a_repeatable_step_that_did_not_repeat
+    PASS_REGULAR_EXPRESSION "\"repeated\": {\n *\"run\": 2,\n *\"same\": false")
+
+# Two branches at the same time (study spec 2.2), and a derive step by
+# the study's own toolkit: each solve of box-branches finishes only once
+# the other has started (the fake ccx's rendezvous), so the derive step
+# after both runs only if they ran together.
+add_test(NAME cli_branch_study_copy_cleared
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/branch-study ${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous)
+add_test(NAME cli_branch_study_copy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/box-branches
+            ${CMAKE_CURRENT_BINARY_DIR}/branch-study)
+set_tests_properties(cli_branch_study_copy_cleared PROPERTIES FIXTURES_SETUP branch_study_copy)
+set_tests_properties(cli_branch_study_copy PROPERTIES FIXTURES_SETUP branch_study_copy DEPENDS cli_branch_study_copy_cleared)
+add_test(NAME cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --jobs 2)
+set_tests_properties(cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
+    PASS_REGULAR_EXPRESSION "sizes: run 1, deriving with Byte count \\(derive\\.count\\)\n.*sizes: run 1 made steps/sizes/runs/1/results/sizes\\.csv \\(derived\\)\n$")
+add_test(NAME cli_runs_a_studys_branches_derived_sizes
+    COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/branch-study/steps/sizes/runs/1/results/sizes.csv)
+set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
+    PASS_REGULAR_EXPRESSION "^input,bytes\ninputs/results/1-results\\.vtkhdf,[0-9]+\ninputs/results/2-results\\.vtkhdf,[0-9]+\n$")
+# NEGATIVE CHECK, 2026-12-10, branches, logs, repeats and derive steps:
+# test_study_run's steps_on_separate_branches_may_start_together red
+# against stubs (7 checks); test_job's a_derive_job_holds_its_inputs_...
+# red against a stub; the branch study run with --jobs 1: solve alone at
+# the rendezvous, sizes not run, exit 1; HDF5's times left on:
+# cli_runs_steps_again_and_finds_the_same_bytes red; the outputs not
+# compared: cli_says_a_repeatable_step_that_did_not_repeat and its
+# _by_name red; the window's solve recorded without its log: the
+# walkthrough's a_study_meshed_again_by_its_error_runs_from_the_window red.
 # NEGATIVE CHECK, 2026-12-10, study runs: test_study_run red against a
 # stub (52 checks, all 6 cases); outOfDate always true: test_study_run and
 # cli_runs_only_a_studys_out_of_date_steps red; the sized mesh not given
@@ -1411,6 +1464,11 @@ add_test(NAME results_reach_paraview_as_ccx_wrote_them COMMAND test_results_hand
 # increasing_times_are_kept_as_the_keys red without the "time" field;
 # test_results_file's time_points_that_do_not_increase_... red while the
 # window showed the keys as times.
+# NEGATIVE CHECK, 2026-12-10, the same results the same bytes: the_same_
+# results_written_twice_are_the_same_bytes red before core/Hdf5's
+# clearObjectTimes (HDF5's object times, VTK's writer leaving them on).
+# By hand: two solves of box-setup by ccx 2.23 (FreeCAD's Flatpak) a second
+# apart, results.vtkhdf 744 bytes apart before, the same bytes after.
 
 # gf-study convert: a .frd in, one .vtkhdf out with the sets of the deck
 # beside it (or, with --pvd, a .vtu series), said on the terminal.

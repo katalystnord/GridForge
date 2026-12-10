@@ -1,0 +1,23 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "bytecount",
+  "name": "Byte count",
+  "toolkit_version": "1.0.0",
+  "stages": [
+    {
+      "stage": "derive",
+      "kinds": [
+        "derive.count"
+      ],
+      "trust": "derived",
+      "repeatable": true
+    }
+  ],
+  "command": [
+    "run.sh",
+    "{job}"
+  ],
+  "requires": [],
+  "notices": []
+}

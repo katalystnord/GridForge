@@ -25,6 +25,10 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <map>
+#include <utility>
+#include <vector>
+
 namespace gf::core {
 
 struct SolveJob {
@@ -42,5 +46,14 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
 
 // Reads it back; an empty kind and *error set on a fault.
 SolveJob readSolveJob(const QString &folder, QString *error);
+
+// A derive job (toolkits spec 4, a derive stage): job.json with the stage,
+// its kind and parameters, and each input as the link it came from and its
+// file in the job, inputs/<name>/<k>-<file name> (k from 1, so two inputs
+// of one file name stay two); each file a hard link to the step's output
+// where the file system allows (outputs are never written again), else a
+// copy. results/ and work/ made for the toolkit.
+bool writeDeriveJob(const QString &folder, const QString &kind, const QJsonObject &parameters,
+                    const std::map<QString, std::vector<std::pair<QString, QString>>> &inputs, QString *error);
 
 } // namespace gf::core
