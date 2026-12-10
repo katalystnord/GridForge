@@ -136,9 +136,11 @@ bool StudyRunner::begin(const StudyStep &step)
         toolkit = m_toolkits.find(step.by);
         const QString stage = step.kind;
         const ToolkitStage *offered = nullptr;
-        for (const ToolkitStage &st : toolkit ? toolkit->stages : std::vector<ToolkitStage>{})
-            if (st.stage == stage && (kind.isEmpty() || st.kinds.contains(kind)) && !offered)
-                offered = &st;
+        // The stage found in the toolkit's own list (offered points into it).
+        if (toolkit)
+            for (const ToolkitStage &st : toolkit->stages)
+                if (st.stage == stage && (kind.isEmpty() || st.kinds.contains(kind)) && !offered)
+                    offered = &st;
         if (!toolkit || !offered) {
             QStringList found;
             for (const Toolkit &t : m_toolkits.toolkits)

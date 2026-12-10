@@ -359,7 +359,8 @@ CASE(a_required_programs_version_is_asked_as_its_manifest_says)
     CHECK(v.size() == 1 && v["fakeprog"].isNull());  // not found: no version, not a made-up one
     qunsetenv("GF_FAKEPROG");
     // A stage that says nothing of repeating is not taken as repeatable.
-    const Toolkit *elastic = findToolkits({fixture("elastic-only/..")}).find("elastic-only");
+    const ToolkitSet found = findToolkits({fixture("elastic-only/..")});  // kept: find points into it
+    const Toolkit *elastic = found.find("elastic-only");
     CHECK(elastic && !elastic->stages.empty() && !elastic->stages[0].repeatable);
 }
 
