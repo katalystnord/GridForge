@@ -728,11 +728,12 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
                 qPrintable(gf::core::commandFor(*toolkit, QDir(jobDir).absolutePath()).join(' ')));
     std::fflush(stdout);
 
-    // The same runner as the window's. Ctrl+C cancels: the toolkit is asked
+    // The same runner as the window's. Ctrl+C (or SIGTERM) cancels: the toolkit is asked
     // to stop (SIGTERM, toolkits spec 5), and killed 10 s later if not.
     struct sigaction interrupt = {};
     interrupt.sa_handler = onInterrupt;
     sigaction(SIGINT, &interrupt, nullptr);
+    sigaction(SIGTERM, &interrupt, nullptr);  // the window's Stop, on a study's run
     gf::core::JobRunner runner;
     QEventLoop loop;
     int code = 1;
@@ -938,15 +939,9 @@ int runStudy(const QString &path)
     qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
         gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
-    const QJsonObject gridforge{{"program", gf::core::applicationName()},
-                                {"version", gf::core::applicationVersion()},
-                                {"build", gf::core::applicationBuild()}};
     QStringList found;
     for (const gf::core::Toolkit &t : toolkits.toolkits)
         found << t.id;
-    auto toolkitWho = [](const gf::core::Toolkit &t) {
-        return QJsonObject{{"toolkit", t.id}, {"version", t.toolkitVersion}};
-    };
     for (const gf::core::StudyStep &step : study.steps) {
         if (step.kind == "input") {
             std::printf("%s: %s\n", qPrintable(step.id), qPrintable(step.file));
@@ -968,7 +963,8 @@ int runStudy(const QString &path)
             if (!toolkit)
                 return fail(step, QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", ")));
         }
-        const QJsonObject fingerprint = gf::core::fingerprint(study, step, toolkit ? toolkitWho(*toolkit) : gridforge, &why);
+        const QJsonObject who = toolkit ? gf::core::toolkitWho(*toolkit) : gf::core::gridforgeWho();
+        const QJsonObject fingerprint = gf::core::fingerprint(study, step, who, &why);
         if (fingerprint.isEmpty())
             return fail(step, why);
         if (!gf::core::outOfDate(study, step, fingerprint)) {

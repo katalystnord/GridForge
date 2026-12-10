@@ -20,6 +20,7 @@
 // passed over.
 
 #include "core/Study.h"
+#include "core/Toolkit.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -35,6 +36,13 @@ QString outputFile(const QString &kind, const QString &output);
 
 // A file's SHA-256, in hex; empty when it cannot be read.
 QString sha256Of(const QString &path);
+
+// Who does a step, as its fingerprint keeps it: this program, by its
+// name, version and build; or a toolkit, by its id and its manifest's
+// version. The window and gf-study say the same, so a step one ran is up
+// to date for the other.
+QJsonObject gridforgeWho();
+QJsonObject toolkitWho(const Toolkit &toolkit);
 
 // A step's latest finished run: the highest-numbered run folder with a
 // record. run 0 when it has none.

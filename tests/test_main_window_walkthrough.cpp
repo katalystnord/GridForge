@@ -44,6 +44,8 @@
 #include <QSurfaceFormat>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+
+#include <memory>
 #include <QTest>
 #include <QTimer>
 #include <functional>
@@ -85,6 +87,20 @@ QString boxStudy(QTemporaryDir &dir)
     const QString from = QString(GF_FIXTURES) + "/studies/box-tension", to = QDir(dir.path()).filePath("box-tension");
     QDir().mkpath(to);
     for (const char *f : {"study.json", "box.step"})
+        QFile::copy(from + "/" + f, to + "/" + f);
+    return to;
+}
+
+// The dogbone study copied to a folder that lasts as long as the test:
+// opening a study meshes it into its own steps/ (study spec 2.2), never
+// into the fixture.
+QString dogboneStudy()
+{
+    static std::vector<std::unique_ptr<QTemporaryDir>> dirs;
+    dirs.push_back(std::make_unique<QTemporaryDir>());
+    const QString from = QString(GF_FIXTURES) + "/studies/dogbone", to = QDir(dirs.back()->path()).filePath("dogbone");
+    QDir().mkpath(to + "/materials");
+    for (const char *f : {"study.json", "dogbone.step", "materials/tensense-ro.FCMat", "materials/tensense-ro-plastic.inp"})
         QFile::copy(from + "/" + f, to + "/" + f);
     return to;
 }
@@ -391,7 +407,7 @@ private slots:
         // The name alone, as FreeCAD's and ParaView's titles: no slogan
         // (David, 2026-11-18); then the study open.
         QCOMPARE(w.windowTitle(), QString("GridForge"));
-        QVERIFY(w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone"));
+        QVERIFY(w.openStudy(dogboneStudy()));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QCOMPARE(topLevel(tree), QStringList({"Geometry", "Mesh", "Materials", "Groups", "Supports", "Steps", "Jobs",
                                               "Results"}));
@@ -409,7 +425,7 @@ private slots:
         // Seen: the hint under the study's values cut off at the dock's foot.
         MainWindow w;
         w.show();
-        w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone");
+        w.openStudy(dogboneStudy());
         auto *props = w.findChild<QWidget *>("properties");
         auto *scroll = w.findChild<QScrollArea *>("propertiesScroll");
         QVERIFY(scroll && scroll->widget() == props && scroll->widgetResizable());
@@ -420,7 +436,7 @@ private slots:
     {
         MainWindow w;
         w.show();
-        w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone");
+        w.openStudy(dogboneStudy());
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         // Nothing selected: the study itself.
         auto *props = w.findChild<QWidget *>("properties");
@@ -453,7 +469,7 @@ private slots:
         });
         clock.start();
         tick.start(20);
-        QVERIFY(w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone"));
+        QVERIFY(w.openStudy(dogboneStudy()));
         QVERIFY(w.meshing());
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
         QTest::qWait(100);  // the mesh's first drawing, after it arrived
@@ -491,7 +507,7 @@ private slots:
     {
         MainWindow w;
         w.show();
-        QVERIFY(w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone"));
+        QVERIFY(w.openStudy(dogboneStudy()));
         QVERIFY(w.meshing());
         auto *stop = w.findChild<QAction *>("stop");
         QVERIFY(stop->isEnabled());
@@ -1391,6 +1407,56 @@ private slots:
         QCOMPARE(propertyValue(w.findChild<QWidget *>("properties"), "Runs"), QString("latest: run 2"));
     }
 
+    // A study meshed twice (study spec 2.1, a mesh sized by a solve's
+    // error) run from the window: its first mesh and solve as ever, each
+    // with its run record (2.2), then the rest of the study run by
+    // gf-study run, said in the Job dock; the last solve's results shown.
+    // Opened again, the mesh is up to date: read from its run, not made.
+    void a_study_meshed_again_by_its_error_runs_from_the_window()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-force");
+        qputenv("FAKE_CCX_JOB", "force");
+        QTemporaryDir dir;
+        const QString from = QString(GF_FIXTURES) + "/studies/box-sized", study = QDir(dir.path()).filePath("box-sized");
+        QDir().mkpath(study);
+        for (const char *f : {"study.json", "box.step", "Zx3.vtp"})
+            QVERIFY(QFile::copy(from + "/" + f, study + "/" + f));
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openStudy(study));
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+            QVERIFY(QFile::exists(study + "/steps/mesh/runs/1/run.json"));
+            w.findChild<QAction *>("run")->trigger();
+            auto *job = w.findChild<QPlainTextEdit *>("job");
+            QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("solve-finer: run 1"), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+                                         "The study's other steps run"),
+                                     60000);
+            const QString text = job->toPlainText();
+            QVERIFY2(text.contains("mesh: up to date (run 1)\nsolve: up to date (run 1)\nfiner: run 1"),
+                     qPrintable(text));
+            QVERIFY(text.contains("compare: solve-finer run 1 against the test"));
+            QVERIFY(QFile::exists(study + "/steps/solve/runs/1/run.json"));
+            QVERIFY(QFile::exists(study + "/steps/solve-finer/runs/1/run.json"));
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+            QVERIFY(!w.findChild<QAction *>("stop")->isEnabled());
+            auto *tree = w.findChild<QTreeWidget *>("studyTree");
+            QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "Results")->text(1),
+                                      QString("run 1 of solve-finer, solved by CalculiX Version 2.23"), 60000);
+        }
+        MainWindow again;
+        again.show();
+        QVERIFY(again.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!again.meshing(), 60000);
+        const QString said = again.findChild<QPlainTextEdit *>("messages")->toPlainText();
+        QVERIFY2(said.contains("The mesh of run 1 is up to date: read, not made again"), qPrintable(said));
+        QVERIFY(!said.contains("Meshing box.step"));
+        QVERIFY(!QDir(study + "/steps/mesh/runs/2").exists());
+        qunsetenv("FAKE_CCX_JOB");
+    }
+
     void a_finished_run_leaves_unapplied_edits_in_properties_alone()
     {
         stand_in_ccx(false);
@@ -2120,7 +2186,7 @@ private slots:
     {
         MainWindow w;
         w.show();
-        w.openStudy(QString(GF_FIXTURES) + "/studies/dogbone");
+        w.openStudy(dogboneStudy());
         auto *table = w.findChild<QTableWidget *>("stepsTable");
         QVERIFY(table);
         QCOMPARE(table->columnCount(), 1);
@@ -2240,7 +2306,7 @@ private slots:
         QTreeWidgetItem *results = findItem(tree, "Results");
         QVERIFY(!results || !results->text(1).contains("run 1"));
         QVERIFY(!findItem(tree, "solve")->text(1).contains("solved"));
-        QVERIFY(!QDir(b + "/steps").exists());
+        QVERIFY(!QDir(b + "/steps/solve").exists());
     }
 
     // Every Apply opens the study again; a solve running meanwhile keeps
@@ -2306,7 +2372,7 @@ private slots:
         w.findChild<QAction *>("run")->trigger();
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
             "no solve toolkit for structural.static is ready; CalculiX: missing ccx"));
-        QVERIFY(!QDir(QDir(dir.path()).filePath("box-tension/steps")).exists());
+        QVERIFY(!QDir(QDir(dir.path()).filePath("box-tension/steps/solve")).exists());
         stand_in_ccx(false);
     }
 

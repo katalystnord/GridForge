@@ -13,6 +13,7 @@
 #include "core/StudyEdit.h"
 #include "mesh/Surface.h"
 #include "core/StudyOutline.h"
+#include "core/StudyRun.h"
 #include "core/Toolkit.h"
 #include "mesh/Groups.h"
 #include "mesh/GroupsFile.h"
@@ -263,6 +264,15 @@ MainWindow::~MainWindow()
     // window (review 2026-11-28; the walkthrough's closing case).
     m_runner.disconnect(this);
     m_meshRun.disconnect(this);
+    if (m_rest) {
+        // The study's other steps stopped as Stop stops them, the toolkit
+        // given its time to end (toolkits spec 5).
+        m_rest->disconnect(this);
+        m_rest->terminate();
+        if (!m_rest->waitForFinished(15000))
+            m_rest->kill();
+        m_rest->waitForFinished(1000);
+    }
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -456,12 +466,17 @@ void MainWindow::buildActions()
     connect(m_runAction, &QAction::triggered, this, &MainWindow::run);
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
-    m_stopAction->setToolTip(tr("Stop the meshing, or the solve (its files are kept)"));
+    m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
     connect(m_stopAction, &QAction::triggered, this, [this] {
-        if (m_meshRun.running())
+        if (m_meshRun.running()) {
             m_meshRun.stop();
-        else
+        } else if (m_rest) {
+            // gf-study asks its toolkit to stop, as the window's own run does.
+            m_restStopped = true;
+            m_rest->terminate();
+        } else {
             m_runner.stop();
+        }
     });
     runBar->addAction(m_runAction);
     runBar->addAction(m_stopAction);
@@ -1158,7 +1173,6 @@ void MainWindow::startMeshing()
     const QString file = QDir(m_study.folder).filePath(input->file);
     m_meshSetup = m_study.setup;
     m_meshOpening = m_opening;
-    say(step.by == "gridforge" ? tr("Meshing %1...").arg(input->file) : tr("Meshing %1 with Gmsh...").arg(input->file));
     m_meshPending = true;
     // In a process of its own (core/MeshRun): the window keeps answering
     // (tenet 7), a crash in Netgen or OpenCASCADE ends that process and
@@ -1180,7 +1194,39 @@ void MainWindow::startMeshing()
         meshArrived(done);
         return;
     }
-    m_meshRun.start(worker, file, parameters, m_meshFolder.filePath("mesh.vtu"));
+    // The mesh step's run (study spec 2.2): read from its latest run when
+    // that was made from what the step is made from now; else made in a
+    // run folder of its own, with its record when done. A study whose
+    // folder cannot be written is meshed in the window's own, unrecorded.
+    QJsonObject who = core::gridforgeWho();
+    if (step.by != "gridforge") {
+        const core::ToolkitSet toolkits = core::findToolkits(
+            core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+        const core::Toolkit *t = toolkits.find(step.by);
+        who = t ? core::toolkitWho(*t) : QJsonObject{{"toolkit", step.by}};
+    }
+    QString why;
+    const QJsonObject fingerprint = core::fingerprint(m_study, step, who, &why);
+    if (!fingerprint.isEmpty() && !core::outOfDate(m_study, step, fingerprint)) {
+        const core::RunRecord last = core::latestRun(m_study, step.id);
+        if (QFileInfo(last.output("mesh")).isFile()) {
+            say(tr("The mesh of run %1 is up to date: read, not made again").arg(last.run));
+            m_meshPending = true;
+            readMesh(last.output("mesh"));
+            updateActions();
+            return;
+        }
+    }
+    say(step.by == "gridforge" ? tr("Meshing %1...").arg(input->file) : tr("Meshing %1 with Gmsh...").arg(input->file));
+    m_meshStepRun = step;
+    m_meshFingerprint = fingerprint;
+    m_meshRunFolder = core::nextRunFolder(m_study, step.id);
+    if (!QFileInfo(m_meshRunFolder).isDir() || !QFileInfo(m_meshRunFolder).isWritable()) {
+        m_meshRunFolder = m_meshFolder.path();
+        m_meshFingerprint = {};
+    }
+    m_meshClock.start();
+    m_meshRun.start(worker, file, parameters, QDir(m_meshRunFolder).filePath("mesh.vtu"));
     updateActions();
 }
 
@@ -1220,9 +1266,21 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
         meshArrived(done);
         return;
     }
+    const QString made = QDir(m_meshRunFolder).filePath("mesh.vtu");
+    if (!m_meshFingerprint.isEmpty()) {
+        QString error;
+        if (!core::writeRunRecord(m_meshRunFolder, m_meshStepRun, m_meshFingerprint, {{"mesh", "mesh.vtu"}},
+                                  m_meshClock.elapsed() / 1000.0, &error))
+            say(tr("The mesh's run is not recorded: %1").arg(error), Tone::Warning);
+    }
+    readMesh(made);
+}
+
+void MainWindow::readMesh(const QString &file)
+{
     // Read on another thread, and the groups' sets added there: a large
     // mesh takes a moment, and the window never waits (tenet 7).
-    const QString file = m_meshFolder.filePath("mesh.vtu");
+    m_meshFile = file;
     const core::Setup setup = m_meshSetup;
     const int opening = m_meshOpening;
     m_meshWatch.setFuture(QtConcurrent::run([file, setup, opening] {
@@ -1416,7 +1474,7 @@ void MainWindow::updateBanner()
         s.toolkit = m_toolkitName;
     else if (!solves.empty())
         s.toolkit = solves.front()->by == "calculix" ? QStringLiteral("CalculiX") : solves.front()->by;
-    s.running = m_runner.running();
+    s.running = m_runner.running() || (m_rest && m_restStudy == m_study.folder);
     s.run = m_runNumber;
     s.progress = m_progressText;
     s.percent = m_percent;
@@ -1432,9 +1490,9 @@ void MainWindow::updateActions()
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
-    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running()
+    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_rest
                             && !m_study.stepsOf("solve").empty());
-    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running());
+    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_rest);
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1485,6 +1543,14 @@ void MainWindow::run()
         say(tr("Cannot run: %1").arg(why), Tone::Problem);
         return;
     }
+    // The run's record (study spec 2.2), when the mesh solved is the one
+    // its mesh step's latest run made.
+    const QString meshLink = step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString();
+    m_solveFingerprint = {};
+    m_solveStepRun = step;
+    if (!m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile)
+        m_solveFingerprint = core::fingerprint(m_study, step, core::toolkitWho(*toolkit), &why);
+    m_solveClock.start();
     const QString folder = core::nextRunFolder(m_study, step.id);
     if (!core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup,
                              m_study.setupJson, m_study.folder, m_mesh, &why)) {
@@ -1515,6 +1581,83 @@ void MainWindow::run()
     m_progress->setValue(0);
     m_progress->setVisible(true);
     say(tr("Solving with %1 (run %2)...").arg(toolkit->name).arg(m_runNumber));
+    updateActions();
+}
+
+bool MainWindow::hasMoreSteps() const
+{
+    // The window meshes the first mesh step and solves the first solve;
+    // a mesh or solve step after that solve is the rest of the study.
+    bool afterSolve = false;
+    for (const core::StudyStep &s : m_study.steps) {
+        if (afterSolve && (s.kind == "mesh" || s.kind == "solve"))
+            return true;
+        afterSolve = afterSolve || s.kind == "solve";
+    }
+    return false;
+}
+
+void MainWindow::runRest()
+{
+    // gf-study run (study spec 2.2): the first mesh and solve are up to
+    // date by their records, so only the rest runs; in a process, so the
+    // window keeps answering (tenet 7), its lines in the Job dock.
+    const QString program = qEnvironmentVariableIsSet("GF_STUDY")
+                                ? qEnvironmentVariable("GF_STUDY")
+                                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
+    m_rest = new QProcess(this);
+    m_rest->setProcessChannelMode(QProcess::MergedChannels);
+    m_restStudy = m_study.folder;
+    m_restLine.clear();
+    m_restStopped = false;
+    connect(m_rest, &QProcess::readyRead, this, [this] {
+        QProcess *p = m_rest;
+        while (p && p->canReadLine()) {
+            const QString line = QString::fromUtf8(p->readLine()).trimmed();
+            if (line.isEmpty())
+                continue;
+            const bool problem = line.startsWith("gf-study:");
+            appendLine(m_job, line, problem ? Tone::Problem : Tone::Detail);
+            if (!line.startsWith(' ') && !problem && m_restStudy == m_study.folder) {
+                m_restLine = line;
+                m_progressText = line;
+                updateBanner();
+                statusBar()->showMessage(line);
+            }
+        }
+    });
+    connect(m_rest, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        onRestFinished(status == QProcess::NormalExit ? code : -1);
+    });
+    appendLine(m_job, tr("The rest of the study, by gf-study run %1").arg(m_restStudy), Tone::Detail);
+    say(tr("Running the study's other steps..."));
+    m_rest->start(program, {"run", m_restStudy});
+    updateActions();
+}
+
+void MainWindow::onRestFinished(int exitCode)
+{
+    QProcess *p = m_rest;
+    m_rest = nullptr;
+    if (p) {
+        const QString left = QString::fromUtf8(p->readAll()).trimmed();
+        for (const QString &line : left.split('\n', Qt::SkipEmptyParts))
+            appendLine(m_job, line, line.startsWith("gf-study:") ? Tone::Problem : Tone::Detail);
+        p->deleteLater();
+    }
+    m_progressText.clear();
+    const bool here = m_restStudy == m_study.folder;
+    if (m_restStopped)
+        say(tr("The study's other steps stopped; what they made is kept"), Tone::Warning);
+    else if (exitCode != 0)
+        say(tr("The study's other steps failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+    else
+        say(here ? tr("The study's other steps run") : tr("The other steps of %1 run").arg(m_restStudy), Tone::Done);
+    if (here) {
+        const QString latest = latestResults();
+        if (!latest.isEmpty())
+            showResults(latest);
+    }
     updateActions();
 }
 
@@ -1564,6 +1707,13 @@ bool MainWindow::jobIsThisStudys() const { return m_jobStudy == m_study.folder; 
 void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
 {
     m_progress->setVisible(false);
+    if (exitCode == 0 && !results.isEmpty() && !m_solveFingerprint.isEmpty()) {
+        QString error;
+        if (!core::writeRunRecord(QDir::cleanPath(QFileInfo(results).absolutePath() + "/.."), m_solveStepRun,
+                                  m_solveFingerprint, {{"results", core::outputFile("solve", "results")}},
+                                  m_solveClock.elapsed() / 1000.0, &error))
+            say(tr("Run %1 is not recorded: %2").arg(m_jobRun).arg(error), Tone::Warning);
+    }
     if (!jobIsThisStudys()) {
         // Another study is open now: the run is said, its results left to
         // its own study, which shows them when opened.
@@ -1590,6 +1740,8 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         setJobState(tr("solved (run %1)").arg(m_runNumber));
         say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
         showResults(results);
+        if (hasMoreSteps())
+            runRest();
     }
     // Properties says the run that just finished when it shows only words.
     // A form is left as it is: what is typed, chosen or picked there is the
@@ -2711,20 +2863,27 @@ void MainWindow::placeLegend()
 
 QString MainWindow::latestResults() const
 {
+    // The last solve step's with any (a study meshed again by a solve's
+    // error: the solve on the finer mesh), its latest run.
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
-    if (solves.empty())
-        return {};
-    const QDir runs(QDir(m_study.folder).filePath("steps/" + solves.front()->id + "/runs"));
-    int best = 0;
-    for (const QString &n : runs.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-        if (QFileInfo(runs.filePath(n + "/results/results.vtkhdf")).isFile())
-            best = std::max(best, n.toInt());
-    return best ? runs.filePath(QString("%1/results/results.vtkhdf").arg(best)) : QString();
+    for (auto s = solves.rbegin(); s != solves.rend(); ++s) {
+        const QDir runs(QDir(m_study.folder).filePath("steps/" + (*s)->id + "/runs"));
+        int best = 0;
+        for (const QString &n : runs.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            if (QFileInfo(runs.filePath(n + "/results/results.vtkhdf")).isFile())
+                best = std::max(best, n.toInt());
+        if (best)
+            return runs.filePath(QString("%1/results/results.vtkhdf").arg(best));
+    }
+    return {};
 }
 
 bool MainWindow::showResults(const QString &resultsFile, bool loaded)
 {
     const QString run = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -2, -2);
+    // steps/<solve>/runs/<n>/results/: which solve, said when there are several.
+    const QString solveId = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -4, -4);
+    const QString runOf = m_study.stepsOf("solve").size() > 1 ? tr("run %1 of %2").arg(run, solveId) : tr("run %1").arg(run);
     // Who solved them and how far to trust them (tenet 9): from results.json
     // beside them; if it is missing, that is said, never left blank.
     QFile report(QFileInfo(resultsFile).absoluteDir().filePath("results.json"));
@@ -2734,19 +2893,22 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
         say(tr("Run %1 has no results.json: who solved it, and how far to trust it, is not known").arg(run),
             Tone::Warning);
     for (QTreeWidgetItem *i : m_tree->findItems(tr("Results"), Qt::MatchExactly)) {
-        i->setText(1, reported ? tr("run %1, %2 by %3").arg(run, r["trust"].toString(), r["solver"].toString())
-                               : tr("run %1, who solved it not known").arg(run));
+        i->setText(1, reported ? tr("%1, %2 by %3").arg(runOf, r["trust"].toString(), r["solver"].toString())
+                               : tr("%1, who solved it not known").arg(runOf));
         i->setToolTip(1, resultsFile);
     }
     // The job that made them, and what the results say about themselves
     // (tenet 9: a value that cannot be, extrapolated by the solver).
     if (!(m_runner.running() && jobIsThisStudys())) {
         const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
-        if (!solves.empty()) {
-            m_solveStep = solves.front()->id;
+        const core::StudyStep *solve = m_study.step(solveId);
+        if (!solve || solve->kind != "solve")
+            solve = solves.empty() ? nullptr : solves.front();
+        if (solve) {
+            m_solveStep = solve->id;
             const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
-            const core::Toolkit *t = toolkits.find(solves.front()->by);
-            m_toolkitName = t ? t->name : solves.front()->by;
+            const core::Toolkit *t = toolkits.find(solve->by);
+            m_toolkitName = t ? t->name : solve->by;
             setJobState(tr("solved (run %1)").arg(run));
             m_runNumber = run.toInt();
             m_outcome = WindowState::Outcome::Solved;

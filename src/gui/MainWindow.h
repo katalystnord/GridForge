@@ -28,6 +28,8 @@
 #include <QMainWindow>
 #include <QPoint>
 #include <QPointer>
+#include <QElapsedTimer>
+#include <QProcess>
 #include <QTemporaryDir>
 
 #include <vtkSmartPointer.h>
@@ -253,7 +255,29 @@ private:
     gf::core::MeshRun m_meshRun;
     QAction *m_compareTest = nullptr;
     class CurvePlot *m_curvePlot = nullptr;
-    QTemporaryDir m_meshFolder;
+    QTemporaryDir m_meshFolder;  // a mesh's folder when the study's own cannot be written
+    // The mesh step's run (study spec 2.2): its folder, and the fingerprint
+    // its record is written with when the mesh is made (empty: no record).
+    QString m_meshRunFolder, m_meshFile;  // m_meshFile: the file m_mesh was read from
+    QJsonObject m_meshFingerprint;
+    gf::core::StudyStep m_meshStepRun;
+    QElapsedTimer m_meshClock;
+    // The solve run from the window: its record's fingerprint and step.
+    QJsonObject m_solveFingerprint;
+    gf::core::StudyStep m_solveStepRun;
+    QElapsedTimer m_solveClock;
+    // The rest of a study after its first solve (a mesh sized by its
+    // error, a solve on that mesh), run by gf-study run in a process.
+    QProcess *m_rest = nullptr;
+    QString m_restStudy, m_restLine;
+    bool m_restStopped = false;
+    // Whether the study has steps after its first solve that the window
+    // does not run itself, and that run starting.
+    bool hasMoreSteps() const;
+    void runRest();
+    void onRestFinished(int exitCode);
+    // The mesh in `file` read on a worker, as a made one is.
+    void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from
     int m_meshOpening = 0;        // the opening the running meshing is for
     bool m_meshStopped = false;

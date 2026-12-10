@@ -96,9 +96,9 @@ Refused, before anything runs: a link to anything but a solve; no
 GridForge's; a set-up whose steps ask no `stress error`; a solve meshed
 as linear tetrahedra (ccx estimates none for them, 0 everywhere).
 Linear hexahedra and quadratic elements are estimated. `gf-study run`
-runs it (2.2), meshing from the solve's latest results; the window runs
-only a study's first mesh step and first solve so far, and `gf-study
-mesh --size-from` does the same work by hand.
+runs it (2.2), meshing from the solve's latest results, and so does the
+window's Run after the first solve; `gf-study mesh --size-from` does the
+same work by hand.
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
 mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh
@@ -173,9 +173,17 @@ time; the version of the program a toolkit runs (ccx 2.23) in the
 fingerprint, known only once it has run and kept in the run's
 `results/results.json`; the log; files known by size and time instead
 of hashed again every run (5.4); the check of a repeatable step (2.3);
-`derive` steps, which nothing runs yet; and the window, which still
-meshes and solves a study's first mesh and solve steps itself, without
-records.
+and `derive` steps, which nothing runs yet.
+
+The window keeps the same records: it meshes a study's first mesh step
+in that step's run folder and records it, and reads the mesh of the
+latest run instead when the step is up to date; Run solves the first
+solve step and records it when its mesh is that run's; and when the
+study has a mesh or solve step after its first solve, the window then
+runs `gf-study run` on it in a process of its own, its lines in the Job
+dock, Stop ending it as it ends a solve, and shows the last solve's
+results. Since the window and `gf-study` fingerprint alike, the steps
+the window made are up to date for `gf-study run`.
 
 ### 2.3 Repeatable, and saying when not
 

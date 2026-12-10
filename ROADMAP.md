@@ -209,8 +209,11 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   93106 elements, the peak von Mises 296.8, 299.0, 297.8 (the first mesh
   286.5): settled after one pass, while the estimate's largest still fell
   only from 12.8 to 10.9 %. One pass a step, no loop: when to stop is
-  what `converge` measures. Next: the mesh step's input in the study
-  (`"sizeFrom": "<solve>.results"`, hashed as every input) and the window.
+  what `converge` measures. In a study (2026-12-10): a mesh step's input
+  `"sizeFrom": "<solve>.results"`, run by `gf-study run` and by the
+  window after its first solve, through the run records of study spec
+  2.2 (core/StudyRun: every step in steps/<id>/runs/<n> with its
+  fingerprint; only steps out of date run).
   The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
   `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
   node-centred too: under each wall node a column of polygonal prisms,

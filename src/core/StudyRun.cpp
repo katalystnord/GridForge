@@ -1,5 +1,6 @@
 #include "core/StudyRun.h"
 
+#include "core/ApplicationInfo.h"
 #include "core/Setup.h"
 
 #include <QCryptographicHash>
@@ -31,6 +32,16 @@ QString sha256Of(const QString &path)
     if (!h.addData(&f))
         return {};
     return QString::fromLatin1(h.result().toHex());
+}
+
+QJsonObject gridforgeWho()
+{
+    return {{"program", applicationName()}, {"version", applicationVersion()}, {"build", applicationBuild()}};
+}
+
+QJsonObject toolkitWho(const Toolkit &toolkit)
+{
+    return {{"toolkit", toolkit.id}, {"version", toolkit.toolkitVersion}};
 }
 
 QString RunRecord::output(const QString &name) const
