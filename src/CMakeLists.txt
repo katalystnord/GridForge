@@ -95,6 +95,7 @@ add_library(gf_mesh STATIC
     mesh/Layers.cpp
     mesh/Mesher.cpp
     mesh/Quality.cpp
+    mesh/ResultsSizes.cpp
     mesh/Groups.cpp
     mesh/GroupsFile.cpp
     mesh/Surface.cpp

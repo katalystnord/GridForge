@@ -73,6 +73,15 @@ struct Recipe {
     // as on its faces, grading out to the rest. From "refine" too, for a
     // group of solids.
     std::map<int, double> solidSizes;
+    // Sizes from a solve's stress error (mesh/ResultsSizes): its results
+    // file (GridForge's .vtkhdf, holding ccx's ERROR), the error to bring
+    // each node under (percent, above 0), and the factor from the file's
+    // lengths to the geometry's millimetres (1000 from metres). Each
+    // node's size times (target / error)^(1 / order), no larger than it
+    // was, no smaller than a quarter; divided by finer as every size.
+    QString sizeFrom;
+    double targetError = 0;
+    double sizeFromScale = 1;
     // Regions of space meshed at a size of their own, whatever faces are
     // in them; grading out to the rest. Sizes divided by finer too.
     std::vector<SizeRegion> regions;

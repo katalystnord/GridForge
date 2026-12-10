@@ -50,6 +50,8 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 #     missing-programs and command cases red.
 
 # A study's set-up read from study.json and checked (study spec, section 4).
+# NEGATIVE CHECK (2026-12-10): meshParameters not setting sizeFromScale:
+# an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres red.
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
@@ -413,6 +415,8 @@ add_test(NAME gridforges_mesh_solves_in_ccx_as_by_hand COMMAND test_mesh_to_ccx)
 #   integer -0 is +0.0); the fixture's first z is now -0.0, and it is red.
 
 # A CalculiX job's deck from a study's set-up, around GridForge's mesh.
+# NEGATIVE CHECK (2026-12-10): without "stress error" in the outputs map,
+# a_step_can_ask_for_the_stress_error and the two unknown-output cases red.
 add_executable(test_deck_writer test_deck_writer.cpp)
 target_link_libraries(test_deck_writer PRIVATE gf_calculix gf_mesh gf_gmsh)
 target_compile_definitions(test_deck_writer PRIVATE
@@ -690,6 +694,8 @@ add_test(NAME meshes_reach_paraview_with_their_groups COMMAND test_mesh_handoff)
 
 # gf_mesh: STEP geometry meshed through Netgen, each fixture with an
 # answer known without a mesher (fixtures/step/README.md).
+# NEGATIVE CHECK (2026-12-10): recipeFrom not reading sizeFromScale:
+# a_recipe_goes_to_a_toolkit_and_back_whole red.
 add_executable(test_mesher test_mesher.cpp)
 target_link_libraries(test_mesher PRIVATE gf_mesh)
 target_compile_definitions(test_mesher PRIVATE
@@ -704,6 +710,20 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a
 # part's mesh folds is not (the ring folded one here, none on CI).
+# Sizes from a solve's stress error (mesh/ResultsSizes), held to hand-made
+# tetrahedra and to the box remeshed from a made-up error.
+# NEGATIVE CHECK (2026-12-10): the exponent 1 made a half (as if
+# quadratic stresses fell as h squared): 9 checks red; no quarter floor: 1
+# red; coarsening where under the target: 7 red; the first time point's
+# error only: 2 red; ccx's error not weighed by von Mises: 1 red; the
+# peak a fixed 100: 3 red; linear tetrahedra not refused: 2 red; the
+# results left out of Netgen's size field: the box's corner stays at
+# 6.465 (red).
+add_executable(test_sizes_from_results test_sizes_from_results.cpp)
+target_link_libraries(test_sizes_from_results PRIVATE gf_mesh)
+target_compile_definitions(test_sizes_from_results PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME sizes_follow_a_solves_stress_error COMMAND test_sizes_from_results)
+
 add_executable(test_second_order_repair test_second_order_repair.cpp)
 target_link_libraries(test_second_order_repair PRIVATE gf_mesh nglib ngcore)
 add_test(NAME a_folded_quadratic_element_is_mended COMMAND test_second_order_repair)
@@ -903,6 +923,26 @@ set_tests_properties(cli_traces_the_meshers_stages PROPERTIES ENVIRONMENT "GF_ME
 add_test(NAME cli_through_wall_not_a_whole_number_is_refused
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --through-wall 1.5)
 set_tests_properties(cli_through_wall_not_a_whole_number_is_refused PROPERTIES WILL_FAIL TRUE)
+
+# gf-study --size-from and --target-error: only together, the target a
+# number, and not for a command that does not mesh by them.
+# NEGATIVE CHECK (2026-12-10): sizeFromOnto returning true without the
+# target: cli_size_from_without_a_target_is_refused red; without the
+# number check: cli_target_error_not_a_number_is_refused red; "size-from"
+# added to converge's options: cli_converge_refuses_size_from red.
+add_test(NAME cli_size_from_without_a_target_is_refused
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --size-from results.vtkhdf)
+set_tests_properties(cli_size_from_without_a_target_is_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "--size-from \\(an earlier solve's results\\) and --target-error \\(in percent\\) go together")
+add_test(NAME cli_target_error_not_a_number_is_refused
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --size-from results.vtkhdf
+            --target-error five)
+set_tests_properties(cli_target_error_not_a_number_is_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "--target-error is a percentage, not five")
+add_test(NAME cli_converge_refuses_size_from
+    COMMAND gf-study converge setup.json part.step --size-from results.vtkhdf --target-error 5)
+set_tests_properties(cli_converge_refuses_size_from PROPERTIES
+    PASS_REGULAR_EXPRESSION "--size-from is not an option of converge; it is for mesh, deck, solve")
 
 # gf-study solve: the job written, the CalculiX toolkit found by its
 # manifest and run (with the stand-in ccx), its progress shown.

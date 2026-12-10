@@ -208,7 +208,8 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
         QJsonObject{{"maxSize", 0.005}, {"hexCore", 0.0025}, {"hexCoreRoom", 0.001},
                     {"order", 2}, {"throughWall", 3}, {"finer", 1.5},
                     {"refine", QJsonObject{{"Pulled", 0.001}, {"Back", 0.0005}, {"Steel part", 0.002}}},
-                    {"regions", QJsonArray{QJsonObject{{"ball", QJsonArray{0.005, 0.01, 0.015, 0.003}}, {"size", 0.00075}}}}},
+                    {"regions", QJsonArray{QJsonObject{{"ball", QJsonArray{0.005, 0.01, 0.015, 0.003}}, {"size", 0.00075}}}},
+                    {"sizeFrom", "/runs/1/results.vtkhdf"}, {"targetError", 5}},
         s, &error);
     CHECK(error.isEmpty());
     auto near = [](const QJsonValue &v, double want) { return std::abs(v.toDouble() - want) <= 1e-12 * want; };
@@ -222,6 +223,10 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     const QJsonArray solidSizes = resolved["solidSizes"].toArray();
     CHECK(solidSizes.size() == 1 && solidSizes.at(0).toArray().at(0).toInt() == 1
           && near(solidSizes.at(0).toArray().at(1), 2));
+    // Results to size by: their lengths are the study's too; the target a
+    // percentage, as it was.
+    CHECK(resolved["sizeFrom"].toString() == "/runs/1/results.vtkhdf" && near(resolved["sizeFromScale"], 1000)
+          && near(resolved["targetError"], 5));
     // A region's place and size are lengths too.
     const QJsonObject region = resolved["regions"].toArray().at(0).toObject();
     const QJsonArray at = region["ball"].toArray();

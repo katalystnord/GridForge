@@ -393,7 +393,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
-| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
+| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). `gf-study` sizes a new mesh by it (`--size-from`, `--target-error`; a mesh step's input to come). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
 What a step changes **stays** for the following steps, as in CalculiX,

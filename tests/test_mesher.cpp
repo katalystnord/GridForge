@@ -375,11 +375,15 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.elements = "hexahedra";
     r.hexCore = 2.5;
     r.hexCoreRoom = 1.25;
+    r.sizeFrom = "/runs/1/results.vtkhdf";
+    r.targetError = 5;
+    r.sizeFromScale = 1000;
     const QJsonObject j = recipeJson(r);
     const Recipe back = recipeFrom(j);
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
     CHECK(back.faceSizes == r.faceSizes && back.apart && back.elements == "hexahedra");
     CHECK(back.solidSizes == r.solidSizes);
+    CHECK(back.sizeFrom == r.sizeFrom && back.targetError == 5 && back.sizeFromScale == 1000);
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
     CHECK(back.regions == r.regions);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);

@@ -193,6 +193,24 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   both lie in the shell itself: cubes carried to the surface and fitted
   to it (as cfMesh does), or prisms there; to be decided. Not yet: more
   than one solid.
+  A mesh sized by a solve's error (2026-12-10, mesh/ResultsSizes,
+  `gf-study mesh|deck|solve --size-from RESULTS --target-error PERCENT`;
+  the step output `stress error`, ccx's ERR). What ccx estimates, read in
+  its source (2.23, errorestimator.f): the spread of the worst principal
+  stress over one element's integration points, relative to it, times 30
+  for C3D10. So it falls as h whatever the order; it is 0 for linear
+  tetrahedra (one point each; refused, saying to solve at order 2); and,
+  relative, it stays near 30 % wherever the stress passes through nought.
+  On the box with a hole pulled (quadratic, h 3), sizing by ccx's number
+  as it is asked 211382 elements in one pass, 34 times the first mesh,
+  mostly at the hole's crown. So it is weighed by the node's von Mises
+  stress over the part's largest (the error relative to the part's
+  highest stress; derived, and said): three passes of 29346, 56450 and
+  93106 elements, the peak von Mises 296.8, 299.0, 297.8 (the first mesh
+  286.5): settled after one pass, while the estimate's largest still fell
+  only from 12.8 to 10.9 %. One pass a step, no loop: when to stop is
+  what `converge` measures. Next: the mesh step's input in the study
+  (`"sizeFrom": "<solve>.results"`, hashed as every input) and the window.
   The dual with wall layers (2026-11-28, mesh/Dual's dualWithLayers,
   `gf-study mesh --layers ... --dual`): polyhedra inside, and the layers
   node-centred too: under each wall node a column of polygonal prisms,

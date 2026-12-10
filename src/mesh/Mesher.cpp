@@ -1,4 +1,5 @@
 #include "mesh/Mesher.h"
+#include "mesh/ResultsSizes.h"
 #include "core/Setup.h"
 #include "core/SideFaces.h"
 
@@ -6,6 +7,7 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -59,6 +61,7 @@
 #include <cstdio>
 #include <array>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 
@@ -422,6 +425,9 @@ Recipe recipeFrom(const QJsonObject &parameters)
         r.faceSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
     for (const QJsonValue &pair : parameters["solidSizes"].toArray())
         r.solidSizes[pair.toArray().at(0).toInt()] = pair.toArray().at(1).toDouble();
+    r.sizeFrom = parameters["sizeFrom"].toString(r.sizeFrom);
+    r.targetError = parameters["targetError"].toDouble(r.targetError);
+    r.sizeFromScale = parameters["sizeFromScale"].toDouble(r.sizeFromScale);
     for (const QJsonValue &v : parameters["regions"].toArray()) {
         const QJsonObject o = v.toObject();
         SizeRegion region;
@@ -489,6 +495,12 @@ QJsonObject recipeJson(const Recipe &recipe)
         for (const auto &[s, h] : recipe.solidSizes)
             sizes.append(QJsonArray{s, h});
         o["solidSizes"] = sizes;
+    }
+    if (!recipe.sizeFrom.isEmpty()) {
+        o["sizeFrom"] = recipe.sizeFrom;
+        o["targetError"] = recipe.targetError;
+        if (recipe.sizeFromScale != 1)
+            o["sizeFromScale"] = recipe.sizeFromScale;
     }
     if (!recipe.regions.empty()) {
         QJsonArray regions;
@@ -1048,6 +1060,8 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     Prepared prepared;
     Core core;
     netgen::SecondOrderRepair secondOrder;
+    std::shared_ptr<ErrorSizes> fromResults;
+    QString fromResultsSaid;
     try {
         if (const QString why = prepare(stepPath, recipe, file, true, prepared); !why.isEmpty())
             return fail(why);
@@ -1078,13 +1092,42 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const auto &[p, h] : walls.finer)
             parameters.meshsize_points.Append(netgen::MeshingParameters::MeshSizePoint(
                 netgen::Point<3>(p.X(), p.Y(), p.Z()), h));
-        // Regions of space, as a size field our Netgen fork samples over its
-        // mesh-size tree (MeshingParameters::meshsize_function): every
-        // stage then sees them, the volume's too.
-        if (!recipe.regions.empty())
+        // Sizes from a solve's error (mesh/ResultsSizes), read once.
+        if (!recipe.sizeFrom.isEmpty()) {
+            const QString name = QFileInfo(recipe.sizeFrom).fileName();
+            QString why;
+            auto read = std::make_shared<ErrorSizes>(
+                errorSizes(recipe.sizeFrom, recipe.targetError, recipe.sizeFromScale, &why));
+            if (read->nodes == 0)
+                return fail(why.startsWith(name) ? why : QString("sizes from %1: %2").arg(name, why));
+            fromResults = read;
+            QFile f(recipe.sizeFrom);
+            QCryptographicHash h(QCryptographicHash::Sha256);
+            if (f.open(QIODevice::ReadOnly))
+                h.addData(&f);
+            fromResultsSaid = QString("sizes from results: %1 (sha256 %2), stress error relative to the part's "
+                                      "highest stress (ccx's estimate times von Mises stress over its largest, "
+                                      "derived by GridForge) at most %3 %, over the target of %4 % at %5 of %6 "
+                                      "nodes; sizes there down to %7")
+                                  .arg(name, QString::fromLatin1(h.result().toHex().left(16)))
+                                  .arg(QString::number(read->largestError, 'g', 4))
+                                  .arg(recipe.targetError)
+                                  .arg(read->over)
+                                  .arg(read->nodes)
+                                  .arg(QString::number(read->smallestSize / recipe.finer, 'g', 4));
+        }
+        // Regions of space and sizes from results, as a size field our
+        // Netgen fork samples over its mesh-size tree
+        // (MeshingParameters::meshsize_function): every stage then sees
+        // them, the volume's too. Where both ask, the smaller.
+        if (!recipe.regions.empty() || fromResults)
             parameters.meshsize_function = [regions = recipe.regions, finer = recipe.finer,
-                                            grading = parameters.grading](const netgen::Point<3> &p) {
-                return sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
+                                            grading = parameters.grading,
+                                            results = fromResults](const netgen::Point<3> &p) {
+                double h = regions.empty() ? INFINITY : sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
+                if (results)
+                    h = std::min(h, sizeAt(*results, {p(0), p(1), p(2)}) / finer);
+                return h;
             };
         // Said as used, for the provenance.
         settings = QString("settings: grading %1, curvature safety %2, segments per edge %3, smallest element %4, "
@@ -1385,6 +1428,8 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
             asked << QString("solid %1 at %2").arg(s).arg(QString::number(size / recipe.finer, 'g', 6));
         series.provenance << "finer solids: " + asked.join(", ");
     }
+    if (!fromResultsSaid.isEmpty())
+        series.provenance << fromResultsSaid;
     if (!recipe.regions.empty()) {
         QStringList asked;
         for (const SizeRegion &region : recipe.regions)

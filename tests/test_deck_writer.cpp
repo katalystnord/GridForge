@@ -362,7 +362,25 @@ CASE(an_output_not_known_is_refused)
         o["steps"] = steps;
     }, &error);
     CHECK(error == "step Pull: output \"vorticity\" is not one of displacement, reaction, stress, strain, "
-                   "plastic strain, contact");
+                   "plastic strain, stress error, contact");
+}
+
+// "stress error": ccx's estimate of the stress error at each node
+// (*EL FILE ERR; its results hold ERROR, "STR(%)"), which a later mesh
+// step can be sized by (mesh/ResultsSizes). ccx 2.23 writes it beside the
+// stresses (checked 2026-12-10 on the box-setup deck).
+CASE(a_step_can_ask_for_the_stress_error)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject st = steps[0].toObject();
+        st["output"] = QJsonArray{"displacement", "stress", "stress error"};
+        steps[0] = st;
+        o["steps"] = steps;
+    }, &error);
+    CHECK(error.isEmpty());
+    CHECK(deck.contains("*NODE FILE\nU\n*EL FILE\nS, ERR\n"));
 }
 
 CASE(a_plastic_material_is_included_and_turns_on_large_displacements)
@@ -950,7 +968,7 @@ CASE(contact_results_are_asked_for_as_ccxs_contact_file)
     s = setup(o);
     analysisInp(s, m, "mesh.inp", &error);
     CHECK(error == "step Push: output \"heat\" is not one of displacement, reaction, stress, strain, plastic strain, "
-                   "contact");
+                   "stress error, contact");
 }
 
 CASE(tied_contact_is_written_with_the_friction_card_ccx_needs)

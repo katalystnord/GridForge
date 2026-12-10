@@ -638,6 +638,9 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         for (const char *key : {"maxSize", "hexCore", "hexCoreRoom"})
             if (out.contains(key))
                 out[key] = out.value(key).toDouble() * toGeometry;
+        // Results to size by are in the study's lengths too.
+        if (out.contains("sizeFrom"))
+            out["sizeFromScale"] = toGeometry;
         if (out.contains("regions")) {
             QJsonArray scaled;
             for (const QJsonValue &v : out.value("regions").toArray()) {

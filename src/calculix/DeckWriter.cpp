@@ -439,7 +439,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 
     static const std::map<QString, std::pair<bool, QString>> outputs = {
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
-        {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}}};
+        {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}},
+        // ccx's estimate of the stress error at each node, in percent
+        // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
+        {"stress error", {false, "ERR"}}};
     for (const gf::core::AnalysisStep &step : setup.steps) {
         deck += QString("** step %1\n").arg(step.name);
         if (step.replace)
@@ -582,7 +585,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain, contact")
+                              "plastic strain, stress error, contact")
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }

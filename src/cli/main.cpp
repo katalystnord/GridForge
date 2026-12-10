@@ -13,6 +13,7 @@
 //   instead of gf_mesh, through its job folder (kept as <name>-mesh-job,
 //   mesh-job, or JOB-mesh), its mesh named as gf_mesh's (src/gmsh/GmshJob.h).
 //   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual] [--case]
+//            [--size-from RESULTS --target-error PERCENT]
 //            [--layers FACES --first-layer T [--layer-count N] [--growth R]] [--hex-core H]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
@@ -208,6 +209,30 @@ QString mesherOption;
 QString elementsOption = "tetrahedra";
 // --apart: touching solids kept apart, for mesh, deck, solve and converge.
 bool apartOption = false;
+// --size-from RESULTS --target-error PERCENT: the mesh sized by an earlier
+// solve's stress error (mesh/ResultsSizes), for mesh, deck and solve.
+QString sizeFromOption, targetErrorOption;
+
+// --size-from and --target-error onto the recipe; false, said, if they do
+// not go together or the target is no number.
+bool sizeFromOnto(gf::mesh::Recipe &recipe)
+{
+    if (sizeFromOption.isEmpty() && targetErrorOption.isEmpty())
+        return true;
+    if (sizeFromOption.isEmpty() || targetErrorOption.isEmpty()) {
+        std::fprintf(stderr, "gf-study: --size-from (an earlier solve's results) and --target-error (in percent) "
+                             "go together\n");
+        return false;
+    }
+    bool ok = false;
+    recipe.sizeFrom = QFileInfo(sizeFromOption).absoluteFilePath();
+    recipe.targetError = targetErrorOption.toDouble(&ok);
+    if (!ok) {
+        std::fprintf(stderr, "gf-study: --target-error is a percentage, not %s\n", qPrintable(targetErrorOption));
+        return false;
+    }
+    return true;
+}
 
 
 // The geometry meshed by `mesher`: gf_mesh itself, or a mesh toolkit
@@ -369,7 +394,7 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
             recipe.hexCoreRoom = layers.total();
         }
     }
-    if (!throughWallOnto(recipe, throughWall))
+    if (!throughWallOnto(recipe, throughWall) || !sizeFromOnto(recipe))
         return 1;
     if (!sizeOk) {
         std::fprintf(stderr, "gf-study: mesh needs --size, the largest element edge\n");
@@ -593,6 +618,13 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
     QJsonObject given{{"maxSize", recipe.maxSize}};
     if (!refineOption.isEmpty())
         given["refine"] = refineOption;
+    gf::mesh::Recipe sized;
+    if (!sizeFromOnto(sized))
+        return false;
+    if (!sized.sizeFrom.isEmpty()) {
+        given["sizeFrom"] = sized.sizeFrom;
+        given["targetError"] = sized.targetError;
+    }
     const QJsonObject resolved = gf::core::meshParameters(given, *setup, &error);
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
@@ -601,6 +633,10 @@ bool prepare(const QString &setupFile, const QString &part, const QString &size,
     const gf::mesh::Recipe inMillimetres = gf::mesh::recipeFrom(resolved);
     recipe.maxSize = inMillimetres.maxSize;
     recipe.faceSizes = inMillimetres.faceSizes;
+    recipe.solidSizes = inMillimetres.solidSizes;
+    recipe.sizeFrom = inMillimetres.sizeFrom;
+    recipe.targetError = inMillimetres.targetError;
+    recipe.sizeFromScale = inMillimetres.sizeFromScale;
     *mesh = meshWith(part, recipe, mesherOption, meshJob, true, &error);
     if (error.isEmpty()) {
         gf::core::toStudyLengths(*mesh, setup->units);
@@ -1011,6 +1047,16 @@ int main(int argc, char *argv[])
                                                  "largest element there, in the set-up's lengths (repeatable: --refine Fillet=0.5).",
                                        "GROUP=SIZE");
     parser.addOption(refineOpt);
+    const QCommandLineOption sizeFromOpt("size-from", "mesh, deck, solve: the mesh sized by an earlier solve's stress "
+                                                      "error: its results (results.vtkhdf, its steps' output with "
+                                                      "\"stress error\"); with --target-error. For mesh, the results' "
+                                                      "lengths in millimetres; for deck and solve, the set-up's.",
+                                         "RESULTS");
+    parser.addOption(sizeFromOpt);
+    const QCommandLineOption targetErrorOpt("target-error", "mesh, deck, solve: with --size-from, the stress error "
+                                                            "in percent each node is to be brought under.",
+                                            "PERCENT");
+    parser.addOption(targetErrorOpt);
     const QCommandLineOption verboseOpt("verbose", "solve, converge: also the solver's residual at each "
                                                    "iteration.");
     parser.addOption(verboseOpt);
@@ -1056,6 +1102,8 @@ int main(int argc, char *argv[])
     growthOption = parser.value(growthOpt);
     elementsOption = parser.isSet(elementsOpt) ? parser.value(elementsOpt) : QString("tetrahedra");
     apartOption = parser.isSet(apartOpt);
+    sizeFromOption = parser.value(sizeFromOpt);
+    targetErrorOption = parser.value(targetErrorOpt);
     const QStringList args = parser.positionalArguments();
 
     // Each command's options; any other is refused by name, never dropped
@@ -1066,9 +1114,10 @@ int main(int argc, char *argv[])
         const std::vector<std::pair<QString, QStringList>> takes = {
             {"convert", out + QStringList{"deck", "pvd", "inp"}},
             {"mesh", out + QStringList{"size", "order", "through-wall", "pvd", "inp", "apart", "mesher", "dual", "case",
-                                       "hex-core", "layers", "layer-count", "first-layer", "growth", "elements"}},
-            {"deck", out + recipe},
-            {"solve", out + recipe + QStringList{"verbose"}},
+                                       "hex-core", "layers", "layer-count", "first-layer", "growth", "elements",
+                                       "size-from", "target-error"}},
+            {"deck", out + recipe + QStringList{"size-from", "target-error"}},
+            {"solve", out + recipe + QStringList{"verbose", "size-from", "target-error"}},
             {"converge", out + recipe + QStringList{"verbose", "ratio"}},
             {"compare", out + QStringList{"force-on", "gauge", "times"}},
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
