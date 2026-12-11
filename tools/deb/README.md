@@ -2,16 +2,17 @@
 
     tools/deb/make-deb.sh          # into dist/deb/
 
-Builds, from the commit checked out, a Debian source package and two
+Builds, from the commit checked out, a Debian source package and three
 binary packages for Ubuntu 26.04 and newer (packaging/debian):
 
 | package | holds |
 |---|---|
 | `gridforge` | the window and `gf-study`; GridForge's Netgen, privately in `/usr/lib/gridforge` |
 | `gridforge-calculix` | the CalculiX toolkit: its manifest, adapter and ccx 2.23 in `/usr/lib/gridforge/toolkits/calculix` |
+| `gridforge-gmsh` | the Gmsh toolkit: its manifest and adapter in `/usr/lib/gridforge/toolkits/gmsh`; Gmsh itself from the archive (`gmsh`, 4.14.0 in 26.04) |
 
-`gridforge` recommends `gridforge-calculix` (toolkits are optional,
-tenet 11). Everything else (Qt, VTK, OpenCASCADE, yaml-cpp, ARPACK,
+`gridforge` recommends `gridforge-calculix` and suggests `gridforge-gmsh`
+(toolkits are optional, tenet 11). Everything else (Qt, VTK, OpenCASCADE, yaml-cpp, ARPACK,
 LAPACK) comes from the archive. The source package carries Netgen, ccx
 and SPOOLES as component tarballs, so it holds the source of the ccx it
 ships.

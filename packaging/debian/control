@@ -32,7 +32,8 @@ Depends: ${shlibs:Depends},
          qt6-qpa-plugins,
          qt6-svg-plugins
 Recommends: gridforge-calculix
-Suggests: freecad,
+Suggests: gridforge-gmsh,
+          freecad,
           paraview
 Description: meshing and simulation workbench
  GridForge takes a part's geometry (STEP, or a .brep from FreeCAD with its
@@ -53,3 +54,14 @@ Description: CalculiX toolkit for the GridForge workbench
  Lets GridForge solve structural studies with CalculiX: the toolkit's
  manifest, its adapter, and CalculiX CrunchiX (ccx) 2.23, built from its
  released source, run as a separate program.
+
+Package: gridforge-gmsh
+Architecture: amd64
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         gridforge (= ${binary:Version}),
+         gmsh
+Description: Gmsh toolkit for the GridForge workbench
+ Lets GridForge mesh with Gmsh as well as its own mesher, hexahedra
+ included: the toolkit's manifest and its adapter. Gmsh itself comes from
+ the archive's gmsh package and is run as a separate program.
