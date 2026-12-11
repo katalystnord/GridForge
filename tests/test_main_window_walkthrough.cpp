@@ -2397,6 +2397,40 @@ private slots:
         stand_in_ccx(false);
     }
 
+    // Stop during Refine by Error: gf-study refine ends as gf-study run
+    // does (SIGTERM, the toolkit asked to stop), the window says so, and
+    // nothing of the solve is left running. The stand-in ccx waits a
+    // minute in the study's first solve, which refine runs first.
+    void stop_ends_a_refine_and_leaves_nothing_running()
+    {
+        stand_in_ccx(true);
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        QVERIFY(w.openStudy(boxStudy(dir)));
+        auto *refine = w.findChild<QAction *>("refine");
+        QTRY_VERIFY_WITH_TIMEOUT(refine->isEnabled(), 60000);
+        QTimer::singleShot(0, &w, [&] {
+            if (auto *d = w.findChild<QInputDialog *>("refineTarget"))
+                d->accept();
+        });
+        refine->trigger();
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("step 1, increment 1"), 60000);
+        auto *stop = w.findChild<QAction *>("stop");
+        QVERIFY(stop->isEnabled());
+        stop->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+                                     "Refining stopped; the passes made are kept"),
+                                 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(refine->isEnabled(), 15000);
+        QProcess ps;
+        ps.start("pgrep", {"-f", "^sleep " + QRegularExpression::escape(slowWait()) + "$"});
+        ps.waitForFinished(5000);
+        QCOMPARE(ps.exitCode(), 1);  // pgrep: none found
+        stand_in_ccx(false);
+    }
+
     // Closing the window while a solve runs: the solve is stopped, and its
     // end reaches nothing of the window (review 2026-11-28: the runner's
     // end called the window while it was being destroyed, a use after

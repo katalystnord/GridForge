@@ -1303,7 +1303,8 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # NEGATIVE CHECK, 2026-12-11, Refine by Error in the window: without the
 # study read again when gf-study refine ends, the walkthrough's
 # a_study_is_refined_by_its_error_from_the_window red (the results shown
-# still the first solve's, not refine-1-solve's).
+# still the first solve's, not refine-1-solve's); with Stop not reaching
+# gf-study refine, stop_ends_a_refine_and_leaves_nothing_running red.
 
 # The banner's next step for each state of the window.
 add_executable(test_next_step test_next_step.cpp)
