@@ -637,6 +637,13 @@ target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURREN
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
 add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+# NEGATIVE CHECKS, 2026-12-11, a group of solids and regions given to Gmsh:
+# test_gmsh_job's a_solids_size_and_regions_of_space_are_given_to_gmsh_as_
+# fields red (7 checks) while Gmsh refused them; the regions left out of
+# the script: gmsh_meshes_a_studys_regions_at_their_own_size red (no
+# tetrahedron in the ball, the slab's mean edge 5.3); the provenance
+# line missing: red. The ball's bound calibrated by Gmsh 4.14 itself: the
+# whole box at 0.75, mean edge 0.984.
 # NEGATIVE CHECK, 2026-11-28, Gmsh's settings files: red before the fix
 # (the box 10000 x 20000 x 30000, of VTK type 12: hexahedra);
 # test_gmsh_job's a_mesh_of_other_elements_than_asked_is_refused red

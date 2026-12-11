@@ -301,6 +301,49 @@ CASE(hexahedra_are_refused_where_a_face_asks_smaller_than_their_cut)
     CHECK(error.contains("cut evenly at 2.5 throughout"));
 }
 
+// A group of solids' size (refine) and regions of space (boxes and balls)
+// given to Gmsh as fields (added 2026-12-11; refused before): a constant
+// size on a solid's volumes, faces included; a Box and a Ball field, each
+// its size inside. Each size divided by finer, as every size is; the
+// smallest wins where they meet.
+CASE(a_solids_size_and_regions_of_space_are_given_to_gmsh_as_fields)
+{
+    QString error, settings;
+    const QJsonObject g = geometry();
+    const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
+    QStringList volumes;
+    for (const auto &[tag, k] : match.solidOfVolume)
+        if (k == 2)
+            volumes << QString::number(tag);
+    const QJsonObject asked{{"maxSize", 5},
+                            {"finer", 2},
+                            {"solidSizes", QJsonArray{QJsonArray{2, 3}}},
+                            {"regions", QJsonArray{QJsonObject{{"box", QJsonArray{0, 1, 2, 3, 4, 5}}, {"size", 1}},
+                                                   QJsonObject{{"ball", QJsonArray{6, 7, 8, 2.5}}, {"size", 0.5}}}}};
+    const QString script = meshScript("part.brep", match, g, asked, &settings, &error);
+    CHECK(error.isEmpty() && !script.isEmpty());
+    CHECK(script.contains(QString("Field[1] = Constant;\nField[1].VolumesList = {%1};\nField[1].VIn = 1.5;\n"
+                                  "Field[1].VOut = 1e22;\n")
+                              .arg(volumes.join(", "))));
+    CHECK(script.contains("Field[2] = Box;\nField[2].VIn = 0.5;\nField[2].VOut = 1e22;\nField[2].XMin = 0;\n"
+                          "Field[2].YMin = 1;\nField[2].ZMin = 2;\nField[2].XMax = 3;\nField[2].YMax = 4;\n"
+                          "Field[2].ZMax = 5;\n"));
+    CHECK(script.contains("Field[3] = Ball;\nField[3].VIn = 0.25;\nField[3].VOut = 1e22;\nField[3].XCenter = 6;\n"
+                          "Field[3].YCenter = 7;\nField[3].ZCenter = 8;\nField[3].Radius = 2.5;\n"));
+    CHECK(script.contains("Field[4] = Min;\nField[4].FieldsList = {1, 2, 3};\nBackground Field = 4;"));
+    // Hexahedra are cut evenly: a solid or region asking smaller than the
+    // cut would not get it, refused as a face is.
+    QJsonObject hexes{{"maxSize", 5}, {"elements", "hexahedra"}, {"solidSizes", QJsonArray{QJsonArray{2, 3}}}};
+    CHECK(meshScript("part.brep", match, g, hexes, &settings, &error).isEmpty());
+    CHECK(error == "solid 2 asks elements of 3 (refine), but Gmsh's hexahedra are cut evenly at 5 throughout: mesh "
+                   "it with tetrahedra, or with a largest element of 3 or less");
+    hexes.remove("solidSizes");
+    hexes["regions"] = QJsonArray{QJsonObject{{"ball", QJsonArray{6, 7, 8, 2.5}}, {"size", 1}}};
+    CHECK(meshScript("part.brep", match, g, hexes, &settings, &error).isEmpty());
+    CHECK(error == "region 1 asks elements of 1, but Gmsh's hexahedra are cut evenly at 5 throughout: mesh it with "
+                   "tetrahedra, or with a largest element of 1 or less");
+}
+
 CASE(a_parameter_gmsh_is_not_given_is_refused)
 {
     QString error, settings;
@@ -308,11 +351,6 @@ CASE(a_parameter_gmsh_is_not_given_is_refused)
     const Matching match = gf::gmsh::match(parseMeasured(measures(), &error), g, &error);
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"grading", 0.3}}, &settings, &error).isEmpty());
     CHECK(error == "the mesh step's \"grading\" is not one Gmsh is given");
-    // A solid's own size (refine's group of solids) is not given to Gmsh
-    // yet: refused by name, never meshed without it.
-    CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"solidSizes", QJsonArray{QJsonArray{1, 1}}}},
-                     &settings, &error).isEmpty());
-    CHECK(error == "the mesh step's \"solidSizes\" is not one Gmsh is given");
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"maxSize", 5}, {"elements", "prisms"}}, &settings, &error).isEmpty());
     CHECK(error.contains("tetrahedra or hexahedra"));
     CHECK(meshScript("part.brep", match, g, QJsonObject{{"order", 2}}, &settings, &error).isEmpty());

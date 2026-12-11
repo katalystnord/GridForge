@@ -267,9 +267,12 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   on hexahedra and wedges' faces (ccx's own face tables), an 8-node
   face's force shares from its shape functions (-1/12 at a corner). The
   quality report checks hexahedra and wedges for turning inside out or
-  folding. Not yet: wedges' faces solved by ccx (no Gmsh path makes
-  wedges; the deck writer's test holds them), Gmsh's own refinement
-  options, a mesh file brought in with its own groups.
+  folding. Wedges' faces solved by ccx since 2026-12-11 (wall layers:
+  the box-layers study pulled on its end, whose edge rows are wedges'
+  faces, 210.000 MPa at every node in ccx 2.23). Gmsh is given every size
+  the study asks: faces, a group of solids and regions of space
+  (2026-12-11). Not yet: Gmsh's own refinement options beyond these, a
+  mesh file brought in with its own groups.
 - Exit: a plastic dogbone from a study file to ParaView with no hand edits,
   checked against a known answer.
   Reached 2026-11-17: the dogbone (examples/dogbone-plastic) from a

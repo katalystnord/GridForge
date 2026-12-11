@@ -76,7 +76,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `order` | 1, straight edges; 2, a middle node on every edge, on the geometry | 1 |
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
 | `refine` | groups meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A group of solids: the whole of each solid at that size, inside as on its faces (added 2026-12-10). A face or solid in two such groups takes the smaller (added 2026-11-18) | none |
-| `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. GridForge's mesher only: Gmsh refuses it by name (added 2026-12-09) | none |
+| `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. Gmsh is given them as Box and Ball fields (added 2026-12-09; Gmsh since 2026-12-11) | none |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
 | `layers` | wall layers, prisms on chosen walls after meshing: `{"on": ["<group of faces>", ...], "firstThickness": t, "count": 3, "growth": 1.2}`, the layer on the wall `t` thick (in the study's lengths, above 0), each further layer `growth` times the one before; on straight-edged tetrahedra only, so `order` 1. With `hexCore`, the core leaves them their room (added 2026-12-11) | none |
@@ -140,8 +140,11 @@ shapes by name). GridForge's mesher makes tetrahedra and refuses
 `"hexahedra"`. Either way the mesh's sets and face numbers are
 GridForge's (toolkits spec, section 4), so the set-up does not change
 with the mesher; thin walls and `refine` are given to Gmsh as sizes on
-their faces (a group of solids in `refine` is not yet given to Gmsh, and
-it refuses the step, naming it). Gmsh runs on one thread, so the same job gives the same
+their faces, a group of solids in `refine` as a size on the solid's
+volumes, faces included, and `regions` as Box and Ball fields, each
+divided by `finer` (added 2026-12-11; refused before). Gmsh's hexahedra
+are cut evenly at the largest element, so a face, solid or region asking
+smaller is refused for them, by name. Gmsh runs on one thread, so the same job gives the same
 mesh (2.3; checked 2026-11-28).
 
 A thin wall is a face at least four times as wide (the root of its area)

@@ -298,12 +298,19 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
         return {};
     }
     for (const QString &key : parameters.keys())
-        if (!QStringList{"maxSize", "order", "finer", "throughWall", "refine", "faceSizes", "apart", "toolkit",
-                         "elements"}
+        if (!QStringList{"maxSize", "order", "finer", "throughWall", "refine", "faceSizes", "solidSizes", "regions",
+                         "apart", "toolkit", "elements"}
                  .contains(key)) {
             *error = QString("the mesh step's \"%1\" is not one Gmsh is given").arg(key);
             return {};
         }
+
+    // A group of solids' size (refine) and regions of space, each over
+    // finer as every size is (the faces' sizes arrive so already).
+    std::vector<std::pair<int, double>> solidSizes;
+    for (const QJsonValue &pair : parameters["solidSizes"].toArray())
+        solidSizes.push_back({pair.toArray().at(0).toInt(), pair.toArray().at(1).toDouble() / finer});
+    const QJsonArray regions = parameters["regions"].toArray();
 
     // Hexahedra are cut evenly, every curve at the largest element: a face
     // asking smaller would not get it (review 2026-11-28: the plate's
@@ -320,6 +327,18 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
                              .arg(QString::number(size, 'g', 6), QString::number(cut, 'g', 6));
                 return {};
             }
+        auto refuse = [&](const QString &what, double size, const QString &why) {
+            *error = QString("%1 asks elements of %2%3, but Gmsh's hexahedra are cut evenly at %4 throughout: mesh it "
+                             "with tetrahedra, or with a largest element of %2 or less")
+                         .arg(what, QString::number(size, 'g', 6), why, QString::number(cut, 'g', 6));
+            return QString();
+        };
+        for (const auto &[k, size] : solidSizes)
+            if (size < cut)
+                return refuse(QString("solid %1").arg(k), size, " (refine)");
+        for (qsizetype i = 0; i < regions.size(); ++i)
+            if (const double size = regions[i].toObject()["size"].toDouble() / finer; size < cut)
+                return refuse(QString("region %1").arg(i + 1), size, {});
     }
 
     auto list = [](const std::vector<int> &tags) {
@@ -362,6 +381,35 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
                     .arg(field)
                     .arg(list(tags))
                     .arg(QString::number(size, 'g', 17));
+        fields << QString::number(field);
+    }
+    for (const auto &[k, size] : solidSizes) {
+        // The solid's volumes, their faces included (IncludeBoundary, 1 by
+        // default), as GridForge's mesher meshes a refined solid.
+        ++field;
+        text += QString("Field[%1] = Constant;\nField[%1].VolumesList = {%2};\nField[%1].VIn = %3;\n"
+                        "Field[%1].VOut = 1e22;\n")
+                    .arg(field)
+                    .arg(list(volumesOf[k]))
+                    .arg(QString::number(size, 'g', 17));
+        fields << QString::number(field);
+    }
+    for (const QJsonValue &v : regions) {
+        const QJsonObject r = v.toObject();
+        const QString size = QString::number(r["size"].toDouble() / finer, 'g', 17);
+        auto at = [&](const char *shape, int i) { return QString::number(r[shape].toArray().at(i).toDouble(), 'g', 17); };
+        ++field;
+        if (r.contains("box"))
+            text += QString("Field[%1] = Box;\nField[%1].VIn = %2;\nField[%1].VOut = 1e22;\nField[%1].XMin = %3;\n"
+                            "Field[%1].YMin = %4;\nField[%1].ZMin = %5;\nField[%1].XMax = %6;\nField[%1].YMax = %7;\n"
+                            "Field[%1].ZMax = %8;\n")
+                        .arg(field)
+                        .arg(size, at("box", 0), at("box", 1), at("box", 2), at("box", 3), at("box", 4), at("box", 5));
+        else
+            text += QString("Field[%1] = Ball;\nField[%1].VIn = %2;\nField[%1].VOut = 1e22;\nField[%1].XCenter = %3;\n"
+                            "Field[%1].YCenter = %4;\nField[%1].ZCenter = %5;\nField[%1].Radius = %6;\n")
+                        .arg(field)
+                        .arg(size, at("ball", 0), at("ball", 1), at("ball", 2), at("ball", 3));
         fields << QString::number(field);
     }
     if (field > 0) {

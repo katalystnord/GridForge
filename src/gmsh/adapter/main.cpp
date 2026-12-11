@@ -249,6 +249,33 @@ int main(int argc, char *argv[])
                                  .arg(geometry["solids"].toArray().size())
                            : QString("joined: %1 solids, sharing the faces where they touch")
                                  .arg(geometry["solids"].toArray().size()));
+    // A group of solids' size and regions of space, in the words
+    // GridForge's own mesher says them (gf_mesh's describe).
+    const double finer = parameters.contains("finer") ? parameters["finer"].toDouble() : 1;
+    if (const QJsonArray solids = parameters["solidSizes"].toArray(); !solids.isEmpty()) {
+        QStringList asked;
+        for (const QJsonValue &pair : solids)
+            asked << QString("solid %1 at %2").arg(pair.toArray().at(0).toInt()).arg(n(pair.toArray().at(1).toDouble() / finer));
+        provenance << "finer solids: " + asked.join(", ");
+    }
+    if (const QJsonArray regions = parameters["regions"].toArray(); !regions.isEmpty()) {
+        QStringList asked;
+        for (const QJsonValue &v : regions) {
+            const QJsonObject r = v.toObject();
+            const bool ball = r.contains("ball");
+            QStringList a;
+            for (const QJsonValue &x : r[ball ? "ball" : "box"].toArray())
+                a << n(x.toDouble());
+            const QString size = n(r["size"].toDouble() / finer);
+            asked << (ball && a.size() == 4
+                          ? QString("a ball at (%1, %2, %3) of radius %4 at %5").arg(a[0], a[1], a[2], a[3], size)
+                      : !ball && a.size() == 6
+                          ? QString("a box from (%1, %2, %3) to (%4, %5, %6) at %7")
+                                .arg(a[0], a[1], a[2], a[3], a[4], a[5], size)
+                          : QString("a region of %1 numbers at %2").arg(a.size()).arg(size));
+        }
+        provenance << "finer regions: " + asked.join(", ");
+    }
     const gf::core::ResultsSeries mesh = gf::gmsh::namedMesh(msh, geometry, provenance, &error);
     if (!error.isEmpty())
         return refuse(error, 1);
