@@ -204,6 +204,18 @@ stage and choice); any other step's is `log.txt`, what was said for it.
 A run that failed keeps its folder and `log.txt`, without a record. The
 record also says whether the step is `"repeatable"` (2.3).
 
+`gf-study status STUDY` says each step's state without running anything
+(added 2026-12-11): "up to date (run 2)"; "out of date since run 1:
+maxSize 3, now 2.5", each difference from the run's fingerprint in words
+(an input that is other bytes, a parameter changed, given or taken away,
+the set-up, a file read, who makes it: "made by GridForge 0.0.1 (build),
+now 0.1.0 (build)", "ccx 2.23, now 2.24"); "not run yet"; or "runs after
+mesh", when a step it takes from will run first. The window shows the
+same under Runs in its tree, asked of `gf-study status` in a process of
+its own whenever a study opens or a run ends. Since GridForge's build is
+part of who made a mesh, a new build puts the mesh steps out of date, and
+says so.
+
 A `derive` step runs through the toolkit door (toolkits spec 4): its
 inputs are put in a job folder, its kind is the step's parameter
 `"kind"` (else the stage's first), and its output `results` is the file

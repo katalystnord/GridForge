@@ -192,6 +192,38 @@ QJsonObject mesherWho()
     return who;
 }
 
+QJsonObject stepWho(const gf::core::StudyStep &step, const gf::core::ToolkitSet &toolkits, QString *error,
+                    const gf::core::ToolkitStage **stage)
+{
+    if (stage)
+        *stage = nullptr;
+    if (step.kind == "mesh" && step.by == "gridforge")
+        return mesherWho();
+    if (step.kind == "compare")
+        return gf::core::gridforgeWho();
+    const gf::core::Toolkit *toolkit = toolkits.find(step.by);
+    const QString kind = step.parameters["kind"].toString();
+    const gf::core::ToolkitStage *offered = nullptr;
+    // The stage in the toolkit's own list (offered points into it).
+    if (toolkit)
+        for (const gf::core::ToolkitStage &st : toolkit->stages)
+            if (!offered && st.stage == step.kind && (kind.isEmpty() || st.kinds.contains(kind)))
+                offered = &st;
+    if (!toolkit || !offered) {
+        QStringList found;
+        for (const gf::core::Toolkit &t : toolkits.toolkits)
+            found << t.id;
+        if (error)
+            *error = !toolkit ? QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", "))
+                              : QString("%1 has no %2 stage%3").arg(toolkit->name, step.kind,
+                                                                    kind.isEmpty() ? QString() : " for " + kind);
+        return {};
+    }
+    if (stage)
+        *stage = offered;
+    return gf::core::toolkitWho(*toolkit);
+}
+
 QString engine()
 {
     return QString("Netgen %1 (github.com/katalystnord/netgen at %2)")

@@ -26,6 +26,7 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -123,6 +124,33 @@ QStringList stepsAfter(const Study &study, const QString &failed);
 // now (null) is taken as it was, and *note says so.
 bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow,
                QString *note = nullptr);
+
+// What changed between a run's fingerprint and the fingerprint now, in
+// words, one difference each: an input that is other bytes, a parameter
+// changed, given or taken away, the set-up, a file read, who makes it.
+// Empty when nothing did.
+QStringList whatChanged(const QJsonObject &then, const QJsonObject &now);
+
+// A step's state now (study spec 2.2).
+struct StepState {
+    QString id;
+    int run = 0;              // its latest run with a record; 0: none
+    bool upToDate = false;
+    QStringList changed;      // what changed since that run (whatChanged)
+    QStringList waitsOn;      // steps before it, out of date or not run, that run first
+    QString note;             // outOfDate's note (a program not found here)
+    QString problem;          // why its fingerprint could not be taken, other than waiting
+    // "up to date (run 2)", "out of date since run 1: maxSize 3, now 2.5",
+    // "not run yet", "runs after mesh", "run 1; runs after mesh".
+    QString words() const;
+};
+
+// Every step that runs (not the inputs), in the file's order. `who`
+// names who would make a step now (as gf-study run names it), or gives
+// an empty object and the reason.
+std::vector<StepState> studyState(const Study &study,
+                                  const std::function<QJsonObject(const StudyStep &, QString *)> &who,
+                                  HashCache *hashes = nullptr);
 
 // The record of a run that finished, written to <folder>/run.json: its
 // outputs (name -> file, relative to the folder) hashed now, and `extra`'s

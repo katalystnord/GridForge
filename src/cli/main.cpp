@@ -1017,6 +1017,29 @@ int runStudy(const QString &path, const QString &jobsText, const QStringList &ag
     return code;
 }
 
+// Each step's state (study spec 2.2): up to date and from which run, or
+// out of date and what changed, or after which steps it runs; nothing run.
+int studyStatus(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+        gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, study.folder));
+    gf::core::HashCache hashes(study.folder);
+    const auto states = gf::core::studyState(
+        study, [&](const gf::core::StudyStep &step, QString *why) { return gf::mesh::stepWho(step, toolkits, why); },
+        &hashes);
+    for (const gf::core::StepState &st : states)
+        std::printf("%s: %s\n", qPrintable(st.id), qPrintable(st.words()));
+    hashes.save(nullptr);
+    return 0;
+}
+
 // The full check (study spec 5.4): every file the study's hashes keep,
 // and every run's outputs, hashed again. 0 when nothing changed unseen,
 // 1 when something did (each named), or on a fault.
@@ -1123,6 +1146,8 @@ int main(int argc, char *argv[])
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "
                                      "separate branches at once (--jobs), each in steps/<id>/runs/<n> with its "
                                      "run record and log\n"
+                                     "  status STUDY   each step: up to date (from which run), or out of "
+                                     "date and what changed\n"
                                      "  check STUDY   every file the study's runs know hashed again: "
                                      "what changed unseen\n"
                                      "  mesh-worker part.step --recipe JSON -o mesh.vtu   what the "
@@ -1290,6 +1315,7 @@ int main(int argc, char *argv[])
             {"mesh-worker", out + QStringList{"recipe"}},
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
+            {"status", QStringList{}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
         if (command != takes.end())
@@ -1366,6 +1392,8 @@ int main(int argc, char *argv[])
     }
     if (args.size() == 2 && args[0] == "run")
         return runStudy(args[1], parser.value(jobsOpt), parser.values(againOpt));
+    if (args.size() == 2 && args[0] == "status")
+        return studyStatus(args[1]);
     if (args.size() == 2 && args[0] == "check")
         return checkStudyFiles(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")

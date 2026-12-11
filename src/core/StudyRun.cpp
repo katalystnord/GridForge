@@ -336,6 +336,162 @@ bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fin
     return out;
 }
 
+namespace {
+
+// A parameter's value as people write it: 5, "hexahedra", {"on": [...]}.
+QString valueText(const QJsonValue &v)
+{
+    if (v.isDouble())
+        return QString::number(v.toDouble());
+    if (v.isString())
+        return v.toString();
+    if (v.isBool())
+        return v.toBool() ? "true" : "false";
+    if (v.isArray())
+        return QString::fromUtf8(QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact));
+}
+
+QStringList linksOf(const QJsonArray &a)
+{
+    QStringList out;
+    for (const QJsonValue &v : a)
+        out << v.toObject()["link"].toString();
+    return out;
+}
+
+// Who, in words: "GridForge 0.1.0 (abc)", "calculix 0.1.0".
+QString whoText(const QJsonObject &who)
+{
+    QString text = who["program"].toString(who["toolkit"].toString()) + " " + who["version"].toString();
+    if (who.contains("build"))
+        text += " (" + who["build"].toString() + ")";
+    return text;
+}
+
+} // namespace
+
+QStringList whatChanged(const QJsonObject &then, const QJsonObject &now)
+{
+    QStringList out;
+    // Inputs: other links, or other bytes.
+    const QJsonObject inThen = then["inputs"].toObject(), inNow = now["inputs"].toObject();
+    for (const QString &name : inNow.keys()) {
+        const QJsonArray a = inThen[name].toArray(), b = inNow[name].toArray();
+        if (!inThen.contains(name)) {
+            out << QString("its %1 given (%2)").arg(name, linksOf(b).join(", "));
+        } else if (linksOf(a) != linksOf(b)) {
+            out << QString("its %1 now from %2 (then %3)").arg(name, linksOf(b).join(", "), linksOf(a).join(", "));
+        } else {
+            QStringList other;
+            for (qsizetype k = 0; k < b.size(); ++k)
+                if (a[k].toObject()["sha256"] != b[k].toObject()["sha256"])
+                    other << b[k].toObject()["link"].toString();
+            if (!other.isEmpty())
+                out << QString("its %1 (%2) %3 other bytes").arg(name, other.join(", "), other.size() == 1 ? "is" : "are");
+        }
+    }
+    for (const QString &name : inThen.keys())
+        if (!inNow.contains(name))
+            out << QString("its %1 taken away").arg(name);
+    // Parameters: changed, then given, then taken away.
+    const QJsonObject pThen = then["parameters"].toObject(), pNow = now["parameters"].toObject();
+    for (const QString &key : pNow.keys())
+        if (pThen.contains(key) && pThen[key] != pNow[key])
+            out << QString("%1 %2, now %3").arg(key, valueText(pThen[key]), valueText(pNow[key]));
+    for (const QString &key : pNow.keys())
+        if (!pThen.contains(key))
+            out << QString("%1 given, %2").arg(key, valueText(pNow[key]));
+    for (const QString &key : pThen.keys())
+        if (!pNow.contains(key))
+            out << QString("%1 taken away (was %2)").arg(key, valueText(pThen[key]));
+    if (then["setup"] != now["setup"])
+        out << "its set-up changed";
+    const QJsonObject fThen = then["files"].toObject(), fNow = now["files"].toObject();
+    for (const QString &file : fNow.keys()) {
+        if (!fThen.contains(file))
+            out << file + " now read";
+        else if (fThen[file] != fNow[file])
+            out << file + " is other bytes";
+    }
+    for (const QString &file : fThen.keys())
+        if (!fNow.contains(file))
+            out << file + " no longer read";
+    // Who: another program or toolkit, another version or build, another
+    // version of a program it runs (one not found here is not counted:
+    // outOfDate takes it as it was).
+    const QJsonObject wThen = then["who"].toObject(), wNow = now["who"].toObject();
+    if (wThen != wNow) {
+        const QString nameThen = wThen["program"].toString(wThen["toolkit"].toString()),
+                      nameNow = wNow["program"].toString(wNow["toolkit"].toString());
+        if (nameThen != nameNow || wThen["version"] != wNow["version"] || wThen["build"] != wNow["build"])
+            out << QString("made by %1, now %2")
+                       .arg(whoText(wThen), nameThen == nameNow ? whoText(wNow).mid(nameNow.size() + 1) : whoText(wNow));
+        if (wThen["engine"] != wNow["engine"])
+            out << QString("its engine %1, now %2").arg(valueText(wThen["engine"]), valueText(wNow["engine"]));
+        const QJsonObject progThen = wThen["programs"].toObject(), progNow = wNow["programs"].toObject();
+        for (const QString &p : progNow.keys())
+            if (!progNow[p].isNull() && progThen[p] != progNow[p])
+                out << QString("%1 %2, now %3").arg(p, progThen[p].isString() ? progThen[p].toString() : "none",
+                                                   progNow[p].toString());
+    }
+    if (out.isEmpty() && then != now)
+        out << "its fingerprint is other than its run's";
+    return out;
+}
+
+QString StepState::words() const
+{
+    if (!problem.isEmpty())
+        return problem;
+    if (upToDate)
+        return QString("up to date (run %1%2)").arg(run).arg(note.isEmpty() ? QString() : "; " + note);
+    QString text;
+    if (run == 0)
+        text = waitsOn.isEmpty() ? QString("not run yet") : QString();
+    else if (!changed.isEmpty())
+        text = QString("out of date since run %1: %2").arg(run).arg(changed.join("; "));
+    else
+        text = QString("run %1").arg(run);
+    if (!waitsOn.isEmpty())
+        text += (text.isEmpty() ? QString() : QString("; ")) + "runs after " + waitsOn.join(", ");
+    return text;
+}
+
+std::vector<StepState> studyState(const Study &study,
+                                  const std::function<QJsonObject(const StudyStep &, QString *)> &who,
+                                  HashCache *hashes)
+{
+    std::vector<StepState> out;
+    QSet<QString> willRun;  // steps out of date or not run: what comes after them waits
+    for (const StudyStep &step : study.steps) {
+        if (step.kind == "input")
+            continue;
+        StepState st;
+        st.id = step.id;
+        const RunRecord last = latestRun(study, step.id);
+        st.run = last.run;
+        for (const QString &id : stepsTaken(step))
+            if (willRun.contains(id))
+                st.waitsOn << id;
+        QString why;
+        const QJsonObject by = who(step, &why);
+        const QJsonObject fp = by.isEmpty() ? QJsonObject() : fingerprint(study, step, by, &why, hashes);
+        if (fp.isEmpty() && st.waitsOn.isEmpty()) {
+            st.problem = why;
+        } else if (!fp.isEmpty()) {
+            const bool out = outOfDate(study, step, fp, &st.note);
+            if (out && last.run)
+                st.changed = whatChanged(last.json["fingerprint"].toObject(), fp);
+            st.upToDate = !out && st.waitsOn.isEmpty();
+        }
+        if (!st.upToDate)
+            willRun.insert(step.id);
+        out.push_back(st);
+    }
+    return out;
+}
+
 bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObject &fingerprint,
                     const std::map<QString, QString> &outputs, double seconds, QString *error, HashCache *hashes,
                     const QJsonObject &extra)

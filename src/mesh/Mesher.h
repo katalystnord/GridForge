@@ -20,6 +20,8 @@
 // apart, for contact). Solids that overlap are refused, naming the two.
 
 #include "core/ResultsSeries.h"
+#include "core/Toolkit.h"
+#include "core/Study.h"
 #include "mesh/Layers.h"
 
 #include <QJsonObject>
@@ -134,6 +136,14 @@ QString engine();
 // GridForge (core::gridforgeWho) and the engine, Netgen's version and
 // commit, so a Netgen built anew puts the mesh out of date.
 QJsonObject mesherWho();
+
+// Who makes a study's step now, as its run record's fingerprint names it
+// (study spec 2.2): GridForge's mesher with its engine, GridForge itself
+// (a comparison), or the toolkit the step names, found among `toolkits`
+// with a stage for the step's kind (and its "kind" parameter, if given),
+// that stage in *stage. An empty object and *error if there is none.
+QJsonObject stepWho(const gf::core::StudyStep &step, const gf::core::ToolkitSet &toolkits, QString *error,
+                    const gf::core::ToolkitStage **stage = nullptr);
 
 // Meshes a STEP file's solids with tetrahedra. Safe from any thread; one
 // meshing runs at a time (Netgen keeps global state). An empty series with

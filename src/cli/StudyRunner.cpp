@@ -124,39 +124,19 @@ bool StudyRunner::begin(const StudyStep &step)
     r.clock.start();
 
     // Who does it, as the fingerprint keeps it, and whether it repeats.
-    QJsonObject who = gridforgeWho();
-    r.repeatable = true;
-    r.who = "GridForge";
-    const Toolkit *toolkit = nullptr;
-    QString kind = step.parameters["kind"].toString();
-    if (step.kind == "mesh" && step.by == "gridforge") {
-        who = gf::mesh::mesherWho();
-        r.who = "GridForge's mesher";
-    } else if (step.kind != "compare") {
-        toolkit = m_toolkits.find(step.by);
-        const QString stage = step.kind;
-        const ToolkitStage *offered = nullptr;
-        // The stage found in the toolkit's own list (offered points into it).
-        if (toolkit)
-            for (const ToolkitStage &st : toolkit->stages)
-                if (st.stage == stage && (kind.isEmpty() || st.kinds.contains(kind)) && !offered)
-                    offered = &st;
-        if (!toolkit || !offered) {
-            QStringList found;
-            for (const Toolkit &t : m_toolkits.toolkits)
-                found << t.id;
-            failed(nullptr, step.id,
-                   !toolkit ? QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", "))
-                            : QString("%1 has no %2 stage%3").arg(toolkit->name, stage,
-                                                                 kind.isEmpty() ? QString() : " for " + kind));
-            return true;
-        }
-        if (kind.isEmpty())
-            kind = step.kind == "solve" ? QString("structural.static") : offered->kinds.value(0);
-        who = toolkitWho(*toolkit);
-        r.repeatable = offered->repeatable;
-        r.who = toolkit->name;
+    const ToolkitStage *offered = nullptr;
+    QString whyNot;
+    const QJsonObject who = gf::mesh::stepWho(step, m_toolkits, &whyNot, &offered);
+    if (who.isEmpty()) {
+        failed(nullptr, step.id, whyNot);
+        return true;
     }
+    const Toolkit *toolkit = offered ? m_toolkits.find(step.by) : nullptr;
+    QString kind = step.parameters["kind"].toString();
+    r.repeatable = offered ? offered->repeatable : true;  // GridForge's mesher and comparison are (2.3)
+    r.who = toolkit ? toolkit->name : step.kind == "mesh" ? QString("GridForge's mesher") : QString("GridForge");
+    if (offered && kind.isEmpty())
+        kind = step.kind == "solve" ? QString("structural.static") : offered->kinds.value(0);
 
     QString why;
     r.fingerprint = fingerprint(m_study, step, who, &why, &m_hashes);

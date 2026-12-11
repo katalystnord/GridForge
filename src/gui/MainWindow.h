@@ -272,6 +272,8 @@ private:
     // The rest of a study after its first solve (a mesh sized by its
     // error, a solve on that mesh), run by gf-study run in a process.
     QProcess *m_rest = nullptr;
+    QProcess *m_status = nullptr;  // gf-study status, for the Runs item
+    bool m_statusAgain = false;    // asked again while it ran
     QString m_restStudy, m_restLine;
     bool m_restStopped = false;
     // Whether the study has steps after its first solve that the window
@@ -279,6 +281,10 @@ private:
     bool hasMoreSteps() const;
     void runRest();
     void onRestFinished(int exitCode);
+    // The Runs item's states (study spec 2.2): `gf-study status` asked in a
+    // process of its own (it may ask ccx its version), each step's line
+    // put beside it when it answers.
+    void refreshRuns();
     // The mesh in `file` read on a worker, as a made one is.
     void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from

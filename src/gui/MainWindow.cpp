@@ -264,6 +264,11 @@ MainWindow::~MainWindow()
     // window (review 2026-11-28; the walkthrough's closing case).
     m_runner.disconnect(this);
     m_meshRun.disconnect(this);
+    if (m_status) {
+        m_status->disconnect(this);
+        m_status->kill();
+        m_status->waitForFinished(2000);
+    }
     if (m_rest) {
         // The study's other steps stopped as Stop stops them, the toolkit
         // given its time to end (toolkits spec 5).
@@ -711,6 +716,26 @@ bool MainWindow::openStudy(const QString &path)
         d->setToolTip({});
     }
     addItems(nullptr, m_tree, core::studyOutline(m_study));
+    {
+        // Every step that runs, its state beside it (refreshRuns), before
+        // the Results.
+        auto *runs = new QTreeWidgetItem;
+        runs->setText(0, tr("Runs"));
+        runs->setIcon(0, icon("pqVcrPlay"));
+        runs->setData(0, Qt::UserRole + 1, QStringLiteral("runs"));
+        runs->setToolTip(0, tr("Each step of the study that runs: up to date and from which run, "
+                               "or out of date and what changed"));
+        for (const core::StudyStep &st : m_study.steps) {
+            if (st.kind == "input")
+                continue;
+            auto *item = new QTreeWidgetItem(runs);
+            item->setText(0, st.id);
+            item->setText(1, tr("checking..."));
+            item->setData(0, Qt::UserRole + 1, QStringLiteral("run"));
+        }
+        const int results = m_tree->topLevelItemCount() - 1;  // the outline ends with Results
+        m_tree->insertTopLevelItem(std::max(0, results), runs);
+    }
     fillSteps();
     m_tree->expandAll();
     m_step->clear();
@@ -721,6 +746,7 @@ bool MainWindow::openStudy(const QString &path)
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
     say(tr("Opened %1").arg(m_study.folder));
+    refreshRuns();
     // The same study opened again (every Apply does) with the same latest
     // results: they stay as shown, field, increment and shape, not read and
     // drawn again on the window's thread (review 2026-11-28: 0.4 to 1.6 s).
@@ -1285,6 +1311,7 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
                                   m_meshClock.elapsed() / 1000.0, &error, &hashes, extra)
             || !hashes.save(&error))
             say(tr("The mesh's run is not recorded: %1").arg(error), Tone::Warning);
+        refreshRuns();
     }
     readMesh(made);
 }
@@ -1664,6 +1691,53 @@ void MainWindow::runRest()
     updateActions();
 }
 
+void MainWindow::refreshRuns()
+{
+    if (m_study.folder.isEmpty())
+        return;
+    if (m_status) {
+        m_statusAgain = true;  // asked again when this answer is in
+        return;
+    }
+    const QString program = qEnvironmentVariableIsSet("GF_STUDY")
+                                ? qEnvironmentVariable("GF_STUDY")
+                                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
+    m_status = new QProcess(this);
+    const QString folder = m_study.folder;
+    connect(m_status, &QProcess::finished, this, [this, folder](int code, QProcess::ExitStatus) {
+        QProcess *p = m_status;
+        m_status = nullptr;
+        const QString out = QString::fromUtf8(p->readAllStandardOutput());
+        const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+        p->deleteLater();
+        if (folder == m_study.folder) {
+            QTreeWidgetItem *runs = nullptr;
+            for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+                if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == "runs")
+                    runs = m_tree->topLevelItem(i);
+            std::map<QString, QString> said;
+            for (const QString &line : out.split('\n', Qt::SkipEmptyParts))
+                said[line.section(": ", 0, 0)] = line.section(": ", 1);
+            for (int k = 0; runs && k < runs->childCount(); ++k) {
+                QTreeWidgetItem *item = runs->child(k);
+                const auto found = said.find(item->text(0));
+                const QString words = found != said.end() ? found->second
+                                      : code != 0         ? tr("not known: %1").arg(err)
+                                                          : tr("not known");
+                item->setText(1, words);
+                item->setToolTip(1, words);
+                const bool upToDate = words.startsWith("up to date");
+                item->setForeground(1, upToDate ? QBrush() : QBrush(toneColour(Tone::Warning)));
+            }
+        }
+        if (m_statusAgain) {
+            m_statusAgain = false;
+            refreshRuns();
+        }
+    });
+    m_status->start(program, {"status", folder});
+}
+
 void MainWindow::onRestFinished(int exitCode)
 {
     QProcess *p = m_rest;
@@ -1682,6 +1756,7 @@ void MainWindow::onRestFinished(int exitCode)
         say(tr("The study's other steps failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
     else
         say(here ? tr("The study's other steps run") : tr("The other steps of %1 run").arg(m_restStudy), Tone::Done);
+    refreshRuns();
     if (here) {
         const QString latest = latestResults();
         if (!latest.isEmpty())
@@ -1760,6 +1835,7 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
                                   m_solveClock.elapsed() / 1000.0, &error, &hashes, extra)
             || !hashes.save(&error))
             say(tr("Run %1 is not recorded: %2").arg(m_jobRun).arg(error), Tone::Warning);
+        refreshRuns();
     }
     if (!jobIsThisStudys()) {
         // Another study is open now: the run is said, its results left to

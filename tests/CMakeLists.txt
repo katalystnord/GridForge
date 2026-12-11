@@ -1153,6 +1153,20 @@ set_tests_properties(cli_runs_a_mesh_step_with_wall_layers PROPERTIES
 # window not saying the layers: the walkthrough's
 # a_studys_wall_layers_are_made_and_said_in_the_window red.
 
+# After the runs: every step up to date, from its latest run that
+# repeated (the solve's run 3 did not, so run 2).
+add_test(NAME cli_says_each_steps_state_after_its_runs
+    COMMAND gf-study status ${CMAKE_CURRENT_BINARY_DIR}/run-study)
+set_tests_properties(cli_says_each_steps_state_after_its_runs PROPERTIES
+    FIXTURES_REQUIRED run_study_copy DEPENDS cli_says_a_repeatable_step_that_did_not_repeat_by_name
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx"
+    PASS_REGULAR_EXPRESSION "^mesh: up to date \\(run 2\\)\nsolve: up to date \\(run 2\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
+# NEGATIVE CHECK, 2026-12-11, states: test_study_run's
+# what_changed_since_a_run_is_said_in_words and
+# each_steps_state_is_said_with_its_reason red against stubs (12 checks);
+# the window not asking: the walkthrough's a_study_meshed_again_by_its_
+# error_runs_from_the_window red (its Runs left "checking...").
+
 # Two branches at the same time (study spec 2.2), and a derive step by
 # the study's own toolkit: each solve of box-branches finishes only once
 # the other has started (the fake ccx's rendezvous), so the derive step
@@ -1164,10 +1178,17 @@ add_test(NAME cli_branch_study_copy
             ${CMAKE_CURRENT_BINARY_DIR}/branch-study)
 set_tests_properties(cli_branch_study_copy_cleared PROPERTIES FIXTURES_SETUP branch_study_copy)
 set_tests_properties(cli_branch_study_copy PROPERTIES FIXTURES_SETUP branch_study_copy DEPENDS cli_branch_study_copy_cleared)
+# Each step's state (study spec 2.2), before anything runs: what has not
+# run, and what runs after it.
+add_test(NAME cli_says_each_steps_state_before_a_run
+    COMMAND gf-study status ${CMAKE_CURRENT_BINARY_DIR}/branch-study)
+set_tests_properties(cli_says_each_steps_state_before_a_run PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy
+    PASS_REGULAR_EXPRESSION "^mesh: not run yet\ncoarse: not run yet\nsolve: runs after mesh\nsolve-coarse: runs after coarse\nsizes: runs after solve, solve-coarse\n$")
 add_test(NAME cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --jobs 2)
 set_tests_properties(cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both PROPERTIES
-    FIXTURES_REQUIRED branch_study_copy
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
     PASS_REGULAR_EXPRESSION "sizes: run 1, deriving with Byte count \\(derive\\.count\\)\n.*sizes: run 1 made steps/sizes/runs/1/results/sizes\\.csv \\(derived\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_derived_sizes

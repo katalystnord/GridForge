@@ -358,6 +358,84 @@ CASE(a_program_not_found_here_does_not_put_a_step_out_of_date)
     CHECK(outOfDate(s, mesh, fingerprint(s, mesh, other, &why), &note));
 }
 
+// Why a step is out of date, in words (study spec 2.2): each input that
+// is other bytes, each parameter that changed, the set-up, a file it
+// reads, and who would make it.
+CASE(what_changed_since_a_run_is_said_in_words)
+{
+    const QJsonObject then{
+        {"inputs", QJsonObject{{"geometry", QJsonArray{QJsonObject{{"link", "part.file"}, {"sha256", "aa"}}}},
+                               {"sizeFrom", QJsonArray{QJsonObject{{"link", "solve.results"}, {"sha256", "bb"}}}}}},
+        {"parameters", QJsonObject{{"maxSize", 5}, {"order", 2}}},
+        {"by", "gridforge"},
+        {"who", QJsonObject{{"toolkit", "calculix"}, {"version", "0.1.0"}, {"programs", QJsonObject{{"ccx", "2.23"}}}}},
+        {"setup", QJsonObject{{"units", "mm-N-s"}}},
+        {"files", QJsonObject{{"materials/steel.FCMat", "cc"}}}};
+    CHECK(whatChanged(then, then).isEmpty());
+    QJsonObject now = then;
+    QJsonObject inputs = now["inputs"].toObject();
+    inputs["geometry"] = QJsonArray{QJsonObject{{"link", "part.file"}, {"sha256", "ab"}}};
+    now["inputs"] = inputs;
+    now["parameters"] = QJsonObject{{"maxSize", 3}, {"order", 2}, {"finer", 2}};
+    CHECK(whatChanged(then, now)
+          == (QStringList{"its geometry (part.file) is other bytes", "maxSize 5, now 3", "finer given, 2"}));
+    now = then;
+    now["who"] = QJsonObject{{"toolkit", "calculix"}, {"version", "0.1.0"}, {"programs", QJsonObject{{"ccx", "2.24"}}}};
+    now["setup"] = QJsonObject{{"units", "m-N-s"}};
+    now["files"] = QJsonObject{{"materials/steel.FCMat", "cd"}};
+    CHECK(whatChanged(then, now)
+          == (QStringList{"its set-up changed", "materials/steel.FCMat is other bytes", "ccx 2.23, now 2.24"}));
+    now = then;
+    now["who"] = QJsonObject{{"program", "GridForge"}, {"version", "0.1.0"}, {"build", "abc"}};
+    QJsonObject was = then;
+    was["who"] = QJsonObject{{"program", "GridForge"}, {"version", "0.0.1"}, {"build", "xyz"}};
+    CHECK(whatChanged(was, now) == QStringList{"made by GridForge 0.0.1 (xyz), now 0.1.0 (abc)"});
+    now = then;
+    now["by"] = QJsonObject{{"toolkit", "gmsh"}};
+    now["who"] = QJsonObject{{"toolkit", "gmsh"}, {"version", "0.1.0"}};
+    CHECK(whatChanged(then, now) == QStringList{"made by calculix 0.1.0, now gmsh 0.1.0"});
+}
+
+// Every step's state, for gf-study status and the window's tree: up to
+// date (and from which run), out of date and why, not run, or waiting on a
+// step before it that will run first.
+CASE(each_steps_state_is_said_with_its_reason)
+{
+    Copy c;
+    auto whoOf = [](const StudyStep &, QString *) { return who; };
+    auto stateOf = [&](const Study &s, const QString &id) {
+        for (const StepState &st : studyState(s, whoOf))
+            if (st.id == id)
+                return st;
+        return StepState{};
+    };
+    {
+        const Study s = c.read();
+        CHECK(studyState(s, whoOf).size() == 2);  // the input is no step that runs
+        StepState m = stateOf(s, "mesh");
+        CHECK(!m.upToDate && m.run == 0 && m.words() == "not run yet");
+        StepState so = stateOf(s, "solve");
+        CHECK(!so.upToDate && so.waitsOn == QStringList{"mesh"} && so.words() == "runs after mesh");
+        recordRun(s, "mesh", "mesh", "abc");
+        recordRun(s, "solve", "results", "abc");
+    }
+    {
+        const Study s = c.read();
+        CHECK(stateOf(s, "mesh").upToDate && stateOf(s, "mesh").words() == "up to date (run 1)");
+        CHECK(stateOf(s, "solve").words() == "up to date (run 1)");
+    }
+    c.meshSize(2.5);
+    {
+        const Study s = c.read();
+        const StepState m = stateOf(s, "mesh");
+        CHECK(!m.upToDate && m.run == 1 && m.words() == "out of date since run 1: maxSize 3, now 2.5");
+        // The solve is as its mesh was; it runs again after the mesh, and
+        // is out of date only if the mesh comes out other bytes.
+        const StepState so = stateOf(s, "solve");
+        CHECK(!so.upToDate && so.waitsOn == QStringList{"mesh"} && so.words() == "run 1; runs after mesh");
+    }
+}
+
 // Two branches (study spec 2.2: "steps on separate branches may run at
 // the same time"): a step may start once every step it takes from is
 // done, whatever else runs; a failed step stops only what comes after it.

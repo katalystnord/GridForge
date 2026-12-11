@@ -410,7 +410,7 @@ private slots:
         QVERIFY(w.openStudy(dogboneStudy()));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QCOMPARE(topLevel(tree), QStringList({"Geometry", "Mesh", "Materials", "Groups", "Supports", "Steps", "Jobs",
-                                              "Results"}));
+                                              "Runs", "Results"}));
         QTreeWidgetItem *load = findItem(tree, "Displacement: Pulled grip");
         QVERIFY(load);
         QCOMPARE(load->text(1), QString("x 1.5, y 0, z 0 mm"));
@@ -1479,6 +1479,11 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
             QVERIFY(!w.findChild<QAction *>("stop")->isEnabled());
             auto *tree = w.findChild<QTreeWidget *>("studyTree");
+            // Every step's state, beside it under Runs (gf-study status).
+            QTreeWidgetItem *runs = findItem(tree, "Runs");
+            QVERIFY(runs && runs->childCount() == 5);
+            for (int k = 0; runs && k < runs->childCount(); ++k)
+                QTRY_COMPARE_WITH_TIMEOUT(runs->child(k)->text(1), QString("up to date (run 1)"), 30000);
             QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "Results")->text(1),
                                       QString("run 1 of solve-finer, solved by CalculiX Version 2.23"), 60000);
         }
