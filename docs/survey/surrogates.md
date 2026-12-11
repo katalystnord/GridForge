@@ -1,0 +1,158 @@
+# AI surrogates for FEM (survey, 2026-12-11)
+
+What could stand in for a solve, or speed one up, and how GridForge could
+take a first honest step. Asked for by David on 2026-12-11 ("time to look
+for AI solver solutions, like ANN for FEM replacement"). The door is
+already there: a `solve` toolkit with `"trust": "surrogate"`, its
+validity domain and held-out error in its results, labelled as a
+prediction everywhere (toolkits spec, section 6).
+
+Sources were read on 2026-12-11. Licences: from each repository's
+licence file or GitHub's SPDX field, rechecked by hand for the ones
+named in the recommendation. Marked *unverified* where nobody here has
+checked.
+
+## 1. Families of approach
+
+**Graph networks on the mesh** (MeshGraphNets, Pfaff et al.,
+arXiv 2010.03409). The mesh's nodes and edges are the graph; messages
+pass along edges a fixed number of times. They read an unstructured
+tetrahedral mesh as it is, a mesh of its own per sample, which fits
+GridForge's data best. Their weakness is reach: elasticity couples the
+whole part, and a few hops of messages see only a neighbourhood.
+Reported: 2.6 to 3.5 % relative L2 on parametric 3D I-beams with graph
+models, 13 % for the best 3D U-Net (arXiv 2510.15750); on 2D plates with
+holes of unseen shapes, R² of 0.97 for von Mises stress in the best case
+only (arXiv 2606.08287).
+
+**Neural operators** learn a map between functions: FNO (2010.08895,
+needs a grid), DeepONet (1910.03193), Geo-FNO (2207.05209, the geometry
+deformed to a grid), GINO (2309.00583), Transolver (2402.02366: 0.64 %
+relative L2 on the 2D "Elasticity" point-cloud benchmark, against
+2.29 % for Geo-FNO), Transolver++ and Transolver-3 (meshes of millions
+of cells, shown on cars and aircraft). No 3D linear-elastic benchmark
+with varying geometry was found among them.
+
+**Physics-informed networks** (PINNs) fit one solution to the equations'
+residual by optimisation. Known to fail as coefficients grow
+(2109.01050) and from badly balanced loss terms (2007.14527); "Can
+PINNs beat the finite element method?" (2302.04107) found they did not,
+in time or accuracy, on the problems tried. Not a fast surrogate unless
+parametrised, and then harder still to train.
+
+**Reduced-order models with learning.** A POD basis from solved
+snapshots, a regression from the parameters to its coefficients. Needs
+nodes that correspond across samples; MMGP (Safran, 2305.12871) morphs
+every mesh onto one and regresses with a Gaussian process, which gives
+each prediction an uncertainty. For tens to a few hundred solves of one
+parametric part, the strongest and most honest family.
+
+**Hybrid solvers** keep the classical solver and its trust: a learned
+preconditioner or first guess changes how fast it converges, never what
+to (HINTS, 2208.13273; a graph network with incomplete Cholesky on 3D
+structural problems, 24.8 % fewer iterations, 2412.07127). Out of reach
+for ccx as GridForge runs it (a process, unchanged); for a solver
+GridForge owns, later.
+
+A caution for the whole field: of 76 machine-learning-for-PDE papers
+claiming to beat a numerical method, 60 compared against a weak baseline
+(McGreivy and Hakim, 2407.07218). GridForge's numbers must come from its
+own held-out solves against ccx.
+
+## 2. Frameworks
+
+| Framework | Licence | Notes |
+|---|---|---|
+| NVIDIA PhysicsNeMo | Apache-2.0 | MeshGraphNet and Transolver; a `deforming_plate` example. PyTorch, in practice a CUDA GPU (CPU use unverified). PhysicsNeMo-Sym is archived. |
+| DeepXDE | LGPL-2.1 | PINNs and DeepONet. |
+| neuraloperator | MIT | FNO, GINO. |
+| PyTorch Geometric | MIT | To build a MeshGraphNet on. |
+| torch-fem | MIT | A differentiable FEM in PyTorch: a residual to fine-tune against, not a replacement for ccx. |
+| Transolver | MIT | Research code. |
+| PLAID (Safran) | BSD-3-Clause | A data model for meshes with fields, and benchmarks. |
+| ONNX Runtime | MIT | Runs a trained network from C++ without Python; CPU and CUDA builds. |
+| NumPy, SciPy, scikit-learn | BSD-3-Clause | Enough for POD and a Gaussian process. |
+
+Unverified: whether PyTorch Geometric's message passing exports cleanly
+to ONNX (scatter operations are the usual trouble).
+
+## 3. Public datasets
+
+No permissively licensed, large public set of 3D stress fields on
+varying tetrahedral geometry was found. DeepMind's `deforming_plate`
+states no data licence (unverified); SimJEB is CC BY-NC-SA 4.0
+(non-commercial); DeepJEB's card says both ODC-By and "as SimJEB"
+(unsettled); PLAID's Tensile2d and Rotor37 are CC BY-SA 4.0. Any of
+them would go through `katalystnord/policy-on-training-and-extraction.md`
+first. GridForge's own CalculiX solves avoid the question.
+
+## 4. Accuracy and its limits
+
+In the training domain the best published models reach about 0.5 to 3 %
+relative L2. That is a whole-field average: it hides the peak stress at
+a notch, which is what an engineer reads, and no source read reported
+peak error apart. Outside the domain a network gives no sign of it; its
+answer looks as plausible as inside. Ways to say how far a prediction
+holds:
+
+1. the training parameters' box (exact, for a parametric part);
+2. a Gaussian process's own variance (POD with GP, MMGP);
+3. deep ensembles: several networks, their spread (1612.01474);
+4. conformal prediction: held-out solves turned into intervals of a
+   stated coverage (2402.01960), which is the spec's "held-out error";
+5. a distance to the training set, for free-form geometry (unverified
+   on structural meshes).
+
+## 5. Recommended first step
+
+The plate with a hole (`examples/plate-hole-refine`), in linear
+elasticity, its hole's radius (and perhaps thickness and load) varied.
+It has a third answer besides ccx and the surrogate: Heywood's stress
+concentration factor, already used there.
+
+1. **Training set:** a parameter study, 100 to 200 ccx solves sampled
+   through the box, every deck, mesh and result kept and traced
+   (tenet 10); about a fifth held out for the error said; a few solves
+   outside the box, kept to show what the model does there.
+2. **Model:** POD of the displacement and stress fields on one
+   reference mesh, every sample mapped onto it, a Gaussian process from
+   the parameters to the coefficients (MMGP's way). Trains in seconds on
+   a CPU from about a hundred samples; its domain is checked exactly
+   before predicting; each prediction carries its variance.
+3. **Running it:** prediction is a kernel vector, stored weights and the
+   basis: plain C++, no machine-learning runtime, so the surrogate
+   toolkit runs where GridForge runs (GridForge runs without Python).
+   Training belongs to the optional Python toolkit (NumPy, SciPy,
+   scikit-learn).
+4. **Said beside the real solve:** relative L2 of displacement and von
+   Mises stress, and apart from it the peak von Mises error at the
+   hole, on the held-out solves; the outside-the-box solves showing the
+   error grow while the box check flags them.
+
+GridForge needs parameter studies first (study spec: parameter values,
+each run kept; "Later" in the roadmap).
+
+Then, when geometry is no longer one part's parameters: a mesh graph
+network (PyTorch Geometric or PhysicsNeMo), an ensemble for its
+uncertainty, calibrated on held-out ccx solves, exported to ONNX and run
+by a small C++ toolkit on ONNX Runtime. A separate line, later: a
+learned preconditioner for a solver GridForge owns.
+
+## Sources
+
+arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
+(DeepONet), 2207.05209 (Geo-FNO), 2309.00583 (GINO), 2402.02366
+(Transolver), 2502.02414 (Transolver++), 2602.04940 (Transolver-3),
+2109.01050 and 2007.14527 (PINN failures), 2302.04107 (PINNs against
+FEM), 2407.07218 (weak baselines), 2305.12871 (MMGP), 2505.02974
+(PLAID), 2208.13273 (HINTS), 2412.07127 and 2511.21491 and 2510.27517
+(learned preconditioners and solvers), 2510.15750 (I-beams),
+2606.08287 (plates with holes), 1612.01474 (deep ensembles), 2402.01960
+(conformal prediction for operators), 2406.09047 (DeepJEB).
+
+Repositories: github.com/NVIDIA/physicsnemo, lululxvi/deepxde,
+neuraloperator/neuraloperator, pyg-team/pytorch_geometric,
+meyer-nils/torch-fem, microsoft/onnxruntime, thuml/Transolver,
+PLAID-lib/plaid, google-deepmind/deepmind-research (meshgraphnets);
+huggingface.co/PLAID-datasets; dspace.mit.edu/handle/1721.1/140435
+(SimJEB).

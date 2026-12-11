@@ -34,6 +34,14 @@ Added 2026-11-18: [netgen-review.md](netgen-review.md), what to improve in
 Netgen and in how GridForge calls it, from a code review and upstream's
 issues: one fix made (every root of a STEP file), the rest ranked and open.
 
+Added 2026-12-11: [surrogates.md](surrogates.md), AI models standing in
+for a solve (graph networks on meshes, neural operators, physics-informed
+networks, reduced-order models, learned preconditioners): their
+frameworks and licences, public datasets, how accurate they are and how
+they fail, and a first honest step for GridForge. Researched by a
+sub-agent; the licences it rests on and four papers' titles were checked
+again by hand.
+
 ## The gap, in one paragraph
 
 On Linux there is no open, maintained, standalone pre-processor for
