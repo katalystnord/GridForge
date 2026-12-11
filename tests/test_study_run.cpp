@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -15,6 +16,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <vector>
 
 using namespace gf::core;
@@ -231,6 +233,33 @@ CASE(a_step_waits_for_the_steps_it_takes_and_follows_what_they_made)
         CHECK(outOfDate(s, *s.step("solve"), fingerprint(s, *s.step("solve"), who, &why)));
         CHECK(linkedFile(s, "mesh.mesh", &why) == c.path("steps/mesh/runs/3/mesh.vtu"));
     }
+}
+
+// A mesh run's outputs (study spec 2.2): its mesh.vtu, and every file of
+// the finite-volume case beside it, each by its path, so each is hashed
+// and kept in the record (tenet 10).
+CASE(a_mesh_runs_outputs_are_its_mesh_and_every_file_of_its_case)
+{
+    QTemporaryDir dir;
+    const QDir run(dir.path());
+    auto touch = [&](const QString &file) {
+        QDir().mkpath(QFileInfo(run.filePath(file)).absolutePath());
+        QFile f(run.filePath(file));
+        f.open(QIODevice::WriteOnly);
+        f.write("x");
+    };
+    touch("mesh.vtu");
+    touch("mesh.log");
+    CHECK(meshRunOutputs(run.path()) == (std::map<QString, QString>{{"mesh", "mesh.vtu"}}));
+    for (const char *f : {"case/constant/polyMesh/points", "case/constant/polyMesh/faces", "case/system/controlDict",
+                          "case/case.foam"})
+        touch(f);
+    CHECK(meshRunOutputs(run.path())
+          == (std::map<QString, QString>{{"mesh", "mesh.vtu"},
+                                         {"case/case.foam", "case/case.foam"},
+                                         {"case/constant/polyMesh/faces", "case/constant/polyMesh/faces"},
+                                         {"case/constant/polyMesh/points", "case/constant/polyMesh/points"},
+                                         {"case/system/controlDict", "case/system/controlDict"}}));
 }
 
 CASE(a_run_that_did_not_finish_is_kept_and_passed_over)

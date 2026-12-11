@@ -1434,6 +1434,16 @@ private slots:
         QVERIFY(QFile::exists(study + "/steps/mesh/runs/1/run.json"));
         QFile log(study + "/steps/mesh/runs/1/mesh.log");
         QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("wall layers: face 6"));
+        // Its finite-volume case: said, written in the run's folder, and
+        // every file of it kept in the run's record.
+        QVERIFY2(text.contains("finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells"),
+                 qPrintable(text));
+        QVERIFY(text.contains("finite-volume case: sound, filling 6000 mm3"));
+        QVERIFY(QFile::exists(study + "/steps/mesh/runs/1/case/constant/polyMesh/points"));
+        QFile record(study + "/steps/mesh/runs/1/run.json");
+        QVERIFY(record.open(QIODevice::ReadOnly));
+        const QJsonObject outputs = QJsonDocument::fromJson(record.readAll()).object()["outputs"].toObject();
+        QVERIFY(outputs.contains("case/constant/polyMesh/points") && outputs.contains("mesh"));
     }
 
     void a_study_meshed_again_by_its_error_runs_from_the_window()

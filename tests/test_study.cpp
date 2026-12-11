@@ -518,7 +518,7 @@ CASE(the_mesh_step_may_be_given_to_gmsh_and_its_hexahedra)
     const StudyStep *mesh = s.stepsOf("mesh").front();
     CHECK(mesh->by == "gmsh" && mesh->parameters["maxSize"].toDouble() == 3);
     CHECK(lines(studyOutline(s)).contains("Mesh | Gmsh, largest element 3 mm, quadratic"));
-    CHECK(editableFields(s, "mesh:mesh").size() == 10 && editableFields(s, "mesh:mesh")[0].value == 1.0);
+    CHECK(editableFields(s, "mesh:mesh").size() == 11 && editableFields(s, "mesh:mesh")[0].value == 1.0);
     // Its hexahedra, said in the tree.
     CHECK(editStudy(folder, "mesh:mesh", {{"elements", 1.0}}, &error) && error.isEmpty());
     s = readStudy(folder, &error);
@@ -546,14 +546,14 @@ CASE(a_mesh_steps_wall_layers_are_set_from_properties)
     QString error;
     Study s = readStudy(folder, &error);
     auto fields = editableFields(s, "mesh:mesh");
-    CHECK(fields.size() == 10 && fields[6].name == "layersOn" && fields[6].label == "Wall layers on"
+    CHECK(fields.size() == 11 && fields[6].name == "layersOn" && fields[6].label == "Wall layers on"
           && fields[6].choices == QStringList({"none", "Fixed grip", "Pulled grip"}) && !fields[6].value
           && fields[6].hint == "none");
-    CHECK(fields.size() == 10 && fields[7].name == "layerCount" && fields[7].label == "Wall layers"
+    CHECK(fields.size() == 11 && fields[7].name == "layerCount" && fields[7].label == "Wall layers"
           && !fields[7].value && fields[7].hint == "3");
-    CHECK(fields.size() == 10 && fields[8].name == "firstLayer" && fields[8].label == "First layer"
+    CHECK(fields.size() == 11 && fields[8].name == "firstLayer" && fields[8].label == "First layer"
           && fields[8].unit == "mm" && !fields[8].value);
-    CHECK(fields.size() == 10 && fields[9].name == "layerGrowth" && fields[9].label == "Layer growth"
+    CHECK(fields.size() == 11 && fields[9].name == "layerGrowth" && fields[9].label == "Layer growth"
           && !fields[9].value && fields[9].hint == "1.2");
     // The dogbone is meshed quadratic: layers need straight edges.
     CHECK(!editStudy(folder, "mesh:mesh", {{"layersOn", 2.0}, {"firstLayer", 0.2}}, &error)
@@ -592,24 +592,55 @@ CASE(a_mesh_steps_wall_layers_are_set_from_properties)
     CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("layers"));
 }
 
+// The mesh step's finite-volume case (study spec, "finiteVolume"), chosen
+// in Properties: none, the polyhedral dual or the mesh's own cells.
+CASE(a_mesh_steps_finite_volume_case_is_chosen_from_properties)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    Study s = readStudy(folder, &error);
+    auto fields = editableFields(s, "mesh:mesh");
+    CHECK(fields.size() == 11 && fields[10].name == "finiteVolume" && fields[10].label == "Finite-volume case"
+          && fields[10].choices == QStringList({"none", "polyhedral dual", "own cells"}) && !fields[10].value
+          && fields[10].hint == "none");
+    // The dogbone is meshed quadratic: a finite-volume mesh needs straight edges.
+    CHECK(!editStudy(folder, "mesh:mesh", {{"finiteVolume", 1.0}}, &error)
+          && error == "a finite-volume case is of straight-edged cells: set the order to 1 first");
+    CHECK(editStudy(folder, "mesh:mesh", {{"order", 1.0}, {"finiteVolume", 1.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.step("mesh")->parameters["finiteVolume"] == QJsonValue("dual"));
+    CHECK(editableFields(s, "mesh:mesh")[10].value == 1.0);
+    CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, linear, "
+                                          "its polyhedral dual as a finite-volume case"));
+    CHECK(editStudy(folder, "mesh:mesh", {{"finiteVolume", 2.0}}, &error) && error.isEmpty());
+    CHECK(readStudy(folder, &error).step("mesh")->parameters["finiteVolume"] == QJsonValue("cells"));
+    CHECK(!editStudy(folder, "mesh:mesh", {{"order", 2.0}}, &error)
+          && error == "a finite-volume case is of straight-edged cells: set the order to 1 first");
+    CHECK(!editStudy(folder, "mesh:mesh", {{"finiteVolume", 3.0}}, &error)
+          && error == "the finite-volume case is 0 (none), 1 (the polyhedral dual) or 2 (the mesh's own cells)");
+    CHECK(editStudy(folder, "mesh:mesh", {{"finiteVolume", 0.0}}, &error) && error.isEmpty());
+    CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("finiteVolume"));
+}
+
 CASE(what_can_be_edited_is_offered_with_its_value_and_unit)
 {
     QString error;
     const Study s = readStudy(dogbone, &error);
     auto fields = editableFields(s, "mesh:mesh");
     // Who meshes first: it says what the rest mean.
-    CHECK(fields.size() == 10 && fields[0].name == "mesher" && fields[0].label == "Mesher"
+    CHECK(fields.size() == 11 && fields[0].name == "mesher" && fields[0].label == "Mesher"
           && fields[0].choices == QStringList({"GridForge (Netgen)", "Gmsh"}) && fields[0].value == 0.0);
-    CHECK(fields.size() == 10 && fields[1].name == "maxSize" && fields[1].label == "Largest element"
+    CHECK(fields.size() == 11 && fields[1].name == "maxSize" && fields[1].label == "Largest element"
           && fields[1].unit == "mm" && fields[1].value == 3.0);
-    CHECK(fields.size() == 10 && fields[2].name == "order" && fields[2].value == 2.0);
-    CHECK(fields.size() == 10 && fields[3].name == "elements" && fields[3].label == "Elements"
+    CHECK(fields.size() == 11 && fields[2].name == "order" && fields[2].value == 2.0);
+    CHECK(fields.size() == 11 && fields[3].name == "elements" && fields[3].label == "Elements"
           && fields[3].choices == QStringList({"tetrahedra", "hexahedra"}) && !fields[3].value
           && fields[3].hint == "tetrahedra");
     // Not given in the study: blank, saying the default.
-    CHECK(fields.size() == 10 && fields[4].name == "throughWall" && fields[4].label == "Elements through a wall"
+    CHECK(fields.size() == 11 && fields[4].name == "throughWall" && fields[4].label == "Elements through a wall"
           && !fields[4].value && fields[4].hint == "2");
-    CHECK(fields.size() == 10 && fields[5].name == "apart" && !fields[5].value && fields[5].hint == "automatic: joined");
+    CHECK(fields.size() == 11 && fields[5].name == "apart" && !fields[5].value && fields[5].hint == "automatic: joined");
     fields = editableFields(s, "load:0:0");  // Displacement: Pulled grip, x 1.5, y 0, z 0
     CHECK(fields.size() == 3 && fields[0].name == "x" && fields[0].value == 1.5 && fields[0].unit == "mm");
     CHECK(fields.size() == 3 && fields[2].name == "z" && fields[2].value == 0.0);
@@ -852,7 +883,7 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     s = readStudy(folder, &error);
     CHECK(lines(studyOutline(s)).contains("Mesh | GridForge (Netgen), largest element 3 mm, quadratic, solids joined"));
     const auto mesh = editableFields(s, "mesh:mesh");
-    CHECK(mesh.size() == 10 && mesh[5].name == "apart" && mesh[5].label == "Solids that touch"
+    CHECK(mesh.size() == 11 && mesh[5].name == "apart" && mesh[5].label == "Solids that touch"
           && mesh[5].choices == QStringList({"joined", "kept apart"}) && mesh[5].value == 0.0
           && mesh[5].hint == "automatic: kept apart, for contact");
     CHECK(editStudy(folder, "mesh:mesh", {{"apart", std::nullopt}}, &error));

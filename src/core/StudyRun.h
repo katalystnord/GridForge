@@ -152,6 +152,11 @@ std::vector<StepState> studyState(const Study &study,
                                   const std::function<QJsonObject(const StudyStep &, QString *)> &who,
                                   HashCache *hashes = nullptr);
 
+// A mesh run's outputs, name -> file relative to its folder: "mesh",
+// mesh.vtu, and every file under case/ (its finite-volume case, when the
+// step asks one) by its own path.
+std::map<QString, QString> meshRunOutputs(const QString &folder);
+
 // The record of a run that finished, written to <folder>/run.json: its
 // outputs (name -> file, relative to the folder) hashed now, and `extra`'s
 // keys beside the rest ("log": the log's file in the folder; "repeatable";

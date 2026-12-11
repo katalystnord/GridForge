@@ -122,7 +122,9 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   The box's 229 tetrahedra give 96 cells filling its 6000 mm3 exactly,
   each patch tiling its face; on the box with a hole, each flat patch
   equals its triangles to 15 digits. Written as an OpenFOAM case's mesh
-  (openfoam/PolyMeshWriter, `gf-study mesh --dual`), read back by VTK's
+  (openfoam/PolyMeshWriter, `gf-study mesh --dual`; in metres since
+  2026-12-11, as the user guide's 4.1.1.1 says OpenFOAM reads points,
+  where it had been the mesh's millimetres), read back by VTK's
   own OpenFOAM reader with the same cells and volume, and opened in
   ParaView 6.1. The dogbone: 24184 tetrahedra, 5849 cells, non-
   orthogonality 46.4 degrees at most, 11.4 on average. Found: ParaView's
@@ -156,7 +158,9 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   made from layer to layer, and the step in thickness between
   neighbouring wall nodes (the box: growth 1.2 exactly, no step, 45
   degrees of lean where two walls meet; the thin plate's thinned layers:
-  a step of 1.56). Not yet: layers with the polyhedral dual in a study.
+  a step of 1.56). In a study with the polyhedral dual (2026-12-11): a
+  mesh step's `"finiteVolume": "dual"` (or `"cells"`) writes the case in
+  its run folder, every file of it in the run's record.
   A core of cubes (2026-11-28, Recipe::hexCore, `gf-study mesh --hex-core
   H --case`): the cubes of a grid inside each solid, a cube clear of its
   surface (and of the faces between solids: each solid's shell is filled

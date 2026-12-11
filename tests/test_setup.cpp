@@ -198,6 +198,43 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
 // thickness and growth. The mesher is given the faces, every value said
 // (the defaults too, so a run's fingerprint keeps them), the thickness in
 // millimetres, and, with a core of cubes, the room the layers need.
+// A finite-volume case mesh beside the mesh (added 2026-12-11): "dual",
+// a polyhedron for each node of linear tetrahedra (with wall layers, the
+// prisms kept), or "cells", the mesh's own linear cells (a core of cubes
+// too). Kept as given; refused where it cannot be made.
+CASE(a_mesh_steps_finite_volume_case_is_checked_before_meshing)
+{
+    QString error;
+    const Setup s = readSetup(json(example), &error);
+    auto with = [&](const QJsonObject &more) {
+        QJsonObject p{{"maxSize", 5}};
+        for (auto it = more.begin(); it != more.end(); ++it)
+            p[it.key()] = it.value();
+        return p;
+    };
+    for (const char *kind : {"dual", "cells"}) {
+        const QJsonObject r = meshParameters(with({{"finiteVolume", kind}}), s, &error);
+        CHECK(error.isEmpty() && r["finiteVolume"] == QJsonValue(kind));
+    }
+    CHECK(meshParameters(with({{"finiteVolume", "cells"}, {"hexCore", 2}}), s, &error)["finiteVolume"] == "cells"
+          && error.isEmpty());
+    auto fault = [&](const QJsonObject &more) {
+        QString e;
+        const QJsonObject x = meshParameters(with(more), s, &e);
+        return x.isEmpty() ? e : QString("(accepted)");
+    };
+    CHECK(fault({{"finiteVolume", "polyhedra"}})
+          == "the mesh's finiteVolume: \"polyhedra\"; \"dual\" (a polyhedron for each node) or \"cells\" (the "
+             "mesh's own cells)");
+    CHECK(fault({{"finiteVolume", "dual"}, {"order", 2}})
+          == "the mesh's finiteVolume: a finite-volume mesh is of straight-edged cells; the mesh's order is 2, it "
+             "needs 1");
+    CHECK(fault({{"finiteVolume", "dual"}, {"elements", "hexahedra"}})
+          == "the mesh's finiteVolume: the dual is made of tetrahedra; the mesh asks hexahedra (\"cells\" takes them)");
+    CHECK(fault({{"finiteVolume", "dual"}, {"hexCore", 2}})
+          == "the mesh's finiteVolume: the dual is made of tetrahedra; a core of cubes is for \"cells\"");
+}
+
 CASE(a_mesh_steps_wall_layers_are_resolved_to_their_faces)
 {
     QString error;

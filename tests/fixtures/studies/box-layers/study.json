@@ -24,7 +24,8 @@
           "count": 3,
           "firstThickness": 0.5,
           "growth": 1.2
-        }
+        },
+        "finiteVolume": "dual"
       }
     },
     {

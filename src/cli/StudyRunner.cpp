@@ -250,9 +250,10 @@ bool StudyRunner::startMesh(Run &r, QString *why)
                 .arg(grid->GetNumberOfPoints())
                 .arg(r.clock.elapsed() / 1000.0, 0, 'f', 1));
         for (const QString &line : mesh.provenance)
-            if (line.startsWith("sizes from results") || line.startsWith("wall layers"))
+            if (line.startsWith("sizes from results") || line.startsWith("wall layers")
+                || line.startsWith("finite-volume case"))
                 say(nullptr, id, "  " + line);
-        made(r, {{"mesh", "mesh.vtu"}}, "mesh.log");
+        made(r, gf::core::meshRunOutputs(r.folder), "mesh.log");
     });
     r.worker->start(m_options.worker, {"mesh-worker", geometry, "--recipe",
                                        QString::fromUtf8(QJsonDocument(recipe).toJson(QJsonDocument::Compact)), "-o",

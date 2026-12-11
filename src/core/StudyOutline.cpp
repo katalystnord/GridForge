@@ -132,6 +132,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                     on << v.toString();
                 detail += ", wall layers on " + on.join(", ");
             }
+            if (const QString fv = m->parameters["finiteVolume"].toString(); fv == "dual")
+                detail += ", its polyhedral dual as a finite-volume case";
+            else if (fv == "cells")
+                detail += ", its cells as a finite-volume case";
             if (m->parameters.contains("apart"))
                 detail += m->parameters["apart"].toBool() ? ", solids kept apart" : ", solids joined";
             else if (!setup.contacts.empty())

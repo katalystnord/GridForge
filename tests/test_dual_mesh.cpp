@@ -258,7 +258,9 @@ CASE(the_case_is_read_by_vtks_own_openfoam_reader_as_written)
     const PolyMesh dual = gf::mesh::dualMesh(tetrahedra("box.step", 5), &error);
     QTemporaryDir dir;
     const QString caseDir = dir.filePath("box-dual");
-    CHECK(gf::openfoam::writeCase(dual, caseDir, "box-dual", &error) && error.isEmpty());
+    // In metres, as OpenFOAM reads points (user guide 4.1.1.1, "a vector
+    // in units of metres"): the box's 10 x 20 x 30 mm is 0.01 x 0.02 x 0.03.
+    CHECK(gf::openfoam::writeCase(dual, caseDir, "box-dual", 0.001, &error) && error.isEmpty());
     for (const char *f : {"constant/polyMesh/points", "constant/polyMesh/faces", "constant/polyMesh/owner",
                           "constant/polyMesh/neighbour", "constant/polyMesh/boundary", "system/controlDict",
                           "box-dual.foam"})
@@ -304,8 +306,12 @@ CASE(the_case_is_read_by_vtks_own_openfoam_reader_as_written)
     // VTK orients each polyhedron's faces its own way: the magnitude is
     // the check.
     // VTK keeps the points it reads as floats: to a float's digits.
-    CHECK(near(std::abs(volume), 6000, 1e-5));
-    std::printf("  (VTK's reader: %lld cells, volume %.6f)\n", (long long)internal->GetNumberOfCells(), volume);
+    CHECK(near(std::abs(volume), 6000e-9, 1e-5));
+    double bounds[6];
+    internal->GetBounds(bounds);
+    CHECK(near(bounds[1] - bounds[0], 0.01, 1e-6) && near(bounds[3] - bounds[2], 0.02, 1e-6)
+          && near(bounds[5] - bounds[4], 0.03, 1e-6));
+    std::printf("  (VTK's reader: %lld cells, volume %.6g m3)\n", (long long)internal->GetNumberOfCells(), volume);
     // The patches by name, each of its faces.
     std::map<std::string, vtkIdType> patches;
     auto *boundary = vtkMultiBlockDataSet::SafeDownCast(out->GetBlock(1));
@@ -332,7 +338,7 @@ CASE(the_dual_with_wall_layers_is_read_by_vtks_reader_as_written)
     CHECK(error.isEmpty());
     QTemporaryDir dir;
     const QString caseDir = dir.filePath("layered");
-    CHECK(gf::openfoam::writeCase(poly, caseDir, "layered", &error));
+    CHECK(gf::openfoam::writeCase(poly, caseDir, "layered", 0.001, &error));
     vtkNew<vtkOpenFOAMReader> reader;
     reader->SetFileName(QDir(caseDir).filePath("layered.foam").toUtf8().constData());
     reader->Update();
@@ -360,7 +366,7 @@ CASE(the_dual_with_wall_layers_is_read_by_vtks_reader_as_written)
         }
         volume += std::abs(v);
     }
-    CHECK(near(volume, 6000, 1e-5));  // VTK reads the points as floats
+    CHECK(near(volume, 6000e-9, 1e-5));  // in metres; VTK reads the points as floats
     std::printf("  (VTK's reader: %lld cells, volume %.6f)\n", (long long)internal->GetNumberOfCells(), volume);
 }
 

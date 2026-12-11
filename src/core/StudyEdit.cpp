@@ -140,6 +140,13 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             out.push_back({"firstLayer", "First layer", u.length, number(layers["firstThickness"]),
                            layers.isEmpty() ? QString() : QString("needed")});
             out.push_back({"layerGrowth", "Layer growth", {}, number(layers["growth"]), "1.2"});
+            // A finite-volume case beside the mesh (study spec, "finiteVolume").
+            std::optional<double> fv;
+            if (const QString kind = s->parameters["finiteVolume"].toString(); kind == "dual")
+                fv = 1.0;
+            else if (kind == "cells")
+                fv = 2.0;
+            out.push_back({"finiteVolume", "Finite-volume case", {}, fv, "none", {"none", "polyhedral dual", "own cells"}});
         }
     } else if (p.value(0) == "load" && p.size() == 3) {
         const int i = p[1].toInt(), k = p[2].toInt();
@@ -354,6 +361,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                         given["layers"] = layers;
                 }
             }
+            if (const auto f = rest.find("finiteVolume"); f != rest.end()) {
+                const double k = f->second.value_or(0);
+                if (k != 0 && k != 1 && k != 2)
+                    return fail("the finite-volume case is 0 (none), 1 (the polyhedral dual) or 2 (the mesh's own cells)");
+                if (k == 0)
+                    given.remove("finiteVolume");
+                else
+                    given["finiteVolume"] = k == 1 ? "dual" : "cells";
+                rest.erase(f);
+            }
             std::optional<QJsonObject> params = given;
             for (const auto &[name, value] : rest) {
                 if (name != "maxSize" && name != "order" && name != "throughWall")
@@ -370,6 +387,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 return fail("the order is 1 or 2");
             if (params->contains("layers") && order != 1)
                 return fail("wall layers go on straight-edged tetrahedra: set the order to 1 first");
+            if (params->contains("finiteVolume") && order != 1)
+                return fail("a finite-volume case is of straight-edged cells: set the order to 1 first");
             if (params->contains("throughWall")) {
                 const double n = params->value("throughWall").toDouble(-1);
                 if (n < 0 || n != std::floor(n))

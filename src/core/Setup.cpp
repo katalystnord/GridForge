@@ -677,6 +677,27 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             out["hexCoreRoom"] = total;
         }
     }
+    if (given.contains("finiteVolume")) {
+        // A finite-volume case mesh beside the mesh (study spec, the mesh
+        // step's parameters): kept as given, refused where it cannot be made.
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's finiteVolume: " + why;
+            return QJsonObject();
+        };
+        const QString kind = given.value("finiteVolume").toString();
+        if (kind != "dual" && kind != "cells")
+            return fail(QString("\"%1\"; \"dual\" (a polyhedron for each node) or \"cells\" (the mesh's own cells)")
+                            .arg(given.value("finiteVolume").toVariant().toString()));
+        if (given.value("order").toInt(1) != 1)
+            return fail(QString("a finite-volume mesh is of straight-edged cells; the mesh's order is %1, it needs 1")
+                            .arg(given.value("order").toInt()));
+        if (kind == "dual" && given.contains("elements") && given.value("elements").toString() != "tetrahedra")
+            return fail(QString("the dual is made of tetrahedra; the mesh asks %1 (\"cells\" takes them)")
+                            .arg(given.value("elements").toString()));
+        if (kind == "dual" && given.contains("hexCore"))
+            return fail("the dual is made of tetrahedra; a core of cubes is for \"cells\"");
+    }
     // The study's lengths to the geometry's millimetres, which the meshers
     // work in (core/StudyLengths): 0.005 m is 5 mm. Multiplied by 1000,
     // not divided by 0.001, so that a size given in whole millimetres

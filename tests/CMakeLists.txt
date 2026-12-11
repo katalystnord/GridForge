@@ -586,6 +586,18 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 #   the cubes held still under wall layers: let move, the layers-with-a-
 #   core case red. Survives, and rightly: the cells put back in another
 #   order (a core is one solid, whose set holds every cell).
+# NEGATIVE CHECKS, 2026-12-11, a finite-volume case in a study: test_setup's
+# a_mesh_steps_finite_volume_case_is_checked_before_meshing red (4
+# checks) before meshParameters knew it; test_study_run's
+# a_mesh_runs_outputs_are_its_mesh_and_every_file_of_its_case red against
+# a stub giving mesh.vtu alone; test_study's
+# a_mesh_steps_finite_volume_case_is_chosen_from_properties aborted before
+# the eleventh field; the window recording mesh.vtu alone: the
+# walkthrough's a_studys_wall_layers_are_made_and_said_in_the_window red.
+# NEGATIVE CHECKS, 2026-12-11, a case in metres (OpenFOAM's user guide
+# 4.1.1.1: points are in metres; GridForge had written millimetres):
+# test_dual_mesh's two cases through VTK's reader red with the scale
+# stubbed to 1 (volume 6000, not 6e-6 m3; the box 10 mm, not 0.01).
 # NEGATIVE CHECKS, 2026-12-11, a core in each solid (test_hex_core's
 # each_solid_of_a_part_has_its_own_core): written first, red (the part
 # refused, "a core of cubes is made in one solid"); every cube put in the
@@ -1146,7 +1158,13 @@ add_test(NAME cli_runs_a_mesh_step_with_wall_layers
 set_tests_properties(cli_runs_a_mesh_step_with_wall_layers PROPERTIES
     FIXTURES_REQUIRED layers_study_copy
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
-    PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
+    PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nmesh:   finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells, [0-9]+ faces, 6 patches, in metres \\(case/case\\.foam\\)\nmesh:   finite-volume case: sound, filling 6000 mm3; non-orthogonality [0-9.]+ degrees at most, [0-9.]+ on average\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
+# Every file of the case kept in the mesh run's record, hashed.
+add_test(NAME cli_keeps_a_mesh_steps_finite_volume_case_in_its_record
+    COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/layers-study/steps/mesh/runs/1/run.json)
+set_tests_properties(cli_keeps_a_mesh_steps_finite_volume_case_in_its_record PROPERTIES
+    DEPENDS cli_runs_a_mesh_step_with_wall_layers
+    PASS_REGULAR_EXPRESSION "\"case/constant/polyMesh/points\": {\n *\"file\": \"case/constant/polyMesh/points\",\n *\"sha256\": \"[0-9a-f]+\"")
 # NEGATIVE CHECK, 2026-12-11, layers in a study: test_setup's
 # a_mesh_steps_wall_layers_are_resolved_to_their_faces red before
 # meshParameters knew "layers" (14 checks); recipeFrom not reading them:
@@ -1545,7 +1563,7 @@ add_test(NAME cli_writes_the_polyhedral_dual_as_a_case
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out)
 set_tests_properties(cli_writes_the_polyhedral_dual_as_a_case PROPERTIES
-    PASS_REGULAR_EXPRESSION "dual-out/box-dual \\(the polyhedral dual: 96 cells, [0-9]+ faces, 6 patches; open box-dual\\.foam in ParaView\\)\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
+    PASS_REGULAR_EXPRESSION "dual-out/box-dual \\(the polyhedral dual: 96 cells, [0-9]+ faces, 6 patches; points in metres; open box-dual\\.foam in ParaView\\)\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 add_test(NAME cli_refuses_the_dual_of_quadratic_tetrahedra
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out-2)

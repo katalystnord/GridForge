@@ -1307,7 +1307,7 @@ void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
         QJsonObject extra{{"repeatable", m_meshRepeatable}};
         if (QFileInfo(QDir(m_meshRunFolder).filePath("mesh.log")).isFile())
             extra["log"] = "mesh.log";
-        if (!core::writeRunRecord(m_meshRunFolder, m_meshStepRun, m_meshFingerprint, {{"mesh", "mesh.vtu"}},
+        if (!core::writeRunRecord(m_meshRunFolder, m_meshStepRun, m_meshFingerprint, core::meshRunOutputs(m_meshRunFolder),
                                   m_meshClock.elapsed() / 1000.0, &error, &hashes, extra)
             || !hashes.save(&error))
             say(tr("The mesh's run is not recorded: %1").arg(error), Tone::Warning);
@@ -1438,9 +1438,12 @@ void MainWindow::meshArrived(const MeshDone &done)
     say(tr("Meshed: %1").arg(done.detail), done.solverReady ? Tone::Done : Tone::Warning);
     // Wall layers, face by face, as the mesher said them (mesh/Layers):
     // amber where a wall did not get its full thickness.
-    for (const QString &line : m_mesh.provenance)
+    for (const QString &line : m_mesh.provenance) {
         if (line.startsWith("wall layers"))
             say(line, line.contains(" made ") || line.contains("thinned") ? Tone::Warning : Tone::Detail);
+        else if (line.startsWith("finite-volume case"))
+            say(line, Tone::Detail);  // in the mesh's run folder, case/ (study spec 2.2)
+    }
     updateActions();
     emit meshReady();
 }

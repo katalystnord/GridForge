@@ -387,6 +387,16 @@ bool withLayers(gf::core::ResultsSeries &series)
     return true;
 }
 
+// A mesh as finite-volume cells: "dual", a polyhedron for each node (with
+// wall layers, their prisms kept), or "cells", its own linear cells.
+gf::core::PolyMesh finiteVolumeOf(const gf::core::ResultsSeries &series, const QString &kind, QString *error)
+{
+    if (kind == "cells")
+        return gf::mesh::cellsAsPolyMesh(series, error);
+    const bool layered = series.points.front().grid->GetCellData()->GetArray("layer") != nullptr;
+    return layered ? gf::mesh::dualWithLayers(series, error) : gf::mesh::dualMesh(series, error);
+}
+
 int mesh(const QString &input, const QString &size, const QString &order, const QString &throughWall,
          const QString &outDir, bool pvd, bool inp, bool apart)
 {
@@ -452,18 +462,15 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
         std::printf("wrote %s (the mesh and its sets, for a CalculiX deck to *INCLUDE)\n", qPrintable(deck));
     }
     if (dualOption) {
-        // With wall layers, the tetrahedra's dual and the prisms kept.
-        const bool layered = series.points.front().grid->GetCellData()->GetArray("layer") != nullptr;
-        const gf::core::PolyMesh dual =
-            layered ? gf::mesh::dualWithLayers(series, &error) : gf::mesh::dualMesh(series, &error);
+        const gf::core::PolyMesh dual = finiteVolumeOf(series, "dual", &error);
         const QString name = in.completeBaseName() + "-dual";
         const QString folder = QFileInfo(written).absoluteDir().filePath(name);
-        if (!error.isEmpty() || !gf::openfoam::writeCase(dual, folder, name, &error)) {
+        if (!error.isEmpty() || !gf::openfoam::writeCase(dual, folder, name, 0.001, &error)) {
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
             return 1;
         }
         const gf::mesh::PolyQuality q = gf::mesh::measure(dual);
-        std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
+        std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; points in metres; open %s.foam in ParaView)\n",
                     qPrintable(folder), dual.cells, q.faces, dual.patches.size(), qPrintable(name));
         std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
                     "non-orthogonality %.1f degrees at most, %.1f on average\n",
@@ -473,15 +480,15 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
             return 1;
     }
     if (caseOption) {
-        const gf::core::PolyMesh cells = gf::mesh::cellsAsPolyMesh(series, &error);
+        const gf::core::PolyMesh cells = finiteVolumeOf(series, "cells", &error);
         const QString name = in.completeBaseName() + "-case";
         const QString folder = QFileInfo(written).absoluteDir().filePath(name);
-        if (!error.isEmpty() || !gf::openfoam::writeCase(cells, folder, name, &error)) {
+        if (!error.isEmpty() || !gf::openfoam::writeCase(cells, folder, name, 0.001, &error)) {
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
             return 1;
         }
         const gf::mesh::PolyQuality q = gf::mesh::measure(cells);
-        std::printf("wrote %s (the mesh's own cells: %d cells, %d faces, %zu patches; open %s.foam in ParaView)\n",
+        std::printf("wrote %s (the mesh's own cells: %d cells, %d faces, %zu patches; points in metres; open %s.foam in ParaView)\n",
                     qPrintable(folder), cells.cells, q.faces, cells.patches.size(), qPrintable(name));
         std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
                     "non-orthogonality %.1f degrees at most, %.1f on average\n",
@@ -525,6 +532,43 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
         } else {
             error = "the wall layers: " + error;
         }
+    }
+    // A finite-volume case, if the step asks one (study spec: the mesh
+    // step's finiteVolume), beside the mesh in case/, in metres as
+    // OpenFOAM reads them; said in the provenance, refused if not sound.
+    const QString finiteVolume = doc.object()["finiteVolume"].toString();
+    if (error.isEmpty() && !finiteVolume.isEmpty()) {
+        const gf::core::PolyMesh poly = finiteVolumeOf(series, finiteVolume, &error);
+        const QString folder = QFileInfo(out).absoluteDir().filePath("case");
+        if (error.isEmpty()) {
+            const gf::mesh::PolyQuality q = gf::mesh::measure(poly);
+            const bool layered = series.points.front().grid->GetCellData()->GetArray("layer") != nullptr;
+            const QString what = finiteVolume == "cells" ? QString("the mesh's own cells")
+                                 : layered               ? QString("the polyhedral dual, the wall layers' prisms kept")
+                                                         : QString("the polyhedral dual");
+            series.provenance << QString("finite-volume case: %1, %2 cells, %3 faces, %4 patches, in metres "
+                                         "(case/case.foam)")
+                                     .arg(what)
+                                     .arg(poly.cells)
+                                     .arg(q.faces)
+                                     .arg(poly.patches.size());
+            if (!q.sound())
+                error = QString("the finite-volume case is not sound: %1 cells not closed, %2 of no or negative "
+                                "volume, %3 faces out of order")
+                            .arg(q.notClosed + q.openEdges)
+                            .arg(q.notPositive)
+                            .arg(q.outOfOrder);
+            else
+                series.provenance << QString("finite-volume case: sound, filling %1 mm3; non-orthogonality %2 "
+                                             "degrees at most, %3 on average")
+                                         .arg(QString::number(q.volume, 'g', 10))
+                                         .arg(q.maxNonOrthogonality, 0, 'f', 1)
+                                         .arg(q.averageNonOrthogonality, 0, 'f', 1);
+        }
+        if (error.isEmpty())
+            gf::openfoam::writeCase(poly, folder, "case", 0.001, &error);
+        if (!error.isEmpty() && !error.startsWith("the finite-volume case"))
+            error = "the finite-volume case: " + error;
     }
     if (error.isEmpty())
         gf::core::writeMeshFile(series, out, &error);
@@ -1196,10 +1240,10 @@ int main(int argc, char *argv[])
                                        "NAME");
     parser.addOption(mesherOpt);
     const QCommandLineOption dualOpt("dual", "mesh: also write the mesh's polyhedral dual (a cell for each node of "
-                                             "linear tetrahedra) as an OpenFOAM case's mesh, <name>-dual/.");
+                                             "linear tetrahedra) as an OpenFOAM case's mesh, <name>-dual/, in metres.");
     parser.addOption(dualOpt);
     const QCommandLineOption caseOpt("case", "mesh: also write the mesh's own linear cells (tetrahedra, prisms, "
-                                             "hexahedra) as an OpenFOAM case's mesh, <name>-case/.");
+                                             "hexahedra) as an OpenFOAM case's mesh, <name>-case/, in metres.");
     parser.addOption(caseOpt);
     const QCommandLineOption hexCoreOpt("hex-core", "mesh: a core of cubes of this size, a cube clear of the "
                                                     "surface, in a shell of tetrahedra: for a finite-volume solver "

@@ -53,7 +53,8 @@ QString labels(const std::vector<int> &list)
 
 } // namespace
 
-bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QString &name, QString *error)
+bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QString &name, double toMetres,
+               QString *error)
 {
     const QDir dir(folder);
     if (!QDir().mkpath(dir.filePath("constant/polyMesh")) || !QDir().mkpath(dir.filePath("system"))) {
@@ -62,9 +63,11 @@ bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QStr
     }
     const QString at = "constant/polyMesh";
 
-    QString points = header("vectorField", at, "points") + QString("%1\n(\n").arg(mesh.points.size());
+    QString points = header("vectorField", at, "points",
+                            QString("in metres: the mesh's lengths times %1").arg(number(toMetres)))
+                     + QString("%1\n(\n").arg(mesh.points.size());
     for (const auto &p : mesh.points)
-        points += QString("(%1 %2 %3)\n").arg(number(p[0]), number(p[1]), number(p[2]));
+        points += QString("(%1 %2 %3)\n").arg(number(p[0] * toMetres), number(p[1] * toMetres), number(p[2] * toMetres));
     points += ")\n";
 
     QString faces = header("faceList", at, "faces") + QString("%1\n(\n").arg(mesh.faces.size());

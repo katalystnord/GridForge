@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -488,6 +489,18 @@ std::vector<StepState> studyState(const Study &study,
         if (!st.upToDate)
             willRun.insert(step.id);
         out.push_back(st);
+    }
+    return out;
+}
+
+std::map<QString, QString> meshRunOutputs(const QString &folder)
+{
+    std::map<QString, QString> out{{"mesh", "mesh.vtu"}};
+    const QDir dir(folder);
+    QDirIterator it(dir.filePath("case"), QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString file = dir.relativeFilePath(it.next());
+        out[file] = file;
     }
     return out;
 }

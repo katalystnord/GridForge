@@ -80,6 +80,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
 | `layers` | wall layers, prisms on chosen walls after meshing: `{"on": ["<group of faces>", ...], "firstThickness": t, "count": 3, "growth": 1.2}`, the layer on the wall `t` thick (in the study's lengths, above 0), each further layer `growth` times the one before; on straight-edged tetrahedra only, so `order` 1. With `hexCore`, the core leaves them their room (added 2026-12-11) | none |
+| `finiteVolume` | a finite-volume case beside the mesh: `"dual"`, the polyhedral dual (a polyhedron for each node of linear tetrahedra; with `layers`, their prisms kept as columns) or `"cells"`, the mesh's own linear cells (a core of cubes, `hexCore`, included); `order` 1. Below (added 2026-12-11) | none |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
 **A mesh sized by a solve's error** (added 2026-12-10): a mesh step's
@@ -113,6 +114,21 @@ before meshing: a group that is not one, or not of faces; no
 not above 0; an `order` of 2; `elements` other than tetrahedra. Set from
 the window's Properties on the mesh: Wall layers on (one of the study's
 groups of faces), Wall layers, First layer, Layer growth.
+
+**A finite-volume case** (added 2026-12-11): with `finiteVolume`, the
+mesh step's run also writes, beside `mesh.vtu`, the case's mesh in
+`case/` (`constant/polyMesh`, `system/controlDict` and `case.foam` for
+ParaView), its points in metres as OpenFOAM reads them (its user guide,
+4.1.1.1). It is checked as a finite-volume solver checks a mesh, and the
+step fails if it is not sound; the mesh's provenance, `gf-study run`'s
+lines and the window's Messages say what it is, its cells, faces and
+patches, the volume it fills and its non-orthogonality. Every file of it
+is an output of the run, named by its path (`"case/constant/polyMesh/
+points"`), hashed in the record and checked by `gf-study check`.
+Refused, before meshing: another value; an `order` of 2; the dual of
+`elements` other than tetrahedra, or of a core of cubes (both are for
+`"cells"`). Set from the window's Properties on the mesh: Finite-volume
+case (none, polyhedral dual, own cells).
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
 mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh
