@@ -1438,7 +1438,7 @@ private slots:
         // every file of it kept in the run's record.
         QVERIFY2(text.contains("finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells"),
                  qPrintable(text));
-        QVERIFY(text.contains("finite-volume case: sound, filling 6000 mm3"));
+        QVERIFY(text.contains("finite-volume case: sound as OpenFOAM's checkMesh checks it, filling 6000 mm3"));
         QVERIFY(QFile::exists(study + "/steps/mesh/runs/1/case/constant/polyMesh/points"));
         QFile record(study + "/steps/mesh/runs/1/run.json");
         QVERIFY(record.open(QIODevice::ReadOnly));

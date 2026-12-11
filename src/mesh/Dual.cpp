@@ -858,7 +858,7 @@ gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString 
     return out;
 }
 
-PolyQuality measure(const gf::core::PolyMesh &mesh)
+PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres)
 {
     PolyQuality q;
     q.cells = mesh.cells;
@@ -876,17 +876,24 @@ PolyQuality measure(const gf::core::PolyMesh &mesh)
             mid = plus(mid, P[size_t(p)]);
         mid = times(mid, 1.0 / double(loop.size()));
         V a{0, 0, 0}, c{0, 0, 0};
+        for (size_t k = 0; k < loop.size(); ++k) {
+            const V &p = P[size_t(loop[k])], &n = P[size_t(loop[(k + 1) % loop.size()])];
+            a = plus(a, times(cross(sub(p, mid), sub(n, mid)), 0.5));
+        }
+        // As OpenFOAM's face::areaAndCentre: each triangle's centre
+        // weighted by its area along the face's normal, so that a warped
+        // face's centre does not hang on the first guess.
+        const double magA = length(a);
         double total = 0;
         for (size_t k = 0; k < loop.size(); ++k) {
             const V &p = P[size_t(loop[k])], &n = P[size_t(loop[(k + 1) % loop.size()])];
-            const V t = times(cross(sub(p, mid), sub(n, mid)), 0.5);
-            a = plus(a, t);
-            const double s = length(t);
+            const double s = magA > 0 ? dot(times(cross(sub(p, mid), sub(n, mid)), 0.5), a) / magA : 0;
             c = plus(c, times(plus(plus(p, n), mid), s / 3));
             total += s;
         }
         area[f] = a;
-        centre[f] = total > 0 ? times(c, 1 / total) : mid;
+        centre[f] = total > std::numeric_limits<double>::min() ? times(c, 1 / total) : mid;
+        q.noArea += !(magA >= std::numeric_limits<double>::min()) ? 1 : 0;
     }
     // Each cell: its faces' area vectors summed (nothing, if closed), its
     // volume and centre from pyramids on its faces from a point inside.
@@ -961,7 +968,80 @@ PolyQuality measure(const gf::core::PolyMesh &mesh)
         const double cosine = dot(area[size_t(f)], d) / std::max(length(area[size_t(f)]) * length(d), 1e-300);
         const double angle = std::acos(std::clamp(cosine, -1.0, 1.0)) * 180 / 3.14159265358979323846;
         q.maxNonOrthogonality = std::max(q.maxNonOrthogonality, angle);
+        q.severeNonOrthogonal += angle > 70 ? 1 : 0;
         angles += angle;
+    }
+    // Skewness, as checkMesh's (meshCheck::faceSkewness): how far the
+    // face's centre lies from where the line between its cells' centres
+    // crosses it, over the face's reach in that direction (at least a
+    // fifth of that line). A boundary face as if a mirror cell lay
+    // beyond it (twice its distance, so 0.4).
+    auto skewness = [&](size_t f, const V &own, const V &d, double least) {
+        const V &s = area[f];
+        const V cpf = sub(centre[f], own);
+        const V sv = sub(cpf, times(d, dot(s, cpf) / (dot(s, d) + 1e-150)));
+        const double magSv = length(sv);
+        const V hat = times(sv, 1 / (magSv + 1e-150));
+        double reach = least * length(d) + 1e-150;
+        for (int p : mesh.faces[f])
+            reach = std::max(reach, std::abs(dot(hat, sub(P[size_t(p)], centre[f]))));
+        return magSv / reach;
+    };
+    for (size_t f = 0; f < mesh.faces.size(); ++f) {
+        const V &own = cellCentre[size_t(mesh.owner[f])];
+        double k;
+        if (int(f) < mesh.internalFaces())
+            k = skewness(f, own, sub(cellCentre[size_t(mesh.neighbour[f])], own), 0.2);
+        else {
+            const double magS = length(area[f]);
+            const V n = magS > 0 ? times(area[f], 1 / magS) : V{0, 0, 0};
+            k = skewness(f, own, times(n, dot(n, sub(centre[f], own))), 0.4);
+        }
+        q.maxSkewness = std::max(q.maxSkewness, k);
+        q.skewFaces += k > 4 ? 1 : 0;
+    }
+    // Face pyramids (meshCheck::checkFacePyramids): from each side's cell
+    // centre, a third of the face's area vector on the height, turned
+    // into that cell; wrong below minus machine epsilon in cubic metres.
+    const double least = -std::numeric_limits<double>::epsilon() / (toMetres * toMetres * toMetres);
+    for (size_t f = 0; f < mesh.faces.size(); ++f) {
+        q.wrongPyramids += dot(area[f], sub(centre[f], cellCentre[size_t(mesh.owner[f])])) / 3 < least ? 1 : 0;
+        if (int(f) < mesh.internalFaces())
+            q.wrongPyramids +=
+                dot(area[f], sub(cellCentre[size_t(mesh.neighbour[f])], centre[f])) / 3 < least ? 1 : 0;
+    }
+    // A closed boundary (meshCheck::checkClosedBoundary): its faces' area
+    // vectors sum to nothing, against the sum of their magnitudes.
+    {
+        V sumB{0, 0, 0};
+        double magB = 0;
+        for (size_t f = size_t(mesh.internalFaces()); f < mesh.faces.size(); ++f) {
+            sumB = plus(sumB, area[f]);
+            magB += length(area[f]);
+        }
+        for (int d = 0; d < 3; ++d)
+            q.boundaryOpenness = std::max(q.boundaryOpenness, std::abs(sumB[size_t(d)]) / (magB + 1e-300));
+    }
+    // Aspect ratio (meshCheck::cellClosedness): each cell's faces' areas
+    // projected on x, y and z, summed; the largest over the smallest, or
+    // their total over a cube's of the same volume (6 v^(2/3)), whichever
+    // is larger.
+    {
+        std::vector<V> projected(size_t(mesh.cells), V{0, 0, 0});
+        for (size_t f = 0; f < mesh.faces.size(); ++f) {
+            const V m{std::abs(area[f][0]), std::abs(area[f][1]), std::abs(area[f][2])};
+            projected[size_t(mesh.owner[f])] = plus(projected[size_t(mesh.owner[f])], m);
+            if (int(f) < mesh.internalFaces())
+                projected[size_t(mesh.neighbour[f])] = plus(projected[size_t(mesh.neighbour[f])], m);
+        }
+        for (int c = 0; c < mesh.cells; ++c) {
+            const V &m = projected[size_t(c)];
+            const double spread = std::max({m[0], m[1], m[2]}) / (std::min({m[0], m[1], m[2]}) + 1e-150);
+            const double v = std::max(1e-150, volume[size_t(c)]);
+            const double ratio = std::max(spread, (m[0] + m[1] + m[2]) / 6 / std::pow(v, 2.0 / 3.0));
+            q.maxAspectRatio = std::max(q.maxAspectRatio, ratio);
+            q.highAspectCells += ratio > 1000 ? 1 : 0;
+        }
     }
     q.averageNonOrthogonality = mesh.internalFaces() > 0 ? angles / mesh.internalFaces() : 0;
     for (const gf::core::PolyPatch &p : mesh.patches) {
@@ -971,6 +1051,51 @@ PolyQuality measure(const gf::core::PolyMesh &mesh)
         q.patchArea.push_back(a);
     }
     return q;
+}
+
+QStringList unsound(const PolyQuality &q)
+{
+    QStringList out;
+    auto cells = [](int n) { return QString("%1 cell%2").arg(n).arg(n == 1 ? "" : "s"); };
+    auto faces = [](int n) { return QString("%1 face%2").arg(n).arg(n == 1 ? "" : "s"); };
+    if (q.notClosed + q.openEdges > 0)
+        out << cells(q.notClosed + q.openEdges) + " not closed (by area or by edge)";
+    if (q.boundaryOpenness > 1e-6)
+        out << QString("the boundary not closed (its faces' areas sum to %1 of their total)")
+                   .arg(q.boundaryOpenness, 0, 'g', 3);
+    if (q.noArea > 0)
+        out << faces(q.noArea) + " of no area";
+    if (q.notPositive > 0)
+        out << cells(q.notPositive) + " of no or negative volume";
+    if (q.wrongPyramids > 0)
+        out << QString("%1 face pyramid%2 of negative volume (a face turned the wrong way, or a cell's centre outside it)")
+                   .arg(q.wrongPyramids)
+                   .arg(q.wrongPyramids == 1 ? "" : "s");
+    if (q.outOfOrder > 0)
+        out << faces(q.outOfOrder) + " out of order";
+    if (!(q.maxNonOrthogonality < 90))
+        out << QString("non-orthogonality %1 degrees, 90 or more").arg(q.maxNonOrthogonality, 0, 'f', 1);
+    if (q.skewFaces > 0)
+        out << QString("%1 skewed over 4 (%2 at most)").arg(faces(q.skewFaces)).arg(q.maxSkewness, 0, 'f', 2);
+    if (q.highAspectCells > 0)
+        out << QString("%1 of aspect ratio over 1000 (%2 at most)")
+                   .arg(cells(q.highAspectCells))
+                   .arg(q.maxAspectRatio, 0, 'g', 4);
+    return out;
+}
+
+QString soundness(const PolyQuality &q)
+{
+    return QString("non-orthogonality %1 degrees at most, %2 on average%3; skewness %4 at most; aspect ratio %5 at "
+                   "most")
+        .arg(q.maxNonOrthogonality, 0, 'f', 1)
+        .arg(q.averageNonOrthogonality, 0, 'f', 1)
+        .arg(q.severeNonOrthogonal > 0 ? QString(", %1 face%2 over 70 (severe, as OpenFOAM says)")
+                                             .arg(q.severeNonOrthogonal)
+                                             .arg(q.severeNonOrthogonal == 1 ? "" : "s")
+                                       : QString())
+        .arg(q.maxSkewness, 0, 'f', 2)
+        .arg(q.maxAspectRatio, 0, 'g', 3);
 }
 
 } // namespace gf::mesh

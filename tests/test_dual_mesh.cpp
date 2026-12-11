@@ -244,6 +244,94 @@ CASE(a_triangle_on_two_faces_by_its_corners_takes_the_face_its_neighbours_lie_in
     CHECK(dual.patches.size() == 6 && near(q.patchArea[0], 600, 1e-12) && near(q.patchArea[2], 300, 1e-12));
 }
 
+// The checks OpenFOAM's checkMesh makes by default, on meshes made by
+// hand with answers worked by hand (its definitions: OpenFOAM-dev,
+// src/meshCheck/primitiveMeshCheck.C, read 2026-12-11).
+namespace {
+// A box from lo to hi as one cell's six faces, turned out of it: x- x+
+// y- y+ z- z+. Points are added to mesh.
+std::vector<std::vector<int>> boxFaces(PolyMesh &mesh, std::array<double, 3> lo, std::array<double, 3> hi)
+{
+    const int at = int(mesh.points.size());
+    for (int k = 0; k < 8; ++k)
+        mesh.points.push_back({k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]});
+    auto q = [&](int a, int b, int c, int d) { return std::vector<int>{at + a, at + b, at + c, at + d}; };
+    return {q(0, 4, 6, 2), q(1, 3, 7, 5), q(0, 1, 5, 4), q(2, 6, 7, 3), q(0, 2, 3, 1), q(4, 5, 7, 6)};
+}
+} // namespace
+
+CASE(a_finite_volume_mesh_is_checked_as_openfoams_checkmesh_checks_it)
+{
+    // A unit cube A beside a box B, x 1 to 2, y 0 to 3, z 0 to 1. B's
+    // side at x = 1 is two faces: the cube's face between them (y 0 to 1)
+    // and a boundary face (y 1 to 3). By hand, the shared face: the
+    // centres' line d = (1.5, 1.5, 0.5) - (0.5, 0.5, 0.5) = (1, 1, 0), at
+    // 45 degrees to its normal; it crosses the face's plane at y = 1, the
+    // face's centre at y = 0.5: 0.5 off, over the face's reach that way,
+    // 0.5 (more than a fifth of |d|, 0.28): skewness 1. B's boundary face
+    // on x = 1: centre (1, 2, 0.5), 0.5 off the normal through B's
+    // centre, over its reach of 1: 0.5. B's faces' areas on x, y and z:
+    // 6, 2 and 6: aspect ratio 3 (against a cube of volume 3,
+    // 14 / 6 / 3^(2/3) = 1.12).
+    PolyMesh m;
+    // A's corners 0 to 7 (x by 1, y by 2, z by 4); B's own beyond them.
+    m.faces = boxFaces(m, {0, 0, 0}, {1, 1, 1});
+    for (const std::array<double, 3> &x : std::vector<std::array<double, 3>>{
+             {1, 3, 0}, {2, 0, 0}, {2, 3, 0}, {1, 3, 1}, {2, 0, 1}, {2, 3, 1}})
+        m.points.push_back(x);  // 8 to 13
+    // The shared face (A's x+, 1 3 7 5) first, owned by A; A's others.
+    std::swap(m.faces[0], m.faces[1]);
+    m.owner = {0, 0, 0, 0, 0, 0};
+    m.neighbour = {1};
+    // B's, each turned out of it (worked by hand from two edges' cross
+    // product): x- above y = 1, x+, y-, y+, z- and z+ (five points each,
+    // through (1, 1, z), so every edge is used once each way).
+    for (const std::vector<int> &f : std::vector<std::vector<int>>{
+             {3, 7, 11, 8}, {9, 10, 13, 12}, {1, 9, 12, 5}, {8, 11, 13, 10}, {1, 3, 8, 10, 9}, {5, 12, 13, 11, 7}}) {
+        m.faces.push_back(f);
+        m.owner.push_back(1);
+    }
+    m.cells = 2;
+    m.patches = {{"walls", 1, int(m.faces.size()) - 1}};
+    gf::mesh::PolyQuality q = gf::mesh::measure(m);
+    CHECK(q.notClosed == 0 && q.openEdges == 0 && near(q.volume, 4, 1e-12));
+    CHECK(near(q.maxNonOrthogonality, 45, 1e-9) && q.severeNonOrthogonal == 0);
+    CHECK(near(q.maxSkewness, 1, 1e-9) && q.skewFaces == 0);
+    CHECK(near(q.maxAspectRatio, 3, 1e-9) && q.highAspectCells == 0);
+    CHECK(q.wrongPyramids == 0 && q.noArea == 0 && q.boundaryOpenness < 1e-12);
+    CHECK(q.sound() && gf::mesh::unsound(q).isEmpty());
+    if (!q.sound() || std::abs(q.maxSkewness - 1) > 1e-9)
+        std::printf("  (two cells: %s; %s)\n", qPrintable(gf::mesh::unsound(q).join("; ")),
+                    qPrintable(gf::mesh::soundness(q)));
+
+    // A box 1 by 1 by 2000: its sides' areas on x and y 4000 each, on z 2:
+    // aspect ratio 2000, over checkMesh's 1000.
+    PolyMesh tall;
+    tall.faces = boxFaces(tall, {0, 0, 0}, {1, 1, 2000});
+    tall.owner.assign(6, 0);
+    tall.cells = 1;
+    tall.patches = {{"walls", 0, 6}};
+    q = gf::mesh::measure(tall);
+    CHECK(near(q.maxAspectRatio, 2000, 1e-12) && q.highAspectCells == 1 && !q.sound());
+    CHECK(gf::mesh::unsound(q) == QStringList{"1 cell of aspect ratio over 1000 (2000 at most)"});
+
+    // A cube with its top turned into it: the cell no longer closes, the
+    // boundary's areas sum to 2 of their 6, and the top's pyramid from the
+    // centre is of negative volume (-1/6).
+    PolyMesh turned;
+    turned.faces = boxFaces(turned, {0, 0, 0}, {1, 1, 1});
+    std::reverse(turned.faces[5].begin(), turned.faces[5].end());
+    turned.owner.assign(6, 0);
+    turned.cells = 1;
+    turned.patches = {{"walls", 0, 6}};
+    q = gf::mesh::measure(turned);
+    CHECK(q.wrongPyramids == 1 && near(q.boundaryOpenness, 1.0 / 3, 1e-12) && !q.sound());
+    const QStringList words = gf::mesh::unsound(q);
+    CHECK(words.contains("the boundary not closed (its faces' areas sum to 0.333 of their total)"));
+    CHECK(words.contains("1 face pyramid of negative volume (a face turned the wrong way, or a cell's centre outside "
+                         "it)"));
+}
+
 CASE(quadratic_tetrahedra_are_refused_by_name)
 {
     QString error;

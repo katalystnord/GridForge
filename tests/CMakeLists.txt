@@ -495,6 +495,13 @@ target_link_libraries(test_dual_mesh PRIVATE gf_mesh gf_openfoam VTK::IOGeometry
 target_compile_definitions(test_dual_mesh PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_polyhedral_dual_fills_the_part_cell_by_cell COMMAND test_dual_mesh)
+# NEGATIVE CHECK, 2026-12-11, checkMesh's checks
+# (a_finite_volume_mesh_is_checked_as_openfoams_checkmesh_checks_it):
+# with the header and words in but skewness, pyramids, the boundary's
+# closure and aspect ratio not measured, 7 checks red, while the hand
+# mesh's own closure, volume (4) and 45 degrees held. Not covered: the
+# face centre's weighting by projected area changes only warped faces,
+# and no hand mesh here has one.
 # NEGATIVE CHECKS, 2026-11-28, the dual: the cases written first, the
 # build red without Dual.cpp and PolyMeshWriter.cpp. Three test
 # expectations were wrong and corrected against what was measured: VTK
@@ -1218,7 +1225,7 @@ add_test(NAME cli_runs_a_mesh_step_with_wall_layers
 set_tests_properties(cli_runs_a_mesh_step_with_wall_layers PROPERTIES
     FIXTURES_REQUIRED layers_study_copy
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
-    PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nmesh:   finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells, [0-9]+ faces, 6 patches, in metres \\(case/case\\.foam\\)\nmesh:   finite-volume case: sound, filling 6000 mm3; non-orthogonality [0-9.]+ degrees at most, [0-9.]+ on average\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
+    PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nmesh:   finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells, [0-9]+ faces, 6 patches, in metres \\(case/case\\.foam\\)\nmesh:   finite-volume case: sound as OpenFOAM's checkMesh checks it, filling 6000 mm3; non-orthogonality [0-9.]+ degrees at most, [0-9.]+ on average\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
 # Every file of the case kept in the mesh run's record, hashed.
 add_test(NAME cli_keeps_a_mesh_steps_finite_volume_case_in_its_record
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/layers-study/steps/mesh/runs/1/run.json)

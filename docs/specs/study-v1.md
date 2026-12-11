@@ -128,10 +128,14 @@ groups of faces), Wall layers, First layer, Layer growth.
 mesh step's run also writes, beside `mesh.vtu`, the case's mesh in
 `case/` (`constant/polyMesh`, `system/controlDict` and `case.foam` for
 ParaView), its points in metres as OpenFOAM reads them (its user guide,
-4.1.1.1). It is checked as a finite-volume solver checks a mesh, and the
-step fails if it is not sound; the mesh's provenance, `gf-study run`'s
-lines and the window's Messages say what it is, its cells, faces and
-patches, the volume it fills and its non-orthogonality. Every file of it
+4.1.1.1). It is checked as OpenFOAM's checkMesh checks a mesh by
+default (closed cells and boundary, areas, volumes, face pyramids, face
+order, non-orthogonality under 90 degrees, skewness at most 4, aspect
+ratio at most 1000; since 2026-12-11), and the step fails if it is not
+sound, saying each check that failed; the mesh's provenance,
+`gf-study run`'s lines and the window's Messages say what it is, its
+cells, faces and patches, the volume it fills, its non-orthogonality,
+skewness and aspect ratio. Every file of it
 is an output of the run, named by its path (`"case/constant/polyMesh/
 points"`), hashed in the record and checked by `gf-study check`.
 Refused, before meshing: another value; an `order` of 2; the dual of

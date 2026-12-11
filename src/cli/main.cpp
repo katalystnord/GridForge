@@ -471,15 +471,18 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
             return 1;
         }
-        const gf::mesh::PolyQuality q = gf::mesh::measure(dual);
+        const gf::mesh::PolyQuality q = gf::mesh::measure(dual, 0.001);
         std::printf("wrote %s (the polyhedral dual: %d cells, %d faces, %zu patches; points in metres; open %s.foam in ParaView)\n",
                     qPrintable(folder), dual.cells, q.faces, dual.patches.size(), qPrintable(name));
         std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
-                    "non-orthogonality %.1f degrees at most, %.1f on average\n",
+                    "%s\n",
                     q.sound() ? "sound" : "NOT sound", q.notClosed + q.openEdges, q.notPositive, q.outOfOrder,
-                    qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
-        if (!q.sound())
+                    qPrintable(QString::number(q.volume, 'g', 10)), qPrintable(gf::mesh::soundness(q)));
+        if (!q.sound()) {
+            std::fprintf(stderr, "gf-study: not sound as OpenFOAM's checkMesh checks it: %s\n",
+                         qPrintable(gf::mesh::unsound(q).join("; ")));
             return 1;
+        }
     }
     if (caseOption) {
         const gf::core::PolyMesh cells = finiteVolumeOf(series, "cells", &error);
@@ -489,15 +492,18 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
             return 1;
         }
-        const gf::mesh::PolyQuality q = gf::mesh::measure(cells);
+        const gf::mesh::PolyQuality q = gf::mesh::measure(cells, 0.001);
         std::printf("wrote %s (the mesh's own cells: %d cells, %d faces, %zu patches; points in metres; open %s.foam in ParaView)\n",
                     qPrintable(folder), cells.cells, q.faces, cells.patches.size(), qPrintable(name));
         std::printf("  %s: %d cells not closed (by area or by edge), %d of no or negative volume, %d faces out of order; volume %s; "
-                    "non-orthogonality %.1f degrees at most, %.1f on average\n",
+                    "%s\n",
                     q.sound() ? "sound" : "NOT sound", q.notClosed + q.openEdges, q.notPositive, q.outOfOrder,
-                    qPrintable(QString::number(q.volume, 'g', 10)), q.maxNonOrthogonality, q.averageNonOrthogonality);
-        if (!q.sound())
+                    qPrintable(QString::number(q.volume, 'g', 10)), qPrintable(gf::mesh::soundness(q)));
+        if (!q.sound()) {
+            std::fprintf(stderr, "gf-study: not sound as OpenFOAM's checkMesh checks it: %s\n",
+                         qPrintable(gf::mesh::unsound(q).join("; ")));
             return 1;
+        }
     }
     return reportQuality(quality, grid, written) ? 0 : 1;
 }
@@ -543,7 +549,7 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
         const gf::core::PolyMesh poly = finiteVolumeOf(series, finiteVolume, &error);
         const QString folder = QFileInfo(out).absoluteDir().filePath("case");
         if (error.isEmpty()) {
-            const gf::mesh::PolyQuality q = gf::mesh::measure(poly);
+            const gf::mesh::PolyQuality q = gf::mesh::measure(poly, 0.001);
             const bool layered = series.points.front().grid->GetCellData()->GetArray("layer") != nullptr;
             const QString what = finiteVolume == "cells" ? QString("the mesh's own cells")
                                  : layered               ? QString("the polyhedral dual, the wall layers' prisms kept")
@@ -555,17 +561,12 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
                                      .arg(q.faces)
                                      .arg(poly.patches.size());
             if (!q.sound())
-                error = QString("the finite-volume case is not sound: %1 cells not closed, %2 of no or negative "
-                                "volume, %3 faces out of order")
-                            .arg(q.notClosed + q.openEdges)
-                            .arg(q.notPositive)
-                            .arg(q.outOfOrder);
+                error = "the finite-volume case is not sound as OpenFOAM's checkMesh checks it: "
+                        + gf::mesh::unsound(q).join("; ");
             else
-                series.provenance << QString("finite-volume case: sound, filling %1 mm3; non-orthogonality %2 "
-                                             "degrees at most, %3 on average")
-                                         .arg(QString::number(q.volume, 'g', 10))
-                                         .arg(q.maxNonOrthogonality, 0, 'f', 1)
-                                         .arg(q.averageNonOrthogonality, 0, 'f', 1);
+                series.provenance << QString("finite-volume case: sound as OpenFOAM's checkMesh checks it, "
+                                             "filling %1 mm3; %2")
+                                         .arg(QString::number(q.volume, 'g', 10), gf::mesh::soundness(q));
         }
         if (error.isEmpty())
             gf::openfoam::writeCase(poly, folder, "case", 0.001, &error);

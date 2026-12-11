@@ -122,6 +122,15 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   for each geometry face, its edges and corners kept by GridForge's own
   face numbers, not an angle; checked as a finite-volume solver checks a
   mesh (closed cells, positive volumes, face order, non-orthogonality).
+  Since 2026-12-11, every check OpenFOAM's checkMesh makes by default,
+  by its own definitions and limits (read in OpenFOAM-dev's
+  src/meshCheck): a closed boundary, faces of some area, face pyramids
+  not inside out, skewness at most 4, aspect ratio at most 1000, and
+  faces over 70 degrees counted as it warns of them; face centres
+  weighted as its face::areaAndCentre weights them. The box with a hole
+  at 3: skewness 1.36, aspect ratio 5.9; the dogbone: 1.21 and 6.6.
+  Not checked against checkMesh itself (no OpenFOAM here): against
+  three meshes worked by hand.
   The box's 229 tetrahedra give 96 cells filling its 6000 mm3 exactly,
   each patch tiling its face; on the box with a hole, each flat patch
   equals its triangles to 15 digits. Written as an OpenFOAM case's mesh

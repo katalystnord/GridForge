@@ -62,8 +62,13 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
 gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString *error);
 
 // How sound a polyhedral mesh is, measured as a finite-volume solver
-// checks one (OpenFOAM's checkMesh: closed cells, positive volumes, face
-// order, non-orthogonality).
+// checks one: the checks OpenFOAM's checkMesh makes by default, with its
+// definitions and limits (OpenFOAM-dev, src/meshCheck, read 2026-12-11):
+// a closed boundary and closed cells, no face without area, no cell
+// without volume, no face pyramid turned inside out, non-orthogonality
+// under 90 degrees (over 70 "severe", said but not failed), skewness at
+// most 4, aspect ratio at most 1000; and, as it checks the topology,
+// faces in upper-triangular order.
 struct PolyQuality {
     int cells = 0, faces = 0, internalFaces = 0;
     double volume = 0;                // the cells' total
@@ -74,12 +79,29 @@ struct PolyQuality {
     int outOfOrder = 0;               // internal faces not in upper-triangular order, or owner >= neighbour
     double maxNonOrthogonality = 0;   // degrees: between a face's normal and the line between its cells' centres
     double averageNonOrthogonality = 0;
+    int severeNonOrthogonal = 0;      // internal faces over 70 degrees (checkMesh warns of them)
+    double boundaryOpenness = 0;      // the boundary faces' area vectors summed, over their magnitudes (at most 1e-6)
+    int noArea = 0;                   // faces of no area
+    int wrongPyramids = 0;            // face pyramids from a cell's centre of negative volume (an inside-out face)
+    double maxSkewness = 0;           // checkMesh's: the face centre's distance from where the centres' line crosses it,
+    int skewFaces = 0;                //   over the face's reach that way; faces over 4
+    double maxAspectRatio = 0;        // checkMesh's: the larger of its faces' projected areas' spread and their
+    int highAspectCells = 0;          //   total against a cube's of the volume; cells over 1000
     std::vector<double> patchArea;    // per patch, the sum of its faces' areas
     bool sound() const
     {
-        return notClosed == 0 && openEdges == 0 && notPositive == 0 && outOfOrder == 0 && maxNonOrthogonality < 90;
+        return notClosed == 0 && openEdges == 0 && notPositive == 0 && outOfOrder == 0 && maxNonOrthogonality < 90
+               && boundaryOpenness <= 1e-6 && noArea == 0 && wrongPyramids == 0 && skewFaces == 0
+               && highAspectCells == 0;
     }
 };
-PolyQuality measure(const gf::core::PolyMesh &mesh);
+// toMetres: the mesh's lengths as the solver reads them, for the one
+// limit that is not relative (a face pyramid's volume, below minus
+// machine epsilon in cubic metres).
+PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres = 1);
+// What fails, in words, one line a check; empty when sound.
+QStringList unsound(const PolyQuality &q);
+// The measures, in words, for a mesh's provenance.
+QString soundness(const PolyQuality &q);
 
 } // namespace gf::mesh
