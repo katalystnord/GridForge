@@ -16,6 +16,7 @@
 #include <vtkPartitionedDataSetCollection.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
+#include <vtkMath.h>
 #include <vtkStaticCellLocator.h>
 #include <vtkStaticPointLocator.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
@@ -67,7 +68,11 @@ std::vector<Edge> edgesOf(int type)
 
 } // namespace
 
-std::vector<double> wantedSizes(vtkUnstructuredGrid *mesh, const std::vector<double> &error, double target)
+namespace {
+
+// Each node's size now: the mean length of its element edges (a middle
+// node's, its own edge's).
+std::vector<double> sizesNow(vtkUnstructuredGrid *mesh)
 {
     const vtkIdType n = mesh->GetNumberOfPoints();
     std::vector<double> sum(size_t(n), 0), count(size_t(n), 0);
@@ -95,11 +100,21 @@ std::vector<double> wantedSizes(vtkUnstructuredGrid *mesh, const std::vector<dou
         }
     }
     std::vector<double> out(size_t(n), 0);
-    for (vtkIdType p = 0; p < n; ++p) {
-        const double now = count[size_t(p)] > 0 ? sum[size_t(p)] / count[size_t(p)] : 0;
-        const double e = size_t(p) < error.size() ? error[size_t(p)] : 0;
+    for (vtkIdType p = 0; p < n; ++p)
+        out[size_t(p)] = count[size_t(p)] > 0 ? sum[size_t(p)] / count[size_t(p)] : 0;
+    return out;
+}
+
+} // namespace
+
+std::vector<double> wantedSizes(vtkUnstructuredGrid *mesh, const std::vector<double> &error, double target)
+{
+    const std::vector<double> now = sizesNow(mesh);
+    std::vector<double> out(now.size(), 0);
+    for (size_t p = 0; p < now.size(); ++p) {
+        const double e = p < error.size() ? error[p] : 0;
         const double ratio = e > target ? target / e : 1;
-        out[size_t(p)] = now * std::max(0.25, ratio);
+        out[p] = now[p] * std::max(0.25, ratio);
     }
     return out;
 }
@@ -201,6 +216,11 @@ ErrorSizes errorSizes(const QString &path, double target, double toGeometry, QSt
     for (double h : sizes)
         wanted->InsertNextValue(h);
     s.grid->GetPointData()->AddArray(wanted);
+    vtkNew<vtkDoubleArray> nowArray;  // how far outside a node's size still holds (sizeAt)
+    nowArray->SetName("size now");
+    for (double h : sizesNow(s.grid))
+        nowArray->InsertNextValue(h);
+    s.grid->GetPointData()->AddArray(nowArray);
     s.nodes = int(s.grid->GetNumberOfPoints());
     s.smallestSize = sizes.empty() ? 0 : *std::min_element(sizes.begin(), sizes.end());
     for (double e : largest) {
@@ -220,7 +240,7 @@ double sizeAt(const ErrorSizes &sizes, const std::array<double, 3> &p)
 {
     vtkDataArray *wanted = sizes.grid->GetPointData()->GetArray("size wanted");
     double x[3] = {p[0], p[1], p[2]}, pcoords[3], weights[27];
-    vtkNew<vtkGenericCell> cell;
+    thread_local vtkNew<vtkGenericCell> cell;  // one a thread, not one a call
     const vtkIdType c = sizes.cells->FindCell(x, 1e-12, cell, pcoords, weights);
     if (c >= 0) {
         double h = 0;
@@ -228,7 +248,17 @@ double sizeAt(const ErrorSizes &sizes, const std::array<double, 3> &p)
             h += weights[k] * wanted->GetTuple1(cell->GetPointId(k));
         return h;
     }
-    return wanted->GetTuple1(sizes.points->FindClosestPoint(x));
+    // Outside: the nearest node's, as far from it as its size now; beyond,
+    // nothing asked.
+    const vtkIdType nearest = sizes.points->FindClosestPoint(x);
+    if (nearest < 0)
+        return INFINITY;
+    double at[3];
+    sizes.grid->GetPoint(nearest, at);
+    const double reach = sizes.grid->GetPointData()->GetArray("size now")->GetTuple1(nearest);
+    if (vtkMath::Distance2BetweenPoints(x, at) > reach * reach)
+        return INFINITY;
+    return wanted->GetTuple1(nearest);
 }
 
 } // namespace gf::mesh

@@ -93,6 +93,15 @@ edge times `targetError` over that, no larger than it was and no smaller
 than a quarter in one pass; and the mesh's provenance names the results
 by their hash. One pass a step: a second remeshing is a further mesh
 step, and when the peak has settled is what a convergence check says.
+`gf-study refine` makes the passes (added 2026-12-11): it runs the
+study, and while nodes are over the target and the last solve's peak
+von Mises stress still moves, adds a mesh step `refine-<k>` (by the
+solved mesh's `by`, its parameters and `targetError`, input `sizeFrom`
+the last solve's results) and a solve `refine-<k>-solve` (the last
+solve's copy on that mesh) to study.json, and runs it again. It stops
+when no node is over, when the peak moved less than `--settle` percent
+(1) from the pass before, or after `--passes` passes (3), and says
+which; the passes are ordinary steps, kept and run as any other.
 Refused, before anything runs: a link to anything but a solve; no
 `targetError`, or one without `sizeFrom`; a mesher other than
 GridForge's; a set-up whose steps ask no `stress error`; a solve meshed
@@ -333,7 +342,9 @@ the share; each fault said with where.
   (toolkits-v1, section 6); to be specified when the first sweep is
   built, on top of 2.1 and 2.2.
 - **Loops** (optimisation, mesh refinement until converged): outside the
-  graph; a script or a toolkit that runs the study repeatedly.
+  graph; a script or a toolkit that runs the study repeatedly, adding
+  steps as it goes, so that every pass is kept as steps of the graph.
+  The first: `gf-study refine` (2.1, a mesh sized by a solve's error).
 
 ## 4. The set-up
 

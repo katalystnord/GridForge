@@ -60,6 +60,14 @@ gf-study \- GridForge, the meshing and simulation workbench, without a window
 .B gf-study status
 .I study
 .br
+.B gf-study refine
+.I study
+.B \-\-target\-error
+.I E
+.RB [ \-\-passes " " \fIN\fR]
+.RB [ \-\-settle " " \fIPERCENT\fR]
+.RB [ \-\-from " " \fISTEP\fR]
+.br
 .B gf-study check
 .I study
 .br
@@ -123,6 +131,13 @@ after it wait.
 Each step's state, without running anything: up to date (from which
 run), out of date and what changed in words, not run yet, or which steps
 it runs after.
+.TP
+.B refine
+The study run, then meshed again by its last solve's stress error, pass
+after pass: each adds a mesh step sized by the solve's error and a solve
+on it to study.json, and runs them. It stops when every node's error is
+under \-\-target\-error, when the peak von Mises stress has settled, or
+after \-\-passes passes, and says which, with the peaks of every pass.
 .TP
 .B check
 Every file the study's runs know hashed again: what changed unseen.
@@ -199,7 +214,18 @@ results.vtkhdf); with \-\-target\-error.
 .TP
 .BI \-\-target\-error " PERCENT"
 mesh, deck, solve: with \-\-size\-from, the stress error each node is
-to be brought under.
+to be brought under; refine: the target of every pass.
+.TP
+.BI \-\-passes " N"
+refine: how many passes at most, each a mesh and a solve added
+(default 3).
+.TP
+.BI \-\-settle " PERCENT"
+refine: the change in the peak von Mises stress from the pass before,
+under which it has settled (default 1).
+.TP
+.BI \-\-from " STEP"
+refine: the solve to start from (default: the study's last).
 .TP
 .BI \-\-recipe " JSON"
 mesh-worker: the mesh step's parameters, as study.json keeps them.

@@ -73,6 +73,7 @@
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
+#include "core/Refine.h"
 #include "core/TestCurve.h"
 #include "core/Study.h"
 #include "core/StudyRun.h"
@@ -92,6 +93,7 @@
 #include "openfoam/PolyMeshWriter.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
+#include "mesh/ResultsSizes.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -1061,6 +1063,98 @@ int runStudy(const QString &path, const QString &jobsText, const QStringList &ag
     return code;
 }
 
+// Meshing by a solve's error until its peak settles (core/Refine; study
+// spec 3, "Loops"): the study run first, then pass after pass, each adding
+// a mesh sized by the last solve's stress error and a solve on it to
+// study.json, and run as gf-study run runs it. 0 when the passes stop of
+// themselves or at the most asked, 1 on a fault, 3 when stopped.
+int refineStudy(const QString &path, const QString &from, const QString &targetText, const QString &passesText,
+                const QString &settleText)
+{
+    auto fail = [](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    bool ok = true;
+    const double target = targetText.toDouble(&ok);
+    if (targetText.isEmpty() || !ok || !(target > 0))
+        return fail("refine needs --target-error, the stress error in percent to bring every node under");
+    const int most = passesText.isEmpty() ? 3 : passesText.toInt(&ok);
+    if (!ok || most < 1)
+        return fail("--passes is how many passes at most, 1 or more; not " + passesText);
+    const double settle = settleText.isEmpty() ? 1 : settleText.toDouble(&ok);
+    if (!ok || !(settle >= 0))
+        return fail("--settle is the change in the peak, in percent, under which it has settled; not " + settleText);
+
+    QString error;
+    gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty())
+        return fail(error);
+    QString solve = from;
+    if (solve.isEmpty())
+        for (const gf::core::StudyStep &s : study.steps)
+            if (s.kind == "solve")
+                solve = s.id;  // the last
+    if (solve.isEmpty())
+        return fail("the study has no solve step to refine from");
+    // Checked before anything runs.
+    const auto named = std::find_if(study.steps.begin(), study.steps.end(),
+                                    [&](const gf::core::StudyStep &s) { return s.id == solve; });
+    if (named == study.steps.end())
+        return fail("the study has no step " + solve);
+    if (named->kind != "solve")
+        return fail(QString("%1 is a%2 %3 step; refine starts from a solve")
+                        .arg(solve, !named->kind.isEmpty() && QString("aeiou").contains(named->kind.front()) ? "n" : "", named->kind));
+    const bool metres = study.setup.units == gf::core::Units::MetreNewtonSecond;
+    const QString stress = metres ? "Pa" : "MPa";
+
+    std::vector<gf::core::RefinePass> passes;
+    for (;;) {
+        // The study as it stands made up to date, the solve included.
+        if (const int code = runStudy(study.folder, {}, {}); code != 0)
+            return code;
+        study = gf::core::readStudy(study.folder, &error);
+        const QString results = gf::core::latestRun(study, solve).output("results");
+        const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
+        const gf::mesh::ErrorSizes errors = gf::mesh::errorSizes(results, target, metres ? 1000 : 1, &error);
+        if (!peaks.error.isEmpty() || peaks.vonMises < 0)
+            return fail(QString("%1's results give no von Mises stress%2")
+                            .arg(solve, peaks.error.isEmpty() ? QString() : ": " + peaks.error));
+        if (errors.nodes == 0)
+            return fail(QString("%1's results give no stress error to mesh by: %2").arg(solve, error));
+        passes.push_back({solve, errors.nodes, peaks.vonMises, errors.over, errors.largestError});
+        std::printf("refine: %s\n", qPrintable(gf::core::refineSummary({passes.back()}, target, stress).value(0)));
+        const gf::core::RefineVerdict verdict = gf::core::refineVerdict(passes, target, settle / 100, most, stress);
+        if (!verdict.again) {
+            std::printf("refine: stopped: %s\n", qPrintable(verdict.why));
+            for (const QString &line : gf::core::refineSummary(passes, target, stress).mid(int(passes.size())))
+                std::printf("refine: %s\n", qPrintable(line));
+            return 0;
+        }
+        // The next pass, written into study.json.
+        QFile file(QDir(study.folder).filePath("study.json"));
+        if (!file.open(QIODevice::ReadOnly))
+            return fail("cannot read " + file.fileName());
+        QString mesh, next;
+        const QJsonObject after =
+            gf::core::withRefinePass(QJsonDocument::fromJson(file.readAll()).object(), solve, target, &mesh, &next, &error);
+        file.close();
+        if (after.isEmpty())
+            return fail(error);
+        gf::core::readStudyJson(after, study.folder, &error);
+        if (!error.isEmpty())
+            return fail(error);
+        QSaveFile out(file.fileName());
+        if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(after).toJson()) < 0 || !out.commit())
+            return fail("cannot write " + out.fileName());
+        std::printf("refine: %s; pass %zu: %s (meshed by %s's error, under %s %%) and %s added\n", qPrintable(verdict.why),
+                    passes.size(), qPrintable(mesh), qPrintable(solve), qPrintable(QString::number(target, 'g', 3)),
+                    qPrintable(next));
+        std::fflush(stdout);
+        solve = next;
+    }
+}
+
 // Each step's state (study spec 2.2): up to date and from which run, or
 // out of date and what changed, or after which steps it runs; nothing run.
 int studyStatus(const QString &path)
@@ -1192,6 +1286,8 @@ int main(int argc, char *argv[])
                                      "run record and log\n"
                                      "  status STUDY   each step: up to date (from which run), or out of "
                                      "date and what changed\n"
+                                     "  refine STUDY --target-error E   meshed again by the last solve's stress "
+                                     "error, a mesh and a solve added each pass, until the peak settles\n"
                                      "  check STUDY   every file the study's runs know hashed again: "
                                      "what changed unseen\n"
                                      "  mesh-worker part.step --recipe JSON -o mesh.vtu   what the "
@@ -1280,7 +1376,8 @@ int main(int argc, char *argv[])
                                          "RESULTS");
     parser.addOption(sizeFromOpt);
     const QCommandLineOption targetErrorOpt("target-error", "mesh, deck, solve: with --size-from, the stress error "
-                                                            "in percent each node is to be brought under.",
+                                                            "in percent each node is to be brought under; refine: "
+                                                            "the target of every pass.",
                                             "PERCENT");
     parser.addOption(targetErrorOpt);
     const QCommandLineOption verboseOpt("verbose", "solve, converge: also the solver's residual at each "
@@ -1301,6 +1398,14 @@ int main(int argc, char *argv[])
                                              "(default 2).",
                                      "N");
     parser.addOption(jobsOpt);
+    const QCommandLineOption fromOpt("from", "refine: the solve to start from (default: the study's last).", "STEP");
+    parser.addOption(fromOpt);
+    const QCommandLineOption passesOpt("passes", "refine: how many passes at most, each a mesh and a solve added "
+                                                 "(default 3).", "N");
+    parser.addOption(passesOpt);
+    const QCommandLineOption settleOpt("settle", "refine: the change in the peak von Mises stress, in percent, under "
+                                                 "which it has settled (default 1).", "PERCENT");
+    parser.addOption(settleOpt);
     const QCommandLineOption againOpt("again", "run: these steps run again though up to date (a comma list, "
                                                "or the option given again); a repeatable one must make its last "
                                                "run's bytes.",
@@ -1360,6 +1465,7 @@ int main(int argc, char *argv[])
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
             {"status", QStringList{}},
+            {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
         if (command != takes.end())
@@ -1438,6 +1544,9 @@ int main(int argc, char *argv[])
         return runStudy(args[1], parser.value(jobsOpt), parser.values(againOpt));
     if (args.size() == 2 && args[0] == "status")
         return studyStatus(args[1]);
+    if (args.size() == 2 && args[0] == "refine")
+        return refineStudy(args[1], parser.value(fromOpt), parser.value(targetErrorOpt), parser.value(passesOpt),
+                           parser.value(settleOpt));
     if (args.size() == 2 && args[0] == "check")
         return checkStudyFiles(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")

@@ -1,0 +1,117 @@
+{
+    "format": "gridforge-study",
+    "setup": {
+        "assign": {
+            "Plate": "Steel"
+        },
+        "groups": {
+            "End": {
+                "faces": [
+                    3
+                ]
+            },
+            "Hole": {
+                "faces": [
+                    5
+                ]
+            },
+            "Plate": {
+                "solids": [
+                    1
+                ]
+            },
+            "X0": {
+                "faces": [
+                    1
+                ]
+            },
+            "Y0": {
+                "faces": [
+                    7
+                ]
+            },
+            "Z0": {
+                "faces": [
+                    4
+                ]
+            }
+        },
+        "materials": {
+            "Steel": {
+                "values": {
+                    "PoissonRatio": 0.3,
+                    "YoungsModulus": 210000
+                }
+            }
+        },
+        "steps": [
+            {
+                "kind": "static",
+                "loads": [
+                    {
+                        "force": {
+                            "y": 2500
+                        },
+                        "group": "End"
+                    }
+                ],
+                "name": "Pull",
+                "output": [
+                    "displacement",
+                    "reaction",
+                    "stress",
+                    "strain",
+                    "stress error"
+                ]
+            }
+        ],
+        "supports": [
+            {
+                "group": "X0",
+                "symmetry": true
+            },
+            {
+                "group": "Y0",
+                "symmetry": true
+            },
+            {
+                "group": "Z0",
+                "symmetry": true
+            }
+        ],
+        "units": "mm-N-s"
+    },
+    "steps": [
+        {
+            "file": "platehole.step",
+            "id": "part",
+            "kind": "input"
+        },
+        {
+            "by": "gridforge",
+            "id": "mesh",
+            "inputs": {
+                "geometry": "part.file"
+            },
+            "kind": "mesh",
+            "parameters": {
+                "maxSize": 3,
+                "order": 2
+            }
+        },
+        {
+            "by": {
+                "toolkit": "calculix"
+            },
+            "id": "solve",
+            "inputs": {
+                "mesh": "mesh.mesh"
+            },
+            "kind": "solve",
+            "parameters": {
+                "kind": "structural.static"
+            }
+        }
+    ],
+    "version": "1.0"
+}

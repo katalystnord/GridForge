@@ -222,8 +222,15 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   highest stress; derived, and said): three passes of 29346, 56450 and
   93106 elements, the peak von Mises 296.8, 299.0, 297.8 (the first mesh
   286.5): settled after one pass, while the estimate's largest still fell
-  only from 12.8 to 10.9 %. One pass a step, no loop: when to stop is
-  what `converge` measures. In a study (2026-12-10): a mesh step's input
+  only from 12.8 to 10.9 %. One pass a step; the loop is
+  `gf-study refine` (2026-12-11, core/Refine): passes added to the study
+  as steps until no node is over, the peak settles, or the most passes
+  are made. A plate with a hole (examples/plate-hole-refine): 307.8,
+  322.2, 323.8 MPa against Heywood's 323, in 31 s. Making it took a
+  bound on the size field: outside the mesh, each node's size held only
+  as far as that node's own size; before, the nearest node's size filled
+  Netgen's whole size tree around the part, asked 7 million times and
+  no mesh in ten minutes. Not yet: refine in the window. In a study (2026-12-10): a mesh step's input
   `"sizeFrom": "<solve>.results"`, run by `gf-study run` and by the
   window after its first solve, through the run records of study spec
   2.2 (core/StudyRun: every step in steps/<id>/runs/<n> with its

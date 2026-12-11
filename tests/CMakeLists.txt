@@ -183,6 +183,9 @@ add_test(NAME a_measured_curve_is_set_beside_the_predicted_one COMMAND test_test
 # The plot's ticks: 0.6 made by adding 0.2 three times was
 # red against the exact list, the ticks now made as whole multiples.
 
+add_executable(test_refine test_refine.cpp)
+target_link_libraries(test_refine PRIVATE gf_core)
+add_test(NAME a_study_is_meshed_by_its_error_until_its_peak_settles COMMAND test_refine)
 add_executable(test_convergence test_convergence.cpp)
 target_link_libraries(test_convergence PRIVATE gf_core)
 add_test(NAME a_mesh_convergence_check_says_how_far_a_result_can_be_trusted COMMAND test_convergence)
@@ -1116,6 +1119,50 @@ set_tests_properties(cli_runs_a_study_meshed_again_by_its_own_error PROPERTIES
     FIXTURES_REQUIRED run_study_copy
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "part: box\\.step\ntest: Zx3\\.vtp\nmesh: run 1, meshing box\\.step\\.\\.\\.\nmesh: run 1 made 229 tetrahedra, 508 nodes [^\n]*\nsolve: run 1, solving with CalculiX \\(508 nodes, 229 elements\\)\n.*solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\nfiner: run 1, meshing box\\.step\\.\\.\\.\nfiner: run 1 made [^\n]*\nfiner:   sizes from results: results\\.vtkhdf \\(sha256 [0-9a-f]+\\), [^\n]* over the target of 5 % at 0 of 508 nodes[^\n]*\nsolve-finer: run 1, solving with CalculiX \\([0-9]+ nodes, [0-9]+ elements\\)\n.*solve-finer: run 1 made steps/solve-finer/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\ncompare: solve-finer run 1 against the test: predicted against measured, ")
+# gf-study refine (core/Refine): a copy of box-sized of its own. The
+# stand-in ccx answers every solve with box-force's uniform tension, so
+# the error is 0 to rounding (3.8e-13 %) and the peak 210 MPa whatever
+# the mesh: under a target of 5 % it stops at once, with no step added;
+# under 1e-14 % every node is over, one pass is added (a mesh sized by
+# the error and a solve on it), and the peak, unchanged, has settled.
+# --from is checked before anything runs.
+# NEGATIVE CHECK (2026-12-11): with --from unchecked, "--from mesh" ran
+# the study and then said "mesh's results give no von Mises stress:
+# cannot read ", and the two refusal tests failed.
+add_test(NAME cli_refine_copy_cleared
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/refine-study)
+add_test(NAME cli_refine_copy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/box-sized
+            ${CMAKE_CURRENT_BINARY_DIR}/refine-study)
+set_tests_properties(cli_refine_copy_cleared PROPERTIES FIXTURES_SETUP refine_copy)
+set_tests_properties(cli_refine_copy PROPERTIES FIXTURES_SETUP refine_copy DEPENDS cli_refine_copy_cleared)
+add_test(NAME cli_refine_refuses_to_start_from_a_mesh_step
+    COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 5 --from mesh)
+set_tests_properties(cli_refine_refuses_to_start_from_a_mesh_step PROPERTIES
+    FIXTURES_REQUIRED refine_copy
+    PASS_REGULAR_EXPRESSION "^gf-study: mesh is a mesh step; refine starts from a solve\n$")
+add_test(NAME cli_refine_refuses_a_step_the_study_has_not
+    COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 5 --from nosuch)
+set_tests_properties(cli_refine_refuses_a_step_the_study_has_not PROPERTIES
+    FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_refuses_to_start_from_a_mesh_step
+    PASS_REGULAR_EXPRESSION "^gf-study: the study has no step nosuch\n$")
+add_test(NAME cli_refine_needs_a_target_error
+    COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study)
+set_tests_properties(cli_refine_needs_a_target_error PROPERTIES
+    FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_refuses_a_step_the_study_has_not
+    PASS_REGULAR_EXPRESSION "^gf-study: refine needs --target-error, the stress error in percent to bring every node under\n$")
+add_test(NAME cli_refine_stops_when_every_nodes_error_is_under_the_target
+    COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 5)
+set_tests_properties(cli_refine_stops_when_every_nodes_error_is_under_the_target PROPERTIES
+    FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_needs_a_target_error
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    PASS_REGULAR_EXPRESSION "\nrefine: solve-finer: 508 nodes, peak 210 MPa, 0 nodes over 5 % \\([^)]*\\)\nrefine: stopped: every node's error is under 5 % \\([^)]*\\)\n$")
+add_test(NAME cli_refine_adds_a_pass_and_stops_when_the_peak_settles
+    COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 1e-14 --passes 1)
+set_tests_properties(cli_refine_adds_a_pass_and_stops_when_the_peak_settles PROPERTIES
+    FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_stops_when_every_nodes_error_is_under_the_target
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    PASS_REGULAR_EXPRESSION "refine: solve-finer: 508 nodes, peak 210 MPa, 508 nodes over 1e-14 % [^\n]*\nrefine: 508 nodes over 1e-14 %; pass 1: refine-1 \\(meshed by solve-finer's error, under 1e-14 %\\) and refine-1-solve added\n.*refine-1-solve: run 1 made steps/refine-1-solve/runs/1/results/results\\.vtkhdf [^\n]*\nrefine: refine-1-solve: 508 nodes, peak 210 MPa, [^\n]*\nrefine: stopped: the peak settled: 210 MPa, 0 % from the pass before\n$")
 add_test(NAME cli_runs_only_a_studys_out_of_date_steps
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
 set_tests_properties(cli_runs_only_a_studys_out_of_date_steps PROPERTIES

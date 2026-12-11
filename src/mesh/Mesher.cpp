@@ -62,6 +62,9 @@
 #include <cstdio>
 #include <array>
 #include <map>
+#include <cstdint>
+#include <unordered_map>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -116,6 +119,24 @@ QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry)
                    "them apart")
         .arg(crossing.size() == 1 ? "face" : "faces", list(crossing));
 }
+
+// A point by the exact bits of its coordinates, to keep a size field's
+// answers by (the size function below).
+using PointBits = std::array<std::uint64_t, 3>;
+PointBits pointBits(double x, double y, double z)
+{
+    PointBits b;
+    std::memcpy(&b[0], &x, 8);
+    std::memcpy(&b[1], &y, 8);
+    std::memcpy(&b[2], &z, 8);
+    return b;
+}
+struct PointBitsHash {
+    size_t operator()(const PointBits &b) const
+    {
+        return std::hash<std::uint64_t>()(b[0] * 0x9E3779B97F4A7C15ull ^ (b[1] + 0x632BE59BD9B4E019ull) * 31 ^ b[2]);
+    }
+};
 
 // Solids that touch are joined, so the face they share is one face, meshed
 // once, and both solids' elements use its nodes. OpenCASCADE's general
@@ -1192,13 +1213,23 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         // Netgen fork samples over its mesh-size tree
         // (MeshingParameters::meshsize_function): every stage then sees
         // them, the volume's too. Where both ask, the smaller.
+        // Each point's answer kept: our fork's RestrictToFunction asks the
+        // corners its boxes share, and asks again on every pass (measured
+        // 2026-12-11, a plate sized from 23259 nodes' errors: 1.2 million
+        // asked, 192114 points). Kept by the coordinates' exact bits, so a
+        // point is the same point only when it is.
         if (!recipe.regions.empty() || fromResults)
             parameters.meshsize_function = [regions = recipe.regions, finer = recipe.finer,
-                                            grading = parameters.grading,
-                                            results = fromResults](const netgen::Point<3> &p) {
+                                            grading = parameters.grading, results = fromResults,
+                                            known = std::make_shared<std::unordered_map<PointBits, double, PointBitsHash>>()](
+                                               const netgen::Point<3> &p) {
+                const PointBits key = pointBits(p(0), p(1), p(2));
+                if (const auto at = known->find(key); at != known->end())
+                    return at->second;
                 double h = regions.empty() ? INFINITY : sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
                 if (results)
                     h = std::min(h, sizeAt(*results, {p(0), p(1), p(2)}) / finer);
+                known->emplace(key, h);
                 return h;
             };
         // Said as used, for the provenance.

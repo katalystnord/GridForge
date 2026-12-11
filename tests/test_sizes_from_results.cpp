@@ -189,8 +189,15 @@ CASE(sizes_are_read_from_a_results_file_and_found_anywhere_in_the_part)
     CHECK(close(sizeAt(s, {0, 0, 0}), 0.5));
     CHECK(close(sizeAt(s, {2, 0, 0}), corner1 * 0.5));
     CHECK(close(sizeAt(s, {0, 2, 0}), corner1));
-    // Outside, the nearest node's.
-    CHECK(near(sizeAt(s, {-1, -1, -1}), 0.5));
+    // Outside, the nearest node's, within that node's size now (its mean
+    // edge: 2 at node 0), where a curved face is met a little differently
+    // by the next mesh; beyond it, no size asked (infinite), so that the
+    // empty space around a part is not refined (2026-12-11: a plate's
+    // hole had its size carried through the whole of Netgen's size tree,
+    // asked 7 million times and no mesh in ten minutes).
+    CHECK(near(sizeAt(s, {-1, -1, -1}), 0.5));  // 1.73 from node 0
+    CHECK(std::isinf(sizeAt(s, {-2, -2, -2})));  // 3.46 from it
+    CHECK(std::isinf(sizeAt(s, {0, 0, -40})));
     // Inside, between the sizes at the nodes.
     const double inside = sizeAt(s, {0.3, 0.3, 0.3});
     CHECK(inside > 0.5 && inside < 2 * std::sqrt(2.0));

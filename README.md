@@ -66,6 +66,13 @@ record (what it was made from, who made it, its outputs' hashes, its log).
 A step whose inputs, parameters and programs are unchanged is not run
 again; `--again STEP` runs it anyway and checks that a repeatable step
 makes the same bytes. `gf-study check STUDY` hashes every file again.
+
+    gf-study refine STUDY --target-error 5
+
+meshes the study again by its last solve's stress error, a mesh step and
+a solve added each pass, until every node is under the target or the
+peak settles ([examples/plate-hole-refine](examples/plate-hole-refine/README.md):
+within 0.2 % of the hand answer in two passes).
 ccx is found on PATH, or where `GF_CCX` names it (`tools/ccx-flatpak`
 runs FreeCAD's Flatpak ccx). The work done by hand:
 
