@@ -107,7 +107,10 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   name. The quality report (any VTK grid, Gmsh's too): inverted and
   folded elements, mean ratio, dihedral angles, the worst elements by
   id; a verdict on the terminal, `<mesh>.quality.json` for agents, and
-  each cell's mean ratio for ParaView. The study's benchmark kept as a test
+  each cell's mean ratio for ParaView. Hexahedra measured too since
+  2026-12-11 (version 1.2): the scaled Jacobian at their corners and
+  their edge ratio, held to hand answers (a cube 1 and 1, a box sheared
+  45 degrees sin 45, a 1 x 1 x 4 box an edge ratio of 4). The study's benchmark kept as a test
   (the five models, against OpenCASCADE and a committed baseline).
   The mesh part of the CalculiX deck (`gf-study mesh --inp`: nodes,
   C3D4 and C3D10, the sets), solved by ccx 2.23 to the hand answer at

@@ -6,9 +6,8 @@
 // Gmsh is measured the same way as GridForge's own.
 //
 // Version 1 measures tetrahedra (linear and quadratic) and, since
-// 2026-12-11, wedges and wall layers; hexahedra are checked for turning
-// inside out, their shape not measured; other cells are counted and said
-// to be not measured.
+// 2026-12-11, wedges, wall layers (1.1) and hexahedra (1.2); other cells
+// are counted and said to be not measured.
 //
 // Measures, for each tetrahedron (its corners):
 //   mean ratio      12 (3V)^(2/3) / (sum of the squared edge lengths):
@@ -34,7 +33,14 @@ namespace gf::mesh {
 struct Quality {
     long long tetrahedra = 0;           // linear and quadratic
     long long notMeasured = 0;          // cells of other types, not checked at all
-    long long shapeNotMeasured = 0;     // hexahedra: checked, their shape not measured
+    // Hexahedra (added 2026-12-11, version 1.2), linear and quadratic, by
+    // their eight corners: the scaled Jacobian, the least over the corners
+    // of the determinant of the corner's three edges each of unit length
+    // (1: square corners; sin t where two edges meet at t; 0 or less:
+    // turned there), and the edge ratio, the longest edge over the
+    // shortest, its largest.
+    long long hexahedra = 0;
+    double minScaledJacobian = 0, maxEdgeRatio = 0;
     // Wedges (added 2026-12-11, for wall layers), linear and quadratic, by
     // their corners: the largest angle between a side edge and the base's
     // normal, in degrees (0 for a right prism), and the flattest one's

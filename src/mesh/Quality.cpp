@@ -211,6 +211,39 @@ WedgeShape wedgeShape(const V p[6])
     return w;
 }
 
+// A hexahedron by its corners (VTK's order: the bottom 0 1 2 3 counter-
+// clockwise seen from above, the top 4 5 6 7 over them): its scaled
+// Jacobian and edge ratio (Quality).
+struct HexShape {
+    double scaledJacobian = 1, edgeRatio = 1;
+};
+HexShape hexShape(const V p[8])
+{
+    HexShape h;
+    auto unit = [](const V &v) {
+        const double l = std::sqrt(dot(v, v));
+        return l > 0 ? V{v[0] / l, v[1] / l, v[2] / l} : V{0, 0, 0};
+    };
+    for (int k = 0; k < 4; ++k) {
+        // Each corner's three edges, turned so that a cube's give +1.
+        const int b = k, t = k + 4;
+        const V below[3] = {sub(p[(k + 1) % 4], p[b]), sub(p[(k + 3) % 4], p[b]), sub(p[t], p[b])};
+        const V above[3] = {sub(p[4 + (k + 3) % 4], p[t]), sub(p[4 + (k + 1) % 4], p[t]), sub(p[b], p[t])};
+        for (const V *e : {below, above})
+            h.scaledJacobian = std::min(h.scaledJacobian, dot(cross(unit(e[0]), unit(e[1])), unit(e[2])));
+    }
+    const int edge[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    double shortest = INFINITY, longest = 0;
+    for (const auto &e : edge) {
+        const V d = sub(p[e[1]], p[e[0]]);
+        const double l = std::sqrt(dot(d, d));
+        shortest = std::min(shortest, l);
+        longest = std::max(longest, l);
+    }
+    h.edgeRatio = shortest > 0 ? longest / shortest : INFINITY;
+    return h;
+}
+
 QString count(long long n, const char *one, const char *many)
 {
     return QString("%1 %2").arg(n).arg(n == 1 ? one : many);
@@ -249,7 +282,16 @@ Quality measure(vtkUnstructuredGrid *grid)
                 q.maxFlatness = std::max(q.maxFlatness, w.flatness);
                 heights[c] = w.height;
             } else {
-                ++q.shapeNotMeasured;
+                vtkIdType n;
+                const vtkIdType *pts;
+                grid->GetCellPoints(c, n, pts);
+                V p[8];
+                for (int k = 0; k < 8; ++k)
+                    grid->GetPoint(pts[k], p[k].data());
+                const HexShape h = hexShape(p);
+                q.minScaledJacobian = q.hexahedra == 0 ? h.scaledJacobian : std::min(q.minScaledJacobian, h.scaledJacobian);
+                q.maxEdgeRatio = std::max(q.maxEdgeRatio, h.edgeRatio);
+                ++q.hexahedra;
             }
             continue;
         }
@@ -361,11 +403,11 @@ static QJsonObject reportOf(const Quality &q, vtkUnstructuredGrid *grid)
     }
     return {
         {"format", "gridforge-mesh-quality"},
-        {"version", "1.1"},  // 1.1 (2026-12-11): wedges, and wall layers where there are
+        {"version", "1.2"},  // 1.1 (2026-12-11): wedges, and wall layers where there are; 1.2: hexahedra
         {"solver ready", q.solverReady()},
         {"tetrahedra", q.tetrahedra},
         {"not measured", q.notMeasured},
-        {"shape not measured", q.shapeNotMeasured},
+        {"shape not measured", 0},  // kept for readers of 1.1: every cell checked is measured since 1.2
         {"inverted", q.inverted},
         {"folded", q.folded},
         {"mean ratio", QJsonObject{{"min", q.minMeanRatio},
@@ -374,6 +416,9 @@ static QJsonObject reportOf(const Quality &q, vtkUnstructuredGrid *grid)
                                    {"below 0.1", q.meanRatioBelow01}}},
         {"smallest dihedral angle", q.minDihedral},
         {"wedges", QJsonObject{{"count", q.wedges}, {"lean", q.maxLean}, {"flatness", q.maxFlatness}}},
+        {"hexahedra", QJsonObject{{"count", q.hexahedra},
+                                  {"scaled jacobian", q.minScaledJacobian},
+                                  {"edge ratio", q.maxEdgeRatio}}},
         {"worst", worst},
     };
 }
@@ -439,10 +484,14 @@ QStringList summary(const Quality &q)
                      .arg(q.minGrowth, 0, 'f', 3)
                      .arg(q.maxGrowth, 0, 'f', 3)
                      .arg(q.maxStep, 0, 'f', 2);
-    if (q.shapeNotMeasured > 0)
-        lines << count(q.shapeNotMeasured, "hexahedron", "hexahedra")
-                     + (q.shapeNotMeasured == 1 ? ": its" : ": their")
-                     + " shape not measured (version 1 measures the shape of tetrahedra and wedges)";
+    if (q.hexahedra > 0)
+        lines << QString("%1; scaled Jacobian %2 at worst (1: square corners); %3 longest edge at most %4 times %5 "
+                         "shortest")
+                     .arg(count(q.hexahedra, "hexahedron", "hexahedra"))
+                     .arg(q.minScaledJacobian, 0, 'f', 3)
+                     .arg(q.hexahedra == 1 ? "its" : "their")
+                     .arg(q.maxEdgeRatio, 0, 'f', 1)
+                     .arg(q.hexahedra == 1 ? "its" : "their");
     if (q.notMeasured > 0)
         lines << count(q.notMeasured, "cell", "cells")
                      + " not checked (version 1 checks tetrahedra, hexahedra and wedges)";

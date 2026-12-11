@@ -637,6 +637,9 @@ target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURREN
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
 add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+# NEGATIVE CHECK, 2026-12-11, hexahedra's shape (quality 1.2): test_mesh_
+# quality's a_hexahedrons_shape_is_measured_by_its_corners red with the
+# measure stubbed to a cube's (6 checks).
 # NEGATIVE CHECK, 2026-12-11, Run Again in the window: the walkthrough's
 # a_step_is_run_again_from_its_line_under_runs red before the action
 # (not found), and red with --again not passed (no "mesh: run 2").

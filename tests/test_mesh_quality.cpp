@@ -166,15 +166,15 @@ CASE(an_element_folded_only_at_its_centre_is_folded)
 
 CASE(cells_other_than_tetrahedra_are_counted_not_measured)
 {
-    // A hexahedron is checked for turning inside out, its shape not
-    // measured; a pyramid neither.
+    // A hexahedron is measured (version 1.2); a pyramid is neither checked
+    // nor measured.
     const Quality q = measure(grid({{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
                                      {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}},
                                     corner}));
-    CHECK(q.tetrahedra == 1 && q.notMeasured == 0 && q.shapeNotMeasured == 1);
+    CHECK(q.tetrahedra == 1 && q.notMeasured == 0 && q.hexahedra == 1);
     CHECK(q.meanRatio.size() == 2 && q.meanRatio[0] == -1);
     const Quality pyramid = measure(grid({{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {.5, .5, 1}}}, VTK_PYRAMID));
-    CHECK(pyramid.notMeasured == 1 && pyramid.shapeNotMeasured == 0);
+    CHECK(pyramid.notMeasured == 1 && pyramid.hexahedra == 0);
 }
 
 // The unit cube as VTK orders a hexahedron (bottom 0 1 2 3 counter-
@@ -204,7 +204,7 @@ CASE(a_wedges_lean_and_flatness_are_measured_as_by_hand)
 {
     const double base = (2 + std::sqrt(2.0)) / 3;  // the unit wedge's base: edges 1, 1 and root 2
     Quality q = measure(grid({wedge}, VTK_WEDGE));
-    CHECK(q.wedges == 1 && q.shapeNotMeasured == 0 && near(q.maxLean, 0) && near(q.maxFlatness, base));
+    CHECK(q.wedges == 1 && q.hexahedra == 0 && near(q.maxLean, 0) && near(q.maxFlatness, base));
     // Its top moved 1 along x: every side at 45 degrees.
     q = measure(grid({{wedge[0], wedge[1], wedge[2], {1, 0, 1}, {1, 1, 1}, {2, 0, 1}}}, VTK_WEDGE));
     CHECK(near(q.maxLean, 45) && near(q.maxFlatness, base / std::sqrt(2.0)));
@@ -253,6 +253,45 @@ CASE(the_growth_made_and_the_step_at_a_thinned_edge_are_measured)
     CHECK(near(json["wall layers"].toObject()["step"].toDouble(), 2));
 }
 
+// A hexahedron's shape (version 1.2, 2026-12-11), by its eight corners:
+// the scaled Jacobian, the least over the corners of the determinant of
+// the corner's three edges each made of unit length (1: square corners;
+// sin(t) where two edges meet at t; 0 or less: turned at that corner),
+// and the edge ratio, its longest edge over its shortest. Hand answers:
+// the unit cube, 1 and 1; the cube sheared 45 degrees in x as it rises
+// in y, sin 45 = 0.70711 and its slanted edges sqrt 2 long; a 1 x 1 x 4
+// box, 1 and 4.
+CASE(a_hexahedrons_shape_is_measured_by_its_corners)
+{
+    auto box = [](double a, double b, double c, double shear) {
+        std::vector<P> h;
+        for (const P &k : {P{0, 0, 0}, P{1, 0, 0}, P{1, 1, 0}, P{0, 1, 0}, P{0, 0, 1}, P{1, 0, 1}, P{1, 1, 1}, P{0, 1, 1}})
+            h.push_back({k[0] * a + k[1] * b * shear, k[1] * b, k[2] * c});
+        return h;
+    };
+    const Quality cubeQ = measure(grid({box(1, 1, 1, 0)}, VTK_HEXAHEDRON));
+    CHECK(cubeQ.hexahedra == 1 && near(cubeQ.minScaledJacobian, 1, 1e-12) && near(cubeQ.maxEdgeRatio, 1, 1e-12));
+    const Quality sheared = measure(grid({box(1, 1, 1, 1)}, VTK_HEXAHEDRON));
+    CHECK(near(sheared.minScaledJacobian, std::sqrt(0.5), 1e-12) && near(sheared.maxEdgeRatio, std::sqrt(2), 1e-12));
+    const Quality tall = measure(grid({box(1, 1, 4, 0)}, VTK_HEXAHEDRON));
+    CHECK(near(tall.minScaledJacobian, 1, 1e-12) && near(tall.maxEdgeRatio, 4, 1e-12));
+    // The worst of several.
+    const Quality both = measure(grid({box(1, 1, 4, 0), box(1, 1, 1, 1)}, VTK_HEXAHEDRON));
+    CHECK(both.hexahedra == 2 && near(both.minScaledJacobian, std::sqrt(0.5), 1e-12) && near(both.maxEdgeRatio, 4, 1e-12));
+    // A corner pushed through its opposite face: inverted, and a scaled
+    // Jacobian below 0 there.
+    std::vector<P> through = box(1, 1, 1, 0);
+    through[6] = {0.2, 0.2, -0.5};
+    const Quality bad = measure(grid({through}, VTK_HEXAHEDRON));
+    CHECK(bad.minScaledJacobian < 0);
+    const QJsonObject j = toJson(both, grid({box(1, 1, 4, 0), box(1, 1, 1, 1)}, VTK_HEXAHEDRON));
+    CHECK(j["hexahedra"].toObject()["count"].toInteger() == 2
+          && near(j["hexahedra"].toObject()["scaled jacobian"].toDouble(), std::sqrt(0.5), 1e-12)
+          && near(j["hexahedra"].toObject()["edge ratio"].toDouble(), 4, 1e-12));
+    CHECK(summary(both).value(1) == "2 hexahedra; scaled Jacobian 0.707 at worst (1: square corners); their longest "
+                                    "edge at most 4.0 times their shortest");
+}
+
 CASE(a_hexahedron_folded_by_a_middle_node_is_folded)
 {
     // The unit cube with 20 nodes (VTK: corners, then the middles of the
@@ -263,7 +302,9 @@ CASE(a_hexahedron_folded_by_a_middle_node_is_folded)
         h.push_back({(cube[e[0]][0] + cube[e[1]][0]) / 2, (cube[e[0]][1] + cube[e[1]][1]) / 2,
                      (cube[e[0]][2] + cube[e[1]][2]) / 2});
     const Quality straight = measure(grid({h}, VTK_QUADRATIC_HEXAHEDRON));
-    CHECK(straight.inverted == 0 && straight.folded == 0 && straight.shapeNotMeasured == 1);
+    CHECK(straight.inverted == 0 && straight.folded == 0 && straight.hexahedra == 1);
+    // Measured by its corners: a cube's.
+    CHECK(near(straight.minScaledJacobian, 1) && near(straight.maxEdgeRatio, 1));
     // The middle of side 0-1 moved along it past the quarter point, to 0.9:
     // along that side x(r) = 0.9 + 0.5 r - 0.4 r^2, so dx/dr at corner 1
     // (r = 1) is 0.5 - 0.8 = -0.3, and the element turns over there,
@@ -299,13 +340,14 @@ CASE(gmshs_hexahedra_and_wedges_are_ready_for_a_solver)
         const Quality q = measure(s.points.front().grid);
         const bool prisms = QString(mesh).startsWith("box-prism");
         CHECK(q.solverReady() && q.notMeasured == 0
-              && (prisms ? q.wedges : q.shapeNotMeasured) == s.points.front().grid->GetNumberOfCells());
+              && (prisms ? q.wedges : q.hexahedra) == s.points.front().grid->GetNumberOfCells());
         if (!q.solverReady())
             std::printf("  (%s: %lld inverted, %lld folded)\n", mesh, q.inverted, q.folded);
     }
     const QStringList said = summary(measure(grid({cube})));
     CHECK(said.value(0) == "ready for a solver: no inverted or folded elements");
-    CHECK(said.value(1) == "1 hexahedron: its shape not measured (version 1 measures the shape of tetrahedra and wedges)");
+    CHECK(said.value(1) == "1 hexahedron; scaled Jacobian 1.000 at worst (1: square corners); its longest edge at most "
+                           "1.0 times its shortest");
 }
 
 CASE(the_worst_cells_come_first)
@@ -325,7 +367,7 @@ CASE(the_report_for_agents_names_cells_by_their_element_id)
     auto g = grid({regular, {corner[0], corner[2], corner[1], corner[3]}});
     const QJsonObject j = toJson(measure(g), g);
     CHECK(j["format"].toString() == "gridforge-mesh-quality");
-    CHECK(j["version"].toString() == "1.1");
+    CHECK(j["version"].toString() == "1.2");
     CHECK(j["solver ready"].toBool() == false);
     CHECK(j["tetrahedra"].toInteger() == 2);
     CHECK(j["inverted"].toInteger() == 1);
