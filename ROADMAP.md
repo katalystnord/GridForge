@@ -239,7 +239,9 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   bound on the size field: outside the mesh, each node's size held only
   as far as that node's own size; before, the nearest node's size filled
   Netgen's whole size tree around the part, asked 7 million times and
-  no mesh in ten minutes. Not yet: refine in the window. In a study (2026-12-10): a mesh step's input
+  no mesh in ten minutes. In the window too (2026-12-11): Run, Refine by
+  Error, the target asked, the passes' lines in the Job dock, the study
+  read again after. In a study (2026-12-10): a mesh step's input
   `"sizeFrom": "<solve>.results"`, run by `gf-study run` and by the
   window after its first solve, through the run records of study spec
   2.2 (core/StudyRun: every step in steps/<id>/runs/<n> with its

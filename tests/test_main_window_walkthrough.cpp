@@ -47,6 +47,7 @@
 
 #include <memory>
 #include <QTest>
+#include <QInputDialog>
 #include <QTimer>
 #include <functional>
 #include <QToolBar>
@@ -1485,6 +1486,59 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 2)"), 30000);
         QVERIFY(QFile::exists(study + "/steps/mesh/runs/2/run.json"));
         QVERIFY2(job->toPlainText().contains("gf-study run --again mesh"), qPrintable(job->toPlainText()));
+    }
+
+    // Run, Refine by Error (gf-study refine, core/Refine): the target asked,
+    // the passes run in a process with their lines in the Job dock, and the
+    // study read again, so that the refined solve's results are the ones
+    // shown. The stand-in ccx answers with the cantilever's bending
+    // (cantilever-te10): 660 of 1025 nodes over the 2.5 % asked, so a pass is added;
+    // its solve gives the same peak, so the peak has settled.
+    void a_study_is_refined_by_its_error_from_the_window()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/cantilever-te10");
+        qputenv("FAKE_CCX_JOB", "cantilever");
+        QTemporaryDir dir;
+        const QString from = QString(GF_FIXTURES) + "/studies/box-sized", study = QDir(dir.path()).filePath("box-sized");
+        QDir().mkpath(study);
+        for (const char *f : {"study.json", "box.step", "Zx3.vtp"})
+            QVERIFY(QFile::copy(from + "/" + f, study + "/" + f));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *refine = w.findChild<QAction *>("refine");
+        QVERIFY(refine);
+        QTRY_VERIFY_WITH_TIMEOUT(refine->isEnabled(), 60000);
+        // The target, asked: 5 % offered, 2.5 typed.
+        bool asked = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto *d = w.findChild<QInputDialog *>("refineTarget");
+            asked = d && d->doubleValue() == 5;
+            if (d) {
+                d->setDoubleValue(2.5);
+                d->accept();
+            }
+        });
+        refine->trigger();
+        QVERIFY(asked);
+        QVERIFY(!refine->isEnabled() && !w.findChild<QAction *>("run")->isEnabled());
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("Refined: the peak settled: 59.81 MPa, 0 % from the "
+                                                                  "pass before"),
+                                 120000);
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
+        QVERIFY2(job.contains("Refined by its error, under 2.5 %, by gf-study refine --target-error 2.5 " + study),
+                 qPrintable(job));
+        QVERIFY2(job.contains("refine: 660 nodes over 2.5 %; pass 1: refine-1"), qPrintable(job));
+        // Read again: the refined solve's results shown, its steps under Runs.
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY_WITH_TIMEOUT(findItem(tree, "Results") && findItem(tree, "Results")->text(1).startsWith(
+                                                                   "run 1 of refine-1-solve"),
+                                 30000);
+        QTreeWidgetItem *runs = findItem(tree, "Runs");
+        QTRY_VERIFY_WITH_TIMEOUT(runs && runs->childCount() == 7, 30000);
+        QVERIFY(refine->isEnabled());
     }
 
     void a_study_meshed_again_by_its_error_runs_from_the_window()

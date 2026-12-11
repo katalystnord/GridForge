@@ -52,7 +52,9 @@ mesh (its size, order, thin walls, wall layers, a finite-volume case),
 materials, supports, loads and steps; Run (F5) solves with CalculiX, its
 lines in the Job dock, and the window never waits on it. Runs, in the
 tree, says each step's state: up to date and from which run, or out of
-date and what changed; Run Again runs the step chosen there again. The
+date and what changed; Run Again runs the step chosen there again, and
+Refine by Error meshes the study again by its own stress error until its
+peak settles. The
 results are shown coloured on the part, and Open in ParaView hands them
 over.
 

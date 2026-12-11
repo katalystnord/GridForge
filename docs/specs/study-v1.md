@@ -101,7 +101,9 @@ the last solve's results) and a solve `refine-<k>-solve` (the last
 solve's copy on that mesh) to study.json, and runs it again. It stops
 when no node is over, when the peak moved less than `--settle` percent
 (1) from the pass before, or after `--passes` passes (3), and says
-which; the passes are ordinary steps, kept and run as any other.
+which; the passes are ordinary steps, kept and run as any other. The
+window's Run, Refine by Error runs it, asking the target, and reads the
+study again when it ends.
 Refused, before anything runs: a link to anything but a solve; no
 `targetError`, or one without `sizeFrom`; a mesher other than
 GridForge's; a set-up whose steps ask no `stress error`; a solve meshed

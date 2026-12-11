@@ -1300,6 +1300,10 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # stub (52 checks, all 6 cases); outOfDate always true: test_study_run and
 # cli_runs_only_a_studys_out_of_date_steps red; the sized mesh not given
 # the solve's results: cli_runs_a_study_meshed_again_by_its_own_error red.
+# NEGATIVE CHECK, 2026-12-11, Refine by Error in the window: without the
+# study read again when gf-study refine ends, the walkthrough's
+# a_study_is_refined_by_its_error_from_the_window red (the results shown
+# still the first solve's, not refine-1-solve's).
 
 # The banner's next step for each state of the window.
 add_executable(test_next_step test_next_step.cpp)

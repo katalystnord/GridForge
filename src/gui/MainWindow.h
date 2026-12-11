@@ -276,12 +276,20 @@ private:
     bool m_statusAgain = false;    // asked again while it ran
     QString m_restStudy, m_restLine;
     bool m_restStopped = false;
+    bool m_restRefine = false;  // it is gf-study refine: the study read again after
+    QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
     // does not run itself, and that run starting.
     bool hasMoreSteps() const;
     // gf-study run on the study, in a process of its own; `again`: steps
     // run again though up to date (--again).
     void runRest(const QStringList &again = {});
+    // gf-study refine on the study (core/Refine): passes added to
+    // study.json and run until the peak settles, the study read again after.
+    void refineStudy(double targetError);
+    // gf-study with these arguments on the study, in a process of its own,
+    // its lines in the Job dock; the one door for runRest and refineStudy.
+    void startStudyProcess(const QStringList &arguments);
     // The step chosen under Runs; empty when the current item is not one.
     QString chosenRun() const;
     void onRestFinished(int exitCode);
@@ -360,6 +368,7 @@ private:
     QProgressBar *m_progress = nullptr;
     QAction *m_runAction = nullptr;
     QAction *m_runAgain = nullptr;  // the step chosen under Runs, run again
+    QAction *m_refine = nullptr;    // Refine by Error: gf-study refine
     QAction *m_stopAction = nullptr;
     QComboBox *m_colourBy = nullptr;
     QDoubleSpinBox *m_deform = nullptr;

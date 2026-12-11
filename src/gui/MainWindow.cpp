@@ -35,6 +35,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMenuBar>
 #include <QCoreApplication>
@@ -490,6 +491,23 @@ void MainWindow::buildActions()
     connect(m_runAgain, &QAction::triggered, this, [this] {
         if (const QString id = chosenRun(); !id.isEmpty())
             runRest({id});
+    });
+    m_refine = run->addAction(tr("Re&fine by Error..."));
+    m_refine->setObjectName(QStringLiteral("refine"));
+    m_refine->setToolTip(tr("Mesh the study again by its last solve's stress error, a finer mesh and a solve on it "
+                            "added each pass, until every node is under the target or the peak settles "
+                            "(gf-study refine)"));
+    connect(m_refine, &QAction::triggered, this, [this] {
+        QInputDialog d(this);
+        d.setObjectName(QStringLiteral("refineTarget"));
+        d.setWindowTitle(tr("Refine by Error"));
+        d.setLabelText(tr("The stress error to bring every node under, in percent of the part's highest stress:"));
+        d.setInputMode(QInputDialog::DoubleInput);
+        d.setDoubleRange(0.1, 100);
+        d.setDoubleDecimals(1);
+        d.setDoubleValue(5);
+        if (d.exec() == QDialog::Accepted && !m_study.folder.isEmpty())
+            refineStudy(d.doubleValue());
     });
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
@@ -1564,6 +1582,8 @@ void MainWindow::updateActions()
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_rest);
     m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_rest);
+    m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
+                         && !m_meshRun.running() && !m_rest);
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1684,8 +1704,39 @@ QString MainWindow::chosenRun() const
 void MainWindow::runRest(const QStringList &again)
 {
     // gf-study run (study spec 2.2): the first mesh and solve are up to
-    // date by their records, so only the rest runs; in a process, so the
-    // window keeps answering (tenet 7), its lines in the Job dock.
+    // date by their records, so only the rest runs.
+    QStringList arguments{"run"};
+    for (const QString &id : again)
+        arguments << "--again" << id;
+    arguments << m_study.folder;
+    if (again.isEmpty()) {
+        appendLine(m_job, tr("The rest of the study, by gf-study run %1").arg(m_study.folder), Tone::Detail);
+        say(tr("Running the study's other steps..."));
+    } else {
+        appendLine(m_job, tr("%1 again, by gf-study run --again %1 %2").arg(again.join(" --again "), m_study.folder),
+                   Tone::Detail);
+        say(tr("Running %1 again...").arg(again.join(", ")));
+    }
+    m_restRefine = false;
+    startStudyProcess(arguments);
+}
+
+void MainWindow::refineStudy(double targetError)
+{
+    const QString target = QString::number(targetError, 'g', 6);
+    appendLine(m_job,
+               tr("Refined by its error, under %1 %, by gf-study refine --target-error %1 %2").arg(target, m_study.folder),
+               Tone::Detail);
+    say(tr("Refining the study by its error, under %1 %...").arg(target));
+    m_restRefine = true;
+    m_refineVerdict.clear();
+    startStudyProcess({"refine", "--target-error", target, m_study.folder});
+}
+
+void MainWindow::startStudyProcess(const QStringList &arguments)
+{
+    // In a process, so the window keeps answering (tenet 7), its lines in
+    // the Job dock.
     const QString program = qEnvironmentVariableIsSet("GF_STUDY")
                                 ? qEnvironmentVariable("GF_STUDY")
                                 : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
@@ -1702,6 +1753,8 @@ void MainWindow::runRest(const QStringList &again)
                 continue;
             const bool problem = line.startsWith("gf-study:");
             appendLine(m_job, line, problem ? Tone::Problem : Tone::Detail);
+            if (line.startsWith("refine: stopped: "))
+                m_refineVerdict = line.mid(int(qstrlen("refine: stopped: ")));
             // "<step>: <what>": a step's own lines lead the status bar, its
             // tool's (indented after the id) only the Job dock.
             const qsizetype colon = line.indexOf(": ");
@@ -1717,18 +1770,6 @@ void MainWindow::runRest(const QStringList &again)
     connect(m_rest, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         onRestFinished(status == QProcess::NormalExit ? code : -1);
     });
-    QStringList arguments{"run"};
-    for (const QString &id : again)
-        arguments << "--again" << id;
-    arguments << m_restStudy;
-    if (again.isEmpty()) {
-        appendLine(m_job, tr("The rest of the study, by gf-study run %1").arg(m_restStudy), Tone::Detail);
-        say(tr("Running the study's other steps..."));
-    } else {
-        appendLine(m_job, tr("%1 again, by gf-study run --again %1 %2").arg(again.join(" --again "), m_restStudy),
-                   Tone::Detail);
-        say(tr("Running %1 again...").arg(again.join(", ")));
-    }
     m_rest->start(program, arguments);
     updateActions();
 }
@@ -1792,7 +1833,18 @@ void MainWindow::onRestFinished(int exitCode)
     }
     m_progressText.clear();
     const bool here = m_restStudy == m_study.folder;
-    if (m_restStopped)
+    if (m_restRefine) {
+        // Its passes are steps of study.json now: the study read again
+        // (the mesh kept when what it is made from is unchanged).
+        if (here)
+            openStudy(m_study.folder);
+        if (m_restStopped)
+            say(tr("Refining stopped; the passes made are kept"), Tone::Warning);
+        else if (exitCode != 0)
+            say(tr("Refining failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        else
+            say(tr("Refined: %1").arg(m_refineVerdict), Tone::Done);
+    } else if (m_restStopped)
         say(tr("The study's other steps stopped; what they made is kept"), Tone::Warning);
     else if (exitCode != 0)
         say(tr("The study's other steps failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
