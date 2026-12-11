@@ -5,8 +5,10 @@
 // Solver-neutral and mesher-neutral: it measures a VTK grid, so a mesh from
 // Gmsh is measured the same way as GridForge's own.
 //
-// Version 1 measures tetrahedra (linear and quadratic); other cells are
-// counted and said to be not measured.
+// Version 1 measures tetrahedra (linear and quadratic) and, since
+// 2026-12-11, wedges and wall layers; hexahedra are checked for turning
+// inside out, their shape not measured; other cells are counted and said
+// to be not measured.
 //
 // Measures, for each tetrahedron (its corners):
 //   mean ratio      12 (3V)^(2/3) / (sum of the squared edge lengths):
@@ -32,7 +34,19 @@ namespace gf::mesh {
 struct Quality {
     long long tetrahedra = 0;           // linear and quadratic
     long long notMeasured = 0;          // cells of other types, not checked at all
-    long long shapeNotMeasured = 0;     // hexahedra and wedges: checked, their shape not measured
+    long long shapeNotMeasured = 0;     // hexahedra: checked, their shape not measured
+    // Wedges (added 2026-12-11, for wall layers), linear and quadratic, by
+    // their corners: the largest angle between a side edge and the base's
+    // normal, in degrees (0 for a right prism), and the flattest one's
+    // base mean edge over its sides' mean length.
+    long long wedges = 0;
+    double maxLean = 0, maxFlatness = 0;
+    // Wall layers (a grid with mesh/Layers' cell data "layer"): each
+    // layer's height over the height of the one below it, its least and
+    // most; and the largest ratio between the "layer thickness ratio" of
+    // two nodes of one wall triangle (1 where nothing was thinned).
+    bool layered = false;
+    double minGrowth = 0, maxGrowth = 0, maxStep = 0;
     long long inverted = 0;
     long long folded = 0;               // quadratic only
     double minMeanRatio = 0, averageMeanRatio = 0;

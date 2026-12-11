@@ -512,6 +512,11 @@ add_test(NAME the_polyhedral_dual_fills_the_part_cell_by_cell COMMAND test_dual_
 
 # Wall layers: prisms on chosen walls, each wall's coverage said; the box
 # and the plate by hand (test_wall_layers.cpp).
+# NEGATIVE CHECK, 2026-12-11, the layers' own quality: test_mesh_quality's
+# two wedge cases red against stub fields (12 checks), and the Gmsh
+# prisms' case red while wedges were "shape not measured"; the hand
+# answers first missed by 1e-8 (vtkPoints in floats, acos near 1), fixed
+# in the test grid and by atan2.
 add_executable(test_wall_layers test_wall_layers.cpp)
 target_link_libraries(test_wall_layers PRIVATE gf_mesh)
 target_compile_definitions(test_wall_layers PRIVATE

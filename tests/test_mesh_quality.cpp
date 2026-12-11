@@ -20,6 +20,8 @@
 #include <vtkCellData.h>
 #include <vtkCellType.h>
 #include <vtkIntArray.h>
+#include <vtkPointData.h>
+#include <vtkDoubleArray.h>
 #include <vtkNew.h>
 #include <vtkPoints.h>
 
@@ -71,6 +73,7 @@ vtkSmartPointer<vtkUnstructuredGrid> grid(const std::vector<std::vector<P>> &cel
 {
     auto g = vtkSmartPointer<vtkUnstructuredGrid>::New();
     vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();  // the hand answers to 1e-9, not a float's 1e-7
     vtkNew<vtkIntArray> ids;
     ids->SetName("element id");
     for (const auto &c : cells) {
@@ -192,6 +195,64 @@ CASE(hexahedra_and_wedges_turned_inside_out_are_inverted)
     CHECK(measure(grid({dented})).inverted == 1);
 }
 
+// A wedge's shape (added 2026-12-11, for wall layers): how far its sides
+// lean from its base's normal (0 for a right prism; the angle between a
+// side edge and the normal, the largest of the three), and how flat it is
+// (its base's mean edge over its sides' mean length: a wall layer is
+// meant to be flat, so this is said, not judged).
+CASE(a_wedges_lean_and_flatness_are_measured_as_by_hand)
+{
+    const double base = (2 + std::sqrt(2.0)) / 3;  // the unit wedge's base: edges 1, 1 and root 2
+    Quality q = measure(grid({wedge}, VTK_WEDGE));
+    CHECK(q.wedges == 1 && q.shapeNotMeasured == 0 && near(q.maxLean, 0) && near(q.maxFlatness, base));
+    // Its top moved 1 along x: every side at 45 degrees.
+    q = measure(grid({{wedge[0], wedge[1], wedge[2], {1, 0, 1}, {1, 1, 1}, {2, 0, 1}}}, VTK_WEDGE));
+    CHECK(near(q.maxLean, 45) && near(q.maxFlatness, base / std::sqrt(2.0)));
+    // A tenth as high: ten times as flat.
+    q = measure(grid({{wedge[0], wedge[1], wedge[2], {0, 0, .1}, {0, 1, .1}, {1, 0, .1}}}, VTK_WEDGE));
+    CHECK(near(q.maxLean, 0) && near(q.maxFlatness, 10 * base));
+    CHECK(!q.layered);
+}
+
+// Wall layers as mesh/Layers makes them (cell data "layer", 1 on the wall;
+// point data "layer thickness ratio" on the wall nodes, made over asked):
+// the growth made from each layer to the one above it, and the largest
+// step in thickness between the nodes of one wall triangle.
+CASE(the_growth_made_and_the_step_at_a_thinned_edge_are_measured)
+{
+    auto g = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    for (double z : {0.0, 0.1, 0.22})
+        for (const P &p : {P{0, 0, 0}, P{0, 1, 0}, P{1, 0, 0}})
+            points->InsertNextPoint(p[0], p[1], z);
+    g->SetPoints(points);
+    const vtkIdType first[6] = {0, 1, 2, 3, 4, 5}, second[6] = {3, 4, 5, 6, 7, 8};
+    g->InsertNextCell(VTK_WEDGE, 6, first);
+    g->InsertNextCell(VTK_WEDGE, 6, second);
+    vtkNew<vtkIntArray> layer;
+    layer->SetName("layer");
+    layer->InsertNextValue(1);
+    layer->InsertNextValue(2);
+    g->GetCellData()->AddArray(layer);
+    vtkNew<vtkDoubleArray> ratio;
+    ratio->SetName("layer thickness ratio");
+    for (double r : {1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+        ratio->InsertNextValue(r);
+    g->GetPointData()->AddArray(ratio);
+    const Quality q = measure(g);
+    CHECK(q.wedges == 2 && q.layered && near(q.minGrowth, 1.2) && near(q.maxGrowth, 1.2) && near(q.maxStep, 2));
+    const QStringList said = summary(q);
+    CHECK(said.contains("2 wedges; leaning 0.0 degrees from their base's normal at most; at most 11.4 times as wide "
+                        "as high"));
+    CHECK(said.contains("wall layers: each 1.200 to 1.200 times as thick as the one below; the thickness steps "
+                        "2.00 times between neighbouring wall nodes at most"));
+    const QJsonObject json = toJson(q, g);
+    CHECK(json["wedges"].toObject()["count"].toInt() == 2 && near(json["wedges"].toObject()["lean"].toDouble(), 0));
+    CHECK(near(json["wall layers"].toObject()["growth"].toObject()["max"].toDouble(), 1.2));
+    CHECK(near(json["wall layers"].toObject()["step"].toDouble(), 2));
+}
+
 CASE(a_hexahedron_folded_by_a_middle_node_is_folded)
 {
     // The unit cube with 20 nodes (VTK: corners, then the middles of the
@@ -236,13 +297,15 @@ CASE(gmshs_hexahedra_and_wedges_are_ready_for_a_solver)
         if (s.points.empty())
             continue;
         const Quality q = measure(s.points.front().grid);
-        CHECK(q.solverReady() && q.shapeNotMeasured == s.points.front().grid->GetNumberOfCells() && q.notMeasured == 0);
+        const bool prisms = QString(mesh).startsWith("box-prism");
+        CHECK(q.solverReady() && q.notMeasured == 0
+              && (prisms ? q.wedges : q.shapeNotMeasured) == s.points.front().grid->GetNumberOfCells());
         if (!q.solverReady())
             std::printf("  (%s: %lld inverted, %lld folded)\n", mesh, q.inverted, q.folded);
     }
     const QStringList said = summary(measure(grid({cube})));
     CHECK(said.value(0) == "ready for a solver: no inverted or folded elements");
-    CHECK(said.value(1) == "1 hexahedron or wedge: its shape not measured (version 1 measures the shape of tetrahedra)");
+    CHECK(said.value(1) == "1 hexahedron: its shape not measured (version 1 measures the shape of tetrahedra and wedges)");
 }
 
 CASE(the_worst_cells_come_first)
@@ -262,7 +325,7 @@ CASE(the_report_for_agents_names_cells_by_their_element_id)
     auto g = grid({regular, {corner[0], corner[2], corner[1], corner[3]}});
     const QJsonObject j = toJson(measure(g), g);
     CHECK(j["format"].toString() == "gridforge-mesh-quality");
-    CHECK(j["version"].toString() == "1.0");
+    CHECK(j["version"].toString() == "1.1");
     CHECK(j["solver ready"].toBool() == false);
     CHECK(j["tetrahedra"].toInteger() == 2);
     CHECK(j["inverted"].toInteger() == 1);

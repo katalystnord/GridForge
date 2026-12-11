@@ -8,11 +8,14 @@
 #include <vtkDataArray.h>
 #include <vtkGenericCell.h>
 #include <vtkNew.h>
+#include <vtkPointData.h>
 #include <vtkPoints.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <map>
 #include <vector>
 
 namespace gf::mesh {
@@ -177,6 +180,37 @@ Turned turned(vtkCell *cell)
     return t;
 }
 
+// A wedge by its corners (VTK's order: the base 0 1 2, the top 3 4 5,
+// corner k of the top over corner k of the base): the largest angle
+// between a side edge and the base's normal, in degrees; its base's mean
+// edge over its sides' mean length; and its height, its sides' mean length.
+struct WedgeShape {
+    double lean = 0, flatness = 0, height = 0;
+};
+WedgeShape wedgeShape(const V p[6])
+{
+    const V normal = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    const double n = std::sqrt(dot(normal, normal));
+    WedgeShape w;
+    double sides = 0, base = 0;
+    for (int k = 0; k < 3; ++k) {
+        const V side = sub(p[k + 3], p[k]);
+        const double length = std::sqrt(dot(side, side));
+        sides += length / 3;
+        const V edge = sub(p[(k + 1) % 3], p[k]);
+        base += std::sqrt(dot(edge, edge)) / 3;
+        if (length > 0 && n > 0) {
+            // atan2 of the sine and cosine: exact near 0, where acos is not.
+            const V across = cross(side, normal);
+            const double a = std::atan2(std::sqrt(dot(across, across)), std::abs(dot(side, normal)));
+            w.lean = std::max(w.lean, a * 180 / 3.14159265358979323846);
+        }
+    }
+    w.height = sides;
+    w.flatness = sides > 0 ? base / sides : 0;
+    return w;
+}
+
 QString count(long long n, const char *one, const char *many)
 {
     return QString("%1 %2").arg(n).arg(n == 1 ? one : many);
@@ -193,6 +227,7 @@ Quality measure(vtkUnstructuredGrid *grid)
     q.minDihedral = 180;
     double sum = 0;
     vtkNew<vtkGenericCell> cell;
+    std::map<vtkIdType, double> heights;  // each wedge's
     for (vtkIdType c = 0; c < cells; ++c) {
         const int type = grid->GetCellType(c);
         if (type == VTK_HEXAHEDRON || type == VTK_QUADRATIC_HEXAHEDRON || type == VTK_WEDGE
@@ -201,7 +236,21 @@ Quality measure(vtkUnstructuredGrid *grid)
             const Turned t = turned(cell);
             q.inverted += t.inverted ? 1 : 0;
             q.folded += t.folded ? 1 : 0;
-            ++q.shapeNotMeasured;
+            if (type == VTK_WEDGE || type == VTK_QUADRATIC_WEDGE) {
+                vtkIdType n;
+                const vtkIdType *pts;
+                grid->GetCellPoints(c, n, pts);
+                V p[6];
+                for (int k = 0; k < 6; ++k)
+                    grid->GetPoint(pts[k], p[k].data());
+                const WedgeShape w = wedgeShape(p);
+                ++q.wedges;
+                q.maxLean = std::max(q.maxLean, w.lean);
+                q.maxFlatness = std::max(q.maxFlatness, w.flatness);
+                heights[c] = w.height;
+            } else {
+                ++q.shapeNotMeasured;
+            }
             continue;
         }
         if (type != VTK_TETRA && type != VTK_QUADRATIC_TETRA) {
@@ -226,6 +275,46 @@ Quality measure(vtkUnstructuredGrid *grid)
         q.meanRatioBelow03 += ratio < 0.3 ? 1 : 0;
         q.minDihedral = std::min(q.minDihedral, minDihedral(p));
     }
+    // Wall layers: each layer over the one below it (the wedge whose top
+    // is its base), and the step in thickness across each wall triangle.
+    if (vtkDataArray *layer = grid->GetCellData()->GetArray("layer"); layer && !heights.empty()) {
+        auto triangle = [&](vtkIdType c, int from) {
+            vtkIdType n;
+            const vtkIdType *pts;
+            grid->GetCellPoints(c, n, pts);
+            std::array<vtkIdType, 3> t{pts[from], pts[from + 1], pts[from + 2]};
+            std::sort(t.begin(), t.end());
+            return t;
+        };
+        std::map<std::array<vtkIdType, 3>, double> byTop;
+        for (const auto &[c, h] : heights)
+            byTop[triangle(c, 3)] = h;
+        vtkDataArray *ratio = grid->GetPointData()->GetArray("layer thickness ratio");
+        q.minGrowth = std::numeric_limits<double>::infinity();
+        q.maxGrowth = 0;
+        q.maxStep = 1;
+        for (const auto &[c, h] : heights) {
+            const int k = static_cast<int>(layer->GetTuple1(c));
+            if (k >= 2) {
+                const auto below = byTop.find(triangle(c, 0));
+                if (below != byTop.end() && below->second > 0) {
+                    q.minGrowth = std::min(q.minGrowth, h / below->second);
+                    q.maxGrowth = std::max(q.maxGrowth, h / below->second);
+                }
+            } else if (k == 1 && ratio) {
+                double least = std::numeric_limits<double>::infinity(), most = 0;
+                for (vtkIdType id : triangle(c, 0)) {
+                    least = std::min(least, ratio->GetTuple1(id));
+                    most = std::max(most, ratio->GetTuple1(id));
+                }
+                if (least > 0)
+                    q.maxStep = std::max(q.maxStep, most / least);
+            }
+        }
+        q.layered = q.maxGrowth > 0 || ratio;
+        if (q.maxGrowth == 0)
+            q.minGrowth = 0;  // one layer: no growth to measure
+    }
     if (q.tetrahedra == 0) {
         q.minMeanRatio = q.minDihedral = 0;
         return q;
@@ -245,7 +334,19 @@ Quality measure(vtkUnstructuredGrid *grid)
     return q;
 }
 
+// The report without its wall layers (below).
+static QJsonObject reportOf(const Quality &q, vtkUnstructuredGrid *grid);
+
 QJsonObject toJson(const Quality &q, vtkUnstructuredGrid *grid)
+{
+    QJsonObject out = reportOf(q, grid);
+    if (q.layered)
+        out["wall layers"] = QJsonObject{{"growth", QJsonObject{{"min", q.minGrowth}, {"max", q.maxGrowth}}},
+                                         {"step", q.maxStep}};
+    return out;
+}
+
+static QJsonObject reportOf(const Quality &q, vtkUnstructuredGrid *grid)
 {
     vtkDataArray *ids = grid ? grid->GetCellData()->GetArray("element id") : nullptr;
     QJsonArray worst;
@@ -260,7 +361,7 @@ QJsonObject toJson(const Quality &q, vtkUnstructuredGrid *grid)
     }
     return {
         {"format", "gridforge-mesh-quality"},
-        {"version", "1.0"},
+        {"version", "1.1"},  // 1.1 (2026-12-11): wedges, and wall layers where there are
         {"solver ready", q.solverReady()},
         {"tetrahedra", q.tetrahedra},
         {"not measured", q.notMeasured},
@@ -272,6 +373,7 @@ QJsonObject toJson(const Quality &q, vtkUnstructuredGrid *grid)
                                    {"below 0.3", q.meanRatioBelow03},
                                    {"below 0.1", q.meanRatioBelow01}}},
         {"smallest dihedral angle", q.minDihedral},
+        {"wedges", QJsonObject{{"count", q.wedges}, {"lean", q.maxLean}, {"flatness", q.maxFlatness}}},
         {"worst", worst},
     };
 }
@@ -326,10 +428,21 @@ QStringList summary(const Quality &q)
         auto some = [](long long n) { return n ? QString::number(n) : QString("none"); };
         lines << QString("below 0.3: %1; below 0.1: %2").arg(some(q.meanRatioBelow03), some(q.meanRatioBelow01));
     }
+    if (q.wedges > 0)
+        lines << QString("%1; leaning %2 degrees from their base's normal at most; at most %3 times as wide as high")
+                     .arg(count(q.wedges, "wedge", "wedges"))
+                     .arg(q.maxLean, 0, 'f', 1)
+                     .arg(q.maxFlatness, 0, 'f', 1);
+    if (q.layered)
+        lines << QString("wall layers: each %1 to %2 times as thick as the one below; the thickness steps %3 times "
+                         "between neighbouring wall nodes at most")
+                     .arg(q.minGrowth, 0, 'f', 3)
+                     .arg(q.maxGrowth, 0, 'f', 3)
+                     .arg(q.maxStep, 0, 'f', 2);
     if (q.shapeNotMeasured > 0)
-        lines << count(q.shapeNotMeasured, "hexahedron or wedge", "hexahedra and wedges")
+        lines << count(q.shapeNotMeasured, "hexahedron", "hexahedra")
                      + (q.shapeNotMeasured == 1 ? ": its" : ": their")
-                     + " shape not measured (version 1 measures the shape of tetrahedra)";
+                     + " shape not measured (version 1 measures the shape of tetrahedra and wedges)";
     if (q.notMeasured > 0)
         lines << count(q.notMeasured, "cell", "cells")
                      + " not checked (version 1 checks tetrahedra, hexahedra and wedges)";

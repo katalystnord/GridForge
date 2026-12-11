@@ -138,6 +138,12 @@ CASE(the_layers_on_the_boxs_long_sides_fill_what_the_hand_says)
     const Quality q = measure(g);
     CHECK(q.solverReady() && q.notMeasured == 0);
     CHECK(gf::test::misplacedCells(g) == 0);
+    // Their own quality (mesh/Quality, 2026-12-11): every layer 1.2 times
+    // the one below, as asked, and no step in thickness, nothing thinned.
+    CHECK(q.wedges == wedges && q.layered && std::abs(q.minGrowth - 1.2) < 1e-9 && std::abs(q.maxGrowth - 1.2) < 1e-9
+          && q.maxStep == 1);
+    std::printf("  (box layers: leaning %.2f degrees at most, %.1f times as wide as high at most)\n", q.maxLean,
+                q.maxFlatness);
     // Every wall at its full thickness.
     CHECK(report.coverage() == 1 && report.faces.size() == 4 && report.reasons.isEmpty());
     for (const LayerFace &f : report.faces)
@@ -372,7 +378,12 @@ CASE(a_thin_plates_layers_take_half_the_room_each_and_say_so)
         std::printf("  (%s)\n", qPrintable(error));
         return;
     }
-    CHECK(measure(m.points.front().grid).solverReady());
+    const Quality q = measure(m.points.front().grid);
+    CHECK(q.solverReady());
+    // Thinned, every layer alike: the growth as asked (1), and the step
+    // between the wall nodes said, at least 1.
+    CHECK(q.layered && std::abs(q.minGrowth - 1) < 1e-9 && std::abs(q.maxGrowth - 1) < 1e-9 && q.maxStep >= 1);
+    std::printf("  (plate: thickness steps %.2f times at most between neighbouring wall nodes)\n", q.maxStep);
     CHECK(report.faces.size() == 2 && report.coverage() < 1);
     // Four tenths of the 1.5 mm each at most, a fifth left between.
     for (const LayerFace &f : report.faces)

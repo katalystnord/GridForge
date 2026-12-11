@@ -151,9 +151,12 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   2026-12-11: a mesh step's `layers` (study spec 2.1), set in Properties,
   said face by face in Messages and the run's mesh.log; the layered box
   solved by ccx 2.23 to the hand answer (C3D4 and C3D6 together, 210.000
-  MPa at every node). Not yet: layers with the polyhedral dual (its core
-  to the prisms), the layers' own quality measured (their aspect, the
-  growth at a thinned edge).
+  MPa at every node). Their own quality since 2026-12-11 (mesh/Quality):
+  each wedge's lean from its base's normal and its flatness, the growth
+  made from layer to layer, and the step in thickness between
+  neighbouring wall nodes (the box: growth 1.2 exactly, no step, 45
+  degrees of lean where two walls meet; the thin plate's thinned layers:
+  a step of 1.56). Not yet: layers with the polyhedral dual in a study.
   A core of cubes (2026-11-28, Recipe::hexCore, `gf-study mesh --hex-core
   H --case`): the cubes of a grid inside one solid, a cube clear of its
   surface; Netgen fills the shell between them and the surface, given the
