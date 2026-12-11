@@ -133,7 +133,8 @@ ParaView), its points in metres as OpenFOAM reads them (its user guide,
 4.1.1.1). It is checked as OpenFOAM's checkMesh checks a mesh by
 default (closed cells and boundary, areas, volumes, face pyramids, face
 order, non-orthogonality under 90 degrees, skewness at most 4, aspect
-ratio at most 1000; since 2026-12-11), and the step fails if it is not
+ratio at most 1000; since 2026-12-11; the average non-orthogonality,
+as checkMesh's, the angle of the faces' mean cosine), and the step fails if it is not
 sound, saying each check that failed; the mesh's provenance,
 `gf-study run`'s lines and the window's Messages say what it is, its
 cells, faces and patches, the volume it fills, its non-orthogonality,

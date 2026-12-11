@@ -332,6 +332,50 @@ CASE(a_finite_volume_mesh_is_checked_as_openfoams_checkmesh_checks_it)
                          "it)"));
 }
 
+CASE(the_average_non_orthogonality_is_checkmeshs_angle_of_the_mean_cosine)
+{
+    // checkMesh's average is the angle whose cosine is the faces' mean
+    // cosine (OpenFOAM 14, src/meshCheck/polyMeshCheck/
+    // polyMeshCheckQuality.C: radToDeg(acos(sumDDotS/nDDotS))), not the
+    // mean of the angles. Its own run on a plate's tetrahedra said 16.08
+    // where the mean of the angles was 14.4. Here: the two cells of the
+    // test above (their face at 45 degrees) and a unit cube C beside A on
+    // x-, sharing A's x- face square on (0 degrees). The mean angle is
+    // 22.5; checkMesh's, acos((cos 45 + 1) / 2) = 31.40 degrees.
+    PolyMesh m;
+    m.faces = boxFaces(m, {0, 0, 0}, {1, 1, 1});
+    for (const std::array<double, 3> &x : std::vector<std::array<double, 3>>{
+             {1, 3, 0}, {2, 0, 0}, {2, 3, 0}, {1, 3, 1}, {2, 0, 1}, {2, 3, 1}})
+        m.points.push_back(x);  // 8 to 13
+    for (const std::array<double, 3> &x : std::vector<std::array<double, 3>>{
+             {-1, 0, 0}, {-1, 1, 0}, {-1, 0, 1}, {-1, 1, 1}})
+        m.points.push_back(x);  // 14 to 17
+    // A's x+ (shared with B) and x- (shared with C) first, both owned by A.
+    std::swap(m.faces[0], m.faces[1]);
+    m.owner = {0, 0, 0, 0, 0, 0};
+    m.neighbour = {1, 2};
+    for (const std::vector<int> &f : std::vector<std::vector<int>>{
+             {3, 7, 11, 8}, {9, 10, 13, 12}, {1, 9, 12, 5}, {8, 11, 13, 10}, {1, 3, 8, 10, 9}, {5, 12, 13, 11, 7}}) {
+        m.faces.push_back(f);
+        m.owner.push_back(1);
+    }
+    // C's own, turned out of it: x-, y-, y+, z-, z+.
+    for (const std::vector<int> &f : std::vector<std::vector<int>>{
+             {14, 16, 17, 15}, {14, 0, 4, 16}, {15, 17, 6, 2}, {14, 15, 2, 0}, {16, 4, 6, 17}}) {
+        m.faces.push_back(f);
+        m.owner.push_back(2);
+    }
+    m.cells = 3;
+    m.patches = {{"walls", 2, int(m.faces.size()) - 2}};
+    const gf::mesh::PolyQuality q = gf::mesh::measure(m);
+    CHECK(q.notClosed == 0 && q.openEdges == 0 && q.outOfOrder == 0 && near(q.volume, 5, 1e-12));
+    CHECK(near(q.maxNonOrthogonality, 45, 1e-9));
+    const double expected = std::acos((std::sqrt(0.5) + 1) / 2) * 180 / 3.14159265358979323846;
+    CHECK(near(q.averageNonOrthogonality, expected, 1e-9));
+    if (!near(q.averageNonOrthogonality, expected, 1e-9))
+        std::printf("  (average %.6f, expected %.6f)\n", q.averageNonOrthogonality, expected);
+}
+
 CASE(quadratic_tetrahedra_are_refused_by_name)
 {
     QString error;

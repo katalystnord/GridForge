@@ -1669,6 +1669,36 @@ add_test(NAME cli_writes_the_dual_with_wall_layers_as_a_case
 set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "dual-layers-out/box-dual \\(the polyhedral dual: 264 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
+# The same cases checked by OpenFOAM's own checkMesh, where OpenFOAM is
+# installed (skipped elsewhere, as in CI): "Mesh OK.", and gf-study's
+# measures (non-orthogonality at most and on average, skewness, aspect
+# ratio) the same as checkMesh's to the places gf-study gives them. First
+# run 2026-12-11 on OpenFOAM 14 (the Foundation's package for Ubuntu 26.04).
+foreach(kind tetrahedra dual layers core)
+    set(name box-case)
+    if(kind STREQUAL "tetrahedra")
+        set(args --size 5 --case)
+    elseif(kind STREQUAL "dual")
+        set(args --size 5 --dual)
+        set(name box-dual)
+    elseif(kind STREQUAL "layers")
+        set(args --size 5 --layers 3,4,5,6 --first-layer 0.5 --case)
+    else()
+        set(args --size 2.5 --hex-core 2.5 --case)
+    endif()
+    add_test(NAME openfoams_checkmesh_passes_the_${kind}_case_and_agrees_with_its_measures
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/openfoam/run-checkmesh.sh $<TARGET_FILE:gf-study>
+                ${CMAKE_CURRENT_BINARY_DIR}/checkmesh-${kind} ${name} --
+                ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step ${args})
+    set_tests_properties(openfoams_checkmesh_passes_the_${kind}_case_and_agrees_with_its_measures PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 300 PASS_REGULAR_EXPRESSION "Mesh OK, and the same measures")
+endforeach()
+# NEGATIVE CHECKS, 2026-12-11, checkMesh itself: with the average
+# non-orthogonality as the mean of the angles (as it was), the four
+# checkMesh tests red (the measures differ) and
+# the_average_non_orthogonality_is_checkmeshs_angle_of_the_mean_cosine
+# red (22.5 against 31.40); green with the mean cosine's angle.
+
 add_test(NAME cli_converts_a_gmsh_mesh_with_its_physical_groups
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gmsh/box-hex20/box.msh
             -o ${CMAKE_CURRENT_BINARY_DIR}/convert-out-msh)

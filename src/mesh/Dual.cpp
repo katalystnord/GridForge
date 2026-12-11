@@ -959,7 +959,9 @@ PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres)
         q.notPositive += volume[size_t(c)] <= 0 ? 1 : 0;
         cellCentre[size_t(c)] = volume[size_t(c)] != 0 ? times(moment[size_t(c)], 1 / volume[size_t(c)]) : guess[size_t(c)];
     }
-    double angles = 0;
+    // The average as checkMesh's: the angle of the faces' mean cosine
+    // (OpenFOAM 14, polyMeshCheckQuality.C), not the mean of the angles.
+    double cosines = 0;
     for (int f = 0; f < mesh.internalFaces(); ++f) {
         const int o = mesh.owner[size_t(f)], n = mesh.neighbour[size_t(f)];
         if (o >= n || (f > 0 && (mesh.owner[size_t(f - 1)] > o || (mesh.owner[size_t(f - 1)] == o && mesh.neighbour[size_t(f - 1)] >= n))))
@@ -969,7 +971,7 @@ PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres)
         const double angle = std::acos(std::clamp(cosine, -1.0, 1.0)) * 180 / 3.14159265358979323846;
         q.maxNonOrthogonality = std::max(q.maxNonOrthogonality, angle);
         q.severeNonOrthogonal += angle > 70 ? 1 : 0;
-        angles += angle;
+        cosines += std::clamp(cosine, -1.0, 1.0);
     }
     // Skewness, as checkMesh's (meshCheck::faceSkewness): how far the
     // face's centre lies from where the line between its cells' centres
@@ -1043,7 +1045,8 @@ PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres)
             q.highAspectCells += ratio > 1000 ? 1 : 0;
         }
     }
-    q.averageNonOrthogonality = mesh.internalFaces() > 0 ? angles / mesh.internalFaces() : 0;
+    q.averageNonOrthogonality =
+        mesh.internalFaces() > 0 ? std::acos(cosines / mesh.internalFaces()) * 180 / 3.14159265358979323846 : 0;
     for (const gf::core::PolyPatch &p : mesh.patches) {
         double a = 0;
         for (int f = p.start; f < p.start + p.size; ++f)

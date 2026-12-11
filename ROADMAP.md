@@ -129,8 +129,14 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   faces over 70 degrees counted as it warns of them; face centres
   weighted as its face::areaAndCentre weights them. The box with a hole
   at 3: skewness 1.36, aspect ratio 5.9; the dogbone: 1.21 and 6.6.
-  Not checked against checkMesh itself (no OpenFOAM here): against
-  three meshes worked by hand.
+  Checked against checkMesh itself since 2026-12-11 (OpenFOAM 14, the
+  Foundation's package for Ubuntu 26.04): the box's four kinds of case
+  (tetrahedra, the dual, wall layers, a core of cubes) and the plate with
+  a hole's say "Mesh OK." with the same non-orthogonality, skewness and
+  aspect ratio as GridForge's, a test for each where OpenFOAM is
+  installed. Found by it: checkMesh's average non-orthogonality is the
+  angle of the faces' mean cosine, not the mean of their angles
+  (16.1 against 14.4 on the plate); GridForge's now is too.
   The box's 229 tetrahedra give 96 cells filling its 6000 mm3 exactly,
   each patch tiling its face; on the box with a hole, each flat patch
   equals its triangles to 15 digits. Written as an OpenFOAM case's mesh
@@ -139,11 +145,12 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   where it had been the mesh's millimetres), read back by VTK's
   own OpenFOAM reader with the same cells and volume, and opened in
   ParaView 6.1. The dogbone: 24184 tetrahedra, 5849 cells, non-
-  orthogonality 46.4 degrees at most, 11.4 on average. Found: ParaView's
+  orthogonality 46.4 degrees at most, 11.4 on average (then the mean of
+  the angles). Found: ParaView's
   Cell Size filter gives these star-shaped cells more volume than their
   faces enclose (9405 against 8702 mm3; VTK says it splits such cells
   approximately); the faces' own volume is what a solver uses. Not yet:
-  checkMesh itself (OpenFOAM not installed here), quality control beyond
+  quality control beyond
   polyDualMesh's (merging small faces, flattening warped ones).
   Wall layers (2026-11-28, mesh/Layers): prisms on chosen walls of linear
   tetrahedra. Each wall node moves in by the layers' thickness from every
