@@ -637,6 +637,9 @@ target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURREN
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
 add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+# NEGATIVE CHECK, 2026-12-11, Run Again in the window: the walkthrough's
+# a_step_is_run_again_from_its_line_under_runs red before the action
+# (not found), and red with --again not passed (no "mesh: run 2").
 # NEGATIVE CHECKS, 2026-12-11, a group of solids and regions given to Gmsh:
 # test_gmsh_job's a_solids_size_and_regions_of_space_are_given_to_gmsh_as_
 # fields red (7 checks) while Gmsh refused them; the regions left out of

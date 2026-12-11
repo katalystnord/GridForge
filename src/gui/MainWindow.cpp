@@ -35,6 +35,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QMenu>
 #include <QMenuBar>
 #include <QCoreApplication>
 #include <QFile>
@@ -298,6 +299,7 @@ void MainWindow::buildDocks()
     m_tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
         showProperties(now);
+        updateActions();  // Run Again: on a step under Runs
         // A step's support or load shown in its step, lit in ember.
         const QString key = now ? now->data(0, Qt::UserRole).toString() : QString();
         const QStringList parts = key.split(':');
@@ -306,6 +308,18 @@ void MainWindow::buildDocks()
             m_step->setCurrentIndex(parts[1].toInt());  // redraws
         else
             refreshMarkers();
+    });
+
+    // A step under Runs: Run Again, from its own menu too.
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        QTreeWidgetItem *item = m_tree->itemAt(at);
+        if (!item || item->data(0, Qt::UserRole + 1).toString() != "run")
+            return;
+        m_tree->setCurrentItem(item);
+        QMenu menu(this);
+        menu.addAction(m_runAgain);
+        menu.exec(m_tree->viewport()->mapToGlobal(at));
     });
 
     m_properties = new QWidget(this);
@@ -469,6 +483,14 @@ void MainWindow::buildActions()
     m_runAction->setShortcut(Qt::Key_F5);
     m_runAction->setToolTip(tr("Solve the study (F5)"));
     connect(m_runAction, &QAction::triggered, this, &MainWindow::run);
+    m_runAgain = run->addAction(icon("pqVcrPlay"), tr("Run &Again"));
+    m_runAgain->setObjectName(QStringLiteral("runAgain"));
+    m_runAgain->setToolTip(tr("Run the step chosen under Runs again, though it is up to date, and what then "
+                              "comes after it (gf-study run --again)"));
+    connect(m_runAgain, &QAction::triggered, this, [this] {
+        if (const QString id = chosenRun(); !id.isEmpty())
+            runRest({id});
+    });
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
     m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
@@ -1541,6 +1563,7 @@ void MainWindow::updateActions()
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_rest
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_rest);
+    m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_rest);
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1652,7 +1675,13 @@ bool MainWindow::hasMoreSteps() const
     return false;
 }
 
-void MainWindow::runRest()
+QString MainWindow::chosenRun() const
+{
+    const QTreeWidgetItem *item = m_tree->currentItem();
+    return item && item->data(0, Qt::UserRole + 1).toString() == "run" ? item->text(0) : QString();
+}
+
+void MainWindow::runRest(const QStringList &again)
 {
     // gf-study run (study spec 2.2): the first mesh and solve are up to
     // date by their records, so only the rest runs; in a process, so the
@@ -1688,9 +1717,19 @@ void MainWindow::runRest()
     connect(m_rest, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         onRestFinished(status == QProcess::NormalExit ? code : -1);
     });
-    appendLine(m_job, tr("The rest of the study, by gf-study run %1").arg(m_restStudy), Tone::Detail);
-    say(tr("Running the study's other steps..."));
-    m_rest->start(program, {"run", m_restStudy});
+    QStringList arguments{"run"};
+    for (const QString &id : again)
+        arguments << "--again" << id;
+    arguments << m_restStudy;
+    if (again.isEmpty()) {
+        appendLine(m_job, tr("The rest of the study, by gf-study run %1").arg(m_restStudy), Tone::Detail);
+        say(tr("Running the study's other steps..."));
+    } else {
+        appendLine(m_job, tr("%1 again, by gf-study run --again %1 %2").arg(again.join(" --again "), m_restStudy),
+                   Tone::Detail);
+        say(tr("Running %1 again...").arg(again.join(", ")));
+    }
+    m_rest->start(program, arguments);
     updateActions();
 }
 

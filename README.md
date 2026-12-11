@@ -17,8 +17,9 @@ what comes next in [ROADMAP.md](ROADMAP.md); what 0.1 holds in
 
 From a release page: the AppImage (one file, CalculiX's ccx 2.23 inside,
 for Linux distributions at least as new as Ubuntu 26.04), or the two
-.deb packages for Ubuntu 26.04 (`gridforge`, and `gridforge-calculix`
-with ccx 2.23):
+.deb packages for Ubuntu 26.04 (`gridforge`, `gridforge-calculix` with
+ccx 2.23, and `gridforge-gmsh`, the Gmsh toolkit, with Gmsh from the
+archive):
 
     chmod +x GridForge-0.1.0-x86_64.AppImage && ./GridForge-0.1.0-x86_64.AppImage
     sudo apt install ./gridforge_0.1.0-1_amd64.deb ./gridforge-calculix_0.1.0-1_amd64.deb
@@ -47,10 +48,13 @@ geometry (a STEP file or a FreeCAD .brep), the mesh, the set-up
 (materials, supports, loads, steps) and what runs. File, New Study from Geometry makes
 one from a geometry file. The banner at the top says the one next step;
 faces are picked on the mesh and named as groups; Properties edits the
-mesh (its size, order, thin walls, wall layers), materials, supports,
-loads and steps; Run (F5) solves with CalculiX, its lines in the Job dock,
-and the window never waits on it. The results are shown coloured on the
-part, and Open in ParaView hands them over.
+mesh (its size, order, thin walls, wall layers, a finite-volume case),
+materials, supports, loads and steps; Run (F5) solves with CalculiX, its
+lines in the Job dock, and the window never waits on it. Runs, in the
+tree, says each step's state: up to date and from which run, or out of
+date and what changed; Run Again runs the step chosen there again. The
+results are shown coloured on the part, and Open in ParaView hands them
+over.
 
 ## A study from the command line
 

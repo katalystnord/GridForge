@@ -250,7 +250,9 @@ study has a mesh or solve step after its first solve, the window then
 runs `gf-study run` on it in a process of its own, its lines in the Job
 dock, Stop ending it as it ends a solve, and shows the last solve's
 results. Since the window and `gf-study` fingerprint alike, the steps
-the window made are up to date for `gf-study run`.
+the window made are up to date for `gf-study run`. Run Again, on a step
+under Runs (or its menu there), runs `gf-study run --again <step>` the
+same way (added 2026-12-11).
 
 ### 2.3 Repeatable, and saying when not
 

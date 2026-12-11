@@ -1446,6 +1446,47 @@ private slots:
         QVERIFY(outputs.contains("case/constant/polyMesh/points") && outputs.contains("mesh"));
     }
 
+    // gf-study run --again from the window (added 2026-12-11): a step
+    // chosen under Runs, run again though up to date, by gf-study run in a
+    // process of its own; its state then says the new run. The mesh is
+    // repeatable, so its run 2 is the same bytes and the solve after it
+    // stays as it was.
+    void a_step_is_run_again_from_its_line_under_runs()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-force");
+        qputenv("FAKE_CCX_JOB", "force");
+        QTemporaryDir dir;
+        const QString from = QString(GF_FIXTURES) + "/studies/box-layers", study = QDir(dir.path()).filePath("box-layers");
+        QDir().mkpath(study);
+        for (const char *f : {"study.json", "box.step"})
+            QVERIFY(QFile::copy(from + "/" + f, study + "/" + f));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *again = w.findChild<QAction *>("runAgain");
+        QVERIFY(again);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QTreeWidgetItem *runs = findItem(tree, "Runs");
+        QVERIFY(runs && runs->childCount() == 2);
+        QTreeWidgetItem *mesh = runs->child(0);
+        QCOMPARE(mesh->text(0), QString("mesh"));
+        QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 1)"), 30000);
+        // Not offered on anything but a step under Runs.
+        tree->setCurrentItem(runs);
+        QVERIFY(!again->isEnabled());
+        tree->setCurrentItem(mesh);
+        QVERIFY(again->isEnabled());
+        again->trigger();
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("mesh: run 2"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 2)"), 30000);
+        QVERIFY(QFile::exists(study + "/steps/mesh/runs/2/run.json"));
+        QVERIFY2(job->toPlainText().contains("gf-study run --again mesh"), qPrintable(job->toPlainText()));
+    }
+
     void a_study_meshed_again_by_its_error_runs_from_the_window()
     {
         stand_in_ccx(false);

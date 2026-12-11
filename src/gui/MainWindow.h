@@ -279,7 +279,11 @@ private:
     // Whether the study has steps after its first solve that the window
     // does not run itself, and that run starting.
     bool hasMoreSteps() const;
-    void runRest();
+    // gf-study run on the study, in a process of its own; `again`: steps
+    // run again though up to date (--again).
+    void runRest(const QStringList &again = {});
+    // The step chosen under Runs; empty when the current item is not one.
+    QString chosenRun() const;
     void onRestFinished(int exitCode);
     // The Runs item's states (study spec 2.2): `gf-study status` asked in a
     // process of its own (it may ask ccx its version), each step's line
@@ -355,6 +359,7 @@ private:
     QLabel *m_banner = nullptr;
     QProgressBar *m_progress = nullptr;
     QAction *m_runAction = nullptr;
+    QAction *m_runAgain = nullptr;  // the step chosen under Runs, run again
     QAction *m_stopAction = nullptr;
     QComboBox *m_colourBy = nullptr;
     QDoubleSpinBox *m_deform = nullptr;
