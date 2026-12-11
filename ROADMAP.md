@@ -158,8 +158,9 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   degrees of lean where two walls meet; the thin plate's thinned layers:
   a step of 1.56). Not yet: layers with the polyhedral dual in a study.
   A core of cubes (2026-11-28, Recipe::hexCore, `gf-study mesh --hex-core
-  H --case`): the cubes of a grid inside one solid, a cube clear of its
-  surface; Netgen fills the shell between them and the surface, given the
+  H --case`): the cubes of a grid inside each solid, a cube clear of its
+  surface (and of the faces between solids: each solid's shell is filled
+  against its own core, two joined boxes 27 cubes each, 2026-12-11); Netgen fills the shell between them and the surface, given the
   core's squares as two triangles each, so the shell meets every cube
   face to face (a cube with a split face is a polyhedron to a
   finite-volume solver; to CalculiX it is no element, and the deck writer

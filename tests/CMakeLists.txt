@@ -586,6 +586,10 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 #   the cubes held still under wall layers: let move, the layers-with-a-
 #   core case red. Survives, and rightly: the cells put back in another
 #   order (a core is one solid, whose set holds every cell).
+# NEGATIVE CHECKS, 2026-12-11, a core in each solid (test_hex_core's
+# each_solid_of_a_part_has_its_own_core): written first, red (the part
+# refused, "a core of cubes is made in one solid"); every cube put in the
+# first solid's set again: red, 27 times (the second box's cubes).
 # NEGATIVE CHECKS, 2026-11-28, the dual with wall layers (its case in
 # test_wall_layers, the reader's in test_dual_mesh, the CLI's): written
 # first, red (unlinked). The first design (triangle prisms under the

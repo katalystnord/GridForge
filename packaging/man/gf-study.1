@@ -52,6 +52,17 @@ gf-study \- GridForge, the meshing and simulation workbench, without a window
 .RB [ \-\-times " " \fIN\fR]
 .RB [ \-o " " \fIFILE\fR]
 .br
+.B gf-study run
+.I study
+.RB [ \-\-jobs " " \fIN\fR]
+.RB [ \-\-again " " \fISTEPS\fR]
+.br
+.B gf-study status
+.I study
+.br
+.B gf-study check
+.I study
+.br
 .B gf-study mesh-worker
 .I part
 .B \-\-recipe
@@ -100,18 +111,35 @@ part (\-\-gauge "x,y,z;x,y,z"), beside a test's curve as TenSense
 analysed it (its .vtp); the largest and mean differences in words, every
 point in the CSV given with \-o.
 .TP
+.B run
+A study's out-of-date steps run as they become ready, separate branches
+at once (\-\-jobs), each in steps/<id>/runs/<n> with its run record and
+log. A step is up to date when its last run's fingerprint (its inputs'
+bytes, its parameters, its set-up, the files it read, and who makes it)
+is the one it would have now. A step that fails is said, and the steps
+after it wait.
+.TP
+.B status
+Each step's state, without running anything: up to date (from which
+run), out of date and what changed in words, not run yet, or which steps
+it runs after.
+.TP
+.B check
+Every file the study's runs know hashed again: what changed unseen.
+.TP
 .B mesh-worker
 What the window runs to mesh, in a process of its own, so that a crash in
 the mesher cannot close the window and Stop ends the meshing at once. The
 part is meshed by the mesh step's parameters as study.json keeps them
-(\-\-recipe '{"maxSize": 3, "order": 2}'), and the mesh written to one
-.vtu holding every value exactly, with its sets and provenance. If it
+(\-\-recipe '{"maxSize": 3, "order": 2}'), and the mesh written to one .vtu
+holding every value exactly, with its sets and provenance. If it
 cannot, the reason is the last line on standard error, and the exit code
 is 1.
 .SH OPTIONS
 .TP
 .BI \-\-size " H"
-The largest element edge, in the geometry's units.
+The largest element edge: for mesh, in the geometry's mm; for deck, solve
+and converge, in the set-up's lengths (0.005 in m-N-s is 5 mm).
 .TP
 .BI \-\-order " N"
 1 (straight edges, the default) or 2 (a middle node on each edge, on the
@@ -125,6 +153,74 @@ its thickness over N + 1, where that is finer than \-\-size.
 .BI \-\-refine " GROUP=SIZE"
 A group of faces meshed finer, its largest element there (deck, solve,
 converge); repeatable.
+.TP
+.B \-\-apart
+mesh, deck, solve, converge: touching solids kept apart, each meshed as
+it is, the face where two touch a face of each (for contact). deck, solve
+and converge keep them apart anyway when the set-up has contact.
+.TP
+.BI \-\-mesher " NAME"
+mesh, deck, solve, converge: who meshes: gridforge (the default) or a mesh
+toolkit by its id (gmsh), its job folder kept beside what is written.
+.TP
+.BI \-\-elements " KIND"
+mesh, deck, solve, converge: tetrahedra (the default) or hexahedra
+(Gmsh's, of blocks: \-\-mesher gmsh).
+.TP
+.B \-\-dual
+mesh: also write the mesh's polyhedral dual (a cell for each node of
+linear tetrahedra) as a finite-volume case's mesh, <name>-dual/.
+.TP
+.B \-\-case
+mesh: also write the mesh's own linear cells (tetrahedra, prisms,
+hexahedra) as a finite-volume case's mesh, <name>-case/.
+.TP
+.BI \-\-hex\-core " H"
+mesh: a core of cubes of this size in each solid, a cube clear of its
+surface, in a shell of tetrahedra: for a finite-volume solver (with
+\-\-case), not CalculiX. Order 1.
+.TP
+.BI \-\-layers " FACES"
+mesh: wall layers (prisms) on these faces, by their numbers (3,4,5):
+linear tetrahedra only; with \-\-first\-layer.
+.TP
+.BI \-\-layer\-count " N"
+mesh: how many wall layers (3).
+.TP
+.BI \-\-first\-layer " T"
+mesh: the thickness of the wall layer on the wall.
+.TP
+.BI \-\-growth " R"
+mesh: each wall layer's thickness over the one before (1.2).
+.TP
+.BI \-\-size\-from " RESULTS"
+mesh, deck, solve: the mesh sized by an earlier solve's stress error (its
+results.vtkhdf); with \-\-target\-error.
+.TP
+.BI \-\-target\-error " PERCENT"
+mesh, deck, solve: with \-\-size\-from, the stress error each node is
+to be brought under.
+.TP
+.BI \-\-recipe " JSON"
+mesh-worker: the mesh step's parameters, as study.json keeps them.
+.TP
+.BI \-\-force\-on " GROUP"
+compare: the group of faces the test's force acts on.
+.TP
+.BI \-\-times " N"
+compare: the model is 1/N of the test piece by symmetry (a quarter: 4);
+its force is taken N times.
+.TP
+.BI \-\-gauge " POINTS"
+compare: the extensometer's two points in the part as made,
+"x,y,z;x,y,z".
+.TP
+.BI \-\-jobs " N"
+run: how many steps may run at once, on separate branches (default 2).
+.TP
+.BI \-\-again " STEPS"
+run: these steps run again though up to date (a comma list, or the option
+given again); a repeatable one must make its last run's bytes.
 .TP
 .B \-\-verbose
 solve, converge: also the solver's residual at each iteration (a long
@@ -145,7 +241,7 @@ there is one).
 Write a .vtu series and its .pvd instead (no sets).
 .TP
 .B \-\-inp
-mesh: also write the mesh and its sets as <name>.inp, for a CalculiX deck
+mesh, convert mesh.msh: also write the mesh and its sets as <name>.inp, for a CalculiX deck
 to *INCLUDE.
 .TP
 .B \-\-version

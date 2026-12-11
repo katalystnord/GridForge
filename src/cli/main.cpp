@@ -1203,7 +1203,7 @@ int main(int argc, char *argv[])
     parser.addOption(caseOpt);
     const QCommandLineOption hexCoreOpt("hex-core", "mesh: a core of cubes of this size, a cube clear of the "
                                                     "surface, in a shell of tetrahedra: for a finite-volume solver "
-                                                    "(with --case), not CalculiX. One solid, order 1.",
+                                                    "(with --case), not CalculiX. Each solid its own core; order 1.",
                                         "H");
     parser.addOption(hexCoreOpt);
     const QCommandLineOption layersOpt("layers", "mesh: wall layers on these faces (their numbers, as 3,4,5): linear "

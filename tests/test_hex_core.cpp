@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -373,6 +374,58 @@ CASE(a_core_is_not_written_into_a_calculix_deck)
     CHECK(error.startsWith("a cube's face is met by two triangles"));
 }
 
+// A core in each solid of a part of several (added 2026-12-11; before,
+// refused): two 10 mm cubes joined at x = 10 (twoboxes.step), meshed at
+// 2 with cubes of 2. A node is clear 2 from every face, the one between
+// the solids too, so each solid's nodes are at 2, 4, 6, 8 (12 to 18 in x
+// for the second): 3 x 3 x 3 cubes in each, in that solid's set, each
+// solid's shell filled against its own core, the two meeting at the face
+// between them as the tetrahedra do.
+CASE(each_solid_of_a_part_has_its_own_core)
+{
+    QString error;
+    const ResultsSeries m = withCore("twoboxes.step", 2, 2, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    std::map<QString, std::set<vtkIdType>> solidCells;
+    for (const gf::core::NamedSet &set : m.sets)
+        if (!set.nodes && set.name.startsWith("Solid"))
+            solidCells[set.name] = std::set<vtkIdType>(set.members.begin(), set.members.end());
+    CHECK(solidCells.size() == 2);
+    int cubes[2] = {0, 0};
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        if (g->GetCellType(c) != VTK_HEXAHEDRON)
+            continue;
+        double lo[3] = {1e300, 1e300, 1e300}, hi[3] = {-1e300, -1e300, -1e300};
+        vtkIdType n;
+        const vtkIdType *p;
+        g->GetCellPoints(c, n, p);
+        for (vtkIdType k = 0; k < n; ++k)
+            for (int d = 0; d < 3; ++d) {
+                lo[d] = std::min(lo[d], g->GetPoint(p[k])[d]);
+                hi[d] = std::max(hi[d], g->GetPoint(p[k])[d]);
+            }
+        const int solid = lo[0] < 10 ? 0 : 1;
+        ++cubes[solid];
+        CHECK(solidCells[solid == 0 ? "Solid1" : "Solid2"].count(c) == 1);
+        CHECK(lo[0] >= (solid == 0 ? 2 : 12) - 1e-12 && hi[0] <= (solid == 0 ? 8 : 18) + 1e-12);
+        for (int d = 1; d < 3; ++d)
+            CHECK(lo[d] >= 2 - 1e-12 && hi[d] <= 8 + 1e-12);
+    }
+    CHECK(cubes[0] == 27 && cubes[1] == 27);
+    CHECK(measure(g).solverReady());
+    // A sound finite-volume mesh, filling both cubes exactly.
+    const gf::core::PolyMesh poly = cellsAsPolyMesh(m, &error);
+    CHECK(error.isEmpty());
+    const PolyQuality q = measure(poly);
+    CHECK(q.sound() && std::abs(q.volume - 2000) < 1e-9 * 2000);
+    std::printf("  (two boxes: %d and %d cubes, %lld cells)\n", cubes[0], cubes[1], (long long)g->GetNumberOfCells());
+}
+
 CASE(a_core_is_refused_where_it_cannot_be_made)
 {
     QString error;
@@ -380,8 +433,6 @@ CASE(a_core_is_refused_where_it_cannot_be_made)
     r.hexCore = 5;
     CHECK(meshStep(QString(GF_FIXTURES) + "/step/box.step", r, &error).points.empty()
           && error == "the recipe's core of cubes is 5 at order 2; a core is of cubes above 0, at order 1");
-    CHECK(withCore("twoboxes.step", 2.5, 2.5, &error).points.empty()
-          && error == "a core of cubes is made in one solid; twoboxes.step has 2");
     // Cubes larger than the part: none fits.
     CHECK(withCore("plate.step", 1, 5, &error).points.empty()
           && error == "no cube of 5 fits a cube clear of the surface (plate.step)");

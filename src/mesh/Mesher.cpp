@@ -784,6 +784,7 @@ struct Core {
     double size = 0;
     long long nx = 0, ny = 0;
     std::vector<std::array<long long, 8>> cubes;
+    std::vector<int> cubeDomain;  // each cube's Netgen domain (its solid), from 1
     std::map<long long, netgen::PointIndex> netgenPoint;
     long long node(long long i, long long j, long long k) const { return i + (nx + 1) * (j + (ny + 1) * k); }
     std::array<double, 3> at(long long n) const
@@ -839,9 +840,12 @@ double pointTriangle(const gp_Pnt &p, const netgen::Point<3> &a, const netgen::P
 // their outside squares, each in two triangles, a face of the mesh with
 // the core on the side Netgen leaves empty; then Netgen fills the shell
 // between the two surfaces with tetrahedra. Empty when done, else why not.
-QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, double room,
+QString addCore(netgen::Mesh &mesh, const std::vector<TopoDS_Shape> &domains, double size, double room,
                 const netgen::MeshingParameters &mp, Core &core)
 {
+    // `domains`: Netgen's domains' solids, domain d at d - 1. Each solid
+    // gets the cubes clear of every face, the faces between solids too,
+    // and its shell is filled against its own core.
     // The surface's triangles and its extent.
     std::vector<std::array<netgen::PointIndex, 3>> surface;
     std::array<double, 3> low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
@@ -882,28 +886,38 @@ QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, doub
         signedVolume += (mesh.GetFaceDescriptor(el.GetIndex()).DomainIn() != 0 ? six : -six) / 6;
     }
     const bool towardOut = signedVolume > 0;  // normals point from domin to domout
-    BRepClass3d_SolidClassifier classify(solid);
+    std::vector<std::unique_ptr<BRepClass3d_SolidClassifier>> classify;
+    for (const TopoDS_Shape &solid : domains)
+        classify.push_back(std::make_unique<BRepClass3d_SolidClassifier>(solid));
+    // The domain a point is inside, from 1; 0: none.
     auto inside = [&](const gp_Pnt &p) {
-        classify.Perform(p, 1e-9);
-        return classify.State() == TopAbs_IN;
+        for (size_t d = 0; d < classify.size(); ++d) {
+            classify[d]->Perform(p, 1e-9);
+            if (classify[d]->State() == TopAbs_IN)
+                return int(d) + 1;
+        }
+        return 0;
     };
 
-    // The grid's nodes inside, a cube clear of the surface.
-    std::vector<char> clear(size_t((n[0] + 1) * (n[1] + 1) * (n[2] + 1)), 0);
+    // The grid's nodes inside, a cube clear of the surface: each marked
+    // with its domain.
+    std::vector<int> clear(size_t((n[0] + 1) * (n[1] + 1) * (n[2] + 1)), 0);
     for (long long k = 0; k <= n[2]; ++k)
         for (long long j = 0; j <= n[1]; ++j)
             for (long long i = 0; i <= n[0]; ++i) {
                 const std::array<double, 3> x = core.at(core.node(i, j, k));
                 const gp_Pnt p(x[0], x[1], x[2]);
-                if (!inside(p))
+                const int domain = inside(p);
+                if (domain == 0)
                     continue;
                 double nearest = 1e300;
                 for (const auto &t : surface)
                     nearest = std::min(nearest, pointTriangle(p, mesh[t[0]], mesh[t[1]], mesh[t[2]]));
-                clear[size_t(core.node(i, j, k))] = nearest >= size + room - 1e-9 * size;
+                if (nearest >= size + room - 1e-9 * size)
+                    clear[size_t(core.node(i, j, k))] = domain;
             }
-    // The cubes all of whose corners are clear.
-    std::vector<char> isCube(size_t(n[0] * n[1] * n[2]), 0);
+    // The cubes all of whose corners are clear in one domain: that domain.
+    std::vector<int> isCube(size_t(n[0] * n[1] * n[2]), 0);
     auto cubeAt = [&](long long i, long long j, long long k) { return size_t(i + n[0] * (j + n[1] * k)); };
     auto cornersOf = [&](long long i, long long j, long long k) {
         return std::array<long long, 8>{core.node(i, j, k),         core.node(i + 1, j, k),
@@ -914,10 +928,12 @@ QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, doub
     for (long long k = 0; k < n[2]; ++k)
         for (long long j = 0; j < n[1]; ++j)
             for (long long i = 0; i < n[0]; ++i) {
-                bool all = true;
-                for (long long c : cornersOf(i, j, k))
-                    all = all && clear[size_t(c)];
-                isCube[cubeAt(i, j, k)] = all ? 1 : 0;
+                const auto corners = cornersOf(i, j, k);
+                const int domain = clear[size_t(corners[0])];
+                bool all = domain != 0;
+                for (long long c : corners)
+                    all = all && clear[size_t(c)] == domain;
+                isCube[cubeAt(i, j, k)] = all ? domain : 0;
             }
     // The core's outside must be a surface the shell can be meshed against:
     // no two cubes meeting at an edge or a corner only. Around each grid
@@ -979,8 +995,10 @@ QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, doub
     for (long long k = 0; k < n[2]; ++k)
         for (long long j = 0; j < n[1]; ++j)
             for (long long i = 0; i < n[0]; ++i)
-                if (isCube[cubeAt(i, j, k)])
+                if (isCube[cubeAt(i, j, k)]) {
                     core.cubes.push_back(cornersOf(i, j, k));
+                    core.cubeDomain.push_back(isCube[cubeAt(i, j, k)]);
+                }
     if (core.cubes.empty())
         return room > 0 ? QString("no cube of %1 fits a cube and %2 clear of the surface").arg(size).arg(room)
                         : QString("no cube of %1 fits a cube clear of the surface").arg(size);
@@ -989,8 +1007,16 @@ QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, doub
     // two triangles across the diagonal from its lowest-numbered corner,
     // turned as Netgen turns the solid's own faces relative to the solid
     // (here the shell, the solid that is meshed, is behind them).
-    const int faceNr = mesh.GetNFD() + 1;
-    const auto faceIndex = mesh.AddFaceDescriptor(netgen::FaceDescriptor(faceNr, 1, 0, -1));
+    // A face of the core in each domain: that domain's shell is its domin.
+    std::map<int, netgen::FaceRegionIndex> faceIndexOf;
+    auto faceIndexFor = [&](int domain) {
+        auto it = faceIndexOf.find(domain);
+        if (it == faceIndexOf.end())
+            it = faceIndexOf
+                     .emplace(domain, mesh.AddFaceDescriptor(netgen::FaceDescriptor(mesh.GetNFD() + 1, domain, 0, -1)))
+                     .first;
+        return it->second;
+    };
     auto pointOf = [&](long long node) {
         auto it = core.netgenPoint.find(node);
         if (it == core.netgenPoint.end()) {
@@ -1036,7 +1062,7 @@ QString addCore(netgen::Mesh &mesh, const TopoDS_Shape &solid, double size, doub
                     for (const std::array<long long, 3> &t : {std::array<long long, 3>{q[0], q[1], q[2]},
                                                               std::array<long long, 3>{q[0], q[2], q[3]}}) {
                         netgen::Element2d el(3);
-                        el.SetIndex(faceIndex);
+                        el.SetIndex(faceIndexFor(isCube[cubeAt(i, j, k)]));
                         if (towardOut) {
                             el[0] = pointOf(t[0]);
                             el[1] = pointOf(t[2]);
@@ -1228,12 +1254,13 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                              size_t(mesh->GetNE()), h.result().toHex().left(16).constData());
             }
         } else if (recipe.hexCore > 0) {
-            if (fileSolids != 1)
-                return fail(QString("a core of cubes is made in one solid; %1 has %2").arg(file).arg(fileSolids));
             parameters.perfstepsend = netgen::MESHCONST_OPTSURFACE;
             if (geometry->GenerateMesh(mesh, parameters) != 0)
                 return fail("Netgen could not mesh the surface of " + file + whyNetgenFailed(*mesh, *geometry));
-            const QString why = addCore(*mesh, joined.shape, recipe.hexCore, recipe.hexCoreRoom, parameters, core);
+            std::vector<TopoDS_Shape> domains;  // Netgen's domain d is the geometry's solid d
+            for (int d = 1; d <= geometry->somap.Extent(); ++d)
+                domains.push_back(geometry->somap(d));
+            const QString why = addCore(*mesh, domains, recipe.hexCore, recipe.hexCoreRoom, parameters, core);
             if (!why.isEmpty())
                 return fail(why + " (" + file + ")");
         } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
@@ -1313,7 +1340,8 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     for (const auto &[node, pi] : core.netgenPoint)
         if (const auto at = place.find(pi); at != place.end())
             gridPoint[node] = at->second;
-    for (const std::array<long long, 8> &cube : core.cubes) {
+    for (size_t q = 0; q < core.cubes.size(); ++q) {
+        const std::array<long long, 8> &cube = core.cubes[q];
         vtkIdType ids[8];
         for (int k = 0; k < 8; ++k) {
             auto at = gridPoint.find(cube[size_t(k)]);
@@ -1326,7 +1354,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         }
         const vtkIdType cell = grid->InsertNextCell(VTK_HEXAHEDRON, 8, ids);
         elementIds->InsertNextValue(static_cast<int>(cell + 1));
-        solidCells[0].push_back(cell);
+        const int domain = core.cubeDomain[q];
+        const int solid = domain >= 1 && domain < static_cast<int>(solidOfDomain.size()) ? solidOfDomain[domain] : 0;
+        if (solid >= 1 && solid <= solids)
+            solidCells[solid - 1].push_back(cell);
     }
     grid->GetCellData()->AddArray(elementIds);
 
