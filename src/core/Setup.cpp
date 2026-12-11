@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 
 namespace gf::core {
@@ -629,6 +630,53 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         if (!solidSizesOut.isEmpty())
             out["solidSizes"] = solidSizesOut;
     }
+    if (given.contains("layers")) {
+        // Wall layers (mesh/Layers): the groups' faces, every value said.
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's layers: " + why;
+            return QJsonObject();
+        };
+        const QJsonObject layers = given.value("layers").toObject();
+        std::set<int> walls;
+        for (const QJsonValue &v : layers.value("on").toArray()) {
+            const Group *g = setup.group(v.toString());
+            if (!g)
+                return fail(QString("no group \"%1\"").arg(v.toString()));
+            if (g->faces.empty())
+                return fail(QString("\"%1\" is a group of solids; layers go on faces").arg(v.toString()));
+            walls.insert(g->faces.begin(), g->faces.end());
+        }
+        if (walls.empty())
+            return fail("\"on\" names the groups of faces that get them");
+        const double first = layers.value("firstThickness").toDouble(-1);
+        if (!(first > 0))
+            return fail("firstThickness, the layer on the wall, above 0");
+        const QJsonValue countValue = layers.value("count");
+        if (layers.contains("count") && !wholeNumber(countValue, 1))
+            return fail(QString("count is a whole number of layers, 1 or more; not %1")
+                            .arg(QString::number(countValue.toDouble())));
+        const int count = layers.contains("count") ? countValue.toInt() : 3;
+        const double growth = layers.value("growth").toDouble(1.2);
+        if (!(growth > 0))
+            return fail(QString("growth, each layer over the one before, above 0; not %1").arg(QString::number(growth)));
+        if (given.value("order").toInt(1) != 1)
+            return fail(QString("wall layers go on straight-edged tetrahedra; the mesh's order is %1, layers need 1")
+                            .arg(given.value("order").toInt()));
+        if (given.contains("elements") && given.value("elements").toString() != "tetrahedra")
+            return fail(QString("wall layers go on tetrahedra; the mesh asks %1").arg(given.value("elements").toString()));
+        QJsonArray wallList;
+        for (int f : walls)
+            wallList.append(f);
+        out["layers"] = QJsonObject{{"walls", wallList}, {"count", count}, {"firstThickness", first}, {"growth", growth}};
+        // A core of cubes leaves the layers their room.
+        if (given.contains("hexCore") && !given.contains("hexCoreRoom")) {
+            double total = 0, layer = first;
+            for (int k = 0; k < count; ++k, layer *= growth)
+                total += layer;
+            out["hexCoreRoom"] = total;
+        }
+    }
     // The study's lengths to the geometry's millimetres, which the meshers
     // work in (core/StudyLengths): 0.005 m is 5 mm. Multiplied by 1000,
     // not divided by 0.001, so that a size given in whole millimetres
@@ -638,6 +686,11 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         for (const char *key : {"maxSize", "hexCore", "hexCoreRoom"})
             if (out.contains(key))
                 out[key] = out.value(key).toDouble() * toGeometry;
+        if (out.contains("layers")) {
+            QJsonObject layers = out.value("layers").toObject();
+            layers["firstThickness"] = layers.value("firstThickness").toDouble() * toGeometry;
+            out["layers"] = layers;
+        }
         // Results to size by are in the study's lengths too.
         if (out.contains("sizeFrom"))
             out["sizeFromScale"] = toGeometry;

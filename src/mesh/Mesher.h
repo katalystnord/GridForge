@@ -20,6 +20,7 @@
 // apart, for contact). Solids that overlap are refused, naming the two.
 
 #include "core/ResultsSeries.h"
+#include "mesh/Layers.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -92,6 +93,10 @@ struct Recipe {
     // The elements asked for: "tetrahedra", all gf_mesh makes; a mesh
     // toolkit may make others ("hexahedra": Gmsh's).
     QString elements = "tetrahedra";
+    // Wall layers put on after meshing (mesh/Layers), by whoever meshed;
+    // none when it names no walls. Not the mesher's own: gf-study's mesh
+    // worker adds them, as a study's mesh step asks ("layers").
+    LayerRecipe layers;
     // A core of cubes this size (0: none), for a finite-volume solver: the
     // cubes of a grid inside the solid, a cube clear of its surface,
     // and the shell between them and the surface filled with linear

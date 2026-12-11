@@ -193,6 +193,68 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(given("regions", QJsonObject{}) == "the mesh's regions: a list of regions");
 }
 
+// Wall layers in a study (study spec 2.1, "layers"): a mesh step names
+// the groups of faces that get them, and the layers' count, first
+// thickness and growth. The mesher is given the faces, every value said
+// (the defaults too, so a run's fingerprint keeps them), the thickness in
+// millimetres, and, with a core of cubes, the room the layers need.
+CASE(a_mesh_steps_wall_layers_are_resolved_to_their_faces)
+{
+    QString error;
+    const Setup s = readSetup(json(example), &error);
+    auto layered = [&](const QJsonObject &layers, const QJsonObject &more = {}) {
+        QJsonObject p{{"maxSize", 5}, {"order", 1}, {"layers", layers}};
+        for (auto it = more.begin(); it != more.end(); ++it)
+            p[it.key()] = it.value();
+        return p;
+    };
+    QJsonObject r = meshParameters(layered({{"on", QJsonArray{"Pulled", "Back"}}, {"count", 4},
+                                            {"firstThickness", 0.1}, {"growth", 1.5}}), s, &error);
+    CHECK(error.isEmpty());
+    CHECK(r["layers"].toObject() == (QJsonObject{{"walls", QJsonArray{1, 2}}, {"count", 4},
+                                                 {"firstThickness", 0.1}, {"growth", 1.5}}));
+    r = meshParameters(layered({{"on", QJsonArray{"Pulled"}}, {"firstThickness", 0.2}}), s, &error);
+    CHECK(error.isEmpty());
+    CHECK(r["layers"].toObject() == (QJsonObject{{"walls", QJsonArray{2}}, {"count", 3},
+                                                 {"firstThickness", 0.2}, {"growth", 1.2}}));
+    // With a core of cubes, the room the layers take: 0.2 + 0.24 + 0.288.
+    r = meshParameters(layered({{"on", QJsonArray{"Pulled"}}, {"firstThickness", 0.2}}, {{"hexCore", 2}}), s, &error);
+    CHECK(error.isEmpty() && std::abs(r["hexCoreRoom"].toDouble() - 0.728) < 1e-12);
+    // In metres: the thickness, as every length, in millimetres.
+    QJsonObject o = json(example);
+    o["units"] = "m-N-s";
+    const Setup si = readSetup(o, &error);
+    r = meshParameters(QJsonObject{{"maxSize", 0.005}, {"order", 1},
+                                   {"layers", QJsonObject{{"on", QJsonArray{"Pulled"}}, {"firstThickness", 0.0002}}}},
+                       si, &error);
+    CHECK(error.isEmpty() && std::abs(r["layers"].toObject()["firstThickness"].toDouble() - 0.2) < 1e-12);
+    // Faults, said with what and where.
+    auto fault = [&](const QJsonObject &layers, const QJsonObject &more = {}) {
+        QString e;
+        const QJsonObject x = meshParameters(layered(layers, more), s, &e);
+        return x.isEmpty() ? e : QString("(accepted)");
+    };
+    const QJsonArray pulled{"Pulled"};
+    CHECK(fault({{"on", QJsonArray{"Top"}}, {"firstThickness", 0.1}}) == "the mesh's layers: no group \"Top\"");
+    CHECK(fault({{"on", QJsonArray{"Steel part"}}, {"firstThickness", 0.1}})
+          == "the mesh's layers: \"Steel part\" is a group of solids; layers go on faces");
+    CHECK(fault({{"on", QJsonArray{}}, {"firstThickness", 0.1}})
+          == "the mesh's layers: \"on\" names the groups of faces that get them");
+    CHECK(fault({{"on", pulled}}) == "the mesh's layers: firstThickness, the layer on the wall, above 0");
+    CHECK(fault({{"on", pulled}, {"firstThickness", -1}})
+          == "the mesh's layers: firstThickness, the layer on the wall, above 0");
+    CHECK(fault({{"on", pulled}, {"firstThickness", 0.1}, {"count", 0}})
+          == "the mesh's layers: count is a whole number of layers, 1 or more; not 0");
+    CHECK(fault({{"on", pulled}, {"firstThickness", 0.1}, {"count", 2.5}})
+          == "the mesh's layers: count is a whole number of layers, 1 or more; not 2.5");
+    CHECK(fault({{"on", pulled}, {"firstThickness", 0.1}, {"growth", 0}})
+          == "the mesh's layers: growth, each layer over the one before, above 0; not 0");
+    CHECK(fault({{"on", pulled}, {"firstThickness", 0.1}}, {{"order", 2}})
+          == "the mesh's layers: wall layers go on straight-edged tetrahedra; the mesh's order is 2, layers need 1");
+    CHECK(fault({{"on", pulled}, {"firstThickness", 0.1}}, {{"elements", "hexahedra"}})
+          == "the mesh's layers: wall layers go on tetrahedra; the mesh asks hexahedra");
+}
+
 // An SI study's mesh sizes are in metres, as every length of the study
 // (section 4.1); the geometry is read in millimetres (STEP as
 // OpenCASCADE converts it, a .brep as FreeCAD writes it), so the mesher

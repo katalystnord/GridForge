@@ -147,10 +147,13 @@ logic are in Phase 0; each phase below adds to the door what it needs.
   where the rod meets the pipe (snappyHexMesh: 82 % of the thickness;
   Gmsh failed there); 112584 cells, sound, non-orthogonality 63.5 at most.
   The mesh's own cells written as a case too (`gf-study mesh --layers
-  FACES --first-layer T --case`). Not yet: layers with the polyhedral
-  dual (its core to the prisms), layers in a study and the window, the
-  layers' own quality measured (their aspect, the growth at a thinned
-  edge).
+  FACES --first-layer T --case`). In a study and the window since
+  2026-12-11: a mesh step's `layers` (study spec 2.1), set in Properties,
+  said face by face in Messages and the run's mesh.log; the layered box
+  solved by ccx 2.23 to the hand answer (C3D4 and C3D6 together, 210.000
+  MPa at every node). Not yet: layers with the polyhedral dual (its core
+  to the prisms), the layers' own quality measured (their aspect, the
+  growth at a thinned edge).
   A core of cubes (2026-11-28, Recipe::hexCore, `gf-study mesh --hex-core
   H --case`): the cubes of a grid inside one solid, a cube clear of its
   surface; Netgen fills the shell between them and the surface, given the

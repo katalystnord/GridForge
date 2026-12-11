@@ -508,9 +508,24 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
     // A mesh step by a toolkit says so in its recipe ("toolkit": "gmsh"),
     // its job kept beside the mesh file.
     const QString toolkit = doc.object()["toolkit"].toString();
-    const gf::core::ResultsSeries series =
-        meshWith(input, gf::mesh::recipeFrom(doc.object()), toolkit,
-                 QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error);
+    const gf::mesh::Recipe recipe = gf::mesh::recipeFrom(doc.object());
+    gf::core::ResultsSeries series =
+        meshWith(input, recipe, toolkit, QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error);
+    // Wall layers, if the step asks them, on whoever's tetrahedra; their
+    // report, face by face, kept in the mesh's provenance.
+    if (error.isEmpty() && !recipe.layers.walls.empty()) {
+        gf::mesh::LayerReport report;
+        gf::core::ResultsSeries layered = gf::mesh::addLayers(series, recipe.layers, &report, &error);
+        if (error.isEmpty()) {
+            // Face by face (the first line, the prisms and coverage, the
+            // layers' own provenance line says already).
+            for (const QString &line : gf::mesh::summary(report).mid(1))
+                layered.provenance << "wall layers: " + line;
+            series = layered;
+        } else {
+            error = "the wall layers: " + error;
+        }
+    }
     if (error.isEmpty())
         gf::core::writeMeshFile(series, out, &error);
     // The mesher's account beside the mesh (<name>.log): its provenance,

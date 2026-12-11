@@ -421,6 +421,12 @@ double suggestedSize(const QString &path, QString *error)
 Recipe recipeFrom(const QJsonObject &parameters)
 {
     Recipe r;
+    const QJsonObject layers = parameters["layers"].toObject();
+    for (const QJsonValue &w : layers["walls"].toArray())
+        r.layers.walls.push_back(w.toInt());
+    r.layers.layers = layers["count"].toInt(r.layers.layers);
+    r.layers.firstThickness = layers["firstThickness"].toDouble(r.layers.firstThickness);
+    r.layers.growth = layers["growth"].toDouble(r.layers.growth);
     r.maxSize = parameters["maxSize"].toDouble();
     r.order = parameters["order"].toInt(r.order);
     r.throughWall = parameters["throughWall"].toInt(r.throughWall);

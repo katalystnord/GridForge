@@ -270,7 +270,7 @@ bool StudyRunner::startMesh(Run &r, QString *why)
                 .arg(grid->GetNumberOfPoints())
                 .arg(r.clock.elapsed() / 1000.0, 0, 'f', 1));
         for (const QString &line : mesh.provenance)
-            if (line.startsWith("sizes from results"))
+            if (line.startsWith("sizes from results") || line.startsWith("wall layers"))
                 say(nullptr, id, "  " + line);
         made(r, {{"mesh", "mesh.vtu"}}, "mesh.log");
     });

@@ -126,6 +126,12 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             const QJsonObject refine = m->parameters["refine"].toObject();
             if (!refine.isEmpty())
                 detail += ", finer on " + refine.keys().join(", ");
+            if (const QJsonObject layers = m->parameters["layers"].toObject(); !layers.isEmpty()) {
+                QStringList on;
+                for (const QJsonValue &v : layers["on"].toArray())
+                    on << v.toString();
+                detail += ", wall layers on " + on.join(", ");
+            }
             if (m->parameters.contains("apart"))
                 detail += m->parameters["apart"].toBool() ? ", solids kept apart" : ", solids joined";
             else if (!setup.contacts.empty())

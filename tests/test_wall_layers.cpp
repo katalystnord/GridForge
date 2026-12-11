@@ -22,6 +22,9 @@
 #include "mesh/Quality.h"
 #include "mesh/Surface.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
+
 #include <vtkCellData.h>
 #include <vtkGenericCell.h>
 #include <vtkPoints.h>
@@ -484,6 +487,18 @@ CASE(what_cannot_be_layered_is_refused_by_name)
     r = boxRecipe();
     r.layers = 0;
     CHECK(addLayers(tets, r, &report, &error).points.empty() && error == "the layers are 0; one or more");
+}
+
+// A mesh step's layers, as core::meshParameters resolves them, reach the
+// mesher in its recipe; none asked, no walls.
+CASE(a_mesh_steps_layers_reach_the_mesher_in_its_recipe)
+{
+    const Recipe r = recipeFrom(QJsonObject{
+        {"maxSize", 5},
+        {"layers", QJsonObject{{"walls", QJsonArray{1, 2}}, {"count", 4}, {"firstThickness", 0.1}, {"growth", 1.5}}}});
+    CHECK((r.layers.walls == std::vector<int>{1, 2}) && r.layers.layers == 4 && r.layers.firstThickness == 0.1
+          && r.layers.growth == 1.5);
+    CHECK(recipeFrom(QJsonObject{{"maxSize", 5}}).layers.walls.empty());
 }
 
 int main()

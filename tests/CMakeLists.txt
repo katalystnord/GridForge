@@ -1122,6 +1122,32 @@ set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat_by_name PROP
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_says_a_repeatable_step_that_did_not_repeat
     PASS_REGULAR_EXPRESSION "\"repeated\": {\n *\"run\": 2,\n *\"same\": false")
 
+# Wall layers asked by a study's mesh step (study spec 2.1, "layers"):
+# made by the mesh worker on the step's tetrahedra, said face by face, and
+# solved on.
+add_test(NAME cli_layers_study_copy_cleared
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/layers-study)
+add_test(NAME cli_layers_study_copy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/box-layers
+            ${CMAKE_CURRENT_BINARY_DIR}/layers-study)
+set_tests_properties(cli_layers_study_copy_cleared PROPERTIES FIXTURES_SETUP layers_study_copy)
+set_tests_properties(cli_layers_study_copy PROPERTIES FIXTURES_SETUP layers_study_copy DEPENDS cli_layers_study_copy_cleared)
+add_test(NAME cli_runs_a_mesh_step_with_wall_layers
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/layers-study)
+set_tests_properties(cli_runs_a_mesh_step_with_wall_layers PROPERTIES
+    FIXTURES_REQUIRED layers_study_copy
+    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
+# NEGATIVE CHECK, 2026-12-11, layers in a study: test_setup's
+# a_mesh_steps_wall_layers_are_resolved_to_their_faces red before
+# meshParameters knew "layers" (14 checks); recipeFrom not reading them:
+# test_wall_layers' a_mesh_steps_layers_reach_the_mesher_in_its_recipe
+# red and cli_runs_a_mesh_step_with_wall_layers red (no wedges);
+# test_study's a_mesh_steps_wall_layers_are_set_from_properties red
+# before the fields (aborted past the six fields there were); the
+# window not saying the layers: the walkthrough's
+# a_studys_wall_layers_are_made_and_said_in_the_window red.
+
 # Two branches at the same time (study spec 2.2), and a derive step by
 # the study's own toolkit: each solve of box-branches finishes only once
 # the other has started (the fake ccx's rendezvous), so the derive step

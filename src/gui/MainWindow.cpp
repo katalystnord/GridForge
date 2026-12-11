@@ -1409,6 +1409,11 @@ void MainWindow::meshArrived(const MeshDone &done)
     }
     m_information->setText(done.summary.join('\n'));
     say(tr("Meshed: %1").arg(done.detail), done.solverReady ? Tone::Done : Tone::Warning);
+    // Wall layers, face by face, as the mesher said them (mesh/Layers):
+    // amber where a wall did not get its full thickness.
+    for (const QString &line : m_mesh.provenance)
+        if (line.startsWith("wall layers"))
+            say(line, line.contains(" made ") || line.contains("thinned") ? Tone::Warning : Tone::Detail);
     updateActions();
     emit meshReady();
 }

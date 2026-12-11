@@ -79,6 +79,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. GridForge's mesher only: Gmsh refuses it by name (added 2026-12-09) | none |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
+| `layers` | wall layers, prisms on chosen walls after meshing: `{"on": ["<group of faces>", ...], "firstThickness": t, "count": 3, "growth": 1.2}`, the layer on the wall `t` thick (in the study's lengths, above 0), each further layer `growth` times the one before; on straight-edged tetrahedra only, so `order` 1. With `hexCore`, the core leaves them their room (added 2026-12-11) | none |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
 **A mesh sized by a solve's error** (added 2026-12-10): a mesh step's
@@ -99,6 +100,19 @@ Linear hexahedra and quadratic elements are estimated. `gf-study run`
 runs it (2.2), meshing from the solve's latest results, and so does the
 window's Run after the first solve; `gf-study mesh --size-from` does the
 same work by hand.
+
+**Wall layers** (added 2026-12-11): the mesh step's tetrahedra, by
+either mesher, are given the layers its `layers` asks (mesh/Layers: each
+wall node moved in by the layers' thickness, the prisms put in the room
+left). Each wall is said face by face, how thick it was made against what
+was asked and why not thicker, in the mesh's provenance and its run's
+`mesh.log`, in `gf-study run`'s lines and in the window's Messages
+(amber where a wall did not get its full thickness). Refused, by name,
+before meshing: a group that is not one, or not of faces; no
+`firstThickness`; a count that is not a whole number from 1; a growth
+not above 0; an `order` of 2; `elements` other than tetrahedra. Set from
+the window's Properties on the mesh: Wall layers on (one of the study's
+groups of faces), Wall layers, First layer, Layer growth.
 
 **Who meshes** (added 2026-11-28): `"by": "gridforge"`, GridForge's own
 mesher (gf_mesh, Netgen), or `"by": {"toolkit": "gmsh"}`, the Gmsh

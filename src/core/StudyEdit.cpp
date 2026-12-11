@@ -17,6 +17,21 @@ namespace gf::core {
 
 namespace {
 
+// The study's groups of faces, by name, sorted: what wall layers may go on.
+QStringList faceGroupNames(const Setup &setup)
+{
+    QStringList names;
+    for (const Group &g : setup.groups)
+        if (!g.faces.empty())
+            names << g.name;
+    names.sort();
+    return names;
+}
+
+} // namespace
+
+namespace {
+
 struct Units3 {
     QString length, force, stress, acceleration;
 };
@@ -103,6 +118,28 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             out.push_back({"apart", "Solids that touch", {}, apart,
                            study.setup.contacts.empty() ? "automatic: joined" : "automatic: kept apart, for contact",
                            {"joined", "kept apart"}});
+            // Wall layers (study spec 2.1): on a group of faces, chosen.
+            const QStringList groups = faceGroupNames(study.setup);
+            const QJsonObject layers = s->parameters["layers"].toObject();
+            const QStringList on = [&] {
+                QStringList names;
+                for (const QJsonValue &v : layers["on"].toArray())
+                    names << v.toString();
+                return names;
+            }();
+            QStringList choices = QStringList{"none"} + groups;
+            std::optional<double> onValue;
+            if (on.size() == 1 && groups.contains(on[0]))
+                onValue = groups.indexOf(on[0]) + 1.0;
+            else if (!on.isEmpty()) {
+                choices << on.join(", ");  // several, as the file names them: kept as one choice
+                onValue = choices.size() - 1.0;
+            }
+            out.push_back({"layersOn", "Wall layers on", {}, onValue, "none", choices});
+            out.push_back({"layerCount", "Wall layers", {}, number(layers["count"]), "3"});
+            out.push_back({"firstLayer", "First layer", u.length, number(layers["firstThickness"]),
+                           layers.isEmpty() ? QString() : QString("needed")});
+            out.push_back({"layerGrowth", "Layer growth", {}, number(layers["growth"]), "1.2"});
         }
     } else if (p.value(0) == "load" && p.size() == 3) {
         const int i = p[1].toInt(), k = p[2].toInt();
@@ -269,6 +306,54 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     given.remove("apart");
                 rest.erase(a);
             }
+            // Wall layers: the walls first, then their values.
+            {
+                QJsonObject layers = given.value("layers").toObject();
+                const QStringList groups = faceGroupNames(readSetup(root.value("setup").toObject(), nullptr));
+                bool touched = false;
+                if (const auto w = rest.find("layersOn"); w != rest.end()) {
+                    const double k = w->second.value_or(0);
+                    const int several = layers.value("on").toArray().size() > 1 ? 1 : 0;
+                    if (k != std::floor(k) || k < 0 || k > groups.size() + several)
+                        return fail(QString("the walls are 0 (none) or one of the %1 groups of faces").arg(groups.size()));
+                    if (k == 0)
+                        layers = {};
+                    else if (k <= groups.size())
+                        layers["on"] = QJsonArray{groups[int(k) - 1]};
+                    rest.erase(w);
+                    touched = true;
+                }
+                for (const auto &[name, key] : {std::pair{"layerCount", "count"}, std::pair{"firstLayer", "firstThickness"},
+                                                std::pair{"layerGrowth", "growth"}}) {
+                    const auto f = rest.find(name);
+                    if (f == rest.end())
+                        continue;
+                    if (layers.isEmpty() && f->second)
+                        return fail("choose the walls first (Wall layers on)");
+                    if (f->second) {
+                        const double v = *f->second;
+                        if (QString(name) == "layerCount" && (v < 1 || v != std::floor(v)))
+                            return fail("the wall layers are a whole number, 1 or more");
+                        if (QString(name) == "firstLayer" && !(v > 0))
+                            return fail("the first layer's thickness must be above 0");
+                        if (QString(name) == "layerGrowth" && !(v > 0))
+                            return fail("the layers' growth must be above 0");
+                        layers[key] = QString(name) == "layerCount" ? QJsonValue(int(v)) : QJsonValue(v);
+                    } else {
+                        layers.remove(key);
+                    }
+                    rest.erase(f);
+                    touched = true;
+                }
+                if (touched) {
+                    if (layers.isEmpty())
+                        given.remove("layers");
+                    else if (!(layers.value("firstThickness").toDouble() > 0))
+                        return fail("wall layers need the first layer's thickness");
+                    else
+                        given["layers"] = layers;
+                }
+            }
             std::optional<QJsonObject> params = given;
             for (const auto &[name, value] : rest) {
                 if (name != "maxSize" && name != "order" && name != "throughWall")
@@ -283,6 +368,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             const int order = params->value("order").toInt(1);
             if (order != 1 && order != 2)
                 return fail("the order is 1 or 2");
+            if (params->contains("layers") && order != 1)
+                return fail("wall layers go on straight-edged tetrahedra: set the order to 1 first");
             if (params->contains("throughWall")) {
                 const double n = params->value("throughWall").toDouble(-1);
                 if (n < 0 || n != std::floor(n))

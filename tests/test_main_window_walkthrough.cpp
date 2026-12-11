@@ -1412,6 +1412,30 @@ private slots:
     // with its run record (2.2), then the rest of the study run by
     // gf-study run, said in the Job dock; the last solve's results shown.
     // Opened again, the mesh is up to date: read from its run, not made.
+    // Wall layers asked by the study's mesh step (study spec 2.1): made as
+    // the window meshes, through the same mesh worker as gf-study, and said
+    // face by face in Messages.
+    void a_studys_wall_layers_are_made_and_said_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_FIXTURES) + "/studies/box-layers", study = QDir(dir.path()).filePath("box-layers");
+        QDir().mkpath(study);
+        for (const char *f : {"study.json", "box.step"})
+            QVERIFY(QFile::copy(from + "/" + f, study + "/" + f));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("Meshed:"), 60000);
+        const QString text = messages->toPlainText();
+        QVERIFY2(text.contains("wedges"), qPrintable(text));
+        QVERIFY2(text.contains("wall layers: face 3: 22 triangles, 1.82 asked, made\n"), qPrintable(text));
+        QVERIFY(text.contains("100.0 % of the walls' area at the full thickness"));
+        QVERIFY(QFile::exists(study + "/steps/mesh/runs/1/run.json"));
+        QFile log(study + "/steps/mesh/runs/1/mesh.log");
+        QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("wall layers: face 6"));
+    }
+
     void a_study_meshed_again_by_its_error_runs_from_the_window()
     {
         stand_in_ccx(false);
