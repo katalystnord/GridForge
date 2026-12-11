@@ -30,9 +30,14 @@ obj="$build/obj"
 prefix="$build/install"
 stamp="$prefix/.gridforge-ccx"
 
+# Each from its upstream, else from Debian's archive, whose copies are the
+# same bytes (checked 2026-12-11: GitHub's runner could not reach netlib
+# that day). Either way the file must match its pin.
 ccx_url=http://www.dhondt.de/ccx_2.23.src.tar.bz2
+ccx_also=https://deb.debian.org/debian/pool/main/c/calculix-ccx/calculix-ccx_2.23.orig.tar.bz2
 ccx_sha=9c88385c10fb04f5dc6c4e98027a51bebdd8aee3920e05190d6c1dd08357d6e7
 spooles_url=https://www.netlib.org/linalg/spooles/spooles.2.2.tgz
+spooles_also=https://deb.debian.org/debian/pool/main/s/spooles/spooles_2.2.orig.tar.gz
 spooles_sha=a84559a0e987a1e423055ef4fdf3035d55b65bbe4bf915efaa1a35bef7f8c5dd
 want="ccx 2.23 $ccx_sha, SPOOLES 2.2 $spooles_sha"
 
@@ -40,19 +45,25 @@ if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; t
     exit 0
 fi
 
-fetch() {  # url sha file
-    if [ ! -f "$downloads/$3" ]; then
+fetch() {  # url other-url sha file
+    if [ ! -f "$downloads/$4" ]; then
         mkdir -p "$downloads"
-        curl -sSfL --retry 3 -o "$downloads/$3.part" "$1"
-        mv "$downloads/$3.part" "$downloads/$3"
+        for url in "$1" "$2"; do
+            if curl -sSfL --connect-timeout 20 --retry 2 -o "$downloads/$4.part" "$url"; then
+                mv "$downloads/$4.part" "$downloads/$4"
+                break
+            fi
+            echo "build-ccx.sh: could not fetch $url" >&2
+        done
+        [ -f "$downloads/$4" ] || { echo "build-ccx.sh: $4 could not be fetched" >&2; exit 1; }
     fi
-    echo "$2  $downloads/$3" | sha256sum -c --quiet - || {
-        echo "build-ccx.sh: $3 is not the file pinned here" >&2
+    echo "$3  $downloads/$4" | sha256sum -c --quiet - || {
+        echo "build-ccx.sh: $4 is not the file pinned here" >&2
         exit 1
     }
 }
-fetch "$ccx_url" "$ccx_sha" ccx_2.23.src.tar.bz2
-fetch "$spooles_url" "$spooles_sha" spooles.2.2.tgz
+fetch "$ccx_url" "$ccx_also" "$ccx_sha" ccx_2.23.src.tar.bz2
+fetch "$spooles_url" "$spooles_also" "$spooles_sha" spooles.2.2.tgz
 
 echo "=== Building ccx 2.23 for GridForge ==="
 rm -rf "$obj"

@@ -41,6 +41,15 @@ jobs:
             libarpack2-dev liblapack-dev libblas-dev
             build-essential debhelper devscripts lintian
 
+      # ccx's and SPOOLES's source, kept between runs: a release does not
+      # wait on their hosts (netlib was out of GitHub's reach, 2026-12-11).
+      # Keyed on the script, which pins them; checked against the pins.
+      - name: ccx's and SPOOLES's source, kept
+        uses: actions/cache@v4
+        with:
+          path: build-ccx/downloads
+          key: ccx-sources-${{ hashFiles('tools/build-ccx.sh') }}
+
       - name: AppImage
         run: tools/appimage/make-appimage.sh dist
 
