@@ -86,6 +86,8 @@ struct RunRecord {
     // An output's file, absolute; empty when the record has none so named.
     QString output(const QString &name) const;
 };
+// The latest run with a record, passing over a run that did not repeat
+// (its record's "repeated": {"same": false}, study spec 2.3).
 RunRecord latestRun(const Study &study, const QString &stepId);
 
 // The file a link ("step.output") names as it stands: an input step's

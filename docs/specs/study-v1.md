@@ -221,7 +221,9 @@ are up to date again. A repeatable step's new outputs are compared with
 its last run's; the same bytes are said ("run 2 made the same bytes as
 run 1 from the same fingerprint (repeatable, checked)"), a difference is
 said as a fault and the run ends with exit code 1. Either way the record
-keeps the check (`"repeated": {"run": 1, "same": true}`). A step taking
+keeps the check (`"repeated": {"run": 1, "same": true}`). A run that did
+not repeat is kept but never linked: the run before it stays the step's,
+so the steps after it are left as they were. A step taking
 from a run that does not say it repeats says so ("takes solve.results
 from run 3 of solve, which does not repeat itself byte for byte").
 CalculiX's solve is repeatable: ccx 2.23 writes the same numbers, and its

@@ -450,7 +450,7 @@ void StudyRunner::made(Run &r, const std::map<QString, QString> &outputs, const 
             m_fault = true;
             say(nullptr, id,
                 QString("run %1 is not what run %2 made from the same fingerprint (%3 differ), and %4 is to repeat "
-                        "itself byte for byte (study spec 2.3)")
+                        "itself byte for byte (study spec 2.3); run %1 is kept, and the steps after go on from run %2")
                     .arg(r.run)
                     .arg(r.before.run)
                     .arg(differ.join(", "), r.who),

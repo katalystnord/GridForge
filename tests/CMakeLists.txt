@@ -1115,8 +1115,7 @@ add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat
 set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_steps_again_and_finds_the_same_bytes
     ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_DIFFER=1"
-    PASS_REGULAR_EXPRESSION "gf-study: solve: run 3 is not what run 2 made from the same fingerprint \\(results/results\\.vtkhdf differ\\), and CalculiX is to repeat itself byte for byte \\(study spec 2\\.3\\)
-")
+    PASS_REGULAR_EXPRESSION "gf-study: solve: run 3 is not what run 2 made from the same fingerprint \\(results/results\\.vtkhdf differ\\), and CalculiX is to repeat itself byte for byte \\(study spec 2\\.3\\); run 3 is kept, and the steps after go on from run 2\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
 add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat_by_name
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/run-study/steps/solve/runs/3/run.json)
 set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat_by_name PROPERTIES
@@ -1152,7 +1151,9 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # the rendezvous, sizes not run, exit 1; HDF5's times left on:
 # cli_runs_steps_again_and_finds_the_same_bytes red; the outputs not
 # compared: cli_says_a_repeatable_step_that_did_not_repeat and its
-# _by_name red; the window's solve recorded without its log: the
+# _by_name red; a run that did not repeat still linked: test_study_run's
+# a_run_that_did_not_repeat_is_kept_and_not_linked red (2 checks) and the
+# steps after it made again; the window's solve recorded without its log: the
 # walkthrough's a_study_meshed_again_by_its_error_runs_from_the_window red.
 # NEGATIVE CHECK, 2026-12-10, study runs: test_study_run red against a
 # stub (52 checks, all 6 cases); outOfDate always true: test_study_run and

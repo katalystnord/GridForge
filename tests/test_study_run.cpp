@@ -246,6 +246,33 @@ CASE(a_run_that_did_not_finish_is_kept_and_passed_over)
     CHECK(QDir(nextRunFolder(s, "mesh")).dirName() == "3");
 }
 
+// Study spec 2.3: a run made again from the same fingerprint that did not
+// repeat its last run's bytes is a fault. It is kept, its record saying
+// so, but links go on naming the run before it, so what came after that
+// run stays as it was.
+CASE(a_run_that_did_not_repeat_is_kept_and_not_linked)
+{
+    Copy c;
+    const Study s = c.read();
+    recordRun(s, "mesh", "mesh", "abc");
+    const StudyStep &step = *s.step("mesh");
+    QString why;
+    const QJsonObject fp = fingerprint(s, step, who, &why);
+    const QString folder = nextRunFolder(s, "mesh");
+    QFile f(QDir(folder).filePath("mesh.vtu"));
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write("abd");
+    f.close();
+    QString error;
+    CHECK(writeRunRecord(folder, step, fp, {{"mesh", "mesh.vtu"}}, 0.5, &error, nullptr,
+                         QJsonObject{{"repeated", QJsonObject{{"run", 1}, {"same", false}}}}));
+    CHECK(QFile::exists(c.path("steps/mesh/runs/2/run.json")));
+    CHECK(latestRun(s, "mesh").run == 1);
+    CHECK(linkedFile(s, "mesh.mesh", &why) == c.path("steps/mesh/runs/1/mesh.vtu"));
+    CHECK(!outOfDate(s, step, fp));
+    CHECK(QDir(nextRunFolder(s, "mesh")).dirName() == "3");
+}
+
 // Spec 5.4: a file is hashed when written; after that, one whose size and
 // time are unchanged is taken as unchanged. The full check hashes every
 // file again and finds what changed under the same size and time.

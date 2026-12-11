@@ -191,6 +191,10 @@ RunRecord latestRun(const Study &study, const QString &stepId)
         const QJsonObject json = QJsonDocument::fromJson(f.readAll()).object();
         if (json["format"].toString() != "gridforge-run")
             continue;
+        // A run that did not repeat its last run's bytes (2.3): kept, said,
+        // never linked; the run before it stays the step's.
+        if (json["repeated"].toObject()["same"] == QJsonValue(false))
+            continue;
         best = {n, runs.filePath(name), json};
     }
     return best;
