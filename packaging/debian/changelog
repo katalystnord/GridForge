@@ -1,3 +1,10 @@
+gridforge (0.1.0-1) resolute; urgency=medium
+
+  * Release 0.1: a study meshed, set up, solved by CalculiX and handed to
+    ParaView from the window or gf-study, every step's run recorded.
+
+ -- David <david@katalystnord.com>  Fri, 11 Dec 2026 08:45:19 +0100
+
 gridforge (0.0.1-1) resolute; urgency=medium
 
   * First package: GridForge with its Netgen, and the CalculiX toolkit with

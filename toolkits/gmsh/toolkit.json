@@ -3,7 +3,7 @@
   "version": "1.0",
   "id": "gmsh",
   "name": "Gmsh",
-  "toolkit_version": "0.0.1",
+  "toolkit_version": "0.1.0",
   "licence": "Gmsh: GPL-2.0-or-later, run as a separate program; this adapter: LGPL-2.1-or-later",
   "homepage": "https://gmsh.info/",
   "stages": [

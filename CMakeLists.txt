@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 # Named GridForge by David, 2026-11-15 (working name FluidStress). It is
 # said once here and once in src/core/ApplicationInfo.cpp.
-project(GridForge VERSION 0.0.1 LANGUAGES C CXX)
+project(GridForge VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

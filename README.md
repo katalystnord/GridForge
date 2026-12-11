@@ -6,9 +6,22 @@ Linux. Geometry comes in from FreeCAD as files; results go out to
 ParaView as files. Nonlinear solids first: plasticity, with materials
 measured by TenSense.
 
-**Status: skeleton (2026-11-14).** Nothing to use yet. What it should be,
-and why, is in [docs/survey/](docs/survey/README.md); the plan in
-[ROADMAP.md](ROADMAP.md).
+**Status: 0.1, the first release (2026-12).** A study is meshed, set up,
+solved by CalculiX and handed to ParaView, from the window or the command
+line, and every step it runs is recorded so it can be traced and run
+again. What it is for, and why, is in [docs/survey/](docs/survey/README.md);
+what comes next in [ROADMAP.md](ROADMAP.md); what 0.1 holds in
+[docs/releases/0.1.0.md](docs/releases/0.1.0.md).
+
+## Install
+
+From a release page: the AppImage (one file, CalculiX's ccx 2.23 inside,
+for Linux distributions at least as new as Ubuntu 26.04), or the two
+.deb packages for Ubuntu 26.04 (`gridforge`, and `gridforge-calculix`
+with ccx 2.23):
+
+    chmod +x GridForge-0.1.0-x86_64.AppImage && ./GridForge-0.1.0-x86_64.AppImage
+    sudo apt install ./gridforge_0.1.0-1_amd64.deb ./gridforge-calculix_0.1.0-1_amd64.deb
 
 ## Build
 
@@ -25,14 +38,39 @@ git submodule update --init
 tools/run-tests.sh
 ```
 
-## Running a study
+## Working in the window
+
+    GridForge [STUDY]
+
+A study is a folder with its `study.json` (docs/specs/study-v1.md): the
+geometry (a STEP file or a FreeCAD .brep), the mesh, the set-up
+(materials, supports, loads, steps) and what runs. File, New Study from Geometry makes
+one from a geometry file. The banner at the top says the one next step;
+faces are picked on the mesh and named as groups; Properties edits the
+mesh (its size, order, thin walls, wall layers), materials, supports,
+loads and steps; Run (F5) solves with CalculiX, its lines in the Job dock,
+and the window never waits on it. The results are shown coloured on the
+part, and Open in ParaView hands them over.
+
+## A study from the command line
+
+    gf-study run STUDY
+
+runs every step of the study that is out of date, steps on separate
+branches at the same time, each in `steps/<id>/runs/<n>/` with its run
+record (what it was made from, who made it, its outputs' hashes, its log).
+A step whose inputs, parameters and programs are unchanged is not run
+again; `--again STEP` runs it anyway and checks that a repeatable step
+makes the same bytes. `gf-study check STUDY` hashes every file again.
+ccx is found on PATH, or where `GF_CCX` names it (`tools/ccx-flatpak`
+runs FreeCAD's Flatpak ccx). The work done by hand:
 
     gf-study solve setup.json part.step --size H --order 2 -o JOB
 
-meshes the part, writes the job folder, runs the CalculiX toolkit (ccx
-on PATH, or where `GF_CCX` names it; `tools/ccx-flatpak` runs FreeCAD's
-Flatpak ccx) and leaves the results for ParaView in
-`JOB/results/results.vtkhdf`. A worked example:
+meshes the part, writes the job folder, runs the CalculiX toolkit and
+leaves the results for ParaView in `JOB/results/results.vtkhdf`.
+`gf-study --help` lists the rest (mesh, deck, convert, converge, compare).
+Worked examples: [examples/](examples/), as
 [examples/dogbone-plastic](examples/dogbone-plastic/README.md).
 
 ## Licence

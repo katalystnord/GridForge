@@ -16,7 +16,7 @@ LAPACK) comes from the archive. The source package carries Netgen, ccx
 and SPOOLES as component tarballs, so it holds the source of the ccx it
 ships.
 
-    sudo apt install ./dist/deb/gridforge_0.0.1-1_amd64.deb ./dist/deb/gridforge-calculix_0.0.1-1_amd64.deb
+    sudo apt install ./dist/deb/gridforge_0.1.0-1_amd64.deb ./dist/deb/gridforge-calculix_0.1.0-1_amd64.deb
 
 Not yet "the Debian way" (David, 2026-11-18): Netgen and ccx are carried,
 not taken from the archive, because the archive's versions are older

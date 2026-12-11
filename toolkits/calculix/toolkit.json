@@ -3,7 +3,7 @@
   "version": "1.0",
   "id": "calculix",
   "name": "CalculiX",
-  "toolkit_version": "0.0.1",
+  "toolkit_version": "0.1.0",
   "licence": "ccx: GPL-2.0-only, run as a separate program; this adapter: LGPL-2.1-or-later",
   "homepage": "http://www.calculix.de/",
   "stages": [
