@@ -84,7 +84,10 @@ target_link_libraries(gf_gmsh PUBLIC gf_core)
 # Written from OpenFOAM's user guide (the polyMesh format); OpenFOAM itself is
 # GPL-3.0-or-later and is run, never linked: nothing here comes from it.
 add_library(gf_openfoam STATIC
+    openfoam/DualResults.cpp
+    openfoam/FieldFile.cpp
     openfoam/PolyMeshWriter.cpp
+    openfoam/SolidCase.cpp
 )
 target_include_directories(gf_openfoam PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_openfoam PUBLIC gf_core)
@@ -131,7 +134,7 @@ target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DI
     GF_BUILT_STUDY="$<TARGET_FILE:gf-study>")
 # The window meshes by running gf-study (core/MeshRun).
 add_dependencies(gf_gui gf-study)
-add_dependencies(gf_gui gf-calculix gf-gmsh)
+add_dependencies(gf_gui gf-calculix gf-gmsh gf-fv)
 
 add_executable(GridForge gui/main.cpp)
 target_link_libraries(GridForge PRIVATE gf_gui)
@@ -148,14 +151,22 @@ target_link_libraries(gf-calculix PRIVATE gf_calculix)
 add_executable(gf-gmsh gmsh/adapter/main.cpp)
 target_link_libraries(gf-gmsh PRIVATE gf_gmsh)
 
+# --- gf-fv: the OpenFOAM(R) toolkit's adapter -----------------------------
+# A solve stage behind the same door: the mesh's polyhedral dual as a case,
+# the set-up as OpenFOAM's solid solver takes it, foamRun run as its own
+# process (GPL, never linked), the solution given back to the mesh's nodes.
+add_executable(gf-fv openfoam/adapter/main.cpp)
+target_link_libraries(gf-fv PRIVATE gf_openfoam gf_mesh)
+
 # --- gf-study: the same work without a window ----------------------------------
 add_executable(gf-study cli/main.cpp cli/StudyRunner.cpp)
 target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_openfoam)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
-add_dependencies(gf-study gf-calculix gf-gmsh)
+add_dependencies(gf-study gf-calculix gf-gmsh gf-fv)
 
 install(TARGETS GridForge gf-study RUNTIME DESTINATION bin)
 install(TARGETS gf-calculix RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
 install(TARGETS gf-gmsh RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
+install(TARGETS gf-fv RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)

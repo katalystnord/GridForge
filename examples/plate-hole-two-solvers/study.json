@@ -1,0 +1,161 @@
+{
+    "format": "gridforge-study",
+    "setup": {
+        "assign": {
+            "Plate": "Steel"
+        },
+        "groups": {
+            "End": {
+                "faces": [
+                    3
+                ]
+            },
+            "Hole": {
+                "faces": [
+                    5
+                ]
+            },
+            "Plate": {
+                "solids": [
+                    1
+                ]
+            },
+            "X0": {
+                "faces": [
+                    1
+                ]
+            },
+            "Y0": {
+                "faces": [
+                    7
+                ]
+            },
+            "Z0": {
+                "faces": [
+                    4
+                ]
+            }
+        },
+        "materials": {
+            "Steel": {
+                "values": {
+                    "PoissonRatio": 0.3,
+                    "YoungsModulus": 210000
+                }
+            }
+        },
+        "steps": [
+            {
+                "kind": "static",
+                "loads": [
+                    {
+                        "force": {
+                            "y": 2500
+                        },
+                        "group": "End"
+                    }
+                ],
+                "name": "Pull",
+                "output": [
+                    "displacement",
+                    "stress"
+                ]
+            }
+        ],
+        "supports": [
+            {
+                "group": "X0",
+                "symmetry": true
+            },
+            {
+                "group": "Y0",
+                "symmetry": true
+            },
+            {
+                "group": "Z0",
+                "symmetry": true
+            }
+        ],
+        "units": "mm-N-s"
+    },
+    "steps": [
+        {
+            "file": "platehole.step",
+            "id": "part",
+            "kind": "input"
+        },
+        {
+            "by": "gridforge",
+            "id": "mesh",
+            "inputs": {
+                "geometry": "part.file"
+            },
+            "kind": "mesh",
+            "parameters": {
+                "maxSize": 1,
+                "order": 1,
+                "regions": [
+                    {
+                        "ball": [
+                            0,
+                            0,
+                            0,
+                            6
+                        ],
+                        "size": 0.25
+                    }
+                ]
+            }
+        },
+        {
+            "by": {
+                "toolkit": "openfoam"
+            },
+            "id": "solve",
+            "inputs": {
+                "mesh": "mesh.mesh"
+            },
+            "kind": "solve",
+            "parameters": {
+                "kind": "structural.static"
+            }
+        },
+        {
+            "by": "gridforge",
+            "id": "mesh-quadratic",
+            "inputs": {
+                "geometry": "part.file"
+            },
+            "kind": "mesh",
+            "parameters": {
+                "maxSize": 1,
+                "order": 2,
+                "regions": [
+                    {
+                        "ball": [
+                            0,
+                            0,
+                            0,
+                            6
+                        ],
+                        "size": 0.25
+                    }
+                ]
+            }
+        },
+        {
+            "by": {
+                "toolkit": "calculix"
+            },
+            "id": "solve-ccx",
+            "inputs": {
+                "mesh": "mesh-quadratic.mesh"
+            },
+            "kind": "solve",
+            "parameters": {
+                "kind": "structural.static"
+            }
+        }
+    ],
+    "version": "1.0"
+}

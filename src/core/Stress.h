@@ -6,6 +6,9 @@
 
 #include <array>
 
+class vtkDataArray;
+class vtkUnstructuredGrid;
+
 namespace gf::core {
 
 // Components in the solver's order: xx, yy, zz, xy, yz, zx.
@@ -18,5 +21,13 @@ double vonMises(const SymmetricTensor &s);
 
 // The three principal values, largest first.
 std::array<double, 3> principalValues(const SymmetricTensor &s);
+
+// The names the derived quantities are written under.
+extern const char *const kVonMisesName;   // "von Mises stress (derived)"
+extern const char *const kPrincipalName;  // "principal stresses (derived)", S1 S2 S3
+
+// Adds both, as point data, to a grid whose point data `stress` holds six
+// components in the order above (a CalculiX or an OpenFOAM solve's).
+void addDerivedStresses(vtkUnstructuredGrid *grid, vtkDataArray *stress);
 
 } // namespace gf::core

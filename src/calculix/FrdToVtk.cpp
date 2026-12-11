@@ -102,8 +102,8 @@ QString typeName(FrdElementType t)
     return QString("type %1").arg(int(t));
 }
 
-const char *kVonMises = "von Mises stress (derived)";
-const char *kPrincipal = "principal stresses (derived)";
+const char *const kVonMises = gf::core::kVonMisesName;
+const char *const kPrincipal = gf::core::kPrincipalName;
 
 // One solver dataset as a point array: its name, its supplied components
 // with their names; NaN at any point the dataset leaves out.
@@ -130,29 +130,6 @@ vtkSmartPointer<vtkDoubleArray> pointArray(const FrdDataset &d, vtkIdType points
     return a;
 }
 
-void addDerivedStresses(vtkUnstructuredGrid *g, vtkDataArray *stress)
-{
-    const vtkIdType n = stress->GetNumberOfTuples();
-    vtkNew<vtkDoubleArray> mises, principal;
-    mises->SetName(kVonMises);
-    mises->SetNumberOfTuples(n);
-    principal->SetName(kPrincipal);
-    principal->SetNumberOfComponents(3);
-    principal->SetComponentName(0, "S1");
-    principal->SetComponentName(1, "S2");
-    principal->SetComponentName(2, "S3");
-    principal->SetNumberOfTuples(n);
-    for (vtkIdType p = 0; p < n; ++p) {
-        double s[6];
-        stress->GetTuple(p, s);
-        const gf::core::SymmetricTensor t{s[0], s[1], s[2], s[3], s[4], s[5]};
-        mises->SetValue(p, gf::core::vonMises(t));
-        const auto v = gf::core::principalValues(t);
-        principal->SetTuple(p, v.data());
-    }
-    g->GetPointData()->AddArray(mises);
-    g->GetPointData()->AddArray(principal);
-}
 
 // ccx's contact results (*CONTACT FILE: CDIS, CSTR) come as one block of
 // six, CONTACT: COPEN, CSLIP1, CSLIP2, CPRESS, CSHEAR1, CSHEAR2. The two a
@@ -268,7 +245,7 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
         auto a = pointArray(d, mesh->GetNumberOfPoints(), index);
         g->GetPointData()->AddArray(a);
         if (d.name == "STRESS" && a->GetNumberOfComponents() == 6) {
-            addDerivedStresses(g, a);
+            gf::core::addDerivedStresses(g, a);
             derived = true;
         }
         if (d.name == "CONTACT")

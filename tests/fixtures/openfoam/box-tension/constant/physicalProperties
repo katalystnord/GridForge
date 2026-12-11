@@ -1,0 +1,52 @@
+// Written by GridForge 0.1.0 (build v0.1.0-3-g503ccaf20150-dirty)
+
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       dictionary;
+    location    "constant";
+    object      physicalProperties;
+}
+
+// Material "Steel". Its density changes nothing in a steady solve (none given: 1).
+rho
+{
+    type            uniform;
+    value           1;
+}
+
+nu
+{
+    type            uniform;
+    value           0.3;
+}
+
+E
+{
+    type            uniform;
+    value           2.1e+11;
+}
+
+// Read by the solver, unused with thermal stress off.
+Cv
+{
+    type            uniform;
+    value           434;
+}
+
+kappa
+{
+    type            uniform;
+    value           60.5;
+}
+
+alphav
+{
+    type            uniform;
+    value           1.1e-05;
+}
+
+planeStress     no;
+thermalStress   no;

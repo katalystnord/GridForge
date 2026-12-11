@@ -7,15 +7,22 @@
 // least the case needs to be read: system/controlDict, and an empty
 // <name>.foam for ParaView to open.
 //
-// Every patch is written as type "patch"; what each is (a wall, an inlet)
-// is the set-up's, when a flow set-up exists. Numbers are written so that
-// they read back as the same doubles.
+// Every patch is written as its type, "patch" unless a set-up says more
+// (openfoam/SolidCase: "symmetry"). Numbers are written so that they read
+// back as the same doubles.
 
 #include "core/PolyMesh.h"
 
 #include <QString>
 
 namespace gf::openfoam {
+
+// The shortest text that reads back as the same double.
+QString foamNumber(double x);
+
+// A file's header (the user guide's "File format": a FoamFile
+// dictionary), after a line saying which GridForge wrote it.
+QString foamHeader(const QString &cls, const QString &location, const QString &object, const QString &note = {});
 
 // The case folder `folder` written (made if need be), its ParaView file
 // named `name`.foam; false, with *error, if it cannot be. OpenFOAM reads

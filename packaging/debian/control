@@ -33,6 +33,7 @@ Depends: ${shlibs:Depends},
          qt6-svg-plugins
 Recommends: gridforge-calculix
 Suggests: gridforge-gmsh,
+          gridforge-fv,
           freecad,
           paraview
 Description: meshing and simulation workbench
@@ -65,3 +66,19 @@ Description: Gmsh toolkit for the GridForge workbench
  Lets GridForge mesh with Gmsh as well as its own mesher, hexahedra
  included: the toolkit's manifest and its adapter. Gmsh itself comes from
  the archive's gmsh package and is run as a separate program.
+
+Package: gridforge-fv
+Architecture: amd64
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         gridforge (= ${binary:Version})
+Description: finite-volume toolkit for the GridForge workbench
+ Lets GridForge solve linear elastic structural studies by finite volumes
+ with OpenFOAM's solid solver (solidDisplacement), on the polyhedral dual
+ of its mesh: the toolkit's manifest and its adapter. OpenFOAM itself is
+ not in this package: install it from the OpenFOAM Foundation's packages
+ for Ubuntu; it is run as a separate program.
+ .
+ This offering is not approved or endorsed by OpenCFD Limited, producer
+ and distributor of the OpenFOAM software via www.openfoam.com, and owner
+ of the OPENFOAM and OpenCFD trade marks.

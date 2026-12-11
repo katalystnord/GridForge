@@ -649,6 +649,19 @@ The CalculiX toolkit's adapter writes the deck from it: the mesh part by
 `*INCLUDE` (`calculix/InpWriter`, written), then materials, sections,
 supports and steps.
 
+**By finite volumes** (added 2026-12-12): a solve step `"by": {"toolkit":
+"openfoam"}` gets the same job folder; its adapter (`gf-fv`) makes the
+mesh's polyhedral dual (linear tetrahedra only) and solves the set-up
+with OpenFOAM®'s solid solver (`solidDisplacement`), and gives the
+solution back as node values on the job's mesh, with its sets: each
+cell's value carried to its node by the cell's least-squares gradient,
+said in the results' provenance. It takes one static step, one linear
+elastic material, supports fixed, by symmetry or moved along a flat
+face's normal (one direction, the face square to it), and loads as a
+force (an even traction over the group's area), a pressure or a
+displacement in all three directions or along such a normal; anything
+else is refused by name before OpenFOAM runs.
+
 ### 4.8 The first test
 
 The set-up above, with the box and Steel-Generic's values replaced by

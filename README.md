@@ -83,6 +83,14 @@ runs FreeCAD's Flatpak ccx). The work done by hand:
 meshes the part, writes the job folder, runs the CalculiX toolkit and
 leaves the results for ParaView in `JOB/results/results.vtkhdf`.
 `gf-study --help` lists the rest (mesh, deck, convert, converge, compare).
+
+A linear elastic study can also be solved by finite volumes, with
+OpenFOAM®'s solid solver (`solidDisplacement`, the OpenFOAM Foundation's
+OpenFOAM 14), on the mesh's polyhedral dual: a solve step with `"by":
+{"toolkit": "openfoam"}`, the toolkit's adapter `gf-fv`. OpenFOAM is
+found as its users set it up (`foamRun` on PATH), or where `GF_FOAMRUN`
+names an installed `foamRun`. Both solvers on one set-up:
+[examples/plate-hole-two-solvers](examples/plate-hole-two-solvers/README.md).
 Worked examples: [examples/](examples/), as
 [examples/dogbone-plastic](examples/dogbone-plastic/README.md).
 

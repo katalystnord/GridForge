@@ -467,6 +467,28 @@ fitted to. Steps seen so far:
 - Case writers for both lines (Foundation v13/v14, OpenCFD v25xx/v26xx),
   meshing with snappyHexMesh or cfMesh as processes, results opened in
   ParaView through `case.foam`. Tested versions stated.
+- Started 2026-12-12, with solids: OpenFOAM 14 (the Foundation's package
+  for Ubuntu 26.04) installed here, its checkMesh passing GridForge's four
+  kinds of case with the same measures. The OpenFOAM toolkit solves a
+  structural.static set-up by finite volumes with OpenFOAM's solid solver
+  (solidDisplacement) on the mesh's polyhedral dual (openfoam/SolidCase,
+  FieldFile, DualResults; the adapter `gf-fv`, no "OpenFOAM" in its name
+  as the trade mark asks; the package gridforge-fv). One static step, one
+  linear elastic material, supports fixed, by symmetry or held along a
+  flat face's normal, loads as a force, a pressure or a displacement;
+  the rest refused by name. The solution comes back as node values on
+  the mesh itself, with its sets, so it is shown and compared as a
+  CalculiX one: each cell's value carried to its node by its least-
+  squares gradient. The box in tension to the hand answer at every node
+  (2.3e-6 mm, 0.014 MPa; fixture openfoam/box-tension, written by
+  OpenFOAM 14); the plate with a hole beside CalculiX
+  (examples/plate-hole-two-solvers): the same largest displacement to six
+  digits, the peak at the hole 5.7 % over (341.0 against 322.7 MPa),
+  closing as the cells get smaller (333.3 at half the size; the cells'
+  own centres 312.3, then 317.6, from below). Same bytes when solved
+  again. Not yet: a peak as close as CalculiX's for the cells (another
+  solver, such as solids4foam, or a better reconstruction), reactions,
+  several materials, partial supports off the axes, fluids.
 
 ## Phase 7: More toolkits (M each)
 

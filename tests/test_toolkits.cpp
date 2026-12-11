@@ -74,7 +74,10 @@ CASE(the_shipped_calculix_and_openfoam_manifests_are_read)
     // OpenCFD's Disclaimer travels with the toolkit, to be shown with it.
     CHECK(of && of->notices.size() == 2
           && of->notices[0].startsWith("This offering is not approved or endorsed by OpenCFD"));
-    CHECK(of && of->stages.size() == 2);
+    // Since 2026-12-12 its one stage is what gf-fv does: a static
+    // solid solve (OpenFOAM's solidDisplacement), linear elastic.
+    CHECK(of && of->stages.size() == 1 && of->stages[0].stage == "solve"
+          && of->stages[0].kinds == QStringList{"structural.static"} && of->stages[0].features.isEmpty());
     // Gmsh: a mesh stage, its program named so it can be looked for.
     const Toolkit *gmsh = set.find("gmsh");
     CHECK(gmsh && gmsh->name == "Gmsh" && gmsh->stages.size() == 1 && gmsh->stages[0].stage == "mesh");
@@ -105,7 +108,8 @@ CASE(a_toolkit_is_offered_only_for_what_it_declares)
     const Offer *ccx = offerFor(offers, "calculix");
     const Offer *of = offerFor(offers, "openfoam");
     CHECK(ccx && ccx->can);
-    CHECK(of && !of->can && of->why.contains("structural.static"));
+    // OpenFOAM solves it, elastic only: offered, but not with plasticity.
+    CHECK(of && !of->can && of->why.contains("plasticity"));
 }
 
 CASE(a_missing_feature_is_named)

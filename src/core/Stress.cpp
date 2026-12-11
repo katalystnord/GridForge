@@ -1,6 +1,11 @@
 #include "core/Stress.h"
 
+#include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
 #include <vtkMath.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <cmath>
 
@@ -21,6 +26,33 @@ std::array<double, 3> principalValues(const SymmetricTensor &s)
     double w[3];
     vtkMath::Jacobi(mr, w, vr);  // eigenvalues sorted largest first
     return {w[0], w[1], w[2]};
+}
+
+const char *const kVonMisesName = "von Mises stress (derived)";
+const char *const kPrincipalName = "principal stresses (derived)";
+
+void addDerivedStresses(vtkUnstructuredGrid *g, vtkDataArray *stress)
+{
+    const vtkIdType n = stress->GetNumberOfTuples();
+    vtkNew<vtkDoubleArray> mises, principal;
+    mises->SetName(kVonMisesName);
+    mises->SetNumberOfTuples(n);
+    principal->SetName(kPrincipalName);
+    principal->SetNumberOfComponents(3);
+    principal->SetComponentName(0, "S1");
+    principal->SetComponentName(1, "S2");
+    principal->SetComponentName(2, "S3");
+    principal->SetNumberOfTuples(n);
+    for (vtkIdType p = 0; p < n; ++p) {
+        double s[6];
+        stress->GetTuple(p, s);
+        const SymmetricTensor t{s[0], s[1], s[2], s[3], s[4], s[5]};
+        mises->SetValue(p, vonMises(t));
+        const auto v = principalValues(t);
+        principal->SetTuple(p, v.data());
+    }
+    g->GetPointData()->AddArray(mises);
+    g->GetPointData()->AddArray(principal);
 }
 
 } // namespace gf::core

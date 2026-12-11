@@ -1,0 +1,51 @@
+// Written by GridForge 0.1.0 (build v0.1.0-3-g503ccaf20150-dirty)
+
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       polyBoundaryMesh;
+    location    "constant/polyMesh";
+    object      boundary;
+}
+
+6
+(
+    Face1
+    {
+        type            symmetry;
+        nFaces          36;
+        startFace       412;
+    }
+    Face2
+    {
+        type            patch;
+        nFaces          38;
+        startFace       448;
+    }
+    Face3
+    {
+        type            symmetry;
+        nFaces          20;
+        startFace       486;
+    }
+    Face4
+    {
+        type            patch;
+        nFaces          20;
+        startFace       506;
+    }
+    Face5
+    {
+        type            symmetry;
+        nFaces          14;
+        startFace       526;
+    }
+    Face6
+    {
+        type            patch;
+        nFaces          14;
+        startFace       540;
+    }
+)

@@ -29,6 +29,7 @@ namespace gf::core {
 struct PolyPatch {
     QString name;
     int start = 0, size = 0;
+    QString type = "patch";  // OpenFOAM's patch type: "patch", or "symmetry" where a set-up says so
 };
 
 struct PolyMesh {

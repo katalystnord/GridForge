@@ -1,0 +1,51 @@
+// Written by GridForge 0.1.0 (build v0.1.0-3-g503ccaf20150-dirty)
+
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    arch        "LSB;label=32;scalar=64";
+    class       volVectorField;
+    location    "0";
+    object      D;
+}
+
+dimensions      [0 1 0 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+    Face1
+    {
+        type            symmetry;
+    }
+    Face2
+    {
+        type            fixedNormalSlip;
+        fixedValue      uniform (1e-05 0 0);
+        value           uniform (0 0 0);
+    }
+    Face3
+    {
+        type            symmetry;
+    }
+    Face4
+    {
+        type            tractionDisplacement;
+        traction        uniform (0 0 0);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+    Face5
+    {
+        type            symmetry;
+    }
+    Face6
+    {
+        type            tractionDisplacement;
+        traction        uniform (0 0 0);
+        pressure        uniform 0;
+        value           uniform (0 0 0);
+    }
+}

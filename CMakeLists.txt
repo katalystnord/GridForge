@@ -80,6 +80,7 @@ install(FILES packaging/gridforge.svg DESTINATION share/icons/hicolor/scalable/a
 install(FILES packaging/man/GridForge.1 packaging/man/gf-study.1 DESTINATION share/man/man1)
 install(FILES toolkits/calculix/toolkit.json DESTINATION lib/gridforge/toolkits/calculix)
 install(FILES toolkits/gmsh/toolkit.json DESTINATION lib/gridforge/toolkits/gmsh)
+install(FILES toolkits/openfoam/toolkit.json DESTINATION lib/gridforge/toolkits/openfoam)
 if(GF_BUNDLE_CCX)
     install(PROGRAMS ${GF_BUNDLE_CCX}/bin/ccx DESTINATION lib/gridforge/toolkits/calculix)
     install(DIRECTORY ${GF_BUNDLE_CCX}/share/doc/ccx DESTINATION share/doc)

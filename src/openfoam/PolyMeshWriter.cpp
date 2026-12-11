@@ -9,10 +9,8 @@
 
 namespace gf::openfoam {
 
-namespace {
-
 // The shortest text that reads back as the same double.
-QString number(double x)
+QString foamNumber(double x)
 {
     if (x == 0)
         return "0";
@@ -23,7 +21,7 @@ QString number(double x)
 
 // Each file's header (the user guide's "File format": a FoamFile
 // dictionary), after a line saying who wrote it.
-QString header(const QString &cls, const QString &location, const QString &object, const QString &note = {})
+QString foamHeader(const QString &cls, const QString &location, const QString &object, const QString &note)
 {
     QString text = QString("// Written by %1 %2 (build %3)\n\nFoamFile\n{\n    version     2.0;\n    format      ascii;\n"
                            "    arch        \"LSB;label=32;scalar=64\";\n    class       %4;\n")
@@ -33,6 +31,8 @@ QString header(const QString &cls, const QString &location, const QString &objec
     text += QString("    location    \"%1\";\n    object      %2;\n}\n\n").arg(location, object);
     return text;
 }
+
+namespace {
 
 bool write(const QString &path, const QString &text, QString *error)
 {
@@ -63,14 +63,14 @@ bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QStr
     }
     const QString at = "constant/polyMesh";
 
-    QString points = header("vectorField", at, "points",
-                            QString("in metres: the mesh's lengths times %1").arg(number(toMetres)))
+    QString points = foamHeader("vectorField", at, "points",
+                            QString("in metres: the mesh's lengths times %1").arg(foamNumber(toMetres)))
                      + QString("%1\n(\n").arg(mesh.points.size());
     for (const auto &p : mesh.points)
-        points += QString("(%1 %2 %3)\n").arg(number(p[0] * toMetres), number(p[1] * toMetres), number(p[2] * toMetres));
+        points += QString("(%1 %2 %3)\n").arg(foamNumber(p[0] * toMetres), foamNumber(p[1] * toMetres), foamNumber(p[2] * toMetres));
     points += ")\n";
 
-    QString faces = header("faceList", at, "faces") + QString("%1\n(\n").arg(mesh.faces.size());
+    QString faces = foamHeader("faceList", at, "faces") + QString("%1\n(\n").arg(mesh.faces.size());
     for (const auto &f : mesh.faces) {
         faces += QString::number(f.size()) + '(';
         for (size_t k = 0; k < f.size(); ++k)
@@ -84,20 +84,20 @@ bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QStr
                              .arg(mesh.cells)
                              .arg(mesh.faces.size())
                              .arg(mesh.internalFaces());
-    const QString owner = header("labelList", at, "owner", note) + labels(mesh.owner);
-    const QString neighbour = header("labelList", at, "neighbour", note) + labels(mesh.neighbour);
+    const QString owner = foamHeader("labelList", at, "owner", note) + labels(mesh.owner);
+    const QString neighbour = foamHeader("labelList", at, "neighbour", note) + labels(mesh.neighbour);
 
-    QString boundary = header("polyBoundaryMesh", at, "boundary") + QString("%1\n(\n").arg(mesh.patches.size());
+    QString boundary = foamHeader("polyBoundaryMesh", at, "boundary") + QString("%1\n(\n").arg(mesh.patches.size());
     for (const gf::core::PolyPatch &p : mesh.patches)
-        boundary += QString("    %1\n    {\n        type            patch;\n        nFaces          %2;\n"
-                            "        startFace       %3;\n    }\n")
-                        .arg(p.name)
+        boundary += QString("    %1\n    {\n        type            %2;\n        nFaces          %3;\n"
+                            "        startFace       %4;\n    }\n")
+                        .arg(p.name, p.type)
                         .arg(p.size)
                         .arg(p.start);
     boundary += ")\n";
 
     // Only what reading the case needs: its times, from 0, one step.
-    const QString control = header("dictionary", "system", "controlDict")
+    const QString control = foamHeader("dictionary", "system", "controlDict")
                             + "startFrom       startTime;\nstartTime       0;\nstopAt          endTime;\n"
                               "endTime         1;\ndeltaT          1;\nwriteControl    timeStep;\nwriteInterval   1;\n";
 

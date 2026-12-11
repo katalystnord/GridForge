@@ -1669,6 +1669,41 @@ add_test(NAME cli_writes_the_dual_with_wall_layers_as_a_case
 set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "dual-layers-out/box-dual \\(the polyhedral dual: 264 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
+# OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
+# FieldFile, DualResults; the adapter gf-fv): the set-up as its
+# files, worked by hand; what it cannot do refused by name; its own files
+# for the box (fixture openfoam/box-tension, written by OpenFOAM 14) read
+# and given to the mesh's nodes, the hand answer at every one.
+add_executable(test_openfoam_solid test_openfoam_solid.cpp)
+target_link_libraries(test_openfoam_solid PRIVATE gf_openfoam gf_mesh)
+target_compile_definitions(test_openfoam_solid PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME openfoams_solid_solver_takes_the_set_up_and_gives_back_node_values COMMAND test_openfoam_solid)
+# The box solved end to end by gf-study run through the OpenFOAM toolkit,
+# where OpenFOAM is installed (skipped elsewhere, as in CI): GF_FOAMRUN
+# names an installed foamRun when it is not on PATH.
+file(GLOB GF_FOAMRUN_FOUND /opt/openfoam*/platforms/*/bin/foamRun)
+list(SORT GF_FOAMRUN_FOUND COMPARE NATURAL)
+list(POP_BACK GF_FOAMRUN_FOUND GF_FOAMRUN_LAST)
+add_test(NAME openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
+    COMMAND test_openfoam_solid --solve $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/openfoam-box)
+set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 600)
+if(GF_FOAMRUN_LAST)
+    set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer PROPERTIES
+        ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
+endif()
+
+# NEGATIVE CHECKS, 2026-12-12, OpenFOAM's solid solver: the test cases
+# written first; against the code as first written, the box through the
+# toolkit red, its nodes 0.00157 mm off (cells' values taken at their
+# centres), then 7.5e-5 (carried by a gradient that took the boundary
+# faces' values), green without them (2.3e-6; OpenFOAM's own values 8.6e-7
+# from the hand answer). The stress in OpenFOAM's order of components:
+# a_stress_comes_back_in_calculixs_order_of_components red (the box in
+# tension alone could not tell). Symmetry patches written as "patch":
+# the box through the toolkit red, foamRun saying "patch type 'patch' not
+# constraint type 'symmetry'". Each restored, green.
+
 # The same cases checked by OpenFOAM's own checkMesh, where OpenFOAM is
 # installed (skipped elsewhere, as in CI): "Mesh OK.", and gf-study's
 # measures (non-orthogonality at most and on average, skewness, aspect
