@@ -10,6 +10,8 @@
 
 #include <vtkDataAssembly.h>
 #include <vtkDataSetSurfaceFilter.h>
+#include <vtkExtractEdges.h>
+#include <vtkFeatureEdges.h>
 #include <vtkDoubleArray.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
@@ -92,6 +94,7 @@ bool ResultsFile::open(const QString &path, QString *error)
             report.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(report.readAll()).object() : QJsonObject();
         for (const QJsonValue &n : listed.value("time point names").toArray())
             m_names.push_back(n.toString());
+        m_solver = listed.value("solver").toString();
         m_provenance.clear();
         for (const QJsonValue &line : listed.value("provenance").toArray())
             m_provenance << line.toString();
@@ -244,23 +247,58 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform)
         }
     }
     f.largestDisplacement = largest > 0 ? std::sqrt(largest) : 0;
-    if (u && f.deform != 0) {
-        vtkNew<vtkPoints> moved;
-        moved->SetDataTypeToDouble();
-        moved->SetNumberOfPoints(g->GetNumberOfPoints());
-        for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
-            double x[3], d[3];
-            g->GetPoint(i, x);
-            u->GetTuple(i, d);
-            moved->SetPoint(i, x[0] + f.deform * d[0], x[1] + f.deform * d[1], x[2] + f.deform * d[2]);
-        }
-        g->SetPoints(moved);  // g is model()'s own copy: the reader's points stay as read
-    }
+    // The outside, undeformed; its point data (the field, the
+    // displacements) comes with it.
     vtkNew<vtkDataSetSurfaceFilter> surface;
     surface->SetInputData(g);
     surface->Update();
     f.surface = vtkSmartPointer<vtkPolyData>::New();
-    f.surface->ShallowCopy(surface->GetOutput());
+    f.surface->DeepCopy(surface->GetOutput());  // its points are moved below
+    // The elements' faces through their corners only: their edges are the
+    // mesh's (a quadratic face is drawn as four triangles, whose edges
+    // would make the mesh look four times finer than it is).
+    vtkNew<vtkDataSetSurfaceFilter> corners;
+    corners->SetInputData(g);
+    corners->SetNonlinearSubdivisionLevel(0);
+    corners->Update();
+    vtkNew<vtkExtractEdges> edges;
+    edges->SetInputConnection(corners->GetOutputPort());
+    edges->Update();
+    f.edges = vtkSmartPointer<vtkPolyData>::New();
+    f.edges->DeepCopy(edges->GetOutput());  // its points are moved below
+    const QByteArray displacement = m_displacement.toUtf8();
+    // A surface's points moved by its displacements times the factor.
+    auto move = [&](vtkPolyData *p) {
+        vtkDataArray *d = p->GetPointData()->GetArray(displacement.constData());
+        if (!d)
+            return;
+        vtkNew<vtkPoints> moved;
+        moved->SetDataTypeToDouble();
+        moved->SetNumberOfPoints(p->GetNumberOfPoints());
+        for (vtkIdType i = 0; i < p->GetNumberOfPoints(); ++i) {
+            double x[3], v[3];
+            p->GetPoint(i, x);
+            d->GetTuple(i, v);
+            moved->SetPoint(i, x[0] + f.deform * v[0], x[1] + f.deform * v[1], x[2] + f.deform * v[2]);
+        }
+        p->SetPoints(moved);
+    };
+    if (u && f.deform != 0) {
+        // The part's outline where it was: its sharp and open edges.
+        vtkNew<vtkFeatureEdges> outline;
+        outline->SetInputConnection(corners->GetOutputPort());
+        outline->BoundaryEdgesOn();
+        outline->FeatureEdgesOn();
+        outline->SetFeatureAngle(30);
+        outline->NonManifoldEdgesOff();
+        outline->ManifoldEdgesOff();
+        outline->ColoringOff();
+        outline->Update();
+        f.outline = vtkSmartPointer<vtkPolyData>::New();
+        f.outline->ShallowCopy(outline->GetOutput());
+        move(f.surface);
+        move(f.edges);
+    }
     return f;
 }
 

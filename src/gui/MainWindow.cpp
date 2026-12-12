@@ -836,6 +836,9 @@ bool MainWindow::openStudy(const QString &path)
         m_resultsActor = nullptr;
         m_scalarBar = nullptr;
         m_legendNote = nullptr;
+        m_caption = nullptr;
+        m_resultEdges = nullptr;
+        m_outline = nullptr;
         m_increments->clear();
         {
             const QSignalBlocker quiet(m_colourBy);
@@ -3108,6 +3111,8 @@ void MainWindow::placeLegend()
     // The note under the bar, its right edge where the view's is.
     if (m_legendNote)
         m_legendNote->SetPosition(size[0] - 10, 0.12 * size[1] - 6);
+    if (m_caption)
+        m_caption->SetPosition(10, size[1] - 10);
 }
 
 QString MainWindow::latestResults() const
@@ -3361,6 +3366,8 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     mapper->SelectColorArray("shown");
     mapper->SetScalarRange(range);
     mapper->ScalarVisibilityOn();
+    // The faces a little behind the mesh's edges drawn on them.
+    mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(1, 1);
     if (!m_resultsActor) {
         m_resultsActor = vtkActor::New();
         m_scalarBar = vtkScalarBarActor::New();
@@ -3383,6 +3390,22 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_scalarBar->SetPosition(0.86, 0.12);  // moved left for a long title: placeLegend
         m_scalarBar->SetWidth(0.12);
         m_scalarBar->SetHeight(0.7);
+        m_caption = vtkSmartPointer<vtkTextActor>::New();
+        vtkTextProperty *ct = m_caption->GetTextProperty();
+        ct->SetFontSize(13);
+        ct->SetColor(0.86, 0.87, 0.89);
+        ct->SetVerticalJustificationToTop();
+        ct->ShadowOff();
+        m_resultEdges = vtkSmartPointer<vtkActor>::New();
+        m_resultEdges->GetProperty()->SetColor(0.08, 0.09, 0.1);
+        m_resultEdges->GetProperty()->SetOpacity(0.18);
+        m_resultEdges->GetProperty()->LightingOff();
+        m_resultEdges->PickableOff();
+        m_outline = vtkSmartPointer<vtkActor>::New();
+        m_outline->GetProperty()->SetColor(0.92, 0.93, 0.95);
+        m_outline->GetProperty()->SetOpacity(0.7);
+        m_outline->GetProperty()->LightingOff();
+        m_outline->PickableOff();
         m_legendNote = vtkSmartPointer<vtkTextActor>::New();
         vtkTextProperty *t = m_legendNote->GetTextProperty();
         t->SetFontSize(12);
@@ -3392,6 +3415,15 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         t->ShadowOff();
     }
     m_resultsActor->SetMapper(mapper);
+    vtkNew<vtkPolyDataMapper> edgesMapper;
+    edgesMapper->SetInputData(frame.edges);
+    edgesMapper->ScalarVisibilityOff();
+    m_resultEdges->SetMapper(edgesMapper);
+    m_resultEdges->SetVisibility(frame.edges != nullptr);
+    vtkNew<vtkPolyDataMapper> outlineMapper;
+    outlineMapper->SetInputData(frame.outline);
+    outlineMapper->ScalarVisibilityOff();
+    m_outline->SetMapper(outlineMapper);
     m_scalarBar->SetLookupTable(colours);
     // The field in words, its unit on a line of its own (gui/Legend).
     const LegendTitle title = legendTitle(field, m_study.setup.units);
@@ -3420,8 +3452,18 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
                                   .arg(shape));
     else
         m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape));
+    // The view says what it shows (tenet 9): the step, run and solver,
+    // the increment and the shape's scale.
+    const QString source = resultsSource(m_results->path(), m_results->solver());
+    const QString caption = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed();
+    m_caption->SetInput(caption.toUtf8().constData());
     showLayer(m_layouts->currentIndex());
     updateActions();
+}
+
+bool MainWindow::outlineShown(double deform, double largestDisplacement, double modelSize)
+{
+    return modelSize > 0 && std::abs(deform) * largestDisplacement > modelSize / 200;
 }
 
 void MainWindow::showLayer(int layout)
@@ -3431,9 +3473,15 @@ void MainWindow::showLayer(int layout)
     m_renderer->RemoveAllViewProps();
     if (layout == 1 && m_resultsActor) {
         m_renderer->AddActor(m_resultsActor);
+        if (m_resultEdges && m_resultEdges->GetVisibility())
+            m_renderer->AddActor(m_resultEdges);
+        if (m_outline && outlineShown(m_frame.deform, m_frame.largestDisplacement, m_frame.length))
+            m_renderer->AddActor(m_outline);
         m_renderer->AddViewProp(m_scalarBar);
         if (m_legendNote)
             m_renderer->AddViewProp(m_legendNote);
+        if (m_caption)
+            m_renderer->AddViewProp(m_caption);
     } else if (m_meshActor) {
         m_renderer->AddActor(m_meshActor);
         m_renderer->AddActor(m_edgesActor);

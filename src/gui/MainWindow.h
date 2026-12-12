@@ -161,6 +161,12 @@ public:
 
     static double legendLeft(double viewPixels, double boxPixels, double titlePixels);
 
+    // Whether the undeformed outline is drawn beside the shape: when the
+    // shape has moved a visible distance from it, a two-hundredth of the
+    // model's size (at true scale a small displacement is not seen, and
+    // the outline would lie on the part's own edges).
+    static bool outlineShown(double deform, double largestDisplacement, double modelSize);
+
 signals:
     void meshReady();
 
@@ -343,6 +349,9 @@ private:
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
     vtkScalarBarActor *m_scalarBar = nullptr;
     vtkSmartPointer<vtkTextActor> m_legendNote;  // under the legend: how the values were made
+    vtkSmartPointer<vtkTextActor> m_caption;     // top left: which run, solver, increment and scale
+    vtkSmartPointer<vtkActor> m_resultEdges;     // the mesh's edges, faint over the colours
+    vtkSmartPointer<vtkActor> m_outline;         // the part undeformed, beside an exaggerated shape
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;

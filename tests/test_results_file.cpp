@@ -140,6 +140,38 @@ CASE(a_frame_is_the_increment_drawn_with_its_sizes)
     }
 }
 
+// Drawn with the frame (docs/window-redesign.md, steps 4 and 10): the
+// part's undeformed outline, where it was before it moved, and the mesh's
+// edges on the deformed surface, to draw faintly over the colours.
+CASE(a_frame_carries_the_undeformed_outline_and_the_mesh_edges)
+{
+    QTemporaryDir dir;
+    ResultsFile r;
+    QString error;
+    r.open(barResults(dir), &error);
+    const gf::gui::ResultsFrame f = r.frame(3, "DISP (magnitude)", 50);
+    vtkSmartPointer<vtkUnstructuredGrid> undeformed = r.model(3, {});
+    CHECK(f.outline && f.outline->GetNumberOfLines() > 0);
+    CHECK(f.edges && f.edges->GetNumberOfLines() > 0);
+    if (f.outline && undeformed && f.edges && f.surface) {
+        double outline[6], before[6], edges[6], drawn[6];
+        f.outline->GetBounds(outline);
+        undeformed->GetBounds(before);
+        f.edges->GetBounds(edges);
+        f.surface->GetBounds(drawn);
+        for (int i = 0; i < 6; ++i) {
+            CHECK(std::abs(outline[i] - before[i]) < 1e-9);  // the outline does not move
+            // The edges move with the shape (in single precision: drawn only).
+            CHECK(std::abs(edges[i] - drawn[i]) < 1e-5);
+        }
+        CHECK(std::abs(drawn[5] - before[5]) > 1);  // the tip moved 50 x 0.1 mm
+    }
+    // Undeformed: no outline to draw beside the shape it would match.
+    const gf::gui::ResultsFrame g = r.frame(3, "DISP (magnitude)", 0);
+    CHECK(!g.outline || g.outline->GetNumberOfLines() == 0);
+    CHECK(g.edges && g.edges->GetNumberOfLines() > 0);
+}
+
 CASE(a_single_time_point_keeps_its_time)
 {
     // box-setup's tension: one increment at time 1 (ccx's), which VTK's

@@ -35,4 +35,10 @@ std::vector<double> legendLabels(double lo, double hi);
 // field from the solver's.
 QStringList legendNote(const QString &field, const QStringList &provenance);
 
+// The caption's first line: the step and run whose results are shown
+// (from the file's place in the study, steps/<step>/runs/<n>/results), and
+// the solver that made them (results.json's "solver"); empty if neither is
+// known.
+QString resultsSource(const QString &resultsFile, const QString &solver);
+
 } // namespace gf::gui

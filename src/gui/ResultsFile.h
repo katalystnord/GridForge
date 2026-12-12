@@ -33,6 +33,11 @@ struct ResultsFrame {
     // The model's outer surface at time point k, moved by the
     // displacements times deform, the field as point scalars ("shown").
     vtkSmartPointer<vtkPolyData> surface;
+    // The part's outline (its sharp and boundary edges) undeformed, drawn
+    // beside a deformed shape; none when the shape is not deformed.
+    vtkSmartPointer<vtkPolyData> outline;
+    // The mesh's edges on the surface as drawn, to show faintly over it.
+    vtkSmartPointer<vtkPolyData> edges;
     std::pair<double, double> range{0, 0};  // of the field, over the whole model
     double length = 0;                      // the undeformed model's diagonal
     double largestDisplacement = 0;
@@ -58,6 +63,8 @@ public:
     // How the results were made, as results.json beside the file lists it
     // (solver, source, conversions, what GridForge derived); empty if none.
     QStringList provenance() const { return m_provenance; }
+    // The solver that made them, as results.json says it; empty if not.
+    QString solver() const { return m_solver; }
     // The field to show first: plastic strain, else von Mises stress, else
     // the first offered.
     QString preferredField() const;
@@ -88,6 +95,7 @@ private:
     std::vector<double> m_keys;   // the file's key for it (core::writeVtkHdf)
     std::vector<QString> m_names;
     QStringList m_provenance;
+    QString m_solver;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
 };

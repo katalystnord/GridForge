@@ -969,7 +969,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
-        QCOMPARE(r->GetActors()->GetNumberOfItems(), 1);
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the results and their mesh edges
         auto *actor = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
         QVERIFY(actor && actor->GetMapper());
         const double *range = actor->GetMapper()->GetScalarRange();
@@ -1719,7 +1719,7 @@ private slots:
         QCOMPARE(colourBy->currentText(), QString("DISP (magnitude)"));
         w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
         QCOMPARE(vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0)), shown);  // not read and drawn again
-        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);  // the legend and its note
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its note, the caption
     }
 
     // Review 2026-11-28: only the generic form was spared; every other form
@@ -1854,7 +1854,7 @@ private slots:
         // The legend (docs/window-redesign.md, step 3): the field in
         // words with its unit under it, the true extremes at the ends with
         // round values between, and under the bar how the values were made.
-        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);
         auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
         QVERIFY(legend);
         QCOMPARE(QString(legend->GetTitle()), QString("Displacement\nmm"));
@@ -1867,6 +1867,22 @@ private slots:
         auto *note = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));
         QVERIFY(note);
         QCOMPARE(QString(note->GetInput()), QString("At the nodes"));
+        // The view says what it shows (step 5): which run, which solver,
+        // and the shape's scale.
+        auto *caption = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
+        QVERIFY(caption);
+        const QString said = caption->GetInput();
+        QVERIFY2(said.contains(", run 1") && said.contains("true scale"), qPrintable(said));
+        // The mesh faint over the colours (step 10); at true scale the
+        // shape is the undeformed one to the eye: no outline beside it.
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);
+        // Exaggerated: the undeformed outline drawn beside it (step 4),
+        // and the scale said.
+        w.findChild<QAction *>("autoDeform")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 3);
+        const QString exaggerated = caption->GetInput();
+        QVERIFY2(exaggerated.contains("deformed \u00d7"), qPrintable(exaggerated));
     }
 
     void the_results_are_shown_after_a_solve_and_on_reopening()
@@ -1892,8 +1908,8 @@ private slots:
             QVERIFY(w.findChild<QAction *>("openInParaView")->isEnabled());
             auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
             vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
-            QCOMPARE(r->GetActors()->GetNumberOfItems(), 1);
-            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);  // the legend and its note
+            QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the results and their mesh edges
+            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its note, the caption
             colourBy->setCurrentText("DISP (magnitude)");
             // The Model tab shows the mesh again, without the legend.
             w.findChild<QTabBar *>("layouts")->setCurrentIndex(0);

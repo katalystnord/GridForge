@@ -86,6 +86,16 @@ int main()
          "At the nodes, carried from the cell centres | Derived by GridForge", "OpenFOAM von Mises");
     same(legendNote("PE", {}).join(" | "), "", "no provenance");
 
+    // The caption in the view's corner: which step, run and solver made
+    // what is shown (step 5, tenet 9).
+    same(resultsSource("/s/plate/steps/solve-ccx/runs/1/results/results.vtkhdf", "CalculiX Version 2.23"),
+         "solve-ccx, run 1, solved by CalculiX Version 2.23", "caption, a study's run");
+    same(resultsSource("/s/plate/steps/solve/runs/12/results/results.vtkhdf", ""), "solve, run 12",
+         "caption, no solver said");
+    same(resultsSource("/s/crm661/job/results/results.vtkhdf", "CalculiX Version 2.23"),
+         "Solved by CalculiX Version 2.23", "caption, a job folder");
+    same(resultsSource("/elsewhere/results.vtkhdf", ""), "", "caption, nothing known");
+
     if (failures == 0)
         std::printf("all legend cases pass\n");
     return failures == 0 ? 0 : 1;

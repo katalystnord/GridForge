@@ -1825,3 +1825,8 @@ add_test(NAME the_build_reported_is_the_source_built
 # before the window used it; the row squeezed by a long field name (the
 # Model tab scrolled away, Step folded) red with the plate's field names
 # before the colour chooser kept its width.
+# Steps 4, 5 and 10, the outline, the caption and the mesh over the
+# colours: test_results_file's outline case red before the frame carried
+# them; test_legend's caption cases red against a stub; the walkthrough's
+# results case red (the caption missing, one actor where two) before the
+# window drew them.
