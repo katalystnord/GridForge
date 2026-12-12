@@ -260,9 +260,8 @@ offers for a stage, kind and features (with the reason a toolkit cannot),
 whether its programs are there, and the command for a job folder. The
 shipped manifests are `toolkits/calculix/`, `toolkits/gmsh/` and
 `toolkits/openfoam/`; their adapters are `gf-calculix`, `gf-gmsh` and
-`gf-fv` (2026-12-12: OpenFOAM®'s solid solver for a structural.static
-solve, on the mesh's polyhedral dual; no "OpenFOAM" in the program's
-name, as its trade mark asks). Not yet: parameter schemas.
+`gf-openfoam` (2026-12-12: OpenFOAM®'s solid solver for a structural.static
+solve, on the mesh's polyhedral dual). Not yet: parameter schemas.
 
 ## 10. Open questions for David
 

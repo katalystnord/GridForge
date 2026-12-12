@@ -74,7 +74,7 @@ CASE(the_shipped_calculix_and_openfoam_manifests_are_read)
     // OpenCFD's Disclaimer travels with the toolkit, to be shown with it.
     CHECK(of && of->notices.size() == 2
           && of->notices[0].startsWith("This offering is not approved or endorsed by OpenCFD"));
-    // Since 2026-12-12 its one stage is what gf-fv does: a static
+    // Since 2026-12-12 its one stage is what gf-openfoam does: a static
     // solid solve (OpenFOAM's solidDisplacement), linear elastic.
     CHECK(of && of->stages.size() == 1 && of->stages[0].stage == "solve"
           && of->stages[0].kinds == QStringList{"structural.static"} && of->stages[0].features.isEmpty());

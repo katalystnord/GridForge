@@ -7,7 +7,7 @@ its length, 2500 N on the quarter's end) solved two ways from one
 set-up:
 
 - `solve`: OpenFOAM's solid solver (solidDisplacement, by the OpenFOAM
-  toolkit, `gf-fv`) on the polyhedral dual of linear tetrahedra
+  toolkit, `gf-openfoam`) on the polyhedral dual of linear tetrahedra
   (`mesh`): finite volumes, a cell for each node;
 - `solve-ccx`: CalculiX on quadratic tetrahedra (`mesh-quadratic`):
   finite elements.

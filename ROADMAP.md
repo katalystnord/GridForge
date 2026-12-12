@@ -472,8 +472,8 @@ fitted to. Steps seen so far:
   kinds of case with the same measures. The OpenFOAM toolkit solves a
   structural.static set-up by finite volumes with OpenFOAM's solid solver
   (solidDisplacement) on the mesh's polyhedral dual (openfoam/SolidCase,
-  FieldFile, DualResults; the adapter `gf-fv`, no "OpenFOAM" in its name
-  as the trade mark asks; the package gridforge-fv). One static step, one
+  FieldFile, DualResults; the adapter `gf-openfoam`; the package
+  gridforge-openfoam). One static step, one
   linear elastic material, supports fixed, by symmetry or held along a
   flat face's normal, loads as a force, a pressure or a displacement;
   the rest refused by name. The solution comes back as node values on

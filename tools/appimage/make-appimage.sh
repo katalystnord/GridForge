@@ -83,7 +83,7 @@ cd "$out"
     --executable "$build/AppDir/usr/bin/gf-study" \
     --deploy-deps-only "$kit/gf-calculix" \
     --deploy-deps-only "$kit/ccx" \
-    --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/openfoam/gf-fv" \
+    --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/openfoam/gf-openfoam" \
     --desktop-file "$build/AppDir/usr/share/applications/gridforge.desktop" \
     --icon-file "$build/AppDir/usr/share/icons/hicolor/scalable/apps/gridforge.svg" \
     --plugin qt \

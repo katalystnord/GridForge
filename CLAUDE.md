@@ -92,9 +92,15 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   configure-time guard and the `core_is_headless` test enforce it.
 - **GPL tools are run, never linked**: ccx and cgx (GPL-2.0 only), Gmsh
   (GPL-2.0-or-later), OpenFOAM (GPL-3.0-or-later).
-- **OpenFOAM® trade mark**: no "OpenFOAM" or "Foam" in our names, binaries,
-  file extensions or domains; "OpenFOAM®" at first mention; OpenCFD's
-  Disclaimer and Acknowledgement wherever the product is described (README).
+- **Naming the solvers we use (David, 2026-12-12)**: OpenFOAM® and
+  CalculiX alike. We run their real programs, ship under their licences,
+  and say plainly that the solving is theirs, so the toolkits that run
+  them are named for them (`gf-calculix`, `gridforge-calculix`;
+  `gf-openfoam`, `gridforge-openfoam`). What we never do is make a name
+  of our own that sounds like theirs (no "...Foam" coinages, no
+  look-alikes). For OpenFOAM: "OpenFOAM®" at first mention, OpenCFD's
+  Disclaimer and Acknowledgement wherever the product is described
+  (README, the package's description).
 - **Attribution** in README and NOTICE, never the About dialog
   (`katalystnord/policy-on-attribution.md`). Datasets follow
   `katalystnord/policy-on-training-and-extraction.md`.

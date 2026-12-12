@@ -1,7 +1,7 @@
-// gf-fv: the OpenFOAM® toolkit's adapter (docs/specs/toolkits-v1.md),
+// gf-openfoam: the OpenFOAM® toolkit's adapter (docs/specs/toolkits-v1.md),
 // for a structural.static solve by OpenFOAM's solid solver.
 //
-//   gf-fv JOB
+//   gf-openfoam JOB
 //
 // Reads the job folder (job.json, mesh/mesh.vtu), makes the mesh's
 // polyhedral dual (mesh/Dual: a cell for each node of its linear
@@ -142,7 +142,7 @@ int main(int argc, char *argv[])
     term.sa_handler = onTerm;
     sigaction(SIGTERM, &term, nullptr);
     if (argc != 2)
-        return refuse("usage: gf-fv JOB", 2);
+        return refuse("usage: gf-openfoam JOB", 2);
     const QDir job(QString::fromLocal8Bit(argv[1]));
 
     // The job, its set-up and the case.
@@ -151,7 +151,7 @@ int main(int argc, char *argv[])
     if (!error.isEmpty())
         return refuse(error, 2);
     if (solve.kind != "structural.static")
-        return refuse(QString("gf-fv solves structural.static; this job is %1").arg(solve.kind), 2);
+        return refuse(QString("gf-openfoam solves structural.static; this job is %1").arg(solve.kind), 2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
@@ -316,7 +316,7 @@ int main(int argc, char *argv[])
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
-    results.provenance << QString("toolkit: gf-fv (%1 %2, build %3)")
+    results.provenance << QString("toolkit: gf-openfoam (%1 %2, build %3)")
                               .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                    gf::core::applicationBuild());
     if (!gf::core::writeVtkHdf(results, job.filePath("results/results.vtkhdf"), &error))

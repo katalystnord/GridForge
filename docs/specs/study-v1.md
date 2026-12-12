@@ -650,7 +650,7 @@ The CalculiX toolkit's adapter writes the deck from it: the mesh part by
 supports and steps.
 
 **By finite volumes** (added 2026-12-12): a solve step `"by": {"toolkit":
-"openfoam"}` gets the same job folder; its adapter (`gf-fv`) makes the
+"openfoam"}` gets the same job folder; its adapter (`gf-openfoam`) makes the
 mesh's polyhedral dual (linear tetrahedra only) and solves the set-up
 with OpenFOAM®'s solid solver (`solidDisplacement`), and gives the
 solution back as node values on the job's mesh, with its sets: each

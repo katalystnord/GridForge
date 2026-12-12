@@ -1670,7 +1670,7 @@ set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "dual-layers-out/box-dual \\(the polyhedral dual: 264 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
-# FieldFile, DualResults; the adapter gf-fv): the set-up as its
+# FieldFile, DualResults; the adapter gf-openfoam): the set-up as its
 # files, worked by hand; what it cannot do refused by name; its own files
 # for the box (fixture openfoam/box-tension, written by OpenFOAM 14) read
 # and given to the mesh's nodes, the hand answer at every one.

@@ -18,7 +18,7 @@
     }
   ],
   "command": [
-    "gf-fv",
+    "gf-openfoam",
     "{job}"
   ],
   "requires": [
