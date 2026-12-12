@@ -2,6 +2,7 @@
 #include "core/StudyLengths.h"
 #include "core/TestCurve.h"
 #include "gui/CurvePlot.h"
+#include "gui/Legend.h"
 #include "gui/LoadForm.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
@@ -85,6 +86,7 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
+#include <vtkDoubleArray.h>
 #include <vtkCellPicker.h>
 #include <vtkIdList.h>
 #include <vtkCellArray.h>
@@ -212,6 +214,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_layouts = new QTabBar(centre);
     m_layouts->setObjectName(QStringLiteral("layouts"));
     m_layouts->setExpanding(false);  // tabs at the left, as ParaView's
+    // Both tabs always whole, however full the row beside them.
+    m_layouts->setUsesScrollButtons(false);
+    m_layouts->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_layouts->addTab(tr("Model"));
     m_layouts->addTab(tr("Results"));
     connect(m_layouts, &QTabBar::currentChanged, this, &MainWindow::showLayer);
@@ -617,6 +622,9 @@ void MainWindow::buildActions()
     m_colourBy = new QComboBox(this);
     m_colourBy->setObjectName(QStringLiteral("colourBy"));
     m_colourBy->setMinimumContentsLength(22);
+    // Its width set, not grown to the longest field's name (shown whole in
+    // its list), so the row over the view is not squeezed.
+    m_colourBy->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     connect(m_colourBy, &QComboBox::currentTextChanged, this, [this] { showIncrement(m_increment); });
     results->addWidget(m_colourBy);
     m_rescale = results->addAction(icon("pqResetRange"), tr("Rescale to data range"));
@@ -827,6 +835,7 @@ bool MainWindow::openStudy(const QString &path)
                 o->UnRegister(nullptr);
         m_resultsActor = nullptr;
         m_scalarBar = nullptr;
+        m_legendNote = nullptr;
         m_increments->clear();
         {
             const QSignalBlocker quiet(m_colourBy);
@@ -3096,6 +3105,9 @@ void MainWindow::placeLegend()
                                                    m_view->renderWindow()->GetDPI());
     const double boxPixels = std::min(0.12 * size[0], double(m_scalarBar->GetMaximumWidthInPixels()));
     m_scalarBar->SetPosition(legendLeft(size[0], boxPixels, box[1] - box[0]), 0.12);
+    // The note under the bar, its right edge where the view's is.
+    if (m_legendNote)
+        m_legendNote->SetPosition(size[0] - 10, 0.12 * size[1] - 6);
 }
 
 QString MainWindow::latestResults() const
@@ -3353,8 +3365,9 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_resultsActor = vtkActor::New();
         m_scalarBar = vtkScalarBarActor::New();
         // As ParaView's legend: plain text at fixed sizes, four digits.
-        m_scalarBar->SetNumberOfLabels(5);
-        m_scalarBar->SetLabelFormat("%-#.4g");
+        // The true extremes at the ends, round values between (gui/Legend).
+        m_scalarBar->SetUseCustomLabels(true);
+        m_scalarBar->SetLabelFormat("%-.4g");
         m_scalarBar->UnconstrainedFontSizeOn();
         m_scalarBar->SetBarRatio(0.2);
         m_scalarBar->SetMaximumWidthInPixels(130);
@@ -3370,10 +3383,25 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_scalarBar->SetPosition(0.86, 0.12);  // moved left for a long title: placeLegend
         m_scalarBar->SetWidth(0.12);
         m_scalarBar->SetHeight(0.7);
+        m_legendNote = vtkSmartPointer<vtkTextActor>::New();
+        vtkTextProperty *t = m_legendNote->GetTextProperty();
+        t->SetFontSize(12);
+        t->SetColor(0.78, 0.8, 0.83);
+        t->SetJustificationToRight();
+        t->SetVerticalJustificationToTop();
+        t->ShadowOff();
     }
     m_resultsActor->SetMapper(mapper);
     m_scalarBar->SetLookupTable(colours);
-    m_scalarBar->SetTitle(field.toUtf8().constData());
+    // The field in words, its unit on a line of its own (gui/Legend).
+    const LegendTitle title = legendTitle(field, m_study.setup.units);
+    const QString titleText = title.unit.isEmpty() ? title.name : title.name + "\n" + title.unit;
+    m_scalarBar->SetTitle(titleText.toUtf8().constData());
+    vtkNew<vtkDoubleArray> labels;
+    for (double v : legendLabels(range[0], range[1]))
+        labels->InsertNextValue(v);
+    m_scalarBar->SetCustomLabels(labels);
+    m_legendNote->SetInput(legendNote(field, m_results->provenance()).join("\n").toUtf8().constData());
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
     const QString name = m_results->name(frame.k);
@@ -3404,6 +3432,8 @@ void MainWindow::showLayer(int layout)
     if (layout == 1 && m_resultsActor) {
         m_renderer->AddActor(m_resultsActor);
         m_renderer->AddViewProp(m_scalarBar);
+        if (m_legendNote)
+            m_renderer->AddViewProp(m_legendNote);
     } else if (m_meshActor) {
         m_renderer->AddActor(m_meshActor);
         m_renderer->AddActor(m_edgesActor);

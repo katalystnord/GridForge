@@ -63,7 +63,10 @@
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
+#include <vtkDoubleArray.h>
 #include <vtkScalarBarActor.h>
+#include <vtkScalarsToColors.h>
+#include <vtkTextActor.h>
 
 #include <cmath>
 #include <array>
@@ -290,6 +293,16 @@ private slots:
         QVERIFY(!resultsBar->isVisible());
         layouts->setCurrentIndex(1);
         QVERIFY(resultsBar->isVisible());
+        // Nothing in the row squeezed when the result controls join it:
+        // both tabs whole, the step chooser not folded away (filled as the
+        // plate study fills them).
+        w.findChild<QComboBox *>("stepChooser")->addItem("Pull");
+        w.findChild<QComboBox *>("colourBy")->addItems(
+            {"von Mises stress (derived)", "principal stresses (derived) (magnitude)", "DISP (magnitude)"});
+        QTest::qWait(50);
+        QVERIFY2(layouts->width() >= layouts->sizeHint().width(), qPrintable(QString::number(layouts->width())));
+        QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
+        QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(), qPrintable(QString::number(resultsBar->width())));
         QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
         layouts->setCurrentIndex(0);
         QVERIFY(!resultsBar->isVisible());
@@ -1706,7 +1719,7 @@ private slots:
         QCOMPARE(colourBy->currentText(), QString("DISP (magnitude)"));
         w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
         QCOMPARE(vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0)), shown);  // not read and drawn again
-        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 1);  // the legend
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);  // the legend and its note
     }
 
     // Review 2026-11-28: only the generic form was spared; every other form
@@ -1838,10 +1851,22 @@ private slots:
         w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
-        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 1);
+        // The legend (docs/window-redesign.md, step 3): the field in
+        // words with its unit under it, the true extremes at the ends with
+        // round values between, and under the bar how the values were made.
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);
         auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
         QVERIFY(legend);
-        QCOMPARE(QString(legend->GetTitle()), QString("DISP (magnitude)"));
+        QCOMPARE(QString(legend->GetTitle()), QString("Displacement\nmm"));
+        QVERIFY(legend->GetUseCustomLabels());
+        vtkDoubleArray *labels = legend->GetCustomLabels();
+        QVERIFY(labels && labels->GetNumberOfTuples() >= 2);
+        const double *range = legend->GetLookupTable()->GetRange();
+        QCOMPARE(labels->GetValue(0), range[0]);
+        QCOMPARE(labels->GetValue(labels->GetNumberOfTuples() - 1), range[1]);
+        auto *note = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));
+        QVERIFY(note);
+        QCOMPARE(QString(note->GetInput()), QString("At the nodes"));
     }
 
     void the_results_are_shown_after_a_solve_and_on_reopening()
@@ -1868,7 +1893,7 @@ private slots:
             auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
             vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
             QCOMPARE(r->GetActors()->GetNumberOfItems(), 1);
-            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 1);  // the legend
+            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 2);  // the legend and its note
             colourBy->setCurrentText("DISP (magnitude)");
             // The Model tab shows the mesh again, without the legend.
             w.findChild<QTabBar *>("layouts")->setCurrentIndex(0);

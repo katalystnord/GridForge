@@ -1311,6 +1311,10 @@ add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
 add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
 
+add_executable(test_legend test_legend.cpp)
+target_link_libraries(test_legend PRIVATE gf_gui)
+add_test(NAME the_legend_says_what_the_colours_are COMMAND test_legend)
+
 # A run's results as the window reads them (no display needed).
 add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
@@ -1812,3 +1816,12 @@ add_test(NAME the_build_reported_is_the_source_built
 # time stamp, with an empty commit made and dropped again, building without
 # reconfiguring: red ("reports build 53764798fb71-dirty, but the source
 # is" the new commit). With the build-time stamp, the same: green.
+# NEGATIVE CHECKS, 2026-12-12, the window's redesign (docs/window-redesign.md):
+# step 1, the view's share of the window: red at 34 % before the docks
+# were rearranged, the row over the view red before the step and result
+# controls moved into it. Step 2, the softer selection: the palette case
+# red while the selection was full ember. Step 3, the legend: test_legend
+# red against a stub (every case), the walkthrough's legend case red
+# before the window used it; the row squeezed by a long field name (the
+# Model tab scrolled away, Step folded) red with the plate's field names
+# before the colour chooser kept its width.

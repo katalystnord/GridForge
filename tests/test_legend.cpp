@@ -1,0 +1,92 @@
+// The colour legend's words and numbers (gui/Legend), for each field the
+// window offers, in both of the study's unit systems.
+
+#include "gui/Legend.h"
+
+#include <cmath>
+#include <cstdio>
+
+using namespace gf::gui;
+using gf::core::Units;
+
+int failures = 0;
+
+void same(const QString &got, const QString &expected, const char *what)
+{
+    if (got != expected) {
+        std::printf("FAIL %s\n  got:      %s\n  expected: %s\n", what, qPrintable(got), qPrintable(expected));
+        ++failures;
+    }
+}
+
+void title(const QString &field, Units u, const char *name, const char *unit)
+{
+    const LegendTitle t = legendTitle(field, u);
+    same(t.name, name, qPrintable(field + " name"));
+    same(t.unit, unit, qPrintable(field + " unit"));
+}
+
+void labels(double lo, double hi, std::vector<double> expected)
+{
+    const std::vector<double> got = legendLabels(lo, hi);
+    bool ok = got.size() == expected.size();
+    for (size_t i = 0; ok && i < got.size(); ++i)
+        ok = std::abs(got[i] - expected[i]) <= 1e-9 * std::max(1.0, std::abs(expected[i]));
+    if (!ok) {
+        std::printf("FAIL labels %g to %g\n  got:     ", lo, hi);
+        for (double v : got)
+            std::printf(" %g", v);
+        std::printf("\n  expected:");
+        for (double v : expected)
+            std::printf(" %g", v);
+        std::printf("\n");
+        ++failures;
+    }
+}
+
+int main()
+{
+    const Units mm = Units::MillimetreNewtonSecond, m = Units::MetreNewtonSecond;
+    // CalculiX's fields, and what GridForge derives from them.
+    title("von Mises stress (derived)", mm, "von Mises stress", "MPa");
+    title("von Mises stress (derived)", m, "von Mises stress", "Pa");
+    title("DISP (magnitude)", mm, "Displacement", "mm");
+    title("DISP (magnitude)", m, "Displacement", "m");
+    title("PE", mm, "Equivalent plastic strain", "");
+    title("CPRESS", mm, "Contact pressure", "MPa");
+    title("COPEN", m, "Contact opening", "m");
+    title("FORC (magnitude)", mm, "Force", "N");
+    // The OpenFOAM toolkit's.
+    title("displacement (magnitude)", mm, "Displacement", "mm");
+    title("reaction (magnitude)", m, "Reaction force", "N");
+    // Not known: named as it is, no unit guessed.
+    title("NT", mm, "NT", "");
+    title("SXX", mm, "SXX", "");
+
+    // The plate's von Mises range: its extremes, and round values between.
+    labels(9.639, 322.7, {9.639, 50, 100, 150, 200, 250, 300, 322.7});
+    // A round value too near an end is left out (300 by 302.1).
+    labels(0.18, 302.1, {0.18, 50, 100, 150, 200, 250, 302.1});
+    // Small numbers, and a range across zero.
+    labels(0, 0.02461, {0, 0.005, 0.01, 0.015, 0.02, 0.02461});
+    labels(-3.2, 7.9, {-3.2, -2, 0, 2, 4, 6, 7.9});
+    // One value: no range to label between.
+    labels(5, 5, {5});
+
+    // How the values were made, from the provenance.
+    const QStringList ccx{"solver: CalculiX Version 2.23", "source: job.frd",
+                          "derived by GridForge: von Mises stress (derived), principal stresses (derived), from STRESS"};
+    same(legendNote("von Mises stress (derived)", ccx).join(" | "),
+         "At the nodes, extrapolated by the solver | Derived by GridForge from STRESS", "ccx von Mises");
+    same(legendNote("DISP (magnitude)", ccx).join(" | "), "At the nodes", "ccx displacement");
+    const QStringList foam{"solver: OpenFOAM-14", "note: solved by finite volumes on the mesh's polyhedral dual: a node's "
+                                                  "value is its cell's, carried from the cell's centre to the node by "
+                                                  "the cell's least-squares gradient (derived)"};
+    same(legendNote("von Mises stress (derived)", foam).join(" | "),
+         "At the nodes, carried from the cell centres | Derived by GridForge", "OpenFOAM von Mises");
+    same(legendNote("PE", {}).join(" | "), "", "no provenance");
+
+    if (failures == 0)
+        std::printf("all legend cases pass\n");
+    return failures == 0 ? 0 : 1;
+}

@@ -55,6 +55,9 @@ public:
     // factor 10813.54"), from results.json beside the file; else empty.
     QString name(int k) const { return k < int(m_names.size()) ? m_names.at(size_t(k)) : QString(); }
     QStringList fields() const { return m_fields; }
+    // How the results were made, as results.json beside the file lists it
+    // (solver, source, conversions, what GridForge derived); empty if none.
+    QStringList provenance() const { return m_provenance; }
     // The field to show first: plastic strain, else von Mises stress, else
     // the first offered.
     QString preferredField() const;
@@ -84,6 +87,7 @@ private:
     std::vector<double> m_times;  // each time point's own time
     std::vector<double> m_keys;   // the file's key for it (core::writeVtkHdf)
     std::vector<QString> m_names;
+    QStringList m_provenance;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
 };

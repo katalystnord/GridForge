@@ -33,6 +33,7 @@
 #include <QTemporaryDir>
 
 #include <vtkSmartPointer.h>
+#include <vtkTextActor.h>
 
 #include <array>
 #include <memory>
@@ -341,6 +342,7 @@ private:
     vtkSmartPointer<vtkPolyData> m_geometryEdges;
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
     vtkScalarBarActor *m_scalarBar = nullptr;
+    vtkSmartPointer<vtkTextActor> m_legendNote;  // under the legend: how the values were made
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;

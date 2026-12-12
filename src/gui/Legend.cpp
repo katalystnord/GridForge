@@ -1,0 +1,102 @@
+#include "gui/Legend.h"
+
+#include "gui/CurvePlot.h"
+
+#include <QRegularExpression>
+
+#include <cmath>
+#include <map>
+
+namespace gf::gui {
+
+namespace {
+
+enum class Kind { None, Stress, Length, Force };
+
+struct Known {
+    const char *name;
+    Kind kind;
+};
+
+} // namespace
+
+LegendTitle legendTitle(const QString &field, gf::core::Units units)
+{
+    // CalculiX's (FrdToVtk), the OpenFOAM toolkit's (DualResults) and
+    // GridForge's own (core/Stress), as ResultsFile offers them.
+    static const std::map<QString, Known> known{
+        {"von Mises stress (derived)", {"von Mises stress", Kind::Stress}},
+        {"DISP (magnitude)", {"Displacement", Kind::Length}},
+        {"displacement (magnitude)", {"Displacement", Kind::Length}},
+        {"PE", {"Equivalent plastic strain", Kind::None}},
+        {"CPRESS", {"Contact pressure", Kind::Stress}},
+        {"COPEN", {"Contact opening", Kind::Length}},
+        {"FORC (magnitude)", {"Force", Kind::Force}},
+        {"reaction (magnitude)", {"Reaction force", Kind::Force}},
+    };
+    const auto it = known.find(field);
+    if (it == known.end())
+        return {field, {}};
+    const bool metres = units == gf::core::Units::MetreNewtonSecond;
+    QString unit;
+    switch (it->second.kind) {
+    case Kind::Stress: unit = metres ? "Pa" : "MPa"; break;
+    case Kind::Length: unit = metres ? "m" : "mm"; break;
+    case Kind::Force: unit = "N"; break;
+    case Kind::None: break;
+    }
+    return {it->second.name, unit};
+}
+
+std::vector<double> legendLabels(double lo, double hi)
+{
+    if (!(hi > lo))
+        return {lo};
+    // Round values a step apart, about eight over the range; none within
+    // a third of a step of either end, which is written as it is.
+    std::vector<double> labels{lo};
+    const std::vector<double> ticks = niceTicks(lo, hi, 8);
+    const double step = ticks.size() > 1 ? ticks[1] - ticks[0] : hi - lo;
+    for (double t : ticks)
+        if (t > lo + step / 3 && t < hi - step / 3)
+            labels.push_back(t);
+    labels.push_back(hi);
+    return labels;
+}
+
+QStringList legendNote(const QString &field, const QStringList &provenance)
+{
+    if (provenance.isEmpty())
+        return {};
+    QStringList note;
+    bool cells = false, frd = false;
+    QString derivedFrom;
+    bool derivedSaid = false;
+    for (const QString &line : provenance) {
+        if (line.startsWith("note:") && line.contains("cell's centre to the node"))
+            cells = true;
+        if (line.startsWith("source:") && line.trimmed().endsWith(".frd"))
+            frd = true;
+        if (line.startsWith("derived by GridForge:") && line.contains(field)) {
+            derivedSaid = true;
+            const QRegularExpressionMatch m = QRegularExpression(", from (\\S+)$").match(line);
+            if (m.hasMatch())
+                derivedFrom = m.captured(1);
+        }
+    }
+    // ccx extrapolates its elements' values (stress, strain) from the
+    // integration points to the nodes for the .frd (calculix/FrdToVtk.h);
+    // its displacements and forces are the nodes' own. The contact fields
+    // are not said either way. The OpenFOAM toolkit carries each cell's
+    // value from its centre to the node (its results' note).
+    const bool nodal = field.startsWith("DISP") || field.startsWith("FORC") || field == "CPRESS" || field == "COPEN";
+    note << (cells            ? QStringLiteral("At the nodes, carried from the cell centres")
+             : frd && !nodal ? QStringLiteral("At the nodes, extrapolated by the solver")
+                             : QStringLiteral("At the nodes"));
+    if (field.contains("(derived)") || derivedSaid)
+        note << (derivedFrom.isEmpty() ? QStringLiteral("Derived by GridForge")
+                                       : QStringLiteral("Derived by GridForge from %1").arg(derivedFrom));
+    return note;
+}
+
+} // namespace gf::gui

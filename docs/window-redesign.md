@@ -16,7 +16,7 @@ kept here so the work can be picked up where it stopped.
 |---|------|--------|
 | 1 | The view gets most of the window: the left docks run the full height, the bottom docks sit under the view only and start low | Done: the view from 34 % of the window to 46 % |
 | 2 | A softer selection: a light ember tint with dark text in the tree and lists; full ember kept for the banner and the tab underline | Done: the tree, lists and chosen buttons in the tint (249, 220, 205), the chosen buttons with an ember border |
-| 3 | The legend: a short title, the unit on its own line, round ticks, and a line saying what is shown (averaged at nodes, the range) | |
+| 3 | The legend: a short title, the unit on its own line, round ticks, and a line saying what is shown (averaged at nodes, the range) | Done: gui/Legend; the true extremes at the ends, round values between, and how the values were made from results.json's provenance |
 | 4 | The deformed shape over the undeformed outline, the scale written in the view | |
 | 5 | The view says what it shows: run, solver, step, increment, deformation, in a corner (tenet 9) | |
 | 6 | Result controls only on the Results tab | Done, with step 1: the step chooser and result controls moved into the row over the view |

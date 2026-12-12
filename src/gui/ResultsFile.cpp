@@ -92,6 +92,9 @@ bool ResultsFile::open(const QString &path, QString *error)
             report.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(report.readAll()).object() : QJsonObject();
         for (const QJsonValue &n : listed.value("time point names").toArray())
             m_names.push_back(n.toString());
+        m_provenance.clear();
+        for (const QJsonValue &line : listed.value("provenance").toArray())
+            m_provenance << line.toString();
         if (m_names.size() != m_times.size())
             m_names.clear();  // not one per time point: not trusted
         const QJsonArray times = listed.value("time points").toArray();
