@@ -183,8 +183,8 @@ MainWindow::MainWindow(QWidget *parent)
 {
     setWindowTitle(core::applicationName());  // the name alone, as FreeCAD and ParaView
     QPalette accent = palette();
-    accent.setColor(QPalette::Highlight, ember);
-    accent.setColor(QPalette::HighlightedText, Qt::white);
+    accent.setColor(QPalette::Highlight, emberTint);
+    accent.setColor(QPalette::HighlightedText, accent.color(QPalette::WindowText));
     setPalette(accent);
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks);
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);  // as ParaView

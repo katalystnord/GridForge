@@ -14,6 +14,10 @@ namespace gf::gui {
 
 // GridForge's accent.
 inline const QColor ember{226, 92, 29};
+// What is selected or chosen: ember at about a fifth over white, read
+// with dark text (David, 2026-12-12: soften the selection). Full ember is
+// kept for the banner, the line under the selected tab and Apply.
+inline const QColor emberTint{249, 220, 205};
 
 class Style : public QProxyStyle
 {

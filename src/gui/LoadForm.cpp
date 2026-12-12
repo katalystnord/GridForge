@@ -60,17 +60,19 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     : QWidget(parent), m_context(context), m_choice(start)
 {
     setObjectName(QStringLiteral("loadForm"));
-    // The choice made is told at a glance: ember, GridForge's colour for
-    // what is selected.
+    // The choice made is told at a glance: the ember tint with an ember
+    // border, as a selection is shown.
     // A border of its own grey: palette(mid) matched the background under
     // some platforms' palettes, and the choices read as plain words.
     setStyleSheet(QString("QToolButton { padding: 3px 9px; border: 1px solid #a3a8b0; border-radius: 3px;"
                           " background: palette(button); }"
-                          "QToolButton:checked { background: rgb(%1, %2, %3); color: white; border-color: rgb(%1, %2, %3); }"
+                          "QToolButton:checked { background: %4; color: palette(window-text);"
+                          " border-color: rgb(%1, %2, %3); }"
                           "QToolButton:disabled { color: palette(mid); }")
                       .arg(ember.red())
                       .arg(ember.green())
-                      .arg(ember.blue()));
+                      .arg(ember.blue())
+                      .arg(emberTint.name()));
     auto *form = new QFormLayout(this);
     form->setContentsMargins(0, 0, 0, 0);
 

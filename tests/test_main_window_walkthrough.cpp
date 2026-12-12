@@ -304,7 +304,12 @@ private slots:
         QVERIFY(banner && banner->isVisible());
         QCOMPARE(banner->text(), QString("Open a study: File, Open Study, or make one from a part's geometry: File, New Study from Geometry."));
         QCOMPARE(banner->palette().color(QPalette::Window), QColor(226, 92, 29));  // ember
-        QCOMPARE(w.palette().color(QPalette::Highlight), QColor(226, 92, 29));
+        // A selection is a light ember tint with dark text (David,
+        // 2026-12-12: soften it); full ember stays for the banner, the
+        // line under the selected tab and Apply.
+        const QColor selected = w.palette().color(QPalette::Highlight);
+        QVERIFY(selected.lightness() > 200 && selected.red() > selected.green() && selected.green() > selected.blue());
+        QVERIFY(w.palette().color(QPalette::HighlightedText).lightness() < 90);
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         QVERIFY(r->GetGradientBackground());
