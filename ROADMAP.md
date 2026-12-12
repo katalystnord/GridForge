@@ -504,6 +504,21 @@ research, better done as a project of their own. The toolkit door can
 still take one later, labelled as a prediction; the survey is in
 docs/survey/surrogates.md.
 
+## Windows and macOS (David, 2026-12-12: target platforms)
+
+GridForge is to run on Windows and macOS as well as Linux. The code is
+mostly portable already (processes, files and paths go through Qt).
+Known Linux-only pieces: the PATH separator in gf-study and the window
+(":" where Windows needs ";"), the hard link for a derive job's inputs
+(`::link`, where std::filesystem has a portable one), the build scripts
+for Netgen and ccx (bash and make), and the tests' shell scripts and
+private X server. First step: those made portable, and CI jobs on
+GitHub's Windows and macOS runners that build GridForge and run its
+headless tests. Then packages: an installer for Windows, a disk image
+with the app for macOS. Signing (Apple's notarisation, a Windows code
+signing certificate) is David's decision. On Linux, other distributions'
+packages (Flatpak, RPM) wait.
+
 ## Later
 
 Physics panels from data files (the toolkits' parameter schemas), remote and container runs, parameter
