@@ -54,12 +54,13 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
 - **CalculiX first, OpenFOAM® later**; Elmer a candidate for heat and
   coupled problems.
 - **Toolkits (David, 2026-11-14):** CalculiX and OpenFOAM® are toolkits the
-  user selects, and more follow (Python, AI surrogates such as an ANN
-  standing in for FEM). Every toolkit, the shipped ones included, is a
-  separate program behind one door: a `toolkit.json` manifest and a job
-  folder (`docs/specs/toolkits-v1.md`, DRAFT). Every toolkit is optional and
-  installable (David, 2026-11-16). A surrogate's results are labelled as
-  predictions everywhere.
+  user selects, and more follow (Python first). Every toolkit, the shipped
+  ones included, is a separate program behind one door: a `toolkit.json`
+  manifest and a job folder (`docs/specs/toolkits-v1.md`, DRAFT). Every
+  toolkit is optional and installable (David, 2026-11-16). AI surrogates
+  are off GridForge's roadmap (David, 2026-12-12): research, for a project
+  of their own; if one ever comes through the door, its results are
+  labelled as predictions everywhere.
 - **Python (David, 2026-11-17):** GridForge runs without Python. Python
   is an optional, installable toolkit; when installed it has full access
   to GridForge, so GridForge can serve as one large Python tool in a
