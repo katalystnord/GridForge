@@ -171,7 +171,7 @@ std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector
 
 gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const gf::core::PolyMesh &dual,
                                     const FieldFile &displacement, const FieldFile &stress, double toLength,
-                                    double toPascals, QString *error)
+                                    double toPascals, const std::set<QString> &held, QString *error)
 {
     if (mesh.points.empty() || !mesh.points.front().grid) {
         *error = "no mesh";
@@ -220,8 +220,72 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
         for (int k = 0; k < 6; ++k)
             sigma->SetComponent(p, k, s[size_t(p) * 6 + size_t(from[k])] / toPascals);
     }
+    // Reactions: the stress on each held face (OpenFOAM's own, xx xy xz yy
+    // yz zz) times its outward area, in m2, summed at its cell's node.
+    vtkNew<vtkDoubleArray> reaction;
+    reaction->SetName("reaction");
+    reaction->SetNumberOfComponents(3);
+    for (int k = 0; k < 3; ++k)
+        reaction->SetComponentName(k, k == 0 ? "x" : k == 1 ? "y" : "z");
+    reaction->SetNumberOfTuples(nodes);
+    reaction->Fill(0);
+    for (const gf::core::PolyPatch &p : dual.patches) {
+        if (!held.count(p.name))
+            continue;
+        // A symmetry patch's value is not written: OpenFOAM's symmetry
+        // condition takes it as the mean of the cell's tensor and its
+        // mirror image across the face, (T + R T R) / 2, R = I - 2 n n.
+        const auto it = stress.patches.find(p.name);
+        const bool mirrored = it == stress.patches.end();
+        if (!mirrored && !it->second.uniform && it->second.data.size() != size_t(p.size) * 6) {
+            *error = QString("patch %1: %2 stresses on %3 faces").arg(p.name).arg(it->second.data.size() / 6).arg(p.size);
+            return {};
+        }
+        if (mirrored && (stress.internal.uniform ? stress.internal.data.size() != 6 : stress.internal.data.size() != size_t(dual.cells) * 6)) {
+            *error = QString("the stress on patch %1 is not in the file, for its reactions").arg(p.name);
+            return {};
+        }
+        for (int k = 0; k < p.size; ++k) {
+            const size_t f = size_t(p.start + k);
+            const V area = areaAndCentre(dual, dual.faces[f]).first;
+            const double square = 1 / (toLength * toLength);
+            double own[6];
+            const double *t = nullptr;
+            if (mirrored) {
+                const double *c = stress.internal.uniform ? stress.internal.data.data()
+                                                          : &stress.internal.data[size_t(dual.owner[f]) * 6];
+                const double length = std::sqrt(dot(area, area));
+                const V n{area[0] / length, area[1] / length, area[2] / length};
+                const double m[3][3] = {{c[0], c[1], c[2]}, {c[1], c[3], c[4]}, {c[2], c[4], c[5]}};
+                double r[3][3], half[3][3];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        r[i][j] = (i == j ? 1 : 0) - 2 * n[size_t(i)] * n[size_t(j)];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j) {
+                        double rtr = 0;
+                        for (int a = 0; a < 3; ++a)
+                            for (int b = 0; b < 3; ++b)
+                                rtr += r[i][a] * m[a][b] * r[b][j];
+                        half[i][j] = 0.5 * (m[i][j] + rtr);
+                    }
+                own[0] = half[0][0], own[1] = half[0][1], own[2] = half[0][2];
+                own[3] = half[1][1], own[4] = half[1][2], own[5] = half[2][2];
+                t = own;
+            } else
+                t = it->second.uniform ? it->second.data.data() : &it->second.data[size_t(k) * 6];
+            // sigma . S, sigma symmetric: rows (xx xy xz), (xy yy yz), (xz yz zz).
+            const double force[3] = {(t[0] * area[0] + t[1] * area[1] + t[2] * area[2]) * square,
+                                     (t[1] * area[0] + t[3] * area[1] + t[4] * area[2]) * square,
+                                     (t[2] * area[0] + t[4] * area[1] + t[5] * area[2]) * square};
+            const vtkIdType node = dual.owner[f];
+            for (int c = 0; c < 3; ++c)
+                reaction->SetComponent(node, c, reaction->GetComponent(node, c) + force[c]);
+        }
+    }
     out->GetPointData()->AddArray(u);
     out->GetPointData()->AddArray(sigma);
+    out->GetPointData()->AddArray(reaction);
     gf::core::addDerivedStresses(out, sigma);
 
     gf::core::ResultsSeries series;

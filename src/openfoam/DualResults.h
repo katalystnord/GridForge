@@ -20,6 +20,7 @@
 #include <QString>
 
 #include <array>
+#include <set>
 #include <vector>
 
 namespace gf::openfoam {
@@ -34,10 +35,16 @@ std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector
 // (D times `toLength`, the study's length per metre) and "stress" (sigma
 // over `toPascals`, the pascals per stress of the study's units), its
 // components as CalculiX's (xx, yy, zz, xy, yz, zx), with von Mises and
-// the principal stresses derived as for a CalculiX solve; the mesh's
-// sets. An empty series, with *error, on a fault.
+// the principal stresses derived as for a CalculiX solve; "reaction",
+// the force (N) each hold puts on the part at each node: on its cell's
+// faces in the `held` patches (held or moved by the set-up), the stress
+// there times the face's outward area, as OpenFOAM gives the stress on
+// the face (on a symmetry face, which it does not write, as its symmetry
+// condition takes it: the mean of the cell's and its mirror image); 0 at
+// every other node, as CalculiX's. The mesh's sets. An
+// empty series, with *error, on a fault.
 gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const gf::core::PolyMesh &dual,
                                     const FieldFile &displacement, const FieldFile &stress, double toLength,
-                                    double toPascals, QString *error);
+                                    double toPascals, const std::set<QString> &held, QString *error);
 
 } // namespace gf::openfoam

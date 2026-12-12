@@ -30,9 +30,11 @@
 #include <vtkPartitionedDataSetCollection.h>
 #include <vtkPointData.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <vector>
 
 namespace {
@@ -125,6 +127,7 @@ CASE(the_box_pulled_becomes_a_case_as_worked_by_hand)
                          "0);")
                      .arg(free));
     CHECK(c.patchTypes == (std::map<QString, QString>{{"Face1", "symmetry"}, {"Face3", "symmetry"}, {"Face5", "symmetry"}}));
+    CHECK(c.held == (std::set<QString>{"Face1", "Face2", "Face3", "Face5"}));
     // Steel in pascals; no density given, 1 written (a steady solve
     // does not use it).
     const QString properties = c.files.count("constant/physicalProperties") ? c.files.at("constant/physicalProperties") : "";
@@ -236,7 +239,7 @@ CASE(a_stress_comes_back_in_calculixs_order_of_components)
     sigma.internal = {true, {1e6, 2e6, 3e6, 4e6, 5e6, 6e6}};
     QString error;
     const ResultsSeries tets = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 1}, &error);
-    const ResultsSeries r = gf::openfoam::dualResults(tets, boxDual(), d, sigma, 1000, 1e6, &error);
+    const ResultsSeries r = gf::openfoam::dualResults(tets, boxDual(), d, sigma, 1000, 1e6, {}, &error);
     CHECK(error.isEmpty() && r.points.size() == 1);
     vtkDataArray *s = r.points.empty() ? nullptr : r.points.front().grid->GetPointData()->GetArray("stress");
     CHECK(s && s->GetNumberOfComponents() == 6);
@@ -265,8 +268,12 @@ CASE(openfoams_solution_of_the_box_is_the_hand_answer_at_every_node)
         std::printf("  (%s %s)\n", qPrintable(d.error), qPrintable(sigma.error));
     QString error;
     const ResultsSeries tets = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 1}, &error);
-    const ResultsSeries r = gf::openfoam::dualResults(tets, boxDual(), d, sigma, 1000, 1e6, &error);
+    // Held: the symmetry faces 1, 3 and 5, and face 2, moved.
+    const ResultsSeries r =
+        gf::openfoam::dualResults(tets, boxDual(), d, sigma, 1000, 1e6, {"Face1", "Face2", "Face3", "Face5"}, &error);
     CHECK(error.isEmpty() && r.points.size() == 1 && r.sets.size() == tets.sets.size());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
     if (r.points.empty())
         return;
     vtkUnstructuredGrid *g = r.points.front().grid;
@@ -292,6 +299,37 @@ CASE(openfoams_solution_of_the_box_is_the_hand_answer_at_every_node)
     std::printf("  (box: worst |u - hand| %.3g mm, |sxx - 210| %.3g MPa, other components %.3g, von Mises %.3g)\n",
                 worstU, worstS, worstOther, worstMises);
     CHECK(worstU < 1e-5 && worstS < 0.05 && worstOther < 0.05 && worstMises < 0.05);
+
+    // Reactions, the force each hold puts on the part at its nodes: on
+    // face 2 by hand 210 MPa x 20 x 30 mm = 126000 N in x, on face 1 the
+    // same back; none on the free faces 4 and 6, nor inside.
+    vtkDataArray *rf = g->GetPointData()->GetArray("reaction");
+    CHECK(rf && rf->GetNumberOfComponents() == 3);
+    if (!rf)
+        return;
+    auto total = [&](const char *set) {
+        std::array<double, 3> f{0, 0, 0};
+        for (const gf::core::NamedSet &n : r.sets)
+            if (n.name == set && n.nodes)
+                for (vtkIdType p : n.members)
+                    for (int k = 0; k < 3; ++k)
+                        f[size_t(k)] += rf->GetComponent(p, k);
+        return f;
+    };
+    const std::array<double, 3> on2 = total("Face2"), on1 = total("Face1");
+    std::printf("  (reactions: face 2 (%.3f %.3g %.3g) N, face 1 (%.3f %.3g %.3g) N)\n", on2[0], on2[1], on2[2], on1[0],
+                on1[1], on1[2]);
+    CHECK(near(on2[0], 126000, 126000 * 1e-4) && near(on1[0], -126000, 126000 * 1e-4));
+    double off = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        double x[3];
+        g->GetPoint(p, x);
+        const bool held = near(x[0], 0, 1e-9) || near(x[0], 10, 1e-9) || near(x[1], 0, 1e-9) || near(x[2], 0, 1e-9);
+        if (!held)
+            for (int k = 0; k < 3; ++k)
+                off = std::max(off, std::abs(rf->GetComponent(p, k)));
+    }
+    CHECK(off == 0);
 }
 
 // The box solved end to end: the study box-tension's copy, its mesh made

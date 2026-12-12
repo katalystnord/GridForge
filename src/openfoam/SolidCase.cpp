@@ -282,6 +282,8 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
     QString d, t;
     for (const gf::core::PolyPatch &p : mesh.patches) {
         const Condition &c = conditions[p.name];
+        if (c.kind != Condition::Kind::Free && c.kind != Condition::Kind::Traction)
+            out.held.insert(p.name);
         QString entry;
         switch (c.kind) {
         case Condition::Kind::Symmetry:

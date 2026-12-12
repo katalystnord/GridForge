@@ -1702,7 +1702,11 @@ endif()
 # a_stress_comes_back_in_calculixs_order_of_components red (the box in
 # tension alone could not tell). Symmetry patches written as "patch":
 # the box through the toolkit red, foamRun saying "patch type 'patch' not
-# constraint type 'symmetry'". Each restored, green.
+# constraint type 'symmetry'". Each restored, green. Reactions (later
+# the same day): the box's case red until they were made, then red again
+# with the symmetry faces' stress left out (face 1 0 N, by hand -126000);
+# green with it taken as OpenFOAM's symmetry condition does
+# (125999.995 N).
 
 # The same cases checked by OpenFOAM's own checkMesh, where OpenFOAM is
 # installed (skipped elsewhere, as in CI): "Mesh OK.", and gf-study's

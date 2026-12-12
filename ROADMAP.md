@@ -486,9 +486,13 @@ fitted to. Steps seen so far:
   digits, the peak at the hole 5.7 % over (341.0 against 322.7 MPa),
   closing as the cells get smaller (333.3 at half the size; the cells'
   own centres 312.3, then 317.6, from below). Same bytes when solved
-  again. Not yet: a peak as close as CalculiX's for the cells (another
-  solver, such as solids4foam, or a better reconstruction), reactions,
-  several materials, partial supports off the axes, fluids.
+  again. Reactions at the held nodes, as CalculiX gives them (each held
+  face's stress times its area; on a symmetry face as OpenFOAM's
+  symmetry condition takes it): the box's 126000 N to 5e-8, the plate's
+  2500 N balanced on its symmetry face to 1e-5. Not yet: a peak as close
+  as CalculiX's for the cells (another solver, such as solids4foam, or a
+  better reconstruction), several materials, partial supports off the
+  axes, fluids.
 
 ## Phase 7: More toolkits (M each)
 

@@ -56,6 +56,9 @@ read the finite-volume value as a bracket. OpenFOAM's own values vary
 from cell to cell along the hole's crown (326.8, 341.0 and 338.9 MPa at
 z = 0.3, 0.65 and 1.0 mm), which CalculiX's do not (319.7 to 321.0).
 
+The reactions on the symmetry face Y0 total -2499.98 N, balancing the
+2500 N on the end.
+
 The same case solved twice gives the same files, byte for byte.
 
 ## OpenFOAM

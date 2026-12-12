@@ -30,6 +30,7 @@
 #include <QStringList>
 
 #include <map>
+#include <set>
 
 namespace gf::openfoam {
 
@@ -39,6 +40,9 @@ struct SolidCase {
     std::map<QString, QString> files;
     // The patches that must be of a type other than "patch" (symmetry).
     std::map<QString, QString> patchTypes;
+    // The patches held or moved (fixed, by symmetry, given a movement):
+    // where the solution has reactions.
+    std::set<QString> held;
     // What each group was given, in words, for the job's log.
     QStringList said;
 };

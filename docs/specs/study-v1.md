@@ -655,7 +655,8 @@ mesh's polyhedral dual (linear tetrahedra only) and solves the set-up
 with OpenFOAM®'s solid solver (`solidDisplacement`), and gives the
 solution back as node values on the job's mesh, with its sets: each
 cell's value carried to its node by the cell's least-squares gradient,
-said in the results' provenance. It takes one static step, one linear
+said in the results' provenance, and the reactions at the held nodes
+("reaction", N, as CalculiX's). It takes one static step, one linear
 elastic material, supports fixed, by symmetry or moved along a flat
 face's normal (one direction, the face square to it), and loads as a
 force (an even traction over the group's area), a pressure or a

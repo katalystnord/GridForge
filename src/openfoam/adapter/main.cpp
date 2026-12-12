@@ -306,7 +306,7 @@ int main(int argc, char *argv[])
     if (!sigma.ok())
         return refuse(sigma.error, 1);
     gf::core::ResultsSeries results =
-        gf::openfoam::dualResults(solve.mesh, dual, d, sigma, 1 / toMetres, toPascals, &error);
+        gf::openfoam::dualResults(solve.mesh, dual, d, sigma, 1 / toMetres, toPascals, solid.held, &error);
     if (!error.isEmpty())
         return refuse("the results: " + error, 1);
     const QStringList notes{
