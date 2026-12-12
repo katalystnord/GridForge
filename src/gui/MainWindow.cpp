@@ -871,7 +871,7 @@ bool MainWindow::openStudy(const QString &path)
             say(tr("The groups do not fit the mesh: %1").arg(groupProblem), Tone::Problem);
         lightFaces({});
         // The same mesh: said as measured when it arrived, not measured again.
-        for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
+        if (QTreeWidgetItem *item = meshItem()) {
             item->setText(1, m_meshDetail);
             item->setToolTip(1, m_meshDetail);
         }
@@ -1262,6 +1262,7 @@ void MainWindow::startMeshing()
     if (meshes.empty() || (meshes.front()->by != "gridforge" && meshes.front()->by != "gmsh"))
         return;
     const core::StudyStep &step = *meshes.front();
+    m_meshStepId = step.id;
     const QString link = step.inputs.count("geometry") ? step.inputs.at("geometry").value(0) : QString();
     const core::StudyStep *input = m_study.step(link.section('.', 0, 0));
     if (!input) {
@@ -1502,7 +1503,7 @@ void MainWindow::meshArrived(const MeshDone &done)
     if (!done.groupProblem.isEmpty() && m_changedGroup.isEmpty())
         say(tr("The groups do not fit the mesh: %1").arg(done.groupProblem), Tone::Problem);
 
-    for (QTreeWidgetItem *item : m_tree->findItems(tr("Mesh"), Qt::MatchExactly)) {
+    if (QTreeWidgetItem *item = meshItem()) {
         item->setText(1, done.detail);
         item->setToolTip(1, done.detail);
     }
@@ -3459,6 +3460,18 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     m_caption->SetInput(caption.toUtf8().constData());
     showLayer(m_layouts->currentIndex());
     updateActions();
+}
+
+QTreeWidgetItem *MainWindow::meshItem() const
+{
+    // The row of the mesh step the window meshes, by its key: a study may
+    // have more than one, each of its own (review 2026-12-12: the plate's
+    // quadratic mesh showed the linear one's counts).
+    const QString key = "mesh:" + m_meshStepId;
+    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+        if ((*it)->data(0, Qt::UserRole).toString() == key)
+            return *it;
+    return nullptr;
 }
 
 bool MainWindow::outlineShown(double deform, double largestDisplacement, double modelSize)

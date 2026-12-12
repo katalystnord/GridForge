@@ -507,6 +507,42 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!assignMaterial(folder, "Top", "Steel", &error) && error == "group Top holds no solids");
 }
 
+// Two meshes in one study (the plate solved by two toolkits): each row
+// named by its step, so they are told apart (docs/window-redesign.md,
+// step 8). One mesh keeps the plain "Mesh".
+CASE(two_meshes_are_named_by_their_steps_in_the_tree)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QFile f(folder + "/study.json");
+    f.open(QIODevice::ReadOnly);
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonArray steps = o["steps"].toArray();
+    QJsonObject second;
+    for (const QJsonValue &v : steps)
+        if (v.toObject()["kind"].toString() == "mesh")
+            second = v.toObject();
+    second["id"] = "mesh-linear";
+    QJsonObject p = second["parameters"].toObject();
+    p["order"] = 1;
+    second["parameters"] = p;
+    steps.append(second);
+    o["steps"] = steps;
+    f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+    f.write(QJsonDocument(o).toJson());
+    f.close();
+    QString error;
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+    const QStringList got = lines(studyOutline(s));
+    CHECK(got.contains("Mesh: mesh | GridForge (Netgen), largest element 3 mm, quadratic"));
+    CHECK(got.contains("Mesh: mesh-linear | GridForge (Netgen), largest element 3 mm, linear"));
+    QTemporaryDir plain;
+    CHECK(lines(studyOutline(readStudy(copyDogbone(plain), &error))).contains(
+        "Mesh | GridForge (Netgen), largest element 3 mm, quadratic"));
+}
+
 CASE(the_mesh_step_may_be_given_to_gmsh_and_its_hexahedra)
 {
     QTemporaryDir dir;

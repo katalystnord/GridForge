@@ -114,7 +114,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
 
     // Groups meshed finer (the GridForge mesh step's "refine"): group -> size.
     std::map<QString, double> finer;
-    for (const StudyStep *m : study.stepsOf("mesh")) {
+    const std::vector<const StudyStep *> meshes = study.stepsOf("mesh");
+    for (const StudyStep *m : meshes) {
         QString detail;
         if (m->by == "gridforge" || m->by == "gmsh") {
             detail = QString("%1, largest element %2 %3, %4")
@@ -145,7 +146,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         } else {
             detail = toolkitName(m->by);
         }
-        out.push_back({"Mesh", detail, "mesh", "mesh:" + m->id, {}});
+        // More than one: each named by its step, to be told apart.
+        const QString title = meshes.size() > 1 ? "Mesh: " + m->id : QStringLiteral("Mesh");
+        out.push_back({title, detail, "mesh", "mesh:" + m->id, {}});
     }
 
     OutlineItem materials{"Materials", {}, "materials", "materials", {}};

@@ -1830,3 +1830,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # them; test_legend's caption cases red against a stub; the walkthrough's
 # results case red (the caption missing, one actor where two) before the
 # window drew them.
+# Step 8, two meshes told apart: test_study's case red before the rows
+# were named by their steps; the walkthrough's case red with the window's
+# old fill (every mesh row given the made mesh's counts: the quadratic
+# row read "32934 tetrahedra, 7064 nodes", as David's screenshot showed).

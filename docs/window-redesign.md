@@ -21,7 +21,7 @@ kept here so the work can be picked up where it stopped.
 | 5 | The view says what it shows: run, solver, step, increment, deformation, in a corner (tenet 9) || Done: top left, e.g. "solve-ccx, run 1, solved by CalculiX Version 2.23" over the increment and scale |
 | 6 | Result controls only on the Results tab | Done, with step 1: the step chooser and result controls moved into the row over the view |
 | 7 | The tree as a checklist: a mark on each set-up item, done, missing or a problem | |
-| 8 | The two meshes told apart in the tree (the quadratic one showed the linear one's counts) | |
+| 8 | The two meshes told apart in the tree (the quadratic one showed the linear one's counts) || Done: with more than one, each row named by its step ("Mesh: mesh-quadratic"); only the made mesh's row gets its counts |
 | 9 | Selecting a support, load or group lights its faces in the view | |
 | 10 | Results drawn lit and shaded, the mesh faint over them || Done: the elements' own edges (through their corners) faint over the colours |
 | 11 | Help lines under properties wrap rather than being cut off | |

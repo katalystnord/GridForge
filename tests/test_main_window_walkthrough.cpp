@@ -308,6 +308,29 @@ private slots:
         QVERIFY(!resultsBar->isVisible());
     }
 
+    // Step 8 of the redesign (review 2026-12-12): the plate solved by two
+    // toolkits has two meshes; each row is named by its step, and only the
+    // mesh the window made shows its counts (the quadratic one showed the
+    // linear one's).
+    void two_meshes_are_told_apart_in_the_tree()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/plate-hole-two-solvers";
+        for (const QString &name : QDir(from).entryList(QDir::Files))
+            QVERIFY(QFile::copy(from + "/" + name, dir.filePath(name)));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(dir.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *linear = findItem(tree, "Mesh: mesh");
+        QTreeWidgetItem *quadratic = findItem(tree, "Mesh: mesh-quadratic");
+        QVERIFY(linear && quadratic);
+        QVERIFY2(linear->text(1).contains("tetrahedra"), qPrintable(linear->text(1)));
+        QVERIFY2(!quadratic->text(1).contains("tetrahedra"), qPrintable(quadratic->text(1)));
+        QVERIFY2(quadratic->text(1).contains("quadratic"), qPrintable(quadratic->text(1)));
+    }
+
     void gridforge_is_told_from_paraview_at_a_glance()
     {
         // David, 2026-11-17: ParaView's layout, GridForge's own colours.

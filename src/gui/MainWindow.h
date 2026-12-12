@@ -181,6 +181,8 @@ private:
     void say(const QString &message, Tone tone = Tone::Normal);
     void showProperties(QTreeWidgetItem *item);
     void startMeshing();
+    // The tree's row for the mesh the window makes or reads; none if absent.
+    QTreeWidgetItem *meshItem() const;
     void onMeshed();
     void onMeshRunEnded(const gf::core::MeshEnd &end);
     void meshArrived(const MeshDone &done);
@@ -310,6 +312,7 @@ private:
     void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from
     int m_meshOpening = 0;        // the opening the running meshing is for
+    QString m_meshStepId;         // the mesh step the window meshes (the study's first)
     bool m_meshStopped = false;
     gf::core::JobRunner m_runner;
     QString m_solveStep, m_toolkitName;
