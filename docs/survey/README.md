@@ -18,6 +18,10 @@ across Kitware's software, their licences, who reuses ParaView's, and a
 house style for ours). Researched by sub-agents; the icon counts and the
 licence text were checked again by hand against ParaView's source.
 
+Added 2026-12-12: [gui-commercial.md](gui-commercial.md) (how commercial
+FEA and CFD programs and Range FEA lay out their windows and show
+results, and our window against them, for the redesign).
+
 Added 2026-11-18: [loads-and-supports.md](loads-and-supports.md) (how
 fifteen programs, open source and proprietary, let the user give a support
 or a load its kind, direction and magnitude, and draw it). Researched by
