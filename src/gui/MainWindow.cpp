@@ -231,7 +231,16 @@ MainWindow::MainWindow(QWidget *parent)
     m_view->setRenderWindow(window);
     m_view->installEventFilter(this);
     m_view->setMouseTracking(true);  // the face under the mouse, before a click
-    column->addWidget(m_layouts);
+    // The row over the view: its Model and Results tabs, then the step
+    // chooser and the result controls (buildActions), near what they act
+    // on rather than in a toolbar row of their own (docs/window-redesign.md).
+    auto *viewRow = new QWidget(centre);
+    viewRow->setObjectName(QStringLiteral("viewRow"));
+    m_viewBar = new QHBoxLayout(viewRow);
+    m_viewBar->setContentsMargins(0, 0, 0, 0);
+    m_viewBar->setSpacing(6);
+    m_viewBar->addWidget(m_layouts, 0, Qt::AlignBottom);
+    column->addWidget(viewRow);
     column->addWidget(m_view, 1);
     setCentralWidget(centre);
 
@@ -256,6 +265,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
     connect(&m_meshRun, &core::MeshRun::finished, this, &MainWindow::onMeshRunEnded);
     resize(1400, 900);
+    // Messages and its neighbours start low, once the window has its size.
+    if (auto *messages = findChild<QDockWidget *>(QStringLiteral("messagesDock")))
+        resizeDocks({messages}, {110}, Qt::Vertical);
 }
 
 MainWindow::~MainWindow()
@@ -391,8 +403,12 @@ void MainWindow::buildDocks()
     tabifyDockWidget(stepsDock, deck);
     tabifyDockWidget(deck, compare);
     messages->raise();
-    resizeDocks({study}, {470}, Qt::Horizontal);  // room for the values beside the names
-    resizeDocks({messages}, {160}, Qt::Vertical);
+    // The left docks run the window's full height and the bottom docks
+    // sit under the view only, so the view gets most of the window
+    // (docs/window-redesign.md, step 1).
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    resizeDocks({study}, {430}, Qt::Horizontal);  // room for the values beside the names
+    resizeDocks({study, properties}, {470, 330}, Qt::Vertical);
 }
 
 void MainWindow::buildActions()
@@ -577,8 +593,8 @@ void MainWindow::buildActions()
     m_increments->setObjectName(QStringLiteral("incrementLabel"));
     vcr->addWidget(m_increments);
 
-    addToolBarBreak();
-    QToolBar *stepBar = addToolBar(tr("Step"));
+    auto *stepBar = new QToolBar(tr("Step"), this);
+    m_viewBar->addWidget(stepBar);
     stepBar->setObjectName(QStringLiteral("stepToolbar"));
     stepBar->addWidget(new QLabel(tr(" Step: "), this));
     m_step = new QComboBox(this);
@@ -591,8 +607,12 @@ void MainWindow::buildActions()
             refreshMarkers();
     });
 
-    QToolBar *results = addToolBar(tr("Results"));
+    auto *results = new QToolBar(tr("Results"), this);
     results->setObjectName(QStringLiteral("resultsToolbar"));
+    m_viewBar->addWidget(results);
+    m_viewBar->addStretch(1);
+    m_resultsBar = results;
+    results->setVisible(false);  // on the Results tab only (showLayer)
     results->addWidget(new QLabel(tr(" Colour by: "), this));
     m_colourBy = new QComboBox(this);
     m_colourBy->setObjectName(QStringLiteral("colourBy"));
@@ -3378,6 +3398,8 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
 
 void MainWindow::showLayer(int layout)
 {
+    if (m_resultsBar)
+        m_resultsBar->setVisible(layout == 1);
     m_renderer->RemoveAllViewProps();
     if (layout == 1 && m_resultsActor) {
         m_renderer->AddActor(m_resultsActor);

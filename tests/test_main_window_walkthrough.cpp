@@ -255,6 +255,46 @@ private slots:
         QVERIFY(!reset->icon().pixmap(24, 24).isNull());
     }
 
+    // The redesign's first step (docs/window-redesign.md, David
+    // 2026-12-12): the view gets most of the window, as in the commercial
+    // programs and Range FEA. The left docks run the window's full height;
+    // the bottom docks sit under the view only, and start low.
+    void the_view_gets_most_of_the_window()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTest::qWait(50);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *properties = w.findChild<QDockWidget *>("propertiesDock");
+        auto *messages = w.findChild<QDockWidget *>("messagesDock");
+        const QRect v(view->mapTo(&w, QPoint(0, 0)), view->size());
+        const double share = double(v.width()) * v.height() / (double(w.width()) * w.height());
+        qInfo("view %dx%d of %dx%d: %.0f %% of the window", v.width(), v.height(), w.width(), w.height(), 100 * share);
+        // 34 % before the redesign (its left docks stopped at the bottom
+        // docks, which ran the full width and started 200 pixels high).
+        QVERIFY2(share >= 0.45, qPrintable(QString::number(share)));
+        // Messages under the view, not under the left docks.
+        QVERIFY(messages->geometry().left() >= properties->geometry().right());
+        QVERIFY(properties->geometry().bottom() > messages->geometry().top());
+        // The step chooser and the result controls in the row over the
+        // view, beside its Model and Results tabs, not a toolbar row of
+        // their own; the result controls only on the Results tab (step 6).
+        auto *layouts = w.findChild<QTabBar *>("layouts");
+        auto *stepBar = w.findChild<QToolBar *>("stepToolbar");
+        auto *resultsBar = w.findChild<QToolBar *>("resultsToolbar");
+        QVERIFY(layouts && stepBar && resultsBar);
+        const int row = layouts->mapTo(&w, QPoint(0, layouts->height() / 2)).y();
+        QVERIFY(std::abs(stepBar->mapTo(&w, QPoint(0, stepBar->height() / 2)).y() - row) < 8);
+        QVERIFY(stepBar->isVisible());
+        QVERIFY(!resultsBar->isVisible());
+        layouts->setCurrentIndex(1);
+        QVERIFY(resultsBar->isVisible());
+        QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
+        layouts->setCurrentIndex(0);
+        QVERIFY(!resultsBar->isVisible());
+    }
+
     void gridforge_is_told_from_paraview_at_a_glance()
     {
         // David, 2026-11-17: ParaView's layout, GridForge's own colours.

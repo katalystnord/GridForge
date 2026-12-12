@@ -41,7 +41,9 @@ std::vector<double> niceTicks(double lo, double hi, int about)
 CurvePlot::CurvePlot(QWidget *parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("curvePlot"));
-    setMinimumSize(320, 180);
+    // Low, so the bottom docks it is tabbed with can start low under the
+    // view (docs/window-redesign.md, step 1); dragged taller to read.
+    setMinimumSize(320, 80);
 }
 
 void CurvePlot::setCurves(const gf::core::TestCurve &measured, const gf::core::TestCurve &predicted)

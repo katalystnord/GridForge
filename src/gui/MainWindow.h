@@ -41,6 +41,8 @@
 #include <vector>
 
 class QComboBox;
+class QHBoxLayout;
+class QToolBar;
 class QDoubleSpinBox;
 class QDockWidget;
 class QLabel;
@@ -353,6 +355,8 @@ private:
     QVTKOpenGLNativeWidget *m_view = nullptr;
     vtkRenderer *m_renderer = nullptr;
     QTabBar *m_layouts = nullptr;
+    QHBoxLayout *m_viewBar = nullptr;  // the row over the view: tabs, step, result controls
+    QToolBar *m_resultsBar = nullptr;
     QTreeWidget *m_tree = nullptr;
     QWidget *m_properties = nullptr;
     QFormLayout *m_propertyForm = nullptr;
