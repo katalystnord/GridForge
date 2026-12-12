@@ -78,8 +78,20 @@ to ONNX (scatter operations are the usual trouble).
 
 ## 3. Public datasets
 
-No permissively licensed, large public set of 3D stress fields on
-varying tetrahedral geometry was found. DeepMind's `deforming_plate`
+Corrected on 2026-12-12: there is one. SFEM holds about 16,000 CAD
+parts, each meshed and solved for linear elastic stress, under the MIT
+licence (huggingface.co/datasets/cmudrc/SFEM; Ezemba, McComb and Tucker,
+2025). The parts are generated rather than real components, the STEP
+files come with them, and every part is loaded by a point force and held
+on chosen faces. All of them share one material, which matters less than
+it sounds: under forces, a linear elastic part's stress does not depend
+on its stiffness, and its displacement simply scales with it. The real
+limit is the point loads, because the stress under a point load is
+infinite at the point, while our studies load by pressures and spread
+forces. The set is split by part, so it measures how a model does on
+shapes it has never seen.
+
+Otherwise: DeepMind's `deforming_plate`
 states no data licence (unverified); SimJEB is CC BY-NC-SA 4.0
 (non-commercial); DeepJEB's card says both ODC-By and "as SimJEB"
 (unsettled); PLAID's Tensile2d and Rotor37 are CC BY-SA 4.0. Any of
@@ -138,6 +150,45 @@ uncertainty, calibrated on held-out ccx solves, exported to ONNX and run
 by a small C++ toolkit on ONNX Runtime. A separate line, later: a
 learned preconditioner for a solver GridForge owns.
 
+## 6. The aim, as David put it (2026-12-12)
+
+David's words: "The whole idea of the AI surrogates is to have models
+that, for a given problem, give an indication with significantly less a
+priori expertise or knowledge, knowing that they will not give the same
+level of correctness."
+
+That asks for a general model rather than one trained for a single part:
+give it a new part with its supports and loads, and it gives back a
+rough picture of the stresses in seconds, labelled as a prediction. It
+would save the user the meshing and the solver settings. It would not
+save them saying where the part is held and loaded; that stays in the
+set-up, as now.
+
+**Is there one we can download?** Not for structures. The closest is
+GMP, from TU Munich and Stuttgart (NeurIPS 2026, Apache-2.0), which
+publishes models already trained on the shapes of many 3D parts, so that
+far fewer solved examples are needed to teach them a new kind of
+problem. It has only been shown on airflow so far. Starting from GMP and
+teaching it solids with SFEM and our own CalculiX solves is a research
+project, not a matter of plugging it in.
+
+**Can the meshing be skipped altogether?** For airflow, yes. NVIDIA's
+CANTO (2026) reads the curved surfaces of a CAD file directly and
+predicts the flow around a car or a wing with no mesh at all, and two
+other models (AB-UPT and NVIDIA's DoMINO) do the same from points sampled
+on the CAD surface. For solids nothing like it was found. The nearest
+work does linear elasticity without a meshing step, but an ordinary
+solver still does the solving; the network only describes the shape.
+
+Two things would make a mesh-free model for solids a realistic project
+for GridForge. Every such model is trained on meshed, solved examples,
+and GridForge makes exactly those automatically, each one traced. And
+the surfaces these models read are what a STEP file already holds,
+which OpenCASCADE gives us directly.
+
+These findings come from the papers' abstracts and the projects'
+licence and README files; the full papers have not been read.
+
 ## Sources
 
 arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
@@ -147,7 +198,8 @@ arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
 FEM), 2407.07218 (weak baselines), 2305.12871 (MMGP), 2505.02974
 (PLAID), 2208.13273 (HINTS), 2412.07127 and 2511.21491 and 2510.27517
 (learned preconditioners and solvers), 2510.15750 (I-beams),
-2606.08287 (plates with holes), 1612.01474 (deep ensembles), 2402.01960
+2606.08287 (plates with holes), 2610.03363 (GMP), 2609.36806 (CANTO),
+2502.09692 (AB-UPT), 2507.03087 (INR mechanics), 1612.01474 (deep ensembles), 2402.01960
 (conformal prediction for operators), 2406.09047 (DeepJEB).
 
 Repositories: github.com/NVIDIA/physicsnemo, lululxvi/deepxde,
