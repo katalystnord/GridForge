@@ -1364,9 +1364,17 @@ private slots:
         }
         // Selected in the tree: lit in ember, the others not.
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        const QPoint face = onScreen(w, 10, 5, 22);  // on face 2, off the arrow
+        QVERIFY(!emberAt(w, face));
         tree->setCurrentItem(findItem(tree, "Displacement: Pulled"));
         QVERIFY(pixelsNear(w, head, emberish) >= 4);
         QCOMPARE(pixelsNear(w, head, violet), 0);
+        // And the face it acts on lit with it (step 9 of the redesign).
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(100);
+            w.grab().save(screenshot.chopped(4) + "-selected.png");
+        }
+        QVERIFY(emberAt(w, face));
         // A force pushing into the face: its tip on the face, the arrow
         // outside the box (from x = 10 + length to 10).
         QString error;

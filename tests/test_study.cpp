@@ -510,6 +510,22 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
 // Two meshes in one study (the plate solved by two toolkits): each row
 // named by its step, so they are told apart (docs/window-redesign.md,
 // step 8). One mesh keeps the plain "Mesh".
+// Selecting an item lights the faces it acts on (docs/window-redesign.md,
+// step 9): a group's own, a support's or load's group's.
+CASE(an_item_s_faces_are_those_of_its_group)
+{
+    QTemporaryDir dir;
+    QString error;
+    const Study s = readStudy(copyDogbone(dir), &error);
+    const Setup &setup = s.setup;
+    CHECK(facesOf(setup, "group:Fixed grip") == std::vector<int>{12});
+    CHECK(facesOf(setup, "support:0") == std::vector<int>{12});    // Fixed: Fixed grip
+    CHECK(facesOf(setup, "load:0:0") == std::vector<int>{6});      // Pull's displacement of Pulled grip
+    CHECK(facesOf(setup, "group:Dogbone").empty());                 // solids, no faces
+    CHECK(facesOf(setup, "support:7").empty() && facesOf(setup, "load:3:0").empty());
+    CHECK(facesOf(setup, "material:Measured steel").empty() && facesOf(setup, "").empty());
+}
+
 CASE(two_meshes_are_named_by_their_steps_in_the_tree)
 {
     QTemporaryDir dir;

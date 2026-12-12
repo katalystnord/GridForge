@@ -67,4 +67,10 @@ struct StepTable {
 
 StepTable stepTable(const Study &study);
 
+// The faces the item at `key` acts on, to light in the view: a group's
+// own ("group:Name"), the group of a support ("support:i", "support:i:k")
+// or a load ("load:i:k"), both sides of a contact ("contact:i"); none for
+// anything else, or a key that names nothing.
+std::vector<int> facesOf(const Setup &setup, const QString &key);
+
 } // namespace gf::core

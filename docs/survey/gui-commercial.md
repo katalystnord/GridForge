@@ -165,7 +165,9 @@ The two-solver plate study, opened in GridForge on a private display:
 - The view has about a third of the window; the full-width bottom panel
   is mostly empty (the Job tab is blank after a run; Measured against
   Predicted holds one line of text).
-- Selecting a support does not light up its faces; a small dot appears.
+- Selecting a support seemed not to light up its faces; checked later
+  (2026-12-13), it does, through its form: the face in that capture was
+  on the plate's hidden side.
 - Both meshes in the tree read "Mesh, 32934 tetrahedra, 7064 nodes";
   the quadratic one has 49929 nodes. A defect.
 - The tree says "face 3", "solid 1" where a count or a colour would help,

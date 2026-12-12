@@ -354,4 +354,35 @@ StepTable stepTable(const Study &study)
     return t;
 }
 
+std::vector<int> facesOf(const Setup &setup, const QString &key)
+{
+    const QStringList parts = key.split(':');
+    auto groupFaces = [&](const QString &name) {
+        const Group *g = setup.group(name);
+        return g ? g->faces : std::vector<int>{};
+    };
+    bool ok = true, ok2 = true;
+    const int i = parts.value(1).toInt(&ok), k = parts.value(2).toInt(&ok2);
+    const QString kind = parts.value(0);
+    if (kind == "group")
+        return groupFaces(key.mid(6));
+    if (kind == "support" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.supports.size())
+        return groupFaces(setup.supports[size_t(i)].group);
+    if ((kind == "support" || kind == "load") && parts.size() == 3 && ok && ok2 && i >= 0 && k >= 0
+        && size_t(i) < setup.steps.size()) {
+        const AnalysisStep &st = setup.steps[size_t(i)];
+        if (kind == "support" && size_t(k) < st.supports.size())
+            return groupFaces(st.supports[size_t(k)].group);
+        if (kind == "load" && size_t(k) < st.loads.size())
+            return groupFaces(st.loads[size_t(k)].group);
+    }
+    if (kind == "contact" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.contacts.size()) {
+        std::vector<int> both = groupFaces(setup.contacts[size_t(i)].dependent);
+        const std::vector<int> other = groupFaces(setup.contacts[size_t(i)].independent);
+        both.insert(both.end(), other.begin(), other.end());
+        return both;
+    }
+    return {};
+}
+
 } // namespace gf::core

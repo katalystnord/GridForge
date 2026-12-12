@@ -901,11 +901,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         return l;
     };
     if (item) {
-        // A tree item replaces a pick; a group's faces are lit in the view.
+        // A tree item replaces a pick; the faces it acts on are lit in the
+        // view: a group's, a support's, a load's, a contact's two sides.
         m_picked.clear();
-        const QString key = item->data(0, Qt::UserRole).toString();
-        const core::Group *g = key.startsWith("group:") ? m_study.setup.group(key.mid(6)) : nullptr;
-        lightFaces(g ? g->faces : std::vector<int>{});
+        lightFaces(core::facesOf(m_study.setup, item->data(0, Qt::UserRole).toString()));
     } else if (!m_picked.empty()) {
         showPicked();
         return;

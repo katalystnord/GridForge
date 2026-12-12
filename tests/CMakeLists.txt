@@ -1834,3 +1834,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # were named by their steps; the walkthrough's case red with the window's
 # old fill (every mesh row given the made mesh's counts: the quadratic
 # row read "32934 tetrahedra, 7064 nodes", as David's screenshot showed).
+# Step 9, the faces an item acts on: test_study's case red against a stub.
+# The walkthrough's face check stayed green with the window's old rule
+# (groups only), because a load's form already lit its faces: the window
+# part is held by the walkthrough, the rule by test_study.
