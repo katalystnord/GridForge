@@ -26,8 +26,8 @@ findings come before new work.
 - Exit: CI green; tenets settled; specs approved.
 
 Toolkits (David, 2026-11-14): CalculiX and OpenFOAM® are selectable
-toolkits behind one door (`docs/specs/toolkits-v1.md`), and Python and AI
-surrogates follow through the same door. The manifests and the offer
+toolkits behind one door (`docs/specs/toolkits-v1.md`), and Python
+follows through the same door. The manifests and the offer
 logic are in Phase 0; each phase below adds to the door what it needs.
 
 ## Phase 1: CalculiX results to ParaView (M)
@@ -498,10 +498,11 @@ fitted to. Steps seen so far:
 
 - Python: a reference toolkit and a small job-folder library, for a
   user's own solver or post-processing.
-- AI surrogates: a `solve` toolkit with trust `surrogate`, its validity
-  domain and held-out error in its results; a solved run beside it in
-  one click. Possibly helping make one: parameter studies with CalculiX
-  as the training set (David to decide).
+
+AI surrogates are off GridForge's roadmap (David, 2026-12-12): they are
+research, better done as a project of their own. The toolkit door can
+still take one later, labelled as a prediction; the survey is in
+docs/survey/surrogates.md.
 
 ## Later
 
