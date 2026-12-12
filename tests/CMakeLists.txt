@@ -1838,3 +1838,6 @@ add_test(NAME the_build_reported_is_the_source_built
 # The walkthrough's face check stayed green with the window's old rule
 # (groups only), because a load's form already lit its faces: the window
 # part is held by the walkthrough, the rule by test_study.
+# Step 7, the tree as a checklist: test_study's case red before the outline
+# carried a status (every row); the walkthrough's case red before the
+# window put the status and its badge on the rows.

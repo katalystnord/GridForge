@@ -2204,6 +2204,41 @@ private slots:
         QVERIFY(!w.findChild<QLabel *>("nextStep")->text().contains("changed"));
     }
 
+    // The tree as a checklist (step 7 of the redesign): a new study lacks
+    // a material, a support and a load, each marked so on its row, with
+    // why; the box study has them all, each marked done.
+    void the_tree_marks_what_the_set_up_still_lacks()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString folder = dir.filePath("new");
+        QVERIFY(w.newStudy(QString(GF_FIXTURES) + "/freecad/box.brep", folder));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        for (const char *row : {"Materials", "Supports", "Steps"}) {
+            QTreeWidgetItem *item = findItem(tree, row);
+            QVERIFY2(item, row);
+            QCOMPARE(item->data(0, Qt::UserRole + 2).toString(), QString("missing"));
+            QVERIFY2(!item->toolTip(0).isEmpty() && item->toolTip(0) != row, qPrintable(item->toolTip(0)));
+        }
+        QCOMPARE(findItem(tree, "Geometry")->data(0, Qt::UserRole + 2).toString(), QString("done"));
+        QTemporaryDir dir2;
+        QVERIFY(w.openStudy(boxStudy(dir2)));
+        for (const char *row : {"Geometry", "Materials", "Supports", "Steps"})
+            QCOMPARE(findItem(tree, row)->data(0, Qt::UserRole + 2).toString(), QString("done"));
+        // The mark is drawn: the badge's corner of a missing row's icon is
+        // amber, a done row's green.
+        auto corner = [&](const char *row) {
+            const QImage i = findItem(tree, row)->icon(0).pixmap(16, 16).toImage();
+            return i.pixelColor(13, 13);
+        };
+        const QColor done = corner("Materials");
+        QVERIFY2(done.green() > done.red() && done.green() > done.blue(), qPrintable(done.name()));
+        QVERIFY(w.newStudy(QString(GF_FIXTURES) + "/freecad/box.brep", dir.filePath("again")));
+        const QColor missing = corner("Materials");
+        QVERIFY2(missing.red() > missing.blue() + 60 && missing.green() > missing.blue(), qPrintable(missing.name()));
+    }
+
     void a_new_study_from_freecads_brep_takes_its_groups()
     {
         // FreeCAD's box and its group file (fixtures/freecad,

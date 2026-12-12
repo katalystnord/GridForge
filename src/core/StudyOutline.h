@@ -36,6 +36,10 @@ struct OutlineItem {
     QString key;     // what it stands for, for the Properties dock:
                      // "material:Measured steel", "step:0", "load:0:1", ...
     std::vector<OutlineItem> children;
+    // The checklist (top-level set-up items): "done", "missing" (with why,
+    // in statusNote), or empty where there is nothing to finish.
+    QString status;
+    QString statusNote;
 };
 
 // The tree's top-level items, in order.

@@ -46,6 +46,7 @@
 #include <QJsonObject>
 #include <QPlainTextEdit>
 #include <QFont>
+#include <QPainter>
 #include <QPalette>
 #include <QProgressBar>
 #include <QDoubleSpinBox>
@@ -150,6 +151,30 @@ QIcon iconFor(const core::OutlineItem &item)
     return {};
 }
 
+// An icon with a round badge in its lower right corner, as Range FEA marks
+// its icons' variants: the checklist's mark (window redesign, step 7).
+QIcon badged(const QIcon &base, const QColor &colour)
+{
+    QIcon out;
+    for (int size : {16, 24, 32}) {
+        QPixmap p = base.pixmap(size, size);
+        if (p.isNull()) {
+            p = QPixmap(size, size);
+            p.fill(Qt::transparent);
+        }
+        QPainter paint(&p);
+        paint.setRenderHint(QPainter::Antialiasing);
+        const double r = size * 0.25;
+        const QPointF centre(size - r - 0.5, size - r - 0.5);
+        paint.setPen(QPen(Qt::white, size / 16.0));
+        paint.setBrush(colour);
+        paint.drawEllipse(centre, r, r);
+        paint.end();
+        out.addPixmap(p);
+    }
+    return out;
+}
+
 void addItems(QTreeWidgetItem *parent, QTreeWidget *tree, const std::vector<core::OutlineItem> &items)
 {
     for (const core::OutlineItem &i : items) {
@@ -159,6 +184,14 @@ void addItems(QTreeWidgetItem *parent, QTreeWidget *tree, const std::vector<core
         row->setToolTip(0, i.detail.isEmpty() ? i.title : i.title + ": " + i.detail);
         row->setToolTip(1, i.detail);
         row->setIcon(0, iconFor(i));
+        // The checklist: done in green, missing in amber, and why.
+        if (i.status == "done") {
+            row->setIcon(0, badged(iconFor(i), toneColour(Tone::Done)));
+        } else if (i.status == "missing") {
+            row->setIcon(0, badged(iconFor(i), toneColour(Tone::Warning)));
+            row->setToolTip(0, i.statusNote);
+        }
+        row->setData(0, Qt::UserRole + 2, i.status);
         row->setData(0, Qt::UserRole, i.key);
         row->setData(0, Qt::UserRole + 1, i.kind);
         addItems(row, tree, i.children);

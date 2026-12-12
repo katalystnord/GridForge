@@ -20,7 +20,7 @@ kept here so the work can be picked up where it stopped.
 | 4 | The deformed shape over the undeformed outline, the scale written in the view || Done: the outline drawn once the shape has moved a two-hundredth of the model's size; the scale in the caption (step 5). To do: refit the camera so an exaggerated shape does not run under the legend |
 | 5 | The view says what it shows: run, solver, step, increment, deformation, in a corner (tenet 9) || Done: top left, e.g. "solve-ccx, run 1, solved by CalculiX Version 2.23" over the increment and scale |
 | 6 | Result controls only on the Results tab | Done, with step 1: the step chooser and result controls moved into the row over the view |
-| 7 | The tree as a checklist: a mark on each set-up item, done, missing or a problem | |
+| 7 | The tree as a checklist: a mark on each set-up item, done, missing or a problem || Done for the set-up: Geometry, Materials, Supports and Steps marked done (green) or missing (amber, why in the tooltip) by a badge on the icon; a Supports row says when nothing holds the part. Mesh, jobs and runs keep their words for now |
 | 8 | The two meshes told apart in the tree (the quadratic one showed the linear one's counts) || Done: with more than one, each row named by its step ("Mesh: mesh-quadratic"); only the made mesh's row gets its counts |
 | 9 | Selecting a support, load or group lights its faces in the view || Mostly there already: supports and loads lit their faces through their form (the unlit face seen was on the plate's hidden side). Now one rule for every item, core::facesOf, which also lights a contact's two sides |
 | 10 | Results drawn lit and shaded, the mesh faint over them || Done: the elements' own edges (through their corners) faint over the colours |

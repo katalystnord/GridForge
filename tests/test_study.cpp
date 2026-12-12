@@ -526,6 +526,47 @@ CASE(an_item_s_faces_are_those_of_its_group)
     CHECK(facesOf(setup, "material:Measured steel").empty() && facesOf(setup, "").empty());
 }
 
+// The tree as a checklist (docs/window-redesign.md, step 7): each set-up
+// item done, or missing with why, as SimScale's tree marks its own.
+CASE(the_tree_marks_what_the_set_up_still_lacks)
+{
+    QTemporaryDir dir;
+    QString error;
+    Study s = readStudy(copyDogbone(dir), &error);
+    auto top = [](const std::vector<OutlineItem> &items, const QString &title) {
+        for (const OutlineItem &i : items)
+            if (i.title == title)
+                return i;
+        return OutlineItem{};
+    };
+    std::vector<OutlineItem> o = studyOutline(s);
+    for (const char *t : {"Geometry", "Materials", "Supports", "Steps"})
+        CHECK(top(o, t).status == "done");
+    CHECK(top(o, "Groups").status.isEmpty());  // nothing to finish
+    // No material assigned.
+    Study bare = s;
+    bare.setup.assign.clear();
+    o = studyOutline(bare);
+    CHECK(top(o, "Materials").status == "missing"
+          && top(o, "Materials").statusNote == "No material is assigned to a solid yet");
+    // Nothing holds the part: no support, no displacement given: the
+    // Supports row is there to say so.
+    bare = s;
+    bare.setup.supports.clear();
+    bare.setup.steps[0].loads[0].kind = Load::Kind::Force;
+    o = studyOutline(bare);
+    CHECK(top(o, "Supports").status == "missing"
+          && top(o, "Supports").statusNote == "Nothing holds the part: add a support");
+    // Held by the given displacement alone: nothing missing.
+    bare.setup.steps[0].loads[0].kind = Load::Kind::Displacement;
+    CHECK(top(studyOutline(bare), "Supports").title.isEmpty());  // no row: none in every step
+    // No load in any step.
+    bare = s;
+    bare.setup.steps[0].loads.clear();
+    o = studyOutline(bare);
+    CHECK(top(o, "Steps").status == "missing" && top(o, "Steps").statusNote == "No step has a load yet");
+}
+
 CASE(two_meshes_are_named_by_their_steps_in_the_tree)
 {
     QTemporaryDir dir;

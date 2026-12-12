@@ -111,6 +111,12 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     for (const StudyStep *s : study.stepsOf("input"))
         files << QFileInfo(s->file).fileName();
     out.push_back({"Geometry", files.join(", "), "geometry", "geometry", {}});
+    // The checklist (window redesign, step 7): each set-up item done, or
+    // what it still lacks.
+    if (files.isEmpty())
+        out.back().status = "missing", out.back().statusNote = "No geometry in the study";
+    else
+        out.back().status = "done";
 
     // Groups meshed finer (the GridForge mesh step's "refine"): group -> size.
     std::map<QString, double> finer;
@@ -167,6 +173,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         }
         materials.children.push_back({m.name, detail.join(", "), "material", "material:" + m.name, {}});
     }
+    if (setup.assign.empty())
+        materials.status = "missing", materials.statusNote = "No material is assigned to a solid yet";
+    else
+        materials.status = "done";
     out.push_back(materials);
 
     OutlineItem groups{"Groups", {}, "groups", "groups", {}};
@@ -182,10 +192,24 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     }
     out.push_back(groups);
 
+    // What holds the part: a support, in every step or in one, or a
+    // displacement given in a step.
+    bool held = !setup.supports.empty();
+    for (const AnalysisStep &st : setup.steps) {
+        held = held || !st.supports.empty();
+        for (const Load &l : st.loads)
+            held = held || l.kind == Load::Kind::Displacement;
+    }
     if (!setup.supports.empty()) {
         OutlineItem supports{"Supports", "in every step", "supports", "supports", {}};
         for (size_t i = 0; i < setup.supports.size(); ++i)
             supports.children.push_back(support(setup.supports[i], u, QString("support:%1").arg(i)));
+        supports.status = "done";
+        out.push_back(supports);
+    } else if (!held) {
+        OutlineItem supports{"Supports", "none", "supports", "supports", {}};
+        supports.status = "missing";
+        supports.statusNote = "Nothing holds the part: add a support";
         out.push_back(supports);
     }
 
@@ -241,6 +265,13 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         }
         steps.children.push_back(item);
     }
+    bool anyLoad = false;
+    for (const AnalysisStep &st : setup.steps)
+        anyLoad = anyLoad || !st.loads.empty();
+    if (anyLoad)
+        steps.status = "done";
+    else
+        steps.status = "missing", steps.statusNote = "No step has a load yet";
     out.push_back(steps);
 
     OutlineItem jobs{"Jobs", {}, "jobs", "jobs", {}};
