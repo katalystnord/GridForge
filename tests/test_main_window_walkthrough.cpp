@@ -532,32 +532,67 @@ private slots:
 
     void the_mesh_is_made_without_freezing_the_window_and_shown()
     {
-        MainWindow w;
-        w.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&w));
         // While it meshes, and as the mesh arrives, the window's own event
         // loop keeps running: a timer set before meshing fires throughout
         // (tenet 7), never held up long. Counting its ticks alone missed the
         // 0.6 s the arriving mesh took on the window's thread (review
         // 2026-11-28); now the longest wait between two is measured.
-        int ticks = 0;
-        qint64 last = 0, longest = 0;
-        QElapsedTimer clock;
-        QTimer tick;
-        connect(&tick, &QTimer::timeout, [&] {
-            ++ticks;
-            longest = std::max(longest, clock.elapsed() - last);
-            last = clock.elapsed();
-        });
-        clock.start();
-        tick.start(20);
-        QVERIFY(w.openStudy(dogboneStudy()));
-        QVERIFY(w.meshing());
-        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
-        QTest::qWait(100);  // the mesh's first drawing, after it arrived
-        QVERIFY2(ticks > 5, qPrintable(QString("only %1 ticks in %2 ms").arg(ticks).arg(clock.elapsed())));
+        auto measure = [](MainWindow &w, qint64 *longestOut) {
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            int ticks = 0;
+            qint64 last = 0, longest = 0;
+            QElapsedTimer clock;
+            QTimer tick;
+            QObject::connect(&tick, &QTimer::timeout, [&] {
+                ++ticks;
+                longest = std::max(longest, clock.elapsed() - last);
+                last = clock.elapsed();
+            });
+            clock.start();
+            tick.start(20);
+            QVERIFY(w.openStudy(dogboneStudy()));
+            QVERIFY(w.meshing());
+            QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
+            QTest::qWait(100);  // the mesh's first drawing, after it arrived
+            QVERIFY2(ticks > 5, qPrintable(QString("only %1 ticks in %2 ms").arg(ticks).arg(clock.elapsed())));
+            qInfo("held up at most %lld ms", longest);
+            *longestOut = longest;
+        };
         // About 70 ms here (drawing the mesh the first time), 614 before.
-        QVERIFY2(longest < 300, qPrintable(QString("the window was held up %1 ms").arg(longest)));
+        // AddressSanitizer slows the window's own work: about 180 ms here,
+        // 312 on CI's shared runner (2026-12-13). The 300 ms holds for the
+        // builds users run; a sanitized build is allowed twice that.
+#if defined(__SANITIZE_ADDRESS__)
+        const qint64 limit = 600;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+        const qint64 limit = 600;
+#else
+        const qint64 limit = 300;
+#endif
+#else
+        const qint64 limit = 300;
+#endif
+        // A busy machine holds any program up now and then (319 ms here
+        // with a load of 13, 2026-12-13); work of the window's own holds it
+        // up every time. So a second try, in a new window, when the first
+        // was over: a freeze of ours fails both.
+        auto first = std::make_unique<MainWindow>();
+        qint64 longest = 0;
+        measure(*first, &longest);
+        if (QTest::currentTestFailed())
+            return;
+        std::unique_ptr<MainWindow> second;
+        if (longest >= limit) {
+            first->hide();
+            second = std::make_unique<MainWindow>();
+            measure(*second, &longest);
+            if (QTest::currentTestFailed())
+                return;
+        }
+        QVERIFY2(longest < limit, qPrintable(QString("the window was held up %1 ms").arg(longest)));
+        MainWindow &w = second ? *second : *first;
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *mesh = findItem(tree, "Mesh");
         QVERIFY(mesh);

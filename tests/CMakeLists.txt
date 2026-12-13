@@ -1841,3 +1841,5 @@ add_test(NAME the_build_reported_is_the_source_built
 # Step 7, the tree as a checklist: test_study's case red before the outline
 # carried a status (every row); the walkthrough's case red before the
 # window put the status and its badge on the rows.
+# NEGATIVE CHECK, 2026-12-13, the freeze case's second try: with the limit
+# set to 50 ms both tries ran (81 and 60 ms) and the case was red.
