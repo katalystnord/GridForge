@@ -34,6 +34,16 @@ find_package(jsoncpp QUIET)
 # open (2026-12-13). One HDF5 in the process, VTK's.
 if(MPI_FOUND)
     set(HDF5_PREFER_PARALLEL ON)
+    # A build folder configured before keeps the serial one in its cache:
+    # forgotten, so it is found again (the sanitized build, 2026-12-13).
+    if(HDF5_C_LIBRARY_hdf5 MATCHES "/serial/")
+        get_cmake_property(cached CACHE_VARIABLES)
+        foreach(variable IN LISTS cached)
+            if(variable MATCHES "^HDF5_")
+                unset(${variable} CACHE)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 find_package(VTK REQUIRED COMPONENTS
