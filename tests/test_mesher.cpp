@@ -378,6 +378,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.sizeFrom = "/runs/1/results.vtkhdf";
     r.targetError = 5;
     r.sizeFromScale = 1000;
+    r.around = {-1, -2, -3, 4, 5, 6};
     const QJsonObject j = recipeJson(r);
     const Recipe back = recipeFrom(j);
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
@@ -386,10 +387,167 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     CHECK(back.sizeFrom == r.sizeFrom && back.targetError == 5 && back.sizeFromScale == 1000);
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
     CHECK(back.regions == r.regions);
+    CHECK(back.around == r.around);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
     // The defaults stay out, as study.json keeps them.
     const QJsonObject plain = recipeJson(Recipe{5, 1});
     CHECK(plain.keys() == (QStringList{"maxSize", "order", "throughWall"}));
+}
+
+// The fluid around a part (Recipe::around): the space inside a box with
+// the part taken out, meshed as one solid. Its volume is the box's less
+// the part's; the part's faces keep the numbers they have in the part
+// alone, and the box's sides follow, x0, x1, y0, y1, z0, z1.
+ResultsSeries meshAround(const char *file, double size, std::vector<double> around, QString *error = nullptr)
+{
+    Recipe r{size, 1};
+    r.around = std::move(around);
+    QString e;
+    ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/" + file, r, &e);
+    if (!e.isEmpty() && !error)
+        std::printf("  (%s: %s)\n", file, qPrintable(e));
+    if (error)
+        *error = e;
+    return s;
+}
+
+// The bounds of a node set's points.
+std::array<double, 6> boundsOf(const ResultsSeries &s, const QString &name)
+{
+    std::array<double, 6> b{1e300, -1e300, 1e300, -1e300, 1e300, -1e300};
+    const NamedSet *set = setOf(s, name, true);
+    if (!set)
+        return {};
+    vtkUnstructuredGrid *g = grid(s);
+    for (vtkIdType id : set->members) {
+        double p[3];
+        g->GetPoint(id, p);
+        for (int a = 0; a < 3; ++a) {
+            b[size_t(2 * a)] = std::min(b[size_t(2 * a)], p[a]);
+            b[size_t(2 * a + 1)] = std::max(b[size_t(2 * a + 1)], p[a]);
+        }
+    }
+    return b;
+}
+
+CASE(the_space_around_a_part_is_meshed_as_its_fluid)
+{
+    // box.step is 10 x 20 x 30 at the origin; the box around it 30 x 40 x 50.
+    const ResultsSeries s = meshAround("box.step", 5, {-10, -10, -10, 20, 30, 40});
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    CHECK(allCellsAre(g, VTK_TETRA));
+    CHECK(misplacedCells(g) == 0);
+    CHECK(relative(enclosedVolume(g), 30.0 * 40 * 50 - 6000) < 1e-12);
+    double b[6];
+    g->GetBounds(b);
+    CHECK(b[0] == -10 && b[1] == 20 && b[2] == -10 && b[3] == 30 && b[4] == -10 && b[5] == 40);
+    // No node inside the part.
+    for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
+        double p[3];
+        g->GetPoint(i, p);
+        if (p[0] > 1e-9 && p[0] < 10 - 1e-9 && p[1] > 1e-9 && p[1] < 20 - 1e-9 && p[2] > 1e-9 && p[2] < 30 - 1e-9) {
+            CHECK(!"a node inside the part");
+            break;
+        }
+    }
+    // The part's faces keep their numbers: each Face<k> where it is in
+    // the part meshed alone.
+    const ResultsSeries part = mesh("box.step", 5, 1);
+    for (int k = 1; k <= 6; ++k) {
+        const QString name = QString("Face%1").arg(k);
+        CHECK(setOf(s, name, true) && !setOf(s, name, true)->members.empty());
+        const auto here = boundsOf(s, name), there = boundsOf(part, name);
+        for (size_t a = 0; a < 6; ++a)
+            CHECK(std::abs(here[a] - there[a]) < 1e-12);
+    }
+    // Then the box's sides, in the order x0, x1, y0, y1, z0, z1.
+    const double side[6] = {-10, 20, -10, 30, -10, 40};
+    for (int k = 0; k < 6; ++k) {
+        const auto at = boundsOf(s, QString("Face%1").arg(7 + k));
+        const size_t axis = size_t(k / 2);
+        CHECK(at[2 * axis] == side[k] && at[2 * axis + 1] == side[k]);
+    }
+    CHECK(!setOf(s, "Face13", true));
+    // One solid: the fluid.
+    CHECK(setOf(s, "Solid1", false) && setOf(s, "Solid1", false)->members.size() == size_t(g->GetNumberOfCells()));
+    CHECK(!setOf(s, "Solid2", false));
+}
+
+CASE(a_ball_leaves_its_shape_in_the_fluid_around_it)
+{
+    const ResultsSeries s = meshAround("ball.step", 4, {-20, -20, -20, 20, 20, 20});
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    CHECK(misplacedCells(g) == 0);
+    // The ball's faces are flat triangles inside its sphere: the fluid a
+    // little over 64000 - 4188.790.
+    const double v = enclosedVolume(g), exact = 64000 - 4188.790204786391;
+    CHECK(v > exact && relative(v, exact) < 0.005);
+    for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
+        double p[3];
+        g->GetPoint(i, p);
+        if (std::hypot(p[0], p[1], p[2]) < 10 - 1e-6) {
+            CHECK(!"a node inside the ball");
+            break;
+        }
+    }
+    // The ball's one face is Face1; its nodes on the sphere.
+    const NamedSet *wall = setOf(s, "Face1", true);
+    CHECK(wall && !wall->members.empty());
+    if (wall)
+        for (vtkIdType id : wall->members) {
+            double p[3];
+            g->GetPoint(id, p);
+            CHECK(std::abs(std::hypot(p[0], p[1], p[2]) - 10) < 1e-6);
+        }
+}
+
+CASE(two_parts_apart_are_both_taken_out_of_the_fluid)
+{
+    // tworoots.step: two 10 mm cubes, x 0 to 10 and 20 to 30.
+    const ResultsSeries s = meshAround("tworoots.step", 5, {-10, -10, -10, 40, 20, 20});
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    CHECK(relative(enclosedVolume(g), 50.0 * 30 * 30 - 2000) < 1e-12);
+    for (int k = 1; k <= 18; ++k)
+        CHECK(setOf(s, QString("Face%1").arg(k), true));
+    CHECK(!setOf(s, "Face19", true));
+}
+
+CASE(a_box_that_does_not_hold_the_part_is_refused)
+{
+    QString error;
+    // Cuts through the box at x = 5.
+    meshAround("box.step", 5, {-10, -10, -10, 5, 30, 40}, &error);
+    CHECK(error.contains("around") && error.contains("box.step"));
+    // Touches it at x = 10: no room for the fluid there.
+    error.clear();
+    meshAround("box.step", 5, {-10, -10, -10, 10, 30, 40}, &error);
+    CHECK(!error.isEmpty());
+    // Inside out.
+    error.clear();
+    meshAround("box.step", 5, {20, -10, -10, -10, 30, 40}, &error);
+    CHECK(error.contains("x0 < x1"));
+    // Not six numbers.
+    error.clear();
+    meshAround("box.step", 5, {-10, -10, -10, 20, 30}, &error);
+    CHECK(error.contains("six"));
+}
+
+CASE(touching_parts_are_not_yet_taken_out_of_a_fluid)
+{
+    // Their shared face would be inside the part, with no fluid on either
+    // side; until that is handled, said rather than guessed.
+    QString error;
+    meshAround("twoboxes.step", 5, {-10, -10, -10, 30, 20, 20}, &error);
+    CHECK(error.contains("touch"));
 }
 
 // GF_MESH_TRACE follows Netgen's stages for a mesh of tetrahedra; with a

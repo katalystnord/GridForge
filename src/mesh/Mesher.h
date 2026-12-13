@@ -88,6 +88,14 @@ struct Recipe {
     // Regions of space meshed at a size of their own, whatever faces are
     // in them; grading out to the rest. Sizes divided by finer too.
     std::vector<SizeRegion> regions;
+    // The fluid around the part, for a flow ("around": x0, y0, z0, x1,
+    // y1, z1, a box's corners in the geometry's units): what is meshed is
+    // the space inside the box with the part's solids taken out, as one
+    // solid. The part's faces keep the numbers they have in the part
+    // alone (Face1 ... FaceN), and the box's sides follow, FaceN+1 to
+    // FaceN+6, in the order x0, x1, y0, y1, z0, z1. The part must lie
+    // wholly inside the box, clear of its sides. Empty: the part itself.
+    std::vector<double> around;
     // Touching solids kept apart, for contact: each meshed as it is, the
     // face where two touch a face of each, with nodes of its own. Solids
     // that overlap are refused all the same.

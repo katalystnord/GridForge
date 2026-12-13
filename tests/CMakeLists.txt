@@ -1673,6 +1673,30 @@ add_test(NAME cli_writes_the_dual_with_wall_layers_as_a_case
 set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "dual-layers-out/box-dual \\(the polyhedral dual: 264 cells, [0-9]+ faces, 6 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 6000;")
 
+# NEGATIVE CHECKS, 2026-12-13, the fluid around a part (test_mesher's
+# five cases and the recipe's round trip written first, red: 6 cases).
+# Then each rule undone, restored after: the box's sides added before the
+# part's shells: the box and ball cases red (the part's faces renumbered);
+# the part's shells not turned inside out: the box, ball and two-parts
+# cases red; the part's extent not checked against the box: the refusal
+# case red; touching solids let through: their refusal case red.
+# The checkMesh case first written with the polyhedral dual: red, 4 cells
+# of negative volume (the dual with layers where the fluid turns 270
+# degrees round the part's edges; ROADMAP Phase 6); the mesh's own cells
+# pass.
+# The fluid around a part from the command line (Recipe::around): the box
+# inside a box 30 x 40 x 50, its dual a sound case of 60000 - 6000 mm3,
+# a patch for each of the part's six faces and the box's six sides.
+add_test(NAME cli_writes_the_fluid_around_a_part_as_a_case
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5
+            --around -10,-10,-10,20,30,40 --dual -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out)
+set_tests_properties(cli_writes_the_fluid_around_a_part_as_a_case PROPERTIES
+    PASS_REGULAR_EXPRESSION "fluid-out/box-dual \\(the polyhedral dual: [0-9]+ cells, [0-9]+ faces, 12 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 54000;")
+add_test(NAME cli_refuses_a_box_that_does_not_hold_the_part
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5
+            --around -10,-10,-10,5,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
+set_tests_properties(cli_refuses_a_box_that_does_not_hold_the_part PROPERTIES WILL_FAIL TRUE)
+
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
 # FieldFile, DualResults; the adapter gf-openfoam): the set-up as its
 # files, worked by hand; what it cannot do refused by name; its own files
@@ -1717,7 +1741,7 @@ endif()
 # measures (non-orthogonality at most and on average, skewness, aspect
 # ratio) the same as checkMesh's to the places gf-study gives them. First
 # run 2026-12-11 on OpenFOAM 14 (the Foundation's package for Ubuntu 26.04).
-foreach(kind tetrahedra dual layers core)
+foreach(kind tetrahedra dual layers core fluid)
     set(name box-case)
     if(kind STREQUAL "tetrahedra")
         set(args --size 5 --case)
@@ -1726,8 +1750,12 @@ foreach(kind tetrahedra dual layers core)
         set(name box-dual)
     elseif(kind STREQUAL "layers")
         set(args --size 5 --layers 3,4,5,6 --first-layer 0.5 --case)
-    else()
+    elseif(kind STREQUAL "core")
         set(args --size 2.5 --hex-core 2.5 --case)
+    else()
+        # The fluid around the box, wall layers on the box's six faces,
+        # the mesh's own cells (tetrahedra and prisms).
+        set(args --size 5 --around -10,-10,-10,20,30,40 --layers 1,2,3,4,5,6 --first-layer 0.5 --case)
     endif()
     add_test(NAME openfoams_checkmesh_passes_the_${kind}_case_and_agrees_with_its_measures
         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/openfoam/run-checkmesh.sh $<TARGET_FILE:gf-study>

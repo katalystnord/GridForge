@@ -15,6 +15,7 @@
 //   gf-study mesh part.step --size H [--order 2] [-o DIR] [--pvd] [--inp] [--dual] [--case]
 //            [--size-from RESULTS --target-error PERCENT]
 //            [--layers FACES --first-layer T [--layer-count N] [--growth R]] [--hex-core H]
+//            [--around X0,Y0,Z0,X1,Y1,Z1]
 //       the STEP's solids meshed with tetrahedra (gf_mesh, Netgen), to one
 //       .vtkhdf with each solid and face as a set; with --inp, also
 //       <name>.inp, the mesh and its sets for a CalculiX deck to *INCLUDE;
@@ -25,7 +26,10 @@
 //       tetrahedra and prisms) as such a case, <name>-case/; with
 //       --hex-core H, a core of cubes of size H inside, in a shell of
 //       tetrahedra (for --case: a cube's face met by two triangles is a
-//       polyhedron's two faces there, and no element of CalculiX's)
+//       polyhedron's two faces there, and no element of CalculiX's); with
+//       --around, the fluid around the part instead: the space inside that
+//       box with the part taken out, the part's faces keeping their
+//       numbers and the box's sides after them (x0, x1, y0, y1, z0, z1)
 //   gf-study deck setup.json part.step --size H [--order 2] [-o DIR]
 //       a CalculiX job from a set-up (study spec, section 4; the file holds
 //       the "setup" object): the part meshed, its groups as sets, written
@@ -336,6 +340,8 @@ bool dualOption = false;
 bool caseOption = false;
 // --hex-core H: a core of cubes of this size in a shell of tetrahedra.
 QString hexCoreOption;
+// --around X0,Y0,Z0,X1,Y1,Z1: the fluid around the part, in that box.
+QString aroundOption;
 // --layers FACES (and --layer-count, --first-layer, --growth): wall layers.
 QString layersOption, layerCountOption, firstLayerOption, growthOption;
 
@@ -406,6 +412,15 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
     gf::mesh::Recipe recipe{size.toDouble(&sizeOk), order.isEmpty() ? 1 : order.toInt(&orderOk)};
     recipe.apart = apart;
     recipe.elements = elementsOption;
+    for (const QString &x : aroundOption.split(',', Qt::SkipEmptyParts)) {
+        bool ok = false;
+        recipe.around.push_back(x.trimmed().toDouble(&ok));
+        if (!ok) {
+            std::fprintf(stderr, "gf-study: --around is a box's corners, x0,y0,z0,x1,y1,z1; not %s\n",
+                         qPrintable(aroundOption));
+            return 1;
+        }
+    }
     if (!hexCoreOption.isEmpty()) {
         bool ok = false;
         recipe.hexCore = hexCoreOption.toDouble(&ok);
@@ -1347,6 +1362,12 @@ int main(int argc, char *argv[])
                                                     "(with --case), not CalculiX. Each solid its own core; order 1.",
                                         "H");
     parser.addOption(hexCoreOpt);
+    const QCommandLineOption aroundOpt("around", "mesh: the fluid around the part instead of the part: the space "
+                                                 "inside this box (its corners, x0,y0,z0,x1,y1,z1) with the part "
+                                                 "taken out. The part's faces keep their numbers; the box's sides "
+                                                 "follow, x0, x1, y0, y1, z0, z1.",
+                                       "BOX");
+    parser.addOption(aroundOpt);
     const QCommandLineOption layersOpt("layers", "mesh: wall layers on these faces (their numbers, as 3,4,5): linear "
                                                  "tetrahedra only; with --first-layer.", "FACES");
     parser.addOption(layersOpt);
@@ -1437,6 +1458,7 @@ int main(int argc, char *argv[])
     dualOption = parser.isSet(dualOpt);
     caseOption = parser.isSet(caseOpt);
     hexCoreOption = parser.value(hexCoreOpt);
+    aroundOption = parser.value(aroundOpt);
     layersOption = parser.value(layersOpt);
     layerCountOption = parser.value(layerCountOpt);
     firstLayerOption = parser.value(firstLayerOpt);
@@ -1456,7 +1478,7 @@ int main(int argc, char *argv[])
             {"convert", out + QStringList{"deck", "pvd", "inp"}},
             {"mesh", out + QStringList{"size", "order", "through-wall", "pvd", "inp", "apart", "mesher", "dual", "case",
                                        "hex-core", "layers", "layer-count", "first-layer", "growth", "elements",
-                                       "size-from", "target-error"}},
+                                       "size-from", "target-error", "around"}},
             {"deck", out + recipe + QStringList{"size-from", "target-error"}},
             {"solve", out + recipe + QStringList{"verbose", "size-from", "target-error"}},
             {"converge", out + recipe + QStringList{"verbose", "ratio"}},

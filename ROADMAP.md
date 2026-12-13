@@ -493,6 +493,26 @@ fitted to. Steps seen so far:
   as CalculiX's for the cells (another solver, such as solids4foam, or a
   better reconstruction), several materials, partial supports off the
   axes, fluids.
+- The fluid around a part (2026-12-13), the first step towards flow:
+  the mesher given a box (`gf-study mesh --around x0,y0,z0,x1,y1,z1`,
+  the recipe's `around`) meshes the space inside it with the part's
+  solids taken out, as one solid. Built face by face, not by a boolean
+  cut, so each of the part's faces stays the very face it was and keeps
+  its number; the box's sides follow in the order x0, x1, y0, y1, z0, z1.
+  The box around the box fixture: 60000 - 6000 mm3 to 1e-12, every face
+  where it was; the ball: the fluid within 0.5 % of 64000 - 4188.79, no
+  node inside it; two parts apart both taken out. Refused by name: a box
+  that does not hold the part with room on every side, a box inside out,
+  touching solids (the face between them would have no fluid on either
+  side). OpenFOAM 14's checkMesh passes the fluid with wall layers on
+  the part, as the mesh's own cells. Found: the polyhedral dual with
+  wall layers fails there (face pyramids turned inside out, even with
+  layers on one face only): until now layers only ever met walls at
+  edges where the solid turns 90 degrees, and around a part the fluid
+  turns 270. To do next: that dual; the fluid in a study's mesh step
+  (study.json) and in the window; the fluid inside a part (a pipe's
+  water, its ends capped as inlet and outlet); a part touching the box
+  (a car on the road, a half model on a symmetry plane).
 
 ## Phase 7: More toolkits (M each)
 

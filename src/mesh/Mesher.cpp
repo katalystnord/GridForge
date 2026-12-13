@@ -35,6 +35,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -51,6 +52,8 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Shell.hxx>
+#include <TopoDS_Solid.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -504,6 +507,8 @@ Recipe recipeFrom(const QJsonObject &parameters)
         region.size = o.value("size").toDouble();
         r.regions.push_back(region);
     }
+    for (const QJsonValue &x : parameters["around"].toArray())
+        r.around.push_back(x.toDouble());
     return r;
 }
 
@@ -583,8 +588,105 @@ QJsonObject recipeJson(const Recipe &recipe)
         o["hexCore"] = recipe.hexCore;
     if (recipe.hexCoreRoom > 0)
         o["hexCoreRoom"] = recipe.hexCoreRoom;
+    if (!recipe.around.empty()) {
+        QJsonArray around;
+        for (double x : recipe.around)
+            around.append(x);
+        o["around"] = around;
+    }
     return o;
 }
+
+namespace {
+
+// The fluid around a part (Recipe::around): one solid, the box's inside
+// with each of the part's solids a void in it. Built face by face, not by
+// a boolean cut: the part lies wholly inside the box, so nothing is cut,
+// and each face stays the very face it was. Its faces are numbered as
+// OpenCASCADE walks it, shell by shell: the part's shells first, in the
+// part's own order, so its faces keep their numbers; then the box's
+// sides, put in the order x0, x1, y0, y1, z0, z1. Null, with *why, if it
+// cannot be.
+TopoDS_Shape fluidAround(const Joined &part, const std::vector<double> &around, const QString &file, QString *why)
+{
+    if (around.size() != 6) {
+        *why = QString("the box around %1 needs six numbers, x0, y0, z0, x1, y1, z1; it has %2")
+                   .arg(file).arg(around.size());
+        return {};
+    }
+    const char *axes[3] = {"x", "y", "z"};
+    for (int a = 0; a < 3; ++a)
+        if (!(around[size_t(a)] < around[size_t(a + 3)])) {
+            *why = QString("the box around %1 runs from %2 to %3 in %4; a box needs %4%5 < %4%6")
+                       .arg(file).arg(around[size_t(a)]).arg(around[size_t(a + 3)]).arg(axes[a]).arg(0).arg(1);
+            return {};
+        }
+    if (part.sharedFaces > 0) {
+        *why = QString("solids of %1 touch; a fluid around touching solids is not made yet (the face between "
+                       "them would have no fluid on either side)")
+                   .arg(file);
+        return {};
+    }
+    // The part's own extent, measured on its surfaces (not OpenCASCADE's
+    // looser box with its tolerances), must lie inside the box with room.
+    Bnd_Box extent;
+    BRepBndLib::AddOptimal(part.shape, extent, false, false);
+    double lo[3], hi[3];
+    extent.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    for (int a = 0; a < 3; ++a)
+        if (!(lo[a] > around[size_t(a)] && hi[a] < around[size_t(a + 3)])) {
+            *why = QString("the box around %1 does not hold it: in %2 the part runs from %3 to %4 and the box "
+                           "from %5 to %6; the box must hold the part with room on every side")
+                       .arg(file, axes[a]).arg(lo[a]).arg(hi[a]).arg(around[size_t(a)]).arg(around[size_t(a + 3)]);
+            return {};
+        }
+    const TopoDS_Shape box = BRepPrimAPI_MakeBox(gp_Pnt(around[0], around[1], around[2]),
+                                                 gp_Pnt(around[3], around[4], around[5]))
+                                 .Shape();
+    // The box's sides by where they are: side 2a at the low end of axis a,
+    // 2a + 1 at the high end.
+    std::array<TopoDS_Shape, 6> sides;
+    for (TopExp_Explorer e(box, TopAbs_FACE); e.More(); e.Next()) {
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(e.Current(), props);
+        const gp_Pnt c = props.CentreOfMass();
+        const double at[3] = {c.X(), c.Y(), c.Z()};
+        for (int a = 0; a < 3; ++a) {
+            const double span = around[size_t(a + 3)] - around[size_t(a)];
+            if (std::abs(at[a] - around[size_t(a)]) < 1e-9 * span)
+                sides[size_t(2 * a)] = e.Current();
+            else if (std::abs(at[a] - around[size_t(a + 3)]) < 1e-9 * span)
+                sides[size_t(2 * a + 1)] = e.Current();
+        }
+    }
+    BRep_Builder builder;
+    TopoDS_Shell outside;
+    builder.MakeShell(outside);
+    for (const TopoDS_Shape &side : sides)
+        builder.Add(outside, side);
+    outside.Closed(true);
+    TopoDS_Solid fluid;
+    builder.MakeSolid(fluid);
+    // Each of the part's shells turned inside out: its faces bound the
+    // fluid from the other side.
+    for (int k = 1; k <= part.solids.Extent(); ++k)
+        for (TopExp_Explorer e(part.solids(k), TopAbs_SHELL); e.More(); e.Next())
+            builder.Add(fluid, e.Current().Reversed());
+    builder.Add(fluid, outside);
+    // Its volume the box's less the part's, or it is not the fluid.
+    GProp_GProps whole, solid;
+    BRepGProp::VolumeProperties(fluid, whole);
+    BRepGProp::VolumeProperties(part.shape, solid);
+    const double boxVolume = (around[3] - around[0]) * (around[4] - around[1]) * (around[5] - around[2]);
+    if (std::abs(whole.Mass() - (boxVolume - solid.Mass())) > 1e-9 * boxVolume) {
+        *why = QString("the fluid around %1 came out at %2, not the box's %3 less the part's %4")
+                   .arg(file).arg(whole.Mass()).arg(boxVolume).arg(solid.Mass());
+        return {};
+    }
+    return fluid;
+}
+
+} // namespace
 
 namespace {
 
@@ -641,6 +743,24 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
             TopExp::MapShapes(shape, TopAbs_SOLID, joined.solids);
             for (int k = 1; k <= joined.solids.Extent(); ++k)
                 joined.origin.push_back(k);
+        }
+        if (!recipe.around.empty()) {
+            if (recipe.apart)
+                return failed(QString("the fluid around %1 is one solid; solids kept apart are for contact "
+                                      "between them").arg(file));
+            QString why;
+            const TopoDS_Shape fluid = fluidAround(joined, recipe.around, file, &why);
+            if (fluid.IsNull())
+                return failed(why);
+            joined = Joined{};
+            joined.shape = fluid;
+            TopExp::MapShapes(fluid, TopAbs_SOLID, joined.solids);
+            joined.origin = {1};
+            fileSolids = 1;
+            GProp_GProps props;
+            BRepGProp::VolumeProperties(fluid, props);
+            const gp_Pnt c = props.CentreOfMass();
+            solidSignatures = {{props.Mass(), {c.X(), c.Y(), c.Z()}}};
         }
         // Thin walls: a face whose wall is thinner than throughWall
         // largest elements is given its thickness over throughWall as its
