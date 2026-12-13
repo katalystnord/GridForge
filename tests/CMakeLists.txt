@@ -54,6 +54,8 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres red.
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
+# NEGATIVE CHECK, 2026-12-13, a mesh step's "around": its check and its
+# metres-to-millimetres written first, red (5 checks); green with them.
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
 # NEGATIVE CHECK, 2026-12-10: refine's group of solids (as solidSizes, and
 # in metres) red against the Setup.cpp that refused it ("is solids; a size

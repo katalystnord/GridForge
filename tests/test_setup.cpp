@@ -191,6 +191,14 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(regions({QJsonObject{{"box", box}, {"ball", ball}, {"size", 1}}})
           == "the mesh's regions: region 1: a region is a \"box\" or a \"ball\", with a \"size\"");
     CHECK(given("regions", QJsonObject{}) == "the mesh's regions: a list of regions");
+    // The fluid around the part: a box by its corners (added 2026-12-13).
+    CHECK(given("around", QJsonArray{-10, -10, -10, 20, 30, 40}).isEmpty());
+    const QString aroundFault = "the mesh's around: a box is 6 numbers, its corners x0, y0, z0 and x1, y1, z1, "
+                                "each first below its second";
+    CHECK(given("around", QJsonArray{-10, -10, -10, 20, 30}) == aroundFault);
+    CHECK(given("around", QJsonArray{20, -10, -10, -10, 30, 40}) == aroundFault);
+    CHECK(given("around", QJsonArray{-10, -10, -10, 20, 30, "40"}) == aroundFault);
+    CHECK(given("around", 5) == aroundFault);
 }
 
 // Wall layers in a study (study spec 2.1, "layers"): a mesh step names
@@ -331,6 +339,14 @@ CASE(an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres)
     const QJsonArray at = region["ball"].toArray();
     CHECK(at.size() == 4 && near(at[0], 5) && near(at[1], 10) && near(at[2], 15) && near(at[3], 3));
     CHECK(near(region["size"], 0.75));
+    // The box around the part for its fluid, likewise.
+    const QJsonObject withAround = meshParameters(
+        QJsonObject{{"maxSize", 0.005}, {"around", QJsonArray{-0.01, -0.01, -0.01, 0.02, 0.03, 0.04}}}, s, &error);
+    const QJsonArray around = withAround["around"].toArray();
+    const double inMillimetres[6] = {-10, -10, -10, 20, 30, 40};
+    CHECK(error.isEmpty() && around.size() == 6);
+    for (qsizetype k = 0; k < around.size() && k < 6; ++k)
+        CHECK(std::abs(around[k].toDouble() - inMillimetres[k]) <= 1e-12 * 40);
     // Numbers that are not lengths, as they were.
     CHECK(resolved["order"].toInt() == 2 && resolved["throughWall"].toInt() == 3 && resolved["finer"].toDouble() == 1.5);
 }

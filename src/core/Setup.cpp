@@ -591,6 +591,18 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
                 return fail(QString("region %1: %2").arg(i + 1).arg(why));
         }
     }
+    // The fluid around the part (mesh::Recipe::around): a box by its
+    // corners, as a region's.
+    if (given.contains("around")) {
+        std::vector<double> at;
+        for (const QJsonValue &x : given.value("around").toArray())
+            at.push_back(x.isDouble() ? x.toDouble() : NAN);
+        if (!given.value("around").isArray() || !regionProblem("box", at, 1).isEmpty()) {
+            if (error)
+                *error = "the mesh's around: " + regionProblem("box", {}, 1);
+            return {};
+        }
+    }
     if (given.contains("refine")) {
         auto fail = [&](const QString &why) {
             if (error)
@@ -728,6 +740,12 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
                 scaled.append(r);
             }
             out["regions"] = scaled;
+        }
+        if (out.contains("around")) {
+            QJsonArray at;
+            for (const QJsonValue &x : out.value("around").toArray())
+                at.append(x.toDouble() * toGeometry);
+            out["around"] = at;
         }
         for (const char *key : {"faceSizes", "solidSizes"})
             if (out.contains(key)) {
