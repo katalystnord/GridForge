@@ -117,6 +117,8 @@
 #include <vtkNew.h>
 
 #include <array>
+#include "core/Signals.h"
+
 #include <csignal>
 #include <cstdio>
 
@@ -824,10 +826,7 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
 
     // The same runner as the window's. Ctrl+C (or SIGTERM) cancels: the toolkit is asked
     // to stop (SIGTERM, toolkits spec 5), and killed 10 s later if not.
-    struct sigaction interrupt = {};
-    interrupt.sa_handler = onInterrupt;
-    sigaction(SIGINT, &interrupt, nullptr);
-    sigaction(SIGTERM, &interrupt, nullptr);  // the window's Stop, on a study's run
+    gf::core::catchSignals({SIGINT, SIGTERM}, onInterrupt);  // the window's Stop, on a study's run
     gf::core::JobRunner runner;
     QEventLoop loop;
     int code = 1;
@@ -1062,10 +1061,7 @@ int runStudy(const QString &path, const QString &jobsText, const QStringList &ag
         code = c;
         loop.quit();
     });
-    struct sigaction interrupt = {};
-    interrupt.sa_handler = onInterrupt;
-    sigaction(SIGINT, &interrupt, nullptr);
-    sigaction(SIGTERM, &interrupt, nullptr);  // the window's Stop
+    gf::core::catchSignals({SIGINT, SIGTERM}, onInterrupt);  // the window's Stop
     QTimer watchInterrupt;
     QObject::connect(&watchInterrupt, &QTimer::timeout, [&] {
         if (interrupted) {

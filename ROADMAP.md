@@ -681,7 +681,10 @@ Known Linux-only pieces: the PATH separator in gf-study and the window
 for Netgen and ccx (bash and make), and the tests' shell scripts and
 private X server. First step: those made portable, and CI jobs on
 GitHub's Windows and macOS runners that build GridForge and run its
-headless tests. Then packages: an installer for Windows, a disk image
+headless tests. Begun 2026-12-13 (the ports workflow, from conda-forge's
+Qt, VTK and OpenCASCADE). Still to make: a run's Stop on Windows, which
+has no SIGTERM from one process to another (the toolkits spec's cancel
+is SIGTERM; there, a Stop can only kill). Then packages: an installer for Windows, a disk image
 with the app for macOS. Signing (Apple's notarisation, a Windows code
 signing certificate) is David's decision. On Linux, other distributions'
 packages (Flatpak, RPM) wait.

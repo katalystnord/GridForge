@@ -49,6 +49,14 @@ if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$commit" ];
     exit 0
 fi
 
+# On macOS Netgen lays itself out as an app (Netgen.app's Contents/...);
+# GridForge links it as a library, so there the layout Linux has.
+layout=""
+if [ "$(uname -s)" = Darwin ]; then
+    layout="-DNG_INSTALL_DIR_BIN=bin -DNG_INSTALL_DIR_LIB=lib -DNG_INSTALL_DIR_CMAKE=lib/cmake/netgen
+            -DNG_INSTALL_DIR_RES=share -DNG_INSTALL_DIR_INCLUDE=include"
+fi
+
 echo "=== Building Netgen $(git -C "$src" describe --tags --always) for GridForge ==="
 cmake -S "$src" -B "$build/obj" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -61,7 +69,7 @@ cmake -S "$src" -B "$build/obj" -G Ninja \
     -DNG_FP_CONTRACT=OFF \
     -DUSE_JPEG=OFF -DUSE_MPEG=OFF -DUSE_CGNS=OFF -DUSE_MPI=OFF \
     -DENABLE_UNIT_TESTS=OFF \
-    -DBUILD_STUB_FILES=OFF >/dev/null
+    -DBUILD_STUB_FILES=OFF $layout >/dev/null
 cmake --build "$build/obj"
 cmake --install "$build/obj" >/dev/null
 printf '%s\n' "$commit" > "$stamp"

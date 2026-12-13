@@ -45,6 +45,8 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include "core/Signals.h"
+
 #include <csignal>
 #include <cstdio>
 
@@ -83,9 +85,7 @@ QByteArray readAll(const QString &path)
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    struct sigaction term = {};
-    term.sa_handler = onTerm;
-    sigaction(SIGTERM, &term, nullptr);
+    gf::core::catchSignals({SIGTERM}, onTerm);
     if (argc != 2)
         return refuse("usage: gf-calculix JOB", 2);
     const QDir job(QString::fromLocal8Bit(argv[1]));

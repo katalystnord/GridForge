@@ -60,6 +60,8 @@
 #include <set>
 
 #include <cmath>
+#include "core/Signals.h"
+
 #include <csignal>
 #include <cstdio>
 #include <optional>
@@ -299,9 +301,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    struct sigaction term = {};
-    term.sa_handler = onTerm;
-    sigaction(SIGTERM, &term, nullptr);
+    gf::core::catchSignals({SIGTERM}, onTerm);
     if (argc != 2)
         return refuse("usage: gf-openfoam JOB", 2);
     const QDir job(QString::fromLocal8Bit(argv[1]));

@@ -5,6 +5,7 @@
 // manifest with its reason.
 
 #include "core/JobRunner.h"
+#include "core/Signals.h"
 #include "core/Toolkit.h"
 
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <QEventLoop>
 #include <QTemporaryDir>
 
+#include <csignal>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -422,6 +424,23 @@ CASE(a_program_in_a_folder_is_found_by_its_name_on_every_platform)
     f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     CHECK(programIn(dir.path(), "prog").isEmpty());
 #endif
+}
+
+// Being asked to stop: the handler is called on each signal named, on
+// every platform (std::raise reaches it on Windows too).
+namespace {
+volatile std::sig_atomic_t stopped = 0;
+extern "C" void noteStop(int s) { stopped = s; }
+} // namespace
+CASE(a_stop_asked_by_signal_reaches_the_handler)
+{
+    catchSignals({SIGINT, SIGTERM}, noteStop);
+    std::raise(SIGTERM);
+    CHECK(stopped == SIGTERM);
+    std::raise(SIGINT);
+    CHECK(stopped == SIGINT);
+    std::signal(SIGINT, SIG_DFL);
+    std::signal(SIGTERM, SIG_DFL);
 }
 
 int main(int argc, char *argv[])

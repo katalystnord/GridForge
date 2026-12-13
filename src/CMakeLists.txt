@@ -7,6 +7,7 @@
 add_library(gf_core STATIC
     core/ApplicationInfo.cpp
     core/Toolkit.cpp
+    core/Signals.cpp
     core/Stress.cpp
     core/ResultsSeries.cpp
     core/Setup.cpp
