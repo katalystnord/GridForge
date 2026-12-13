@@ -317,7 +317,7 @@ CASE(a_solids_size_and_regions_of_space_are_given_to_gmsh_as_fields)
             volumes << QString::number(tag);
     const QJsonObject asked{{"maxSize", 5},
                             {"finer", 2},
-                            {"solidSizes", QJsonArray{QJsonArray{2, 3}}},
+                            {"solidSizes", QJsonArray() << QJsonArray{2, 3}},
                             {"regions", QJsonArray{QJsonObject{{"box", QJsonArray{0, 1, 2, 3, 4, 5}}, {"size", 1}},
                                                    QJsonObject{{"ball", QJsonArray{6, 7, 8, 2.5}}, {"size", 0.5}}}}};
     const QString script = meshScript("part.brep", match, g, asked, &settings, &error);
@@ -333,7 +333,7 @@ CASE(a_solids_size_and_regions_of_space_are_given_to_gmsh_as_fields)
     CHECK(script.contains("Field[4] = Min;\nField[4].FieldsList = {1, 2, 3};\nBackground Field = 4;"));
     // Hexahedra are cut evenly: a solid or region asking smaller than the
     // cut would not get it, refused as a face is.
-    QJsonObject hexes{{"maxSize", 5}, {"elements", "hexahedra"}, {"solidSizes", QJsonArray{QJsonArray{2, 3}}}};
+    QJsonObject hexes{{"maxSize", 5}, {"elements", "hexahedra"}, {"solidSizes", QJsonArray() << QJsonArray{2, 3}}};
     CHECK(meshScript("part.brep", match, g, hexes, &settings, &error).isEmpty());
     CHECK(error == "solid 2 asks elements of 3 (refine), but Gmsh's hexahedra are cut evenly at 5 throughout: mesh "
                    "it with tetrahedra, or with a largest element of 3 or less");

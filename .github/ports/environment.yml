@@ -1,7 +1,8 @@
 # What GridForge builds against on Windows and macOS (ROADMAP, Windows and
 # macOS): conda-forge has Qt 6, VTK built against it, OpenCASCADE and
 # yaml-cpp for both, as Ubuntu's packages are on Linux. OpenCASCADE kept at
-# 7.9, Ubuntu 26.04's, so Netgen meets the same one everywhere.
+# 7.9.2, Ubuntu 26.04's, so Netgen meets the same one everywhere and a
+# mesh names the same kernel (7.9.3 named itself, ports run 2026-12-13).
 name: gridforge
 channels:
   - conda-forge
@@ -19,6 +20,6 @@ dependencies:
   # Headers VTK's CMake files look for (its SMP tools are TBB's).
   - tbb-devel
   - eigen
-  - occt=7.9
+  - occt=7.9.2
   - yaml-cpp
   - zlib

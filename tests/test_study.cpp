@@ -1619,7 +1619,7 @@ CASE(a_compare_step_the_study_cannot_take_is_refused)
           == at + ".parameters.forceOn: the force acts on a group of faces; Dogbone is solids");
     CHECK(broken([](QJsonObject &c) {
               QJsonObject p = c["parameters"].toObject();
-              p["gauge"] = QJsonArray{QJsonArray{1, 2, 3}};
+              p["gauge"] = QJsonArray() << QJsonArray{1, 2, 3};
               c["parameters"] = p;
           })
           == at + ".parameters.gauge: the extensometer's two points, each [x, y, z]");

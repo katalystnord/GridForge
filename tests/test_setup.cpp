@@ -155,7 +155,7 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     // A group of solids: their sizes as solidSizes (added 2026-12-10;
     // before, refused).
     const QJsonObject solids = meshParameters(QJsonObject{{"maxSize", 5}, {"refine", QJsonObject{{"Steel part", 2}}}}, s, &error);
-    CHECK(error.isEmpty() && solids["solidSizes"].toArray() == QJsonArray({QJsonArray{1, 2}}) && !solids.contains("faceSizes"));
+    CHECK(error.isEmpty() && solids["solidSizes"].toArray() == (QJsonArray() << QJsonArray{1, 2}) && !solids.contains("faceSizes"));
     CHECK(fault({{"Back", 0}}) == "the mesh's refine: \"Back\" asks a size of 0; a size is above 0");
     // An order or a count through a wall that is no whole number is
     // refused: an order of 2.5 was read as the default, 1 (review

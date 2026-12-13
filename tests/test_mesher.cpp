@@ -872,7 +872,7 @@ CASE(a_solid_can_be_meshed_finer_than_the_rest)
     CHECK(meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", bad, &error).points.empty());
     CHECK(error == "the recipe asks a size of 0 for solid 1; a size is above 0");
     // From the parameters, as the window and gf-study resolve them.
-    const Recipe read = recipeFrom(QJsonObject{{"maxSize", 5}, {"solidSizes", QJsonArray{QJsonArray{2, 1.0}}}});
+    const Recipe read = recipeFrom(QJsonObject{{"maxSize", 5}, {"solidSizes", QJsonArray() << QJsonArray{2, 1.0}}});
     CHECK(read.solidSizes.size() == 1 && read.solidSizes.at(2) == 1.0);
 }
 

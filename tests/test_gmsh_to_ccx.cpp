@@ -353,6 +353,13 @@ KIT_CASE(the_mesh_and_deck_are_what_gridforge_writes_today_of_gmshs_mesh)
     const QStringList deck = analysisInp(setup, solve.mesh, "mesh.inp", &error).split('\n'),
                       kept = kitText(QString(kit->job) + ".inp").split('\n');
     CHECK(deck.size() == kept.size() && deck.mid(1) == kept.mid(1));
+    // Where they part, so a machine that writes it differently says how.
+    for (qsizetype i = 1; i < std::min(deck.size(), kept.size()); ++i)
+        if (deck[i] != kept[i]) {
+            std::printf("  line %lld differs:\n    today: %s\n    kept:  %s\n", static_cast<long long>(i + 1),
+                        qPrintable(deck[i]), qPrintable(kept[i]));
+            break;
+        }
 }
 
 KIT_CASE(the_box_meshed_by_gmsh_is_pulled_as_by_hand)

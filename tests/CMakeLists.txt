@@ -57,6 +57,12 @@ target_link_libraries(test_setup PRIVATE gf_core)
 # NEGATIVE CHECK, 2026-12-13, a mesh step's "around": its check and its
 # metres-to-millimetres written first, red (5 checks); green with them.
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
+# NEGATIVE CHECK, 2026-12-13: a nested array of one written in braces,
+# QJsonArray({QJsonArray{1, 2}}), is [[1,2]] under GCC but [1,2] under
+# clang, which takes it as a copy (seen with Ubuntu's clang 21; the macOS
+# ports run red in test_setup, test_gmsh_job and test_mesher's map::at).
+# The tests build such arrays by appending, QJsonArray() << QJsonArray{1,
+# 2}: [[1,2]] under both, seen.
 # NEGATIVE CHECK, 2026-12-10: refine's group of solids (as solidSizes, and
 # in metres) red against the Setup.cpp that refused it ("is solids; a size
 # is set on faces"): 12 failures; green with it.
@@ -1487,8 +1493,15 @@ endif()
 # NEGATIVE CHECK, 2026-11-18, the mesh's settings and kernel in its
 # provenance: before they were written, the provenance case red at both;
 # the committed meshes then differed at the new header lines only.
-set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
-    ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
+# On Linux on the private X server; on Windows and macOS (CI's runners
+# only, no one's desktop) on the platform's own window system, as xcb is
+# Linux's alone.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
+        ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
+else()
+    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300)
+endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_
 # leaves_every_form_in_properties_as_typed written first, red (the load's
