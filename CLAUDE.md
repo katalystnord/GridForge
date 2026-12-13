@@ -51,8 +51,9 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   modelling (geometry arrives as files), no full post-processing (results
   leave as files). Mesh, set-up, run, quick look, measured against
   predicted.
-- **CalculiX first, OpenFOAM® later**; Elmer a candidate for heat and
-  coupled problems.
+- **CalculiX first, OpenFOAM® later**; heat stays with CalculiX; Elmer,
+  slimmed down to the modules wrapped, for electromagnetics and
+  acoustics (David, 2026-12-13; ROADMAP Phase 7).
 - **Toolkits (David, 2026-11-14):** CalculiX and OpenFOAM® are toolkits the
   user selects, and more follow (Python first). Every toolkit, the shipped
   ones included, is a separate program behind one door: a `toolkit.json`

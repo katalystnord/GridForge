@@ -498,6 +498,18 @@ fitted to. Steps seen so far:
 
 - Python: a reference toolkit and a small job-folder library, for a
   user's own solver or post-processing.
+- Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
+  acoustics. Elmer as a whole is large (147 solver modules, mostly
+  Fortran, ElmerGUI on top) and Ubuntu does not package it. The toolkit
+  ships only ElmerSolver and the few modules it wraps, built with
+  Elmer's own option for that (`INCLUDE_ELMER_MODULES`, a list of
+  modules), without ElmerGUI; GridForge writes Elmer's mesh files and
+  its solver input, and reads its results back. Run as a separate
+  program like the others (ElmerSolver's library is LGPL, many modules
+  GPL). Which modules is decided with the first case, each held to a
+  known answer. Heat does not need it: the ccx we build already has
+  heat conduction, film convection, radiation and heat coupled with
+  stress (`*HEAT TRANSFER`, `*COUPLED TEMPERATURE-DISPLACEMENT`).
 
 AI surrogates are off GridForge's roadmap (David, 2026-12-12): they are
 research, better done as a project of their own. The toolkit door can
@@ -522,7 +534,7 @@ packages (Flatpak, RPM) wait.
 ## Later
 
 Physics panels from data files (the toolkits' parameter schemas), remote and container runs, parameter
-studies, Elmer for heat and coupled problems.
+studies.
 
 ## Needs from David
 
