@@ -42,6 +42,10 @@ jobs:
         uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: .github/ports/environment.yml
+          # VTK's FFmpeg module, which VTK's CMake files name on macOS:
+          # conda-forge ships it apart there, and on Windows only from
+          # VTK 9.6.1, so not at 9.5.2.
+          create-args: ${{ runner.os == 'macOS' && 'vtk-io-ffmpeg=9.5.2' || '' }}
           cache-environment: true
 
       - name: Where the dependencies are

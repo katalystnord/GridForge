@@ -14,9 +14,8 @@ dependencies:
   # before it read as inverted (macOS ports run, 2026-12-13). The move to
   # 9.7's order is made on every platform at once, later.
   - vtk-base=9.5.2
-  # VTK's CMake files name its FFmpeg module, which conda-forge ships
-  # apart; without it configure stops (first ports run, 2026-12-13).
-  - vtk-io-ffmpeg=9.5.2
+  # VTK's FFmpeg module (vtk-io-ffmpeg) is asked on macOS only, in
+  # ports.yml: Windows has it apart only from VTK 9.6.1.
   # Headers VTK's CMake files look for (its SMP tools are TBB's).
   - tbb-devel
   - eigen
