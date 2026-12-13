@@ -10,6 +10,9 @@ dependencies:
   - ninja
   - qt6-main
   - vtk-base
+  # VTK's CMake files name its FFmpeg module, which conda-forge ships
+  # apart; without it configure stops (first ports run, 2026-12-13).
+  - vtk-io-ffmpeg
   - occt=7.9
   - yaml-cpp
   - zlib
