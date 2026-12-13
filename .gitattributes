@@ -1,0 +1,4 @@
+# Every file checked out byte for byte as committed, on Windows too: the
+# fixtures are compared byte for byte (tenet 10), and Windows' checkout
+# turned their line ends into CR LF (the ports run, 2026-12-14).
+* -text

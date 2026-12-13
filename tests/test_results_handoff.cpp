@@ -772,11 +772,17 @@ CASE(the_writer_puts_the_provenance_in_every_file)
 
 CASE(a_folder_that_cannot_be_written_is_refused_by_name)
 {
+    // A folder inside a file: no platform makes it (/proc, before, was
+    // Linux's alone).
+    QTemporaryDir dir;
+    QFile file(dir.filePath("a-file"));
+    CHECK(file.open(QIODevice::WriteOnly));
+    file.close();
+    const QString folder = dir.filePath("a-file/cannot-write-here");
     QString error;
-    const QStringList written =
-        gf::core::writeVtuSeries(bar(), "/proc/gridforge-cannot-write-here", "bar", &error);
+    const QStringList written = gf::core::writeVtuSeries(bar(), folder, "bar", &error);
     CHECK(written.isEmpty());
-    CHECK(error.contains("/proc/gridforge-cannot-write-here"));
+    CHECK(error.contains(folder));
 }
 
 int main()
