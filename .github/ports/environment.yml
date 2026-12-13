@@ -9,10 +9,14 @@ dependencies:
   - cmake
   - ninja
   - qt6-main
-  - vtk-base
+  # VTK kept at 9.5.2, Ubuntu 26.04's: VTK 9.7 reorders a wedge's points
+  # to match its parametric coordinates, so wedges written in the order
+  # before it read as inverted (macOS ports run, 2026-12-13). The move to
+  # 9.7's order is made on every platform at once, later.
+  - vtk-base=9.5.2
   # VTK's CMake files name its FFmpeg module, which conda-forge ships
   # apart; without it configure stops (first ports run, 2026-12-13).
-  - vtk-io-ffmpeg
+  - vtk-io-ffmpeg=9.5.2
   # Headers VTK's CMake files look for (its SMP tools are TBB's).
   - tbb-devel
   - eigen

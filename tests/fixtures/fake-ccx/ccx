@@ -57,8 +57,10 @@ cp "$from/$fixture.sta" "$job.sta"
 cp "$from/$fixture.cvg" "$job.cvg"
 if [ -n "${FAKE_CCX_DIFFER:-}" ]; then
     # FAKE_CCX_DIFFER: a solver that does not repeat itself; the last
-    # value line's first number changed in its last digit.
-    tac "$from/$fixture.frd" | awk 'done != 1 && /^ -1/ { sub(/[0-9]E/, "7E"); done = 1 } { print }' | tac > "$job.frd"
+    # value line's first number changed in its last digit. Read twice by
+    # awk, not reversed by tac, which macOS lacks.
+    awk 'NR == FNR { if (/^ -1/) last = FNR; next } FNR == last { sub(/[0-9]E/, "7E") } { print }' \
+        "$from/$fixture.frd" "$from/$fixture.frd" > "$job.frd"
 else
     cp "$from/$fixture.frd" "$job.frd"
 fi
