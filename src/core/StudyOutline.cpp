@@ -139,6 +139,11 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                     on << v.toString();
                 detail += ", wall layers on " + on.join(", ");
             }
+            if (const QJsonArray box = m->parameters["around"].toArray(); box.size() == 6)
+                detail += QString(", the fluid around it, in the box %1, %2, %3 to %4, %5, %6 %7")
+                              .arg(number(box[0].toDouble()), number(box[1].toDouble()), number(box[2].toDouble()),
+                                   number(box[3].toDouble()), number(box[4].toDouble()), number(box[5].toDouble()),
+                                   u.length);
             if (const QString fv = m->parameters["finiteVolume"].toString(); fv == "dual")
                 detail += ", its polyhedral dual as a finite-volume case";
             else if (fv == "cells")

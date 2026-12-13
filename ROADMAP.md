@@ -592,8 +592,8 @@ In priority order:
    (in the study's units) at the nodes, the pressure drop, flows in and
    out and the convergence in results.json; `examples/pipe-flow`, within
    0.3 % of Hagen-Poiseuille at 1, 0.7 and 0.5 mm, its test holding the
-   0.7 mm mesh to 1 %. Still open: `around` in the window's Properties;
-   the dual with wall layers round a part's edges (with 7, flow around a
+   0.7 mm mesh to 1 %; `around` set in the mesh's Properties, the box's
+   corners. Still open: the dual with wall layers round a part's edges (with 7, flow around a
    body); OpenCFD's line (simpleFoam), needed for Windows and macOS; the
    residuals drawn as a plot in the Job panel (said as metrics now).
 5. **Windows and macOS in CI (M), started early.** GridForge built and

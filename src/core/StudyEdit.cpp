@@ -147,6 +147,15 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             else if (kind == "cells")
                 fv = 2.0;
             out.push_back({"finiteVolume", "Finite-volume case", {}, fv, "none", {"none", "polyhedral dual", "own cells"}});
+            // The fluid around the part (study spec 2.1, "around"): the box's
+            // corners, six numbers together, or none for the part itself.
+            const QJsonArray around = s->parameters["around"].toArray();
+            const char *corners[6] = {"x0", "y0", "z0", "x1", "y1", "z1"};
+            const char *labels[6] = {"Fluid around, from x", "from y", "from z", "to x", "to y", "to z"};
+            for (int k = 0; k < 6; ++k)
+                out.push_back({QString("around:") + corners[k], labels[k], u.length,
+                               around.size() == 6 ? std::optional<double>(around[k].toDouble()) : std::nullopt,
+                               k == 0 ? "none: the part itself" : ""});
         }
     } else if (p.value(0) == "load" && p.size() == 3) {
         const int i = p[1].toInt(), k = p[2].toInt();
@@ -360,6 +369,45 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     else
                         given["layers"] = layers;
                 }
+            }
+            // The fluid's box: its corners, each changed or cleared; all six
+            // or none.
+            {
+                const QJsonArray was = given.value("around").toArray();
+                std::vector<std::optional<double>> at(6);
+                if (was.size() == 6)
+                    for (int k = 0; k < 6; ++k)
+                        at[size_t(k)] = was[k].toDouble();
+                const char *corners[6] = {"x0", "y0", "z0", "x1", "y1", "z1"};
+                bool touched = false;
+                for (int k = 0; k < 6; ++k)
+                    if (const auto c = rest.find(QString("around:") + corners[k]); c != rest.end()) {
+                        at[size_t(k)] = c->second;
+                        rest.erase(c);
+                        touched = true;
+                    }
+                if (touched) {
+                    const auto n = std::count_if(at.begin(), at.end(), [](const auto &v) { return bool(v); });
+                    if (n == 0) {
+                        given.remove("around");
+                    } else if (n < 6) {
+                        return fail("the fluid's box: all six numbers, or none for the part itself");
+                    } else {
+                        std::vector<double> box;
+                        QJsonArray written;
+                        for (const auto &v : at)
+                            box.push_back(*v), written.append(*v);
+                        if (const QString why = regionProblem("box", box, 1); !why.isEmpty())
+                            return fail("the fluid's box: " + why);
+                        given["around"] = written;
+                    }
+                }
+            }
+            if (given.contains("around")) {
+                if (given.value("apart").toBool())
+                    return fail("the fluid around the part takes its solids joined, not kept apart");
+                if (s.value("by").toString() != "gridforge")
+                    return fail("the fluid around the part is GridForge's mesher's; Gmsh does not make it");
             }
             if (const auto f = rest.find("finiteVolume"); f != rest.end()) {
                 const double k = f->second.value_or(0);
