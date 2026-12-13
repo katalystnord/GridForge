@@ -59,9 +59,9 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   ones included, is a separate program behind one door: a `toolkit.json`
   manifest and a job folder (`docs/specs/toolkits-v1.md`, DRAFT). Every
   toolkit is optional and installable (David, 2026-11-16). AI surrogates
-  are off GridForge's roadmap (David, 2026-12-12): research, for a project
-  of their own; if one ever comes through the door, its results are
-  labelled as predictions everywhere.
+  come into GridForge after 1.0 (David, 2026-12-13, reversing 2026-12-12),
+  PhysicsNeMo first; trained in the Python toolkit, run without Python;
+  their results labelled as predictions everywhere.
 - **Python (David, 2026-11-17):** GridForge runs without Python. Python
   is an optional, installable toolkit; when installed it has full access
   to GridForge, so GridForge can serve as one large Python tool in a
@@ -85,6 +85,11 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   warning amber, done green, detail grey; "Problem:" in words too.
 - **Independent kit**: TenSense and SurView hand files across; no code is
   shared or linked with them.
+- **Release 1.0 (David, 2026-12-13):** minimal and complete: one
+  trustworthy path from geometry to a defended result for strength
+  (CalculiX) and for flow (OpenFOAM®), on Linux, Windows and macOS. Work
+  goes in only if it completes one of the two paths end to end; the rest
+  waits (ROADMAP, Release 1.0).
 - **Platforms (David, 2026-12-12):** Linux, Windows and macOS are the
   target platforms. On Linux, the AppImage and the Ubuntu .deb packages
   for now; other distributions' packages (Flatpak, RPM) wait.

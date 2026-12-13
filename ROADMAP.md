@@ -514,6 +514,121 @@ fitted to. Steps seen so far:
   water, its ends capped as inlet and outlet); a part touching the box
   (a car on the road, a half model on a symmetry plane).
 
+## Release 1.0: minimal and complete (David, 2026-12-13)
+
+GridForge 1.0 is one trustworthy path from a geometry file to a result
+that can be defended, for the two everyday jobs: the strength of a part
+(CalculiX) and the flow through or around it (OpenFOAM®), on Linux,
+Windows and macOS. Nothing beyond that until both paths are solid.
+
+**The rule against ballooning.** Work goes in only if it completes one
+of the two paths end to end, from geometry to a result checked against a
+known answer. Work that only makes one step broader waits.
+
+What 1.0 holds, and where each part stands:
+
+1. Geometry in: STEP and FreeCAD's files, faces and solids named into
+   groups. Done.
+2. GridForge's own mesher, Netgen extended: tetrahedra for CalculiX,
+   polyhedra and wall layers for OpenFOAM. The fluid region is the last
+   piece flow needs (started 2026-12-13, Phase 6).
+3. Structure with CalculiX: static strength, contact, plasticity, foams
+   and buckling are in. Missing: natural frequencies, and heat with the
+   thermal stress it causes (ccx has both: deck writing, not new tools).
+4. Flow with OpenFOAM: steady flow of a liquid or slow gas, inside a
+   pipe or around a body, set up as inlets, outlets and walls. A live
+   plot of the residuals and of one quantity that matters (a pressure
+   drop, a force), and the result saying whether the solve converged.
+   Not started.
+5. A quick look: colours on the part and its deformed shape (done); for
+   flow, arrows and one slice. Everything deeper goes to ParaView as
+   files.
+6. How far to trust it: solver and version, what was derived, and a mesh
+   convergence check (done for structure; to be extended to flow, on the
+   quantity that matters).
+7. A study that runs again: the study folder and gf-study. Done.
+8. Packages: Linux now; Windows and macOS installers with the solvers
+   inside.
+9. Worked examples, each checked against a known answer: five, all
+   structural, now. Flow needs two: pipe flow and flow around a body.
+
+In priority order:
+
+1. **The fluid region, finished (M).** In a study's mesh step and the
+   window; the fluid inside a part (a pipe's water, its open ends capped
+   as inlet and outlet), the common case for internal flow; the
+   polyhedral dual with wall layers where the fluid turns round a
+   part's edges (the mesh's own cells already pass checkMesh, so this
+   does not block what follows).
+2. **The flow set-up (M).** A study kind for steady incompressible flow:
+   the fluid (density, viscosity), inlet (a velocity), outlet (a
+   pressure), wall, symmetry; laminar first, one turbulence model
+   (k-omega SST) after. In the study spec, the window's Properties and
+   the tree's checklist ("no outlet", as it says "nothing holds the
+   part"). Pressure said in its true units: OpenFOAM's incompressible
+   solvers write it divided by the density.
+3. **The flow solve (M).** The OpenFOAM toolkit writes and runs the case
+   for both lines (the Foundation's foamRun with its fluid module,
+   OpenCFD's simpleFoam), follows its log as the CalculiX toolkit follows
+   ccx's, and plots the residuals and the chosen quantity in the Job
+   panel; the result says whether it converged, by what measure. The
+   window never freezes while it runs.
+4. **Pipe flow, the first flow example (S).** Laminar flow in a round
+   pipe: the pressure drop and the velocity profile known exactly
+   (Hagen-Poiseuille). The whole path checked against it, the mesh
+   convergence check included.
+5. **Windows and macOS in CI (M), started early.** GridForge built and
+   its headless tests run on GitHub's Windows and macOS runners (see
+   that section). Problems found late in a port compound, so this runs
+   beside the flow work rather than after it.
+6. **The flow quick look (S).** Arrows and one slice through the fluid,
+   the legend and caption saying what they show.
+7. **Flow around a body, the second flow example (M).** A sphere or a
+   cylinder at a low Reynolds number, its drag against a published
+   correlation; with wall layers and a refinement region for the wake.
+8. **Natural frequencies (S).** ccx's *FREQUENCY: the modes and their
+   frequencies, a cantilever against the beam formula.
+9. **Heat and thermal stress (M).** ccx's *HEAT TRANSFER and coupled
+   temperature-displacement: temperatures, films, the stress from
+   expansion; a bar heated end to end against the hand answer.
+10. **Installers for Windows and macOS (M).** With the solvers inside.
+    Signing (Apple's notarisation, a Windows certificate) is David's
+    decision.
+
+What waits until after 1.0, however tempting: the other toolkits
+(preCICE, SU2, slimmed-down Elmer, openCFS); Python as a toolkit (gf-study
+covers scripting until then); coupled flow and structure; optimisation and
+parameter sweeps; microstructure and homogenisation; flows that change
+over time, several fluids, heat in flows; remote runs; GridForge's own
+icon set and a dark theme. Measured against predicted (Phase 5) keeps
+what it has and does not grow before both paths are done.
+
+**After 1.0: AI surrogates inside GridForge (David, 2026-12-13).** This
+reverses the 2026-12-12 decision to keep them out: surrogates come in,
+after 1.0, starting with CalculiX. Trained in the optional Python toolkit
+from studies GridForge has solved and traced; run without Python (an
+exported model on ONNX Runtime in a small C++ toolkit, or a reduced model
+in plain C++); every result labelled a prediction everywhere, with its
+error on held-out CalculiX solves said beside it. First candidate:
+NVIDIA PhysicsNeMo (Apache-2.0; MeshGraphNet reads a tetrahedral mesh as
+it is, Transolver; a deforming-plate example). Next: neuraloperator (MIT;
+GINO, more for flow fields). DeepXDE (LGPL-2.1, physics-informed
+networks) the weakest fit: a PINN solves one problem by optimisation, not
+many fast. For OpenFOAM the same framework first: PhysicsNeMo
+also holds Transolver, GeoTransolver and DoMINO, with external-aerodynamics
+and vortex-shedding examples. Transolver's own repository (thuml, MIT,
+the ICML 2024 code with airfoil and car examples, no releases) is taken
+through PhysicsNeMo rather than on its own; neuraloperator's GINO next.
+SmartSim and SmartRedis (HPE, BSD-2-Clause; last releases 2024-09) are
+not models but a database through which a running solver and a learning
+program exchange data in memory (OpenFOAM's data committee keeps an
+openfoam-smartsim module): left out, since GridForge hands data on as kept
+files (tenets 6 and 10); looked at again only if training while a solver
+runs becomes a goal. The survey's smaller first step, a reduced model with a
+Gaussian process on the plate with a hole (docs/survey/surrogates.md,
+section 5), stands as the way in. Parameter studies come first: they
+make the training data.
+
 ## Phase 7: More toolkits (M each)
 
 - Python: a reference toolkit and a small job-folder library, for a
@@ -531,10 +646,8 @@ fitted to. Steps seen so far:
   heat conduction, film convection, radiation and heat coupled with
   stress (`*HEAT TRANSFER`, `*COUPLED TEMPERATURE-DISPLACEMENT`).
 
-AI surrogates are off GridForge's roadmap (David, 2026-12-12): they are
-research, better done as a project of their own. The toolkit door can
-still take one later, labelled as a prediction; the survey is in
-docs/survey/surrogates.md.
+AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
+the Release 1.0 section); the survey is in docs/survey/surrogates.md.
 
 ## Windows and macOS (David, 2026-12-12: target platforms)
 

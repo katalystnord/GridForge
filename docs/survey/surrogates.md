@@ -189,6 +189,62 @@ which OpenCASCADE gives us directly.
 These findings come from the papers' abstracts and the projects'
 licence and README files; the full papers have not been read.
 
+## 7. PhysicsNeMo away from NVIDIA: a trial (2026-12-13)
+
+David asked whether PhysicsNeMo, the first candidate (ROADMAP, Release
+1.0, "After 1.0"), runs on other hardware than NVIDIA's, and on the CPU
+alone. Tried here, in a throwaway environment outside the repository:
+PhysicsNeMo 2.3.0, MeshGraphNet and Transolver, each trained 30 steps on
+a block of 10000 nodes and 110250 edges (about a small part's mesh) to
+learn a smooth field, then exported to ONNX and run in ONNX Runtime 1.32.
+
+**The CPU alone: yes, for training and prediction.** With PyTorch 2.15's
+CPU build, both models train and learn the field. MeshGraphNet took
+about 2.3 s a training step, Transolver about 0.09 s, on 12 threads of a
+Ryzen 9 5900X while GridForge's sanitized suite ran beside it (slower
+than on a quiet machine). NVIDIA's own pieces are optional in the code:
+Transformer Engine is imported only if present, CUDA graphs are off by
+default, and MeshGraphNet leaves NVIDIA's layer norm when there is no
+CUDA. NVIDIA's Warp, a required dependency, ships for Linux (x86 and
+ARM), Windows and macOS and runs on the CPU.
+
+**Prediction without Python: yes.** Both models export to ONNX and run
+in ONNX Runtime on the CPU, within 7e-7 of PyTorch; a MeshGraphNet
+prediction on that mesh took 1.1 to 1.6 s. Transolver needs PyTorch's
+older exporter (`dynamo=False`): the newer one fails on a clamp in its
+attention, a fault of the exporter. ONNX Runtime ships for Linux,
+Windows and macOS, x86 and ARM.
+
+**AMD's RX 9070 (gfx1201): yes.** PyTorch built for ROCm 10.2 (David's
+own build) sees the card, and both models train on it: about 0.10 s a
+step for MeshGraphNet and 0.015 s for Transolver, with other work on the
+card at the same time. PyTorch's published ROCm 7.2 build sees the card
+too. The GPU is David's and often busy: run on it only when he says so.
+
+**The one native piece: torch_scatter.** MeshGraphNet needs PyTorch
+Geometric and torch_scatter, a compiled extension (2.1.2, from 2023), for
+one call: summing or averaging edge values onto nodes. It has no wheels
+for Windows or macOS for this PyTorch (built from source here for the
+CPU), and it does not build for ROCm 10.2: its GPU code calls warp
+functions newer HIP has dropped. A ten-line stand-in on PyTorch's own
+scatter_reduce gave the same sums and means bit for bit and let
+MeshGraphNet run on the AMD card. For GridForge that one call is the
+only obstacle to every platform; the way through is a small patch to
+PhysicsNeMo or such a stand-in, offered upstream. Transolver needs
+neither.
+
+**Data.** The Well (Polymathic AI, CC-BY-4.0, 15 TB) is not what
+GridForge's surrogates need: astrophysics, plasma, turbulence in
+periodic boxes, nearly all on regular grids, no solid mechanics and no
+flow round engineering geometry. PLAID (Safran, BSD-3-Clause, 1.1.0 of
+2026-12-11) is a data model for such datasets: meshes in CGNS, fields
+and scalars named as inputs or outputs, the problem's splits; packaged
+for Linux, Windows and macOS. Recommended as the form GridForge exports
+its traced studies in for training, rather than a format of its own.
+Its datasets are 2D (VKI-LS59: 839 RANS solves of a turbine blade
+cascade under geometric variation, compressible, CC-BY-SA-4.0); useful
+to try a training pipeline on, through the training policy first.
+
 ## Sources
 
 arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
