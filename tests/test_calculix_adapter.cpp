@@ -428,6 +428,12 @@ CASE(a_cancel_as_ccx_ends_is_a_cancel_and_offers_no_results)
 
 CASE(ctrl_c_cancels_a_solve_from_the_command_line)
 {
+#ifdef _WIN32
+    // No signal from one process to another on Windows: its Stop is still
+    // to be made (ROADMAP, Windows and macOS).
+    std::printf("  (not on Windows: no SIGINT to another process)\n");
+    return;
+#else
     QTemporaryDir dir;
     Slow s;
     CHECK(s.start(GF_STUDY,
@@ -444,6 +450,7 @@ CASE(ctrl_c_cancels_a_solve_from_the_command_line)
     CHECK(s.out.contains("cancelled: ccx stopped after step 1, increment 1"));
     CHECK(clock.elapsed() < 9000);
     CHECK(!QDir(dir.path()).exists("results/results.vtkhdf"));
+#endif
 }
 
 CASE(no_ccx_is_said_before_anything_runs)
