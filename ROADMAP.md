@@ -627,7 +627,10 @@ files (tenets 6 and 10); looked at again only if training while a solver
 runs becomes a goal. The survey's smaller first step, a reduced model with a
 Gaussian process on the plate with a hole (docs/survey/surrogates.md,
 section 5), stands as the way in. Parameter studies come first: they
-make the training data.
+make the training data. To start on before GridForge's own data
+(docs/survey/surrogates.md, section 7): SFEM (MIT; 3D tetrahedral meshes
+and their stresses) for CalculiX, downforce-airfoils (CC-BY-4.0; OpenFOAM's
+simpleFoam with k-omega SST, 2D) for OpenFOAM.
 
 ## Phase 7: More toolkits (M each)
 

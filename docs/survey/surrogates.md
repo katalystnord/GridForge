@@ -245,6 +245,36 @@ Its datasets are 2D (VKI-LS59: 839 RANS solves of a turbine blade
 cascade under geometric variation, compressible, CC-BY-SA-4.0); useful
 to try a training pipeline on, through the training policy first.
 
+**Training data to start on (David, 2026-12-13).** For the PhysicsNeMo
+work, before GridForge's own studies make data of their own, two public
+sets, each matching one of 1.0's two paths:
+
+- For CalculiX: SFEM (Carnegie Mellon, huggingface.co/datasets/cmudrc/SFEM,
+  MIT). About 16000 CAD geometries (STEP files kept, 3 GB), meshed with
+  tetrahedra by Gmsh and solved in linear elasticity by FEniCSx (DOLFINx;
+  E = 2.303 GPa, nu = 0.4002) under random point loads of 200, 2000 and
+  20000 N, 50 realisations per geometry and load; 15 % of the geometries
+  held out for validation; processed for graph networks (about 7 GB to
+  train on). The only set seen that is 3D solid mechanics on real meshes;
+  for MeshGraphNet first.
+- For OpenFOAM: downforce-airfoils (Ratio Labs,
+  huggingface.co/datasets/ratiolabs/downforce-airfoils, CC-BY-4.0). 907
+  inverted-camber NACA 4-digit airfoils at 11 angles of attack from -10
+  to 0 degrees, Re 4.66e6, Mach 0.2; steady incompressible 2D RANS by
+  OpenFOAM's simpleFoam with k-omega SST, the solver and turbulence model
+  of 1.0's flow path; structured C meshes of about 276k cells; 860
+  geometries to train on, 47 held out, and 55 non-NACA shapes to test
+  how far it generalises. 2D, but the physics and solver are ours.
+
+Both still go through katalystnord/policy-on-training-and-extraction.md
+before use. Looked at and set aside the same day: DrivAerNet++ (CC BY-NC
+4.0: non-commercial), the CAE ML sets (AhmedML, WindsorML, DrivAerML,
+HiLiftAeroML: unsteady scale-resolving runs of 3 to 67 TB, beyond 1.0's
+steady flow; AhmedML the only one of a practical size), DeepMind's
+MeshGraphNets sets (no data licence stated), EAGLE (2D unsteady, Ansys
+Fluent, licence "Creative common" without a version), Emma Lejeune's
+mechanics sets (mostly 2D or idealised; Mechanical MNIST CC-BY-SA-4.0).
+
 ## Sources
 
 arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
