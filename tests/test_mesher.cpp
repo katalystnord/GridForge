@@ -32,7 +32,18 @@
 #include <iostream>
 
 #include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>  // _dup, _dup2, _open, _close, as POSIX's
+#include <sys/stat.h>
+#define dup _dup
+#define dup2 _dup2
+#define open _open
+#define close _close
+static constexpr int kWritable = _S_IREAD | _S_IWRITE;
+#else
 #include <unistd.h>
+static constexpr int kWritable = 0644;
+#endif
 
 using namespace gf::mesh;
 using namespace gf::test;
@@ -980,7 +991,7 @@ CASE(a_mesh_that_fails_names_the_faces_that_cross)
     const QString said = dir.filePath("said.txt");
     std::fflush(stdout);
     std::fflush(stderr);
-    const int out = dup(1), err = dup(2), to = ::open(qPrintable(said), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    const int out = dup(1), err = dup(2), to = ::open(qPrintable(said), O_WRONLY | O_CREAT | O_TRUNC, kWritable);
     dup2(to, 1);
     dup2(to, 2);
     const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/shell.step", recipe, &error);

@@ -266,7 +266,7 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
 {
     if (mesher.isEmpty() || mesher == "gridforge")
         return gf::mesh::meshStep(input, recipe, error);
-    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
         gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     const gf::core::Toolkit *toolkit = toolkits.find(mesher);
@@ -794,7 +794,7 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
 
     // The solve toolkit, by its manifest; this program's own folder is
     // searched for its command first (the shipped adapters sit beside it).
-    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
     // The toolkit a study's step names (toolkitId), or any ready one.
@@ -1048,7 +1048,7 @@ int runStudy(const QString &path, const QString &jobsText, const QStringList &ag
         }
     options.worker = QCoreApplication::applicationFilePath();
     options.verbose = verbose;
-    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
     options.toolkitFolders = gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS,
                                                            study.folder);
     gf::cli::StudyRunner runner(study, options);
@@ -1181,7 +1181,7 @@ int studyStatus(const QString &path)
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
-    qputenv("PATH", (QCoreApplication::applicationDirPath() + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
         gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, study.folder));
     gf::core::HashCache hashes(study.folder);

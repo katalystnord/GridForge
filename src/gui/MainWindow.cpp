@@ -1696,8 +1696,7 @@ void MainWindow::run()
     // The toolkit, found by its manifest; the shipped adapters sit beside
     // the window's own program.
     const QString here = QCoreApplication::applicationDirPath();
-    if (!qEnvironmentVariable("PATH").startsWith(here + ":"))
-        qputenv("PATH", (here + ":" + qEnvironmentVariable("PATH")).toLocal8Bit());
+    qputenv("PATH", core::pathWith(here, qEnvironmentVariable("PATH")).toLocal8Bit());
     const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
     const core::Toolkit *toolkit = core::readyToolkit(toolkits, "solve", step.parameters["kind"].toString("structural.static"), &why);

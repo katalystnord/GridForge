@@ -26,7 +26,9 @@
 
 #include <vtkCellType.h>
 
+#ifdef __GLIBC__
 #include <unistd.h>
+#endif
 #include <vtkUnstructuredGrid.h>
 #include <vtkNew.h>
 #include <vtkIdList.h>
@@ -175,6 +177,9 @@ int main(int argc, char *argv[])
     // FMA hidden here four of the five meshes moved (2026-11-18), as
     // GitHub's machine's do. Run again with the plain routines, so the
     // hashes compare across machines (docs/survey/netgen-review.md, item 6).
+    // Elsewhere (Windows, macOS) the platform's own routines, and the
+    // hashes a note there as on any other processor.
+#ifdef __GLIBC__
     const char *plain = "glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4";
     if (qEnvironmentVariable("GLIBC_TUNABLES") != plain) {
         setenv("GLIBC_TUNABLES", plain, 1);
@@ -183,6 +188,9 @@ int main(int argc, char *argv[])
         return 1;
     }
     std::printf("maths: %s\n", plain);
+#else
+    std::printf("maths: the platform's own\n");
+#endif
     const QString bench = GF_BENCH;
     const QJsonObject models = readJson(bench + "/models/models.json");
     const QJsonObject baseline = readJson(bench + "/gridforge-baseline.json")["models"].toObject();

@@ -1708,6 +1708,9 @@ add_executable(test_openfoam_solid test_openfoam_solid.cpp)
 target_link_libraries(test_openfoam_solid PRIVATE gf_openfoam gf_mesh)
 target_compile_definitions(test_openfoam_solid PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME openfoams_solid_solver_takes_the_set_up_and_gives_back_node_values COMMAND test_openfoam_solid)
+# NEGATIVE CHECK, 2026-12-13, PATH and programs on every platform:
+# test_toolkits red with pathWith putting its folder first again when it
+# is there, and with programIn taking a file that does not run.
 # NEGATIVE CHECK, 2026-12-13, the fluid's box in Properties: test_study's
 # the_fluid_around_a_part_is_set_from_properties_as_a_box written first,
 # red (no such fields), then the code.

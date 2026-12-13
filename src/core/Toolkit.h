@@ -99,6 +99,14 @@ Availability availability(const Toolkit &t);
 // own way. Set, but naming nothing that runs: empty.
 std::optional<QString> namedProgram(const QString &program);
 
+// PATH with `folder` first, in the platform's separator (";" on Windows,
+// ":" elsewhere); `path` as it is when it starts with `folder` already.
+QString pathWith(const QString &folder, const QString &path);
+
+// The program `name` in `folder` (name.exe on Windows), or empty when
+// there is none that runs.
+QString programIn(const QString &folder, const QString &name);
+
 // The first toolkit that can do a stage of a kind and whose programs are
 // there; null, and *why naming each candidate's reason, if none.
 const Toolkit *readyToolkit(const ToolkitSet &set, const QString &stage, const QString &kind, QString *why);

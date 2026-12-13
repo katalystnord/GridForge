@@ -1,0 +1,91 @@
+name: ports
+
+# GridForge on Windows and macOS (ROADMAP, release 1.0 item 5): built from
+# conda-forge's Qt, VTK and OpenCASCADE, and its tests run. Being brought
+# up: a red port shows in its job, and the run stays green until the port
+# is (continue-on-error, taken out then).
+
+on:
+  push:
+    branches: [main, ports]
+  workflow_dispatch:
+
+concurrency:
+  group: ports-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  port:
+    name: GridForge on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      # MSVC on Windows (cl, link and the SDK on the environment), for the
+      # steps after; macOS uses Xcode's clang.
+      - name: MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Dependencies (conda-forge)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: .github/ports/environment.yml
+          cache-environment: true
+
+      - name: Where the dependencies are
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            prefix="$(cygpath -m "$CONDA_PREFIX/Library")"
+            # Netgen's libraries, found at run time on PATH
+            echo "$GITHUB_WORKSPACE/build-netgen/install/bin" >> "$GITHUB_PATH"
+          else
+            prefix="$CONDA_PREFIX"
+          fi
+          echo "CMAKE_PREFIX_PATH=$prefix" >> "$GITHUB_ENV"
+          echo "prefix: $prefix"
+
+      - name: Which Netgen
+        id: netgen
+        run: echo "commit=$(git -C third_party/netgen rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Netgen
+        id: netgen-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build-netgen/install
+          key: netgen-${{ matrix.os }}-${{ steps.netgen.outputs.commit }}-${{ hashFiles('tools/build-netgen.sh', '.github/ports/environment.yml') }}
+
+      - name: Build Netgen
+        id: netgen-build
+        if: steps.netgen-cache.outputs.cache-hit != 'true'
+        run: tools/build-netgen.sh
+
+      - name: Keep Netgen
+        if: always() && steps.netgen-build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: build-netgen/install
+          key: netgen-${{ matrix.os }}-${{ steps.netgen.outputs.commit }}-${{ hashFiles('tools/build-netgen.sh', '.github/ports/environment.yml') }}
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        env:
+          GF_MESH_HASH_WARN: '1'
+        run: ctest --test-dir build --output-on-failure --timeout 900

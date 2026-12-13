@@ -1,6 +1,5 @@
 #include "core/Job.h"
 
-#include <unistd.h>  // link(): a derive job's inputs
 
 #include <QDir>
 #include <QFile>
@@ -15,6 +14,9 @@
 #include <vtkUnsignedCharArray.h>
 #include <vtkXMLUnstructuredGridReader.h>
 #include <vtkXMLUnstructuredGridWriter.h>
+
+#include <filesystem>
+#include <system_error>
 
 namespace gf::core {
 
@@ -131,8 +133,9 @@ bool writeDeriveJob(const QString &folder, const QString &kind, const QJsonObjec
             const QString to = job.filePath(inJob);
             QFile::remove(to);
             // A hard link: the same bytes, never written again; else a copy.
-            if (::link(QFile::encodeName(file).constData(), QFile::encodeName(to).constData()) != 0
-                && !QFile::copy(file, to))
+            std::error_code linked;
+            std::filesystem::create_hard_link(file.toStdU16String(), to.toStdU16String(), linked);
+            if (linked && !QFile::copy(file, to))
                 return fail(QString("cannot put %1 (%2) into the job").arg(file, link));
             list.append(QJsonObject{{"link", link}, {"file", inJob}});
         }

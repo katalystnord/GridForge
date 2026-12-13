@@ -30,10 +30,11 @@ const QStringList kTrust{"solved", "surrogate", "derived"};
 // A program: in the toolkit's folder when it is there, else on PATH.
 QString locate(const QString &folder, const QString &program)
 {
-    const QFileInfo here(QDir(folder).absoluteFilePath(program));
-    if (!program.contains('/') && here.isFile() && here.isExecutable())
-        return here.absoluteFilePath();
-    if (program.contains('/')) {
+    const bool isPath = program.contains('/') || program.contains('\\');
+    if (!isPath)
+        if (const QString here = programIn(folder, program); !here.isEmpty())
+            return here;
+    if (isPath) {
         const QFileInfo f(QDir(folder).absoluteFilePath(program));
         return f.isFile() && f.isExecutable() ? f.absoluteFilePath() : QString();
     }
@@ -60,10 +61,24 @@ std::optional<QString> namedProgram(const QString &program)
     if (!qEnvironmentVariableIsSet(variable.toLocal8Bit().constData()))
         return std::nullopt;
     const QString named = qEnvironmentVariable(variable.toLocal8Bit().constData());
-    if (!named.contains('/'))
+    if (!named.contains('/') && !named.contains('\\'))
         return QStandardPaths::findExecutable(named);
     const QFileInfo file(named);
     return file.isFile() && file.isExecutable() ? file.absoluteFilePath() : QString();
+}
+
+QString pathWith(const QString &folder, const QString &path)
+{
+    if (path.isEmpty())
+        return folder;
+    if (path.split(QDir::listSeparator()).value(0) == folder)
+        return path;
+    return folder + QDir::listSeparator() + path;
+}
+
+QString programIn(const QString &folder, const QString &name)
+{
+    return QStandardPaths::findExecutable(name, {folder});
 }
 
 Toolkit readToolkit(const QString &folder, QString *error)

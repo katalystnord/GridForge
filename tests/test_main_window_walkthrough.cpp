@@ -73,7 +73,9 @@
 #include <cstdio>
 #include <functional>
 #include <cstdlib>
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#endif
 #include <vector>
 
 #if !defined(GF_EXAMPLES) || !defined(GF_FIXTURES) || !defined(GF_ADAPTER_DIR)
@@ -2875,6 +2877,11 @@ private slots:
 // so it puts itself on a private X server unless asked to use the desktop.
 static void ensureHeadless(char *argv[])
 {
+#ifndef Q_OS_LINUX
+    // Windows and macOS: CI's runners only, which have no desktop of
+    // anyone's; the window opens on theirs.
+    (void)argv;
+#else
     if (qEnvironmentVariableIsSet("GF_WALKTHROUGH_XVFB") || qEnvironmentVariable("GF_WALKTHROUGH_ON_DESKTOP") == "1")
         return;
     qputenv("GF_WALKTHROUGH_XVFB", "1");
@@ -2889,6 +2896,7 @@ static void ensureHeadless(char *argv[])
     execvp("xvfb-run", args.data());
     std::perror("walkthrough: cannot start xvfb-run (install xvfb, or set GF_WALKTHROUGH_ON_DESKTOP=1)");
     std::exit(2);
+#endif
 }
 
 int main(int argc, char *argv[])

@@ -388,6 +388,42 @@ CASE(the_shipped_toolkits_ask_their_programs_versions)
     CHECK(gmsh && gmsh->requirements.size() == 1 && gmsh->requirements[0].versionArguments == QStringList{"--version"});
 }
 
+// PATH with a folder first, in the platform's own separator (";" on
+// Windows, ":" elsewhere), once (ROADMAP, Windows and macOS).
+CASE(a_folder_is_put_first_on_path_once_in_the_platforms_separator)
+{
+    const QChar sep = QDir::listSeparator();
+    const QString a = QDir::toNativeSeparators("/opt/gf/bin"), b = QDir::toNativeSeparators("/usr/bin");
+    CHECK(pathWith(a, b) == a + sep + b);
+    CHECK(pathWith(a, a + sep + b) == a + sep + b);  // there already: kept as it is
+    CHECK(pathWith(a, b + sep + a) == a + sep + b + sep + a);  // first is what counts
+    CHECK(pathWith(a, "") == a);
+}
+
+// A program in a folder, by the name the toolkits and adapters use: on
+// Windows its file is name.exe, and "ccx" finds it.
+CASE(a_program_in_a_folder_is_found_by_its_name_on_every_platform)
+{
+    QTemporaryDir dir;
+#ifdef Q_OS_WIN
+    const QString file = dir.filePath("prog.exe");
+#else
+    const QString file = dir.filePath("prog");
+#endif
+    QFile f(file);
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write("x");
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+    CHECK(QFileInfo(programIn(dir.path(), "prog")) == QFileInfo(file));
+    CHECK(programIn(dir.path(), "other").isEmpty());
+    // Not executable: not a program (where the file system says so).
+#ifndef Q_OS_WIN
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    CHECK(programIn(dir.path(), "prog").isEmpty());
+#endif
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);

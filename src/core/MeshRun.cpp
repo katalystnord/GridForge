@@ -1,5 +1,7 @@
 #include "core/MeshRun.h"
 
+#include "core/Toolkit.h"
+
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -130,8 +132,8 @@ ResultsSeries readMeshFile(const QString &path, QString *error)
 
 QString meshWorkerProgram(const QString &programDir, const QString &built)
 {
-    const QFileInfo installed(programDir + "/gf-study");
-    return installed.isFile() && installed.isExecutable() ? installed.filePath() : built;
+    const QString installed = programIn(programDir, "gf-study");
+    return installed.isEmpty() ? built : installed;
 }
 
 MeshEnd meshEnd(QProcess::ExitStatus status, int exitCode, const QByteArray &errorOutput, bool stopped,
