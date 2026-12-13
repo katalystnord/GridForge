@@ -638,7 +638,7 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
         CHECK(error.isEmpty() && gf::mesh::addGroupSets(mesh, setup, &error));
         const QStringList deck = analysisInp(setup, mesh, "mesh.inp", &error).split('\n'),
                           keptDeck = fileLines(job(".inp"));
-        CHECK(deck.size() == keptDeck.size() && deck.mid(1) == keptDeck.mid(1));
+        CHECK(gf::test::sameFileBody(deck, keptDeck));
     }
     QStringList today = meshInp(mesh, &error).split('\n'), kept = fileLines(fixture("mesh.inp"));
     // The Netgen that meshed it is named; a newer pin that gives the same
@@ -653,7 +653,7 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
                 line = "** mesher: Netgen";
             }
     CHECK(today.size() == kept.size());
-    CHECK(today.mid(1) == kept.mid(1));
+    CHECK(gf::test::sameFileBody(today, kept));
     // Where they part, so a machine that meshes differently says how.
     for (qsizetype i = 1; i < std::min(today.size(), kept.size()); ++i)
         if (today[i] != kept[i]) {

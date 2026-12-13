@@ -20,6 +20,8 @@
 #include <map>
 #include <cmath>
 
+#include <QStringList>
+
 namespace gf::test {
 
 inline std::array<double, 3> point(vtkUnstructuredGrid *g, vtkIdType p)
@@ -210,6 +212,43 @@ inline int sidesUnsaid(const gf::core::ResultsSeries &mesh, int *sides = nullptr
     if (sides)
         *sides = outside;
     return unsaid;
+}
+
+// A deck or mesh written today against the one kept, all but the first
+// line (the build that wrote it). Line for line on Linux, where the kept
+// ones were written. Elsewhere a line may differ only in its numbers, each
+// within 1e-12 of the kept one's size: another processor's arithmetic
+// (fused multiply-add on ARM) moves the last digits, nothing else (macOS
+// ports run, 2026-12-13: a force share -437.50000000000097 against
+// -437.50000000000153). Every other difference fails as before.
+inline bool sameFileBody(const QStringList &today, const QStringList &kept, bool exact =
+#ifdef __linux__
+                                                                                     true
+#else
+                                                                                     false
+#endif
+)
+{
+    if (today.size() != kept.size())
+        return false;
+    for (qsizetype i = 1; i < today.size(); ++i) {
+        if (today[i] == kept[i])
+            continue;
+        if (exact)
+            return false;
+        const QStringList a = today[i].split(','), b = kept[i].split(',');
+        if (a.size() != b.size())
+            return false;
+        for (qsizetype k = 0; k < a.size(); ++k) {
+            if (a[k] == b[k])
+                continue;
+            bool okA = false, okB = false;
+            const double x = a[k].trimmed().toDouble(&okA), y = b[k].trimmed().toDouble(&okB);
+            if (!okA || !okB || !(std::abs(x - y) <= 1e-12 * std::max(std::abs(x), std::abs(y))))
+                return false;
+        }
+    }
+    return true;
 }
 
 } // namespace gf::test

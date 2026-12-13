@@ -1,9 +1,11 @@
 #include "core/Hdf5.h"
 
 #include <QFile>
+#include <QFileInfo>
 
 #include <vtk_hdf5.h>  // VTK's own HDF5: the one its writer wrote with
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -105,6 +107,53 @@ bool clearObjectTimes(const QString &path, QString *error)
     if (changed && (!f.seek(0) || f.write(bytes) != bytes.size()))
         return fail("could not be written back");
     return true;
+}
+
+int closeLeftOpen(const QString &path)
+{
+    const auto hdf5 = lockHdf5();
+    const QString wanted = QFileInfo(path).absoluteFilePath();
+    // Each open object's file, by its name. The reader's own file id may
+    // be closed already: its groups alone keep the file open.
+    auto nameOf = [](hid_t object) {
+        const hid_t file = H5Iget_file_id(object);
+        if (file < 0)
+            return QString();
+        QString name;
+        if (const ssize_t length = H5Fget_name(file, nullptr, 0); length > 0) {
+            std::vector<char> bytes(static_cast<size_t>(length) + 1);
+            H5Fget_name(file, bytes.data(), bytes.size());
+            name = QFileInfo(QString::fromUtf8(bytes.data())).absoluteFilePath();
+        }
+        H5Fclose(file);
+        return name;
+    };
+    const unsigned kinds = H5F_OBJ_DATASET | H5F_OBJ_GROUP | H5F_OBJ_DATATYPE | H5F_OBJ_ATTR | H5F_OBJ_FILE;
+    const ssize_t count = H5Fget_obj_count(H5F_OBJ_ALL, kinds);
+    if (count <= 0)
+        return 0;
+    std::vector<hid_t> open(static_cast<size_t>(count));
+    open.resize(static_cast<size_t>(std::max<ssize_t>(H5Fget_obj_ids(H5F_OBJ_ALL, kinds, open.size(), open.data()), 0)));
+    int closed = 0;
+    // The objects first, then the file ids, so none outlives its file.
+    std::stable_partition(open.begin(), open.end(), [](hid_t o) { return H5Iget_type(o) != H5I_FILE; });
+    for (const hid_t o : open) {
+        // A datatype held in memory only belongs to no file (VTK's reader
+        // leaves those too; they do not hold the file).
+        if (H5Iis_valid(o) <= 0 || (H5Iget_type(o) == H5I_DATATYPE && H5Tcommitted(o) <= 0) || nameOf(o) != wanted)
+            continue;
+        herr_t done = -1;
+        switch (H5Iget_type(o)) {
+        case H5I_GROUP: done = H5Gclose(o); break;
+        case H5I_DATASET: done = H5Dclose(o); break;
+        case H5I_DATATYPE: done = H5Tclose(o); break;
+        case H5I_ATTR: done = H5Aclose(o); break;
+        case H5I_FILE: done = H5Fclose(o); break;
+        default: break;
+        }
+        closed += done >= 0;
+    }
+    return closed;
 }
 
 } // namespace gf::core

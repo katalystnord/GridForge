@@ -132,6 +132,7 @@ ErrorSizes errorSizes(const QString &path, double target, double toGeometry, QSt
         return s;
     }
     const auto hdf5 = gf::core::lockHdf5();  // held until the reader is gone (core/Hdf5.h)
+    const gf::core::LeftOpenClosed closing(path);  // what the reader leaves open, once it is gone
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(path.toUtf8().constData());
     reader->UpdateInformation();

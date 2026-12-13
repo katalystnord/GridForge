@@ -173,6 +173,16 @@ target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_op
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
 add_dependencies(gf-study gf-calculix gf-gmsh gf-openfoam)
 
+# Windows: UTF-8 as each program's code page, by its manifest. Without
+# it a message went out in the system's own code page (the Windows ports
+# run, 2026-12-13: "OpenFOAM" and its mark as a byte no reader took), and
+# so would a path with a Swedish letter in it.
+if(WIN32)
+    foreach(program GridForge gf-calculix gf-gmsh gf-openfoam gf-study)
+        target_sources(${program} PRIVATE ${PROJECT_SOURCE_DIR}/resources/windows/utf8.manifest)
+    endforeach()
+endif()
+
 install(TARGETS GridForge gf-study RUNTIME DESTINATION bin)
 install(TARGETS gf-calculix RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
 install(TARGETS gf-gmsh RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)

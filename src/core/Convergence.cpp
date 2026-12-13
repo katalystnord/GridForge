@@ -133,6 +133,7 @@ ResultPeaks resultPeaks(const QString &path)
         return peaks;
     }
     const auto hdf5 = lockHdf5();  // held until the reader is gone (core/Hdf5.h)
+    const LeftOpenClosed closing(path);  // what the reader leaves open, once it is gone
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(path.toUtf8().constData());
     reader->UpdateInformation();

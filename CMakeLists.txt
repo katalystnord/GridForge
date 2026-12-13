@@ -28,6 +28,13 @@ find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets Concurrent Test)
 # C target needs LANGUAGES C above.
 find_package(MPI QUIET)
 find_package(jsoncpp QUIET)
+# Ubuntu's VTK reads and writes through the OpenMPI build of HDF5; without
+# this, VTK::hdf5 found the serial one, and the process carried both: our
+# own HDF5 calls (core/Hdf5) then never saw the files VTK's reader had
+# open (2026-12-13). One HDF5 in the process, VTK's.
+if(MPI_FOUND)
+    set(HDF5_PREFER_PARALLEL ON)
+endif()
 
 find_package(VTK REQUIRED COMPONENTS
     CommonCore

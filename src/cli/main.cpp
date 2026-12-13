@@ -1268,8 +1268,17 @@ int convert(const QString &input, const QString &outDir, QString deck, bool pvd)
 
 } // namespace
 
+#ifdef _WIN32
+// The console shows what is printed as UTF-8, as the program writes it
+// (its manifest makes UTF-8 its code page; resources/windows).
+extern "C" __declspec(dllimport) int __stdcall SetConsoleOutputCP(unsigned int codePage);
+#endif
+
 int main(int argc, char *argv[])
 {
+#ifdef _WIN32
+    SetConsoleOutputCP(65001);  // CP_UTF8
+#endif
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("gf-study"));
     QCoreApplication::setApplicationVersion(gf::core::applicationVersion());

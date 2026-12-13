@@ -127,13 +127,26 @@ CASE(the_mesh_is_written_with_its_own_elements_and_groups)
         CHECK(text.contains(set));
 }
 
+// Off Linux a written file may part from the kept one in a number's last
+// digits only (gf::test::sameFileBody); on Linux, nowhere.
+CASE(a_file_off_linux_may_differ_only_in_a_numbers_last_digits)
+{
+    const QStringList kept{"** built 1", "*NODE", "6, 1, -437.50000000000153"},
+        digits{"** built 2", "*NODE", "6, 1, -437.50000000000097"},
+        number{"** built 2", "*NODE", "6, 1, -437.5000001"}, text{"** built 2", "*NODES", "6, 1, -437.50000000000153"};
+    CHECK(gf::test::sameFileBody(kept, kept, true) && gf::test::sameFileBody(digits, kept, false));
+    CHECK(!gf::test::sameFileBody(digits, kept, true));
+    CHECK(!gf::test::sameFileBody(number, kept, false) && !gf::test::sameFileBody(text, kept, false));
+    CHECK(!gf::test::sameFileBody(QStringList(kept) << "", kept, false));
+}
+
 CASE(the_committed_mesh_is_what_gridforge_writes_today)
 {
     // mesh.inp is GridForge's output, kept because ccx solved it; line for
     // line, all but the first (the build that wrote it).
     QString error;
     const QStringList today = meshInp(gmshMesh(&error), &error).split('\n'), kept = fileLines(fixture("mesh.inp"));
-    CHECK(today.size() == kept.size() && today.mid(1) == kept.mid(1));
+    CHECK(gf::test::sameFileBody(today, kept));
     for (qsizetype i = 1; i < std::min(today.size(), kept.size()); ++i)
         if (today[i] != kept[i]) {
             std::printf("  line %lld differs:\n    today: %s\n    kept:  %s\n", static_cast<long long>(i + 1),
@@ -352,7 +365,7 @@ KIT_CASE(the_mesh_and_deck_are_what_gridforge_writes_today_of_gmshs_mesh)
     CHECK(gf::test::sidesUnsaid(solve.mesh, &sides) == 0 && sides > 0);
     const QStringList deck = analysisInp(setup, solve.mesh, "mesh.inp", &error).split('\n'),
                       kept = kitText(QString(kit->job) + ".inp").split('\n');
-    CHECK(deck.size() == kept.size() && deck.mid(1) == kept.mid(1));
+    CHECK(gf::test::sameFileBody(deck, kept));
     // Where they part, so a machine that writes it differently says how.
     for (qsizetype i = 1; i < std::min(deck.size(), kept.size()); ++i)
         if (deck[i] != kept[i]) {

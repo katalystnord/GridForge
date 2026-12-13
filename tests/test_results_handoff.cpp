@@ -447,6 +447,30 @@ CASE(sets_follow_ids_however_the_mesh_is_numbered)
     CHECK((idsOf(s, "Odd", false) == QList<int>{10, 30}));
 }
 
+// Written and closed: nothing of the process holds the file or its .part
+// once writeVtkHdf returns. Windows will not move or remove a file still
+// open, so one left open fails there alone ("cannot write", the Windows
+// ports run, 2026-12-13); Linux's own descriptors say so here.
+CASE(a_written_vtkhdf_file_is_closed_when_the_writing_returns)
+{
+#ifndef __linux__
+    std::printf("  (skipped: the open files are read from /proc, Linux's)\n");
+#else
+    const ResultsSeries s = withSets("bar-increments/bar.frd", "bar-increments/bar.inp");
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath("bar.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error) && error.isEmpty());
+    QStringList open;
+    for (const QFileInfo &fd : QDir("/proc/self/fd").entryInfoList(QDir::System | QDir::Files | QDir::NoDotAndDotDot))
+        if (const QString target = fd.symLinkTarget(); target.startsWith(dir.path()))
+            open << target;
+    CHECK(open.isEmpty());
+    if (!open.isEmpty())
+        std::printf("  (still open: %s)\n", qPrintable(open.join(", ")));
+#endif
+}
+
 // One .vtkhdf file: every time point, the whole model as the block Model,
 // each set as a block under NodeSets or ElementSets, the provenance in each.
 CASE(a_series_is_written_as_one_vtkhdf_file_with_its_sets_as_blocks)

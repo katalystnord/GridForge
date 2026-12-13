@@ -98,6 +98,7 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
     if (!QFileInfo(resultsPath).isFile())
         return fail("cannot read " + resultsPath);
     const auto hdf5 = lockHdf5();  // held until the reader is gone (core/Hdf5.h)
+    const LeftOpenClosed closing(resultsPath);  // what the reader leaves open, once it is gone
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(resultsPath.toUtf8().constData());
     reader->UpdateInformation();

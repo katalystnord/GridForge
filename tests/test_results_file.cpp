@@ -5,8 +5,12 @@
 #include "calculix/FrdToVtk.h"
 #include "calculix/InpSets.h"
 #include "gui/ResultsFile.h"
+#include "core/Convergence.h"
+#include "core/TestCurve.h"
+#include "mesh/ResultsSizes.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -77,6 +81,48 @@ double shownAt(vtkUnstructuredGrid *g, int id)
 }
 
 } // namespace
+
+// Each reading of a results file leaves it closed: VTK 9.5's reader left
+// its groups open, so the file stayed open until the process ended, and
+// Windows would not move or remove it (core::closeLeftOpen, 2026-12-13).
+// Linux's own descriptors say what is open.
+CASE(a_results_file_is_closed_once_each_reading_is_done)
+{
+#ifndef __linux__
+    std::printf("  (skipped: the open files are read from /proc, Linux's)\n");
+#else
+    QTemporaryDir dir;
+    const QString path = barResults(dir);
+    auto open = [&] {
+        QStringList held;
+        for (const QFileInfo &fd : QDir("/proc/self/fd").entryInfoList(QDir::System | QDir::Files | QDir::NoDotAndDotDot))
+            if (const QString target = fd.symLinkTarget(); target.startsWith(dir.path()))
+                held << target;
+        return held;
+    };
+    auto closed = [&](const char *by) {
+        const QStringList held = open();
+        if (!held.isEmpty())
+            std::printf("  (after %s, still open: %s)\n", by, qPrintable(held.join(", ")));
+        return held.isEmpty();
+    };
+    CHECK(closed("writing"));
+    QString error;
+    {
+        ResultsFile f;
+        CHECK(f.open(path, &error));
+        ResultsFile again;
+        CHECK(again.open(path, &error) && again.open(path, &error));  // a second file in its place
+    }
+    CHECK(closed("the window's results file"));
+    CHECK(gf::core::resultPeaks(path).error.isEmpty());
+    CHECK(closed("the convergence check's peaks"));
+    gf::core::predictedCurve(path, "Pulled", {0, 0, 0}, {1, 0, 0}, &error);
+    CHECK(closed("a predicted curve"));
+    gf::mesh::errorSizes(path, 5, 1000, &error);
+    CHECK(closed("sizes from a solve's error"));
+#endif
+}
 
 CASE(the_increments_and_fields_are_read)
 {

@@ -48,9 +48,12 @@ ResultsFile::ResultsFile() = default;
 
 ResultsFile::~ResultsFile()
 {
-    // The reader closes its file as it goes: inside HDF5 (core/Hdf5.h).
+    // The reader closes its file as it goes: inside HDF5 (core/Hdf5.h);
+    // what it leaves open, closed after it.
     const auto hdf5 = core::lockHdf5();
     m_reader = nullptr;
+    if (!m_readerPath.isEmpty())
+        core::closeLeftOpen(m_readerPath);
 }
 
 bool ResultsFile::open(const QString &path, QString *error)
@@ -63,7 +66,13 @@ bool ResultsFile::open(const QString &path, QString *error)
     if (!QFileInfo(path).isFile())
         return fail("cannot read " + path);
     const auto hdf5 = core::lockHdf5();
+    // A file open before: its reader gone, and what it left open closed.
+    if (m_reader) {
+        m_reader = nullptr;
+        core::closeLeftOpen(m_readerPath);
+    }
     m_reader = vtkSmartPointer<vtkHDFReader>::New();
+    m_readerPath = path;
     m_reader->SetFileName(path.toUtf8().constData());
     m_reader->UpdateInformation();
     vtkInformation *info = m_reader->GetOutputInformation(0);

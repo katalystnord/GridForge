@@ -382,6 +382,9 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
             failure = "read back, " + failure;
         written = failure.isEmpty();
     }
+    // What VTK's reader left open closed (core/Hdf5): open, the file
+    // could not be moved into place on Windows.
+    closeLeftOpen(part);
     if (!written || (QFile::exists(path) && !QFile::remove(path)) || !QFile::rename(part, path)) {
         QFile::remove(part);
         *error = QString("cannot write %1%2").arg(path, failure.isEmpty() ? "" : ": " + failure.trimmed());

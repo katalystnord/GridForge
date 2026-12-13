@@ -708,6 +708,9 @@ target_link_libraries(test_gmsh_to_ccx PRIVATE gf_calculix gf_gmsh gf_mesh)
 target_compile_definitions(test_gmsh_to_ccx PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gmshs_meshes_solve_in_ccx_as_by_hand COMMAND test_gmsh_to_ccx)
+# NEGATIVE CHECK, 2026-12-13: a file off Linux may differ in a number's
+# last digits only (CellChecks.h, sameFileBody); with its tolerance opened
+# to 1e-3 the case red at a number moved by 2e-10; green at 1e-12.
 # NEGATIVE CHECKS, 2026-11-28: the six cases red before the writer took
 # hexahedra and wedges (no fixtures yet, the hexahedron refused). One
 # test expectation was wrong and corrected: the .frd keeps six digits, so
@@ -1328,6 +1331,14 @@ add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
+# NEGATIVE CHECK, 2026-12-13, a results file closed once read: VTK 9.5's
+# reader leaves its groups open, so the file stayed open (Windows: "cannot
+# write"). With core::closeLeftOpen returning at once the case red after
+# every reading; with each reader's own closing taken out in turn (the
+# window's ResultsFile, resultPeaks, predictedCurve, errorSizes) red at
+# that reading first; green with all. The process had carried two HDF5s
+# (serial ours, OpenMPI VTK's): closing reached VTK's open groups only once
+# HDF5_PREFER_PARALLEL made them one.
 
 # --- Walkthrough: the real window (layout A) --------------------------------
 add_executable(test_main_window_walkthrough test_main_window_walkthrough.cpp)
@@ -1624,6 +1635,9 @@ target_link_libraries(test_results_handoff PRIVATE gf_calculix)
 target_compile_definitions(test_results_handoff PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME results_reach_paraview_as_ccx_wrote_them COMMAND test_results_handoff)
+# NEGATIVE CHECK, 2026-12-13: a_written_vtkhdf_file_is_closed_when_the_
+# writing_returns red before writeVtkHdf closed what its read-back left
+# open (the file still open after the move into place); green with it.
 # NEGATIVE CHECK, 2026-11-28, times that do not increase: every_time_point_
 # is_kept_when_the_times_do_not_increase red against the writer keyed by
 # time (a point's largest movement not its own: the press lost), and

@@ -91,6 +91,7 @@ public:
 private:
     QString m_path;
     vtkSmartPointer<vtkHDFReader> m_reader;
+    QString m_readerPath;  // the file m_reader holds, opened or not
     std::vector<double> m_times;  // each time point's own time
     std::vector<double> m_keys;   // the file's key for it (core::writeVtkHdf)
     std::vector<QString> m_names;
