@@ -1,0 +1,42 @@
+{
+    "format": "gridforge-study",
+    "version": "1.0",
+    "setup": {
+        "units": "mm-N-s",
+        "groups": {
+            "Water": {"solids": [1]},
+            "Wall": {"faces": [1]},
+            "Outlet": {"faces": [2]},
+            "Inlet": {"faces": [3]}
+        },
+        "materials": {
+            "Water": {"card": "Water.FCMat"}
+        },
+        "assign": {"Water": "Water"},
+        "steps": [
+            {
+                "name": "Flow",
+                "kind": "flow",
+                "inlets": [{"group": "Inlet", "speed": 10}],
+                "outlets": [{"group": "Outlet", "pressure": 0}]
+            }
+        ]
+    },
+    "steps": [
+        {"id": "pipe", "kind": "input", "file": "pipe.step"},
+        {
+            "id": "mesh",
+            "kind": "mesh",
+            "by": "gridforge",
+            "inputs": {"geometry": "pipe.file"},
+            "parameters": {"maxSize": 0.7, "order": 1}
+        },
+        {
+            "id": "solve",
+            "kind": "solve",
+            "by": {"toolkit": "openfoam"},
+            "inputs": {"mesh": "mesh.mesh"},
+            "parameters": {"kind": "fluid.incompressible.steady"}
+        }
+    ]
+}

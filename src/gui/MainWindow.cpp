@@ -3,6 +3,7 @@
 #include "core/TestCurve.h"
 #include "gui/CurvePlot.h"
 #include "gui/Legend.h"
+#include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
@@ -983,6 +984,11 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         return;
     }
     const QJsonObject entry = core::itemEntry(m_study.setupJson, m_editKey);
+    if (!entry.isEmpty()
+        && (m_editKey.startsWith("inlet:") || m_editKey.startsWith("outlet:") || m_editKey.startsWith("symmetry:"))) {
+        showFlowForm(m_editKey, entry);
+        return;
+    }
     if (!entry.isEmpty() && !entry.contains("gravity")) {
         showLoadForm(m_editKey, entry);
         return;
@@ -1614,6 +1620,11 @@ void MainWindow::updateBanner()
     if (!m_mesh.points.empty())
         s.freecadGroups = freecadGroupsMissing();
     s.hasMaterial = !m_study.setup.assign.empty();
+    s.flow = isFlow();
+    if (s.flow) {
+        s.hasInlet = !m_study.setup.steps.front().inlets.empty();
+        s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
+    }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = false;
     for (const core::AnalysisStep &st : m_study.setup.steps) {
@@ -1626,7 +1637,9 @@ void MainWindow::updateBanner()
     if (!m_toolkitName.isEmpty())
         s.toolkit = m_toolkitName;
     else if (!solves.empty())
-        s.toolkit = solves.front()->by == "calculix" ? QStringLiteral("CalculiX") : solves.front()->by;
+        s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
+                    : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
+                                                       : solves.front()->by;
     s.running = m_runner.running() || (m_rest && m_restStudy == m_study.folder);
     s.run = m_runNumber;
     s.progress = m_progressText;
@@ -2219,8 +2232,92 @@ QString MainWindow::groupFor(const std::vector<int> &faces) const
     return name;
 }
 
+bool MainWindow::isFlow() const
+{
+    return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == "flow";
+}
+
+void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
+{
+    if (!key.isEmpty()) {
+        const core::Group *g = m_study.setup.group(entry["group"].toString());
+        lightFaces(g ? g->faces : std::vector<int>{});
+    }
+    FlowForm::Start start;
+    const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
+    start.length = metres ? "m" : "mm";
+    start.stress = metres ? "Pa" : "MPa";
+    start.editing = !key.isEmpty();
+    if (key.startsWith("inlet:"))
+        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble();
+    else if (key.startsWith("outlet:"))
+        start.kind = FlowForm::Outlet, start.value = entry["pressure"].toDouble();
+    else if (key.startsWith("symmetry:"))
+        start.kind = FlowForm::Symmetry;
+    auto *form = new FlowForm(start, m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &FlowForm::applyClicked, this, [this, form, key] { applyFlow(form, key); });
+    connect(form, &FlowForm::removeClicked, this, [this, key] {
+        const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
+        QString error;
+        if (!core::removeItem(m_study.folder, key, &error)) {
+            say(tr("Cannot delete: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(tr("Deleted from study.json: %1").arg(title), Tone::Done);
+        openStudy(m_study.folder);
+    });
+}
+
+void MainWindow::applyFlow(FlowForm *form, const QString &key)
+{
+    QString group;
+    if (key.isEmpty()) {
+        auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
+        group = name && !name->text().trimmed().isEmpty() ? name->text().trimmed() : groupFor(m_picked);
+    } else
+        group = core::itemEntry(m_study.setupJson, key)["group"].toString();
+    QString error, made;
+    const QJsonObject entry = form->entry(group, &error);
+    if (entry.isEmpty()) {
+        say(tr("Cannot apply: %1").arg(error), Tone::Problem);
+        return;
+    }
+    if (key.isEmpty() && !m_study.setup.group(group)) {
+        if (!core::addFaceGroup(m_study.folder, group, m_picked, &error, signaturesOf(m_picked))) {
+            say(tr("Cannot make the group: %1").arg(error), Tone::Problem);
+            return;
+        }
+        made = group;
+    } else if (key.isEmpty() && groupFor(m_picked) != group) {
+        say(tr("Cannot apply: there is a group named %1 already, of other faces").arg(group), Tone::Problem);
+        return;
+    }
+    const QString now = key.isEmpty() ? core::addItem(m_study.folder, "step:0", entry, &error)
+                                      : core::replaceItem(m_study.folder, key, entry, &error);
+    if (now.isEmpty()) {
+        if (!made.isEmpty())
+            core::deleteGroup(m_study.folder, made, nullptr);  // as it was
+        say(tr("Cannot apply: %1").arg(error), Tone::Problem);
+        return;
+    }
+    openStudy(m_study.folder);
+    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+        if ((*it)->data(0, Qt::UserRole).toString() == now) {
+            m_tree->setCurrentItem(*it);
+            say(tr("%1 in study.json: %2, %3")
+                    .arg(key.isEmpty() ? tr("Added") : tr("Applied"), (*it)->text(0), (*it)->text(1)),
+                Tone::Done);
+            break;
+        }
+}
+
 void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
 {
+    if (isFlow()) {
+        showFlowForm(key, entry);
+        return;
+    }
     // The faces it acts on: the picked ones, or its group's.
     std::vector<int> faces = m_picked;
     if (!key.isEmpty()) {
@@ -3012,11 +3109,18 @@ void MainWindow::showStepForm()
     kind->setObjectName(QStringLiteral("stepKind"));
     kind->addItem(tr("Static"), QStringLiteral("static"));
     kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
+    kind->addItem(tr("Flow"), QStringLiteral("flow"));
     m_propertyForm->addRow(tr("Kind"), kind);
     auto *about = new QLabel(m_properties);
     about->setWordWrap(true);
     m_propertyForm->addRow(about);
     auto explain = [about, kind] {
+        if (kind->currentData().toString() == "flow") {
+            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar. It becomes the "
+                              "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
+                              "inlets and outlets are set on faces after."));
+            return;
+        }
         about->setText(kind->currentData().toString() == "buckle"
                            ? tr("Buckling, after the last step and the last of all: the factors its own loads are "
                                 "multiplied by to buckle, and each mode's shape. The supports hold in it; earlier "
@@ -3036,7 +3140,13 @@ void MainWindow::showStepForm()
             say(tr("Cannot add the step: %1").arg(error), Tone::Problem);
             return;
         }
-        say(tr("Step %1 added, after the last").arg(named), Tone::Done);
+        if (kind->currentData().toString() == "flow")
+            say(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes to "
+                   "OpenFOAM. Pick the inlet's faces next.")
+                    .arg(named),
+                Tone::Done);
+        else
+            say(tr("Step %1 added, after the last").arg(named), Tone::Done);
         openStudy(m_study.folder);
         const QString key = QString("step:%1").arg(m_study.setup.steps.size() - 1);
         for (QTreeWidgetItemIterator it(m_tree); *it; ++it)

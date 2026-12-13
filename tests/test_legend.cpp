@@ -56,7 +56,12 @@ int main()
     title("CPRESS", mm, "Contact pressure", "MPa");
     title("COPEN", m, "Contact opening", "m");
     title("FORC (magnitude)", mm, "Force", "N");
-    // The OpenFOAM toolkit's.
+    // The OpenFOAM toolkit's; a flow's (added 2026-12-13).
+    title("speed", mm, "Speed", "mm/s");
+    title("speed", m, "Speed", "m/s");
+    title("velocity (magnitude)", mm, "Speed", "mm/s");
+    title("pressure", mm, "Pressure", "MPa");
+    title("pressure", m, "Pressure", "Pa");
     title("displacement (magnitude)", mm, "Displacement", "mm");
     title("reaction (magnitude)", m, "Reaction force", "N");
     // Not known: named as it is, no unit guessed.

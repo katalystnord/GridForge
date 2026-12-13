@@ -13,6 +13,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <vector>
 
 using namespace gf::core;
@@ -827,7 +828,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static or buckle, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle or flow, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // Refused as the study is read; a step not there.
     CHECK(!editStudy(folder, "step:1", {{"initial", -1.0}}, &error) && error.startsWith("setup.steps[1].increments"));
@@ -1459,6 +1460,73 @@ CASE(a_comparison_with_a_test_is_kept_in_the_study)
 }
 
 // What readStudy refuses in a compare step, said with where.
+// A study made a flow from the window (study spec 4.10, added
+// 2026-12-13): its one step the flow, its mesh straight-edged, its solve
+// OpenFOAM's; its inlets, outlets and planes of symmetry added, edited and
+// taken out as a step's items; the tree saying what it still needs.
+CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("pipe");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/pipe.step", 1, &error) && error.isEmpty());
+    CHECK(addFaceGroup(folder, "Inlet", {3}, &error) && addFaceGroup(folder, "Outlet", {2}, &error)
+          && addFaceGroup(folder, "Wall", {1}, &error));
+    CHECK(addStep(folder, "Flow", &error, "flow") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1 && s.setup.steps[0].kind == "flow"
+          && s.setup.steps[0].name == "Flow");
+    const StudyStep *solve = s.step("solve");
+    const StudyStep *mesh = s.step("mesh");
+    CHECK(solve && solve->by == "openfoam" && solve->parameters["kind"] == "fluid.incompressible.steady");
+    CHECK(mesh && mesh->parameters["order"].toInt() == 1);
+    // Nothing asked to hold it; the flow wants its inlet first.
+    auto top = [&](const char *title) -> std::optional<OutlineItem> {
+        for (const OutlineItem &i : studyOutline(s))
+            if (i.title == title)
+                return i;
+        return std::nullopt;
+    };
+    CHECK(!top("Supports"));
+    std::optional<OutlineItem> steps = top("Steps");
+    CHECK(steps && steps->status == "missing" && steps->statusNote == "The flow has no inlet yet");
+
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Inlet"}, {"speed", 10}}, &error) == "inlet:0:0");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Outlet"}, {"pressure", 0}}, &error) == "outlet:0:0");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Wall"}}, &error) == "symmetry:0:0");
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].inlets.size() == 1 && s.setup.steps[0].inlets[0].speed == 10
+          && s.setup.steps[0].outlets.size() == 1 && s.setup.steps[0].symmetryPlanes == QStringList{"Wall"});
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Flow | steady flow, laminar\n"
+                                                    "    Inlet: Inlet | 10 mm/s in\n"
+                                                    "    Outlet: Outlet | out at 0 MPa\n"
+                                                    "    Symmetry: Wall | the fluid slides along it\n"
+                                                    "    Walls | every other face: the fluid still on it"));
+    steps = top("Steps");
+    CHECK(steps && steps->status == "done");
+    CHECK(itemEntry(s.setupJson, "inlet:0:0") == (QJsonObject{{"group", "Inlet"}, {"speed", 10}}));
+
+    // Edited and taken out as any item.
+    CHECK(replaceItem(folder, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 20}}, &error) == "inlet:0:0");
+    CHECK(removeItem(folder, "symmetry:0:0", &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 1 && s.setup.steps[0].inlets.size() == 1);
+    if (s.setup.steps.size() != 1 || s.setup.steps[0].inlets.empty())
+        return;
+    CHECK(s.setup.steps[0].inlets[0].speed == 20 && s.setup.steps[0].symmetryPlanes.isEmpty());
+    // An outlet made an inlet moves to the inlets.
+    CHECK(replaceItem(folder, "outlet:0:0", QJsonObject{{"group", "Outlet"}, {"speed", 5}}, &error) == "inlet:0:1");
+
+    // What a flow does not take.
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Wall"}, {"fixed", true}}, &error).isEmpty()
+          && error == "a flow step takes inlets, outlets and planes of symmetry, not supports or loads");
+    CHECK(!addStep(folder, "More", &error) && error == "a flow is the only step of its study");
+    CHECK(!addStep(folder, "Again", &error, "flow") && error == "the study is a flow already");
+    QTemporaryDir other;
+    const QString dogbone = copyDogbone(other);
+    CHECK(!addStep(dogbone, "Flow", &error, "flow") && error == "a flow takes no supports or contact; delete them first");
+}
+
 CASE(a_compare_step_the_study_cannot_take_is_refused)
 {
     QTemporaryDir dir;

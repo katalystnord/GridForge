@@ -436,6 +436,22 @@ CASE(a_buckling_step_is_written_as_ccxs_buckle_with_its_modes)
     CHECK(error == "step Buckle: a buckling step needs a load, the one it finds the factors of");
 }
 
+// A flow is not CalculiX's to solve (study spec 4.10): refused by name,
+// not written as a structural deck without loads (added 2026-12-13).
+CASE(a_flow_is_refused_not_written_as_a_structural_deck)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        o.remove("supports");
+        o["materials"] = QJsonDocument::fromJson(R"({"Steel": {"values": {"Density": 9.98e-10,
+            "KinematicViscosity": 1.005}}})").object();
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Flow", "kind": "flow",
+            "inlets": [{"group": "Back", "speed": 1}], "outlets": [{"group": "Pulled"}]}])").array();
+    }, &error);
+    CHECK(deck.isEmpty());
+    CHECK(error == "step Flow: a flow, which CalculiX's structural solver does not solve; OpenFOAM's toolkit does");
+}
+
 CASE(a_foam_of_one_term_is_written_as_two_the_second_zero)
 {
     // ccx 2.23 gives *HYPERFOAM, N=1 no stiffness (rubber.f computes the

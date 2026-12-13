@@ -21,6 +21,8 @@ struct WindowState {
     bool hasMaterial = true;  // a material assigned
     bool hasSupport = true;   // a support, from the start or in a step
     bool hasLoad = true;      // a load in a step
+    bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
+    bool hasInlet = true, hasOutlet = true;
     QString toolkit;          // the solve toolkit's name
     bool running = false;
     int run = 0;              // the run running, or the last

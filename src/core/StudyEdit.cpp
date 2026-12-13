@@ -777,6 +777,57 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         error);
 }
 
+namespace {
+
+// The study made a flow (study spec 4.10): its one step the flow, every
+// GridForge mesh step's edges straight (OpenFOAM solves on the dual of
+// linear tetrahedra), every solve step OpenFOAM's for the kind
+// fluid.incompressible.steady. Refused while a support, a load or
+// contact is set: they would be lost.
+bool makeFlow(const QString &folder, const QString &name, const Study &before, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (!before.setup.supports.empty() || !before.setup.contacts.empty())
+        return refuse("a flow takes no supports or contact; delete them first");
+    for (const AnalysisStep &st : before.setup.steps)
+        if (!st.supports.empty() || !st.loads.empty())
+            return refuse(QString("step %1 has supports or loads, which a flow does not take; delete them first")
+                              .arg(st.name));
+    if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
+        return refuse("the study is a flow already");
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study;
+            QJsonObject setup = root.value("setup").toObject();
+            setup["steps"] = QJsonArray{QJsonObject{{"name", name}, {"kind", "flow"}}};
+            root["setup"] = setup;
+            QJsonArray steps = root.value("steps").toArray();
+            for (qsizetype k = 0; k < steps.size(); ++k) {
+                QJsonObject s = steps[k].toObject();
+                QJsonObject parameters = s["parameters"].toObject();
+                if (s["kind"] == "mesh" && s["by"] == "gridforge")
+                    parameters["order"] = 1;
+                else if (s["kind"] == "solve") {
+                    parameters["kind"] = "fluid.incompressible.steady";
+                    s["by"] = QJsonObject{{"toolkit", "openfoam"}};
+                } else
+                    continue;
+                s["parameters"] = parameters;
+                steps[k] = s;
+            }
+            root["steps"] = steps;
+            return root;
+        },
+        error);
+}
+
+} // namespace
+
 bool addStep(const QString &folder, const QString &name, QString *error, const QString &kind)
 {
     const QString named = name.trimmed();
@@ -787,9 +838,13 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
-    if (kind != "static" && kind != "buckle")
-        return refuse(QString("a step is static or buckle, not %1").arg(kind));
+    if (kind != "static" && kind != "buckle" && kind != "flow")
+        return refuse(QString("a step is static, buckle or flow, not %1").arg(kind));
     const Study before = readStudy(folder, error);
+    if (kind == "flow")
+        return makeFlow(folder, named, before, error);
+    if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
+        return refuse("a flow is the only step of its study");
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named)
             return refuse(QString("there is a step named %1 already").arg(named));
@@ -1417,6 +1472,10 @@ std::optional<Slot> slotOf(const QString &key)
         return Slot{p[1].toInt(), "supports", p[2].toInt()};
     if (p.value(0) == "load" && p.size() == 3)
         return Slot{p[1].toInt(), "loads", p[2].toInt()};
+    // A flow step's (study spec 4.10).
+    for (const char *list : {"inlet", "outlet", "symmetry"})
+        if (p.value(0) == list && p.size() == 3)
+            return Slot{p[1].toInt(), p[0] == "symmetry" ? QString("symmetry") : p[0] + "s", p[2].toInt()};
     return std::nullopt;
 }
 
@@ -1424,7 +1483,12 @@ QString keyOf(const Slot &s)
 {
     if (s.step < 0)
         return QString("support:%1").arg(s.index);
-    return QString("%1:%2:%3").arg(s.list == "loads" ? "load" : "support").arg(s.step).arg(s.index);
+    const QString kind = s.list == "loads"      ? QString("load")
+                         : s.list == "inlets"   ? QString("inlet")
+                         : s.list == "outlets"  ? QString("outlet")
+                         : s.list == "symmetry" ? QString("symmetry")
+                                                : QString("support");
+    return QString("%1:%2:%3").arg(kind).arg(s.step).arg(s.index);
 }
 
 QJsonArray listAt(const QJsonObject &setup, const Slot &s)
@@ -1457,9 +1521,22 @@ bool exists(const QJsonObject &setup, const Slot &s)
     return s.index >= 0 && s.index < listAt(setup, s).size();
 }
 
-// Which list of a place an entry goes in, or empty with *error.
-QString listFor(const QJsonObject &entry, int step, QString *error)
+// Which list of a place an entry goes in, or empty with *error. In a
+// flow step: an inlet has a speed, an outlet a pressure, a plane of
+// symmetry only its group; a support or a load is refused there.
+QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = false)
 {
+    if (flow) {
+        if (entry.contains("speed"))
+            return "inlets";
+        if (entry.contains("pressure") && entry.size() == 2)
+            return "outlets";
+        if (entry.size() == 1 && entry.contains("group"))
+            return "symmetry";
+        if (error)
+            *error = "a flow step takes inlets, outlets and planes of symmetry, not supports or loads";
+        return {};
+    }
     const bool support = entry.contains("fixed") || entry.contains("symmetry");
     if (step >= 0)
         return support ? "supports" : "loads";
@@ -1470,6 +1547,12 @@ QString listFor(const QJsonObject &entry, int step, QString *error)
             return {};
         }
     return "supports";
+}
+
+// Whether the setup's step `step` is a flow.
+bool isFlow(const QJsonObject &setup, int step)
+{
+    return step >= 0 && setup.value("steps").toArray().at(step).toObject()["kind"].toString() == "flow";
 }
 
 // The study with `change` made to its "setup".
@@ -1505,7 +1588,7 @@ QString addItem(const QString &folder, const QString &place, const QJsonObject &
                         *e = "no place called " + place;
                     return false;
                 }
-                s.list = listFor(entry, s.step, e);
+                s.list = listFor(entry, s.step, e, isFlow(setup, s.step));
                 if (s.list.isEmpty())
                     return false;
                 QJsonArray list = listAt(setup, s);
@@ -1534,7 +1617,7 @@ QString replaceItem(const QString &folder, const QString &key, const QJsonObject
                     return false;
                 }
                 Slot to = *s;
-                to.list = listFor(entry, s->step, e);
+                to.list = listFor(entry, s->step, e, isFlow(setup, s->step));
                 if (to.list.isEmpty())
                     return false;
                 QJsonArray list = listAt(setup, *s);

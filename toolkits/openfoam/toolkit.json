@@ -10,7 +10,8 @@
     {
       "stage": "solve",
       "kinds": [
-        "structural.static"
+        "structural.static",
+        "fluid.incompressible.steady"
       ],
       "features": [],
       "trust": "solved",

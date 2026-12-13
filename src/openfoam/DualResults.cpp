@@ -296,4 +296,69 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
     return series;
 }
 
+gf::core::ResultsSeries dualFlowResults(const gf::core::ResultsSeries &mesh, const gf::core::PolyMesh &dual,
+                                        const FieldFile &velocity, const FieldFile &pressure, double toSpeed,
+                                        double toPressure, const std::set<QString> &walls, QString *error)
+{
+    if (mesh.points.empty() || !mesh.points.front().grid) {
+        *error = "no mesh";
+        return {};
+    }
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    if (grid->GetNumberOfPoints() != dual.cells) {
+        *error = QString("a dual of %1 cells for a mesh of %2 nodes").arg(dual.cells).arg(grid->GetNumberOfPoints());
+        return {};
+    }
+    if (velocity.components != 3 || pressure.components != 1) {
+        *error = "the velocity must be a vector field and the pressure a scalar field";
+        return {};
+    }
+    std::vector<std::array<double, 3>> at(size_t(grid->GetNumberOfPoints()));
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        grid->GetPoint(p, at[size_t(p)].data());
+    const std::vector<double> u = nodeValues(dual, at, velocity, error);
+    if (u.empty())
+        return {};
+    const std::vector<double> p = nodeValues(dual, at, pressure, error);
+    if (p.empty())
+        return {};
+    // The nodes on a wall: their cells' faces on a wall patch.
+    std::vector<char> onWall(size_t(dual.cells), 0);
+    for (const gf::core::PolyPatch &patch : dual.patches)
+        if (walls.count(patch.name))
+            for (int f = patch.start; f < patch.start + patch.size; ++f)
+                onWall[size_t(dual.owner[size_t(f)])] = 1;
+
+    auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    out->ShallowCopy(grid);
+    vtkNew<vtkDoubleArray> v, speed, pr;
+    v->SetName("velocity");
+    v->SetNumberOfComponents(3);
+    v->SetNumberOfTuples(grid->GetNumberOfPoints());
+    speed->SetName("speed");
+    speed->SetNumberOfTuples(grid->GetNumberOfPoints());
+    pr->SetName("pressure");
+    pr->SetNumberOfTuples(grid->GetNumberOfPoints());
+    for (vtkIdType k = 0; k < grid->GetNumberOfPoints(); ++k) {
+        const size_t c = size_t(k);
+        double w[3] = {0, 0, 0};
+        if (!onWall[c])
+            for (int j = 0; j < 3; ++j)
+                w[j] = u[c * 3 + size_t(j)] * toSpeed;
+        v->SetTuple(k, w);
+        speed->SetValue(k, std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+        pr->SetValue(k, p[c] * toPressure);
+    }
+    out->GetPointData()->AddArray(v);
+    out->GetPointData()->AddArray(speed);
+    out->GetPointData()->AddArray(pr);
+
+    gf::core::ResultsSeries series;
+    series.points.push_back({1, out, {}});
+    series.sets = mesh.sets;
+    series.provenance = mesh.provenance;
+    error->clear();
+    return series;
+}
+
 } // namespace gf::openfoam

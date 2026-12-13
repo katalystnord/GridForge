@@ -85,7 +85,11 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
 // Adds an analysis step after the last (study spec 4.5), static or
 // "buckle", with no loads and the last step's outputs. False with *error,
 // the file kept, for no name, a name taken, another kind, or a step the
-// study would refuse there (nothing after a buckling step).
+// study would refuse there (nothing after a buckling step, or a flow).
+// Kind "flow" (study spec 4.10) makes the study a flow: that step its
+// only one, its GridForge mesh steps straight-edged (order 1), its solve
+// steps OpenFOAM's for fluid.incompressible.steady; refused while a
+// support, load or contact is set, which would be lost.
 bool addStep(const QString &folder, const QString &name, QString *error, const QString &kind = "static");
 
 // The step at `index` (as "step:<index>") renamed, less spaces at either

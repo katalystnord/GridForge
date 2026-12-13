@@ -88,6 +88,7 @@ add_library(gf_openfoam STATIC
     openfoam/FieldFile.cpp
     openfoam/PolyMeshWriter.cpp
     openfoam/SolidCase.cpp
+    openfoam/FlowCase.cpp
 )
 target_include_directories(gf_openfoam PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_openfoam PUBLIC gf_core)
@@ -117,6 +118,7 @@ target_compile_definitions(gf_mesh PRIVATE OCCGEOMETRY  # Netgen's OCC interface
 add_library(gf_gui STATIC
     gui/MainWindow.cpp
     gui/LoadForm.cpp
+    gui/FlowForm.cpp
     gui/CurvePlot.cpp
     gui/Legend.cpp
     gui/Markers.cpp

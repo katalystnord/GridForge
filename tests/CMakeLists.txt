@@ -1708,6 +1708,32 @@ add_executable(test_openfoam_solid test_openfoam_solid.cpp)
 target_link_libraries(test_openfoam_solid PRIVATE gf_openfoam gf_mesh)
 target_compile_definitions(test_openfoam_solid PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME openfoams_solid_solver_takes_the_set_up_and_gives_back_node_values COMMAND test_openfoam_solid)
+# NEGATIVE CHECKS, 2026-12-13, the first flow (study spec 4.10), each test
+# written first or seen red against the code taken out: a flow step's
+# reading taken out, test_setup aborted (no outlets read); the water card
+# red before the Fluid model was read (6 checks); a flow written as a
+# CalculiX deck, red before its refusal; the flow case's walls given slip,
+# red; the walls' nodes not held still, red (1e-1 off); a study's flow
+# items put in its loads, test_study aborted (no inlet); the load form
+# shown for a flow, the walkthrough red. The pipe through OpenFOAM with
+# linearUpwind's gradient by Gauss's theorem: +1.39 % from
+# Hagen-Poiseuille, over the 1 % the test holds it to; least squares:
+# -0.28 %.
+# OpenFOAM's steady incompressible flow (openfoam/FlowCase, study spec
+# 4.10, added 2026-12-13): a flow step as the incompressibleFluid case,
+# worked by hand for the pipe; what it cannot do refused by name.
+add_executable(test_openfoam_flow test_openfoam_flow.cpp)
+target_link_libraries(test_openfoam_flow PRIVATE gf_openfoam gf_mesh)
+target_compile_definitions(test_openfoam_flow PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME openfoams_flow_solver_takes_a_flow_step_as_its_case COMMAND test_openfoam_flow)
+# The pipe flow example solved end to end by gf-study run through the
+# OpenFOAM toolkit, where OpenFOAM is installed (skipped elsewhere, as in
+# CI), held to Hagen-Poiseuille where the flow is developed.
+add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
+    COMMAND test_openfoam_flow --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
+set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The box solved end to end by gf-study run through the OpenFOAM toolkit,
 # where OpenFOAM is installed (skipped elsewhere, as in CI): GF_FOAMRUN
 # names an installed foamRun when it is not on PATH.
@@ -1719,7 +1745,8 @@ add_test(NAME openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
 set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 600)
 if(GF_FOAMRUN_LAST)
-    set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer PROPERTIES
+    set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
+        openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
 endif()
 

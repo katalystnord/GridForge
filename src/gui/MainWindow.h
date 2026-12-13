@@ -64,6 +64,7 @@ class vtkStaticCellLocator;
 
 namespace gf::gui {
 
+class FlowForm;
 class LoadForm;
 
 // What meshing on another thread hands back: the mesh, or why not, and
@@ -215,6 +216,11 @@ private:
     // item at `key` as study.json holds it.
     void showLoadForm(const QString &key, const QJsonObject &entry);
     void applyLoad(LoadForm *form, const QString &key);
+    // A flow's condition on faces (study spec 4.10): inlet, outlet or
+    // plane of symmetry, in place of the load form.
+    void showFlowForm(const QString &key, const QJsonObject &entry);
+    void applyFlow(FlowForm *form, const QString &key);
+    bool isFlow() const;
     void showGroupEditing(const QString &group);
     void showDeck(const QString &path, int run);
     void fillSteps();

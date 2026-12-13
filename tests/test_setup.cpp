@@ -447,7 +447,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static and buckle are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle and flow are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of displacement, force, pressure or gravity");
@@ -466,7 +466,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // A value a material does not take is refused, not passed over (review
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
-          == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density");
+          == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
@@ -612,7 +612,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static and buckle are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle and flow are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -788,4 +788,110 @@ int main()
     }
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
+}
+
+// A steady flow (study spec 4.10, added 2026-12-13): the fluid comes in
+// through its inlets at a speed, leaves through its outlets at a
+// pressure, slides along its symmetry planes; every other face is a wall.
+// The fluid is a material with a kinematic viscosity.
+const char *pipeFlow = R"({
+  "units": "mm-N-s",
+  "groups": {
+    "Water":  {"solids": [1]},
+    "Wall":   {"faces": [1]},
+    "Outlet": {"faces": [2]},
+    "Inlet":  {"faces": [3]}
+  },
+  "materials": {"Water": {"values": {"Density": 9.98e-10, "KinematicViscosity": 1.005}}},
+  "assign": {"Water": "Water"},
+  "steps": [{"name": "Flow", "kind": "flow",
+             "inlets": [{"group": "Inlet", "speed": 0.1}],
+             "outlets": [{"group": "Outlet", "pressure": 0}]}]
+})";
+
+CASE(a_flow_step_is_read_with_its_inlets_and_outlets)
+{
+    QString error;
+    const Setup s = readSetup(json(pipeFlow), &error);
+    CHECK(error.isEmpty());
+    CHECK(s.steps.size() == 1 && s.steps[0].kind == "flow");
+    CHECK(s.steps[0].inlets.size() == 1 && s.steps[0].inlets[0].group == "Inlet" && s.steps[0].inlets[0].speed == 0.1);
+    CHECK(s.steps[0].outlets.size() == 1 && s.steps[0].outlets[0].group == "Outlet"
+          && s.steps[0].outlets[0].pressure == 0);
+    CHECK(s.steps[0].symmetryPlanes.isEmpty() && s.steps[0].iterations == 2000);
+    CHECK(s.material("Water")->values.at("KinematicViscosity") == 1.005);
+    // An outlet's pressure, absent: 0; symmetry planes and the iterations.
+    QJsonObject o = json(pipeFlow);
+    o["groups"] = json(R"({"g": {"Water": {"solids": [1]}, "Wall": {"faces": [1]}, "Outlet": {"faces": [2]},
+                                 "Inlet": {"faces": [3]}, "Middle": {"faces": [4]}}})")["g"];
+    o["steps"] = json(R"({"s": [{"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2}],
+                                 "outlets": [{"group": "Outlet"}], "symmetry": [{"group": "Middle"}],
+                                 "iterations": 500}]})")["s"];
+    const Setup t = readSetup(o, &error);
+    CHECK(error.isEmpty() && t.steps[0].outlets[0].pressure == 0 && t.steps[0].symmetryPlanes == QStringList{"Middle"}
+          && t.steps[0].iterations == 500);
+}
+
+CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
+{
+    auto withSteps = [](const char *steps, const char *extra = nullptr) {
+        QJsonObject o = json(pipeFlow);
+        o["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        if (extra) {
+            const QJsonObject e = json(extra);
+            for (auto it = e.begin(); it != e.end(); ++it)
+                o[it.key()] = it.value();
+        }
+        QString error;
+        readSetup(o, &error);
+        return error;
+    };
+    const QByteArray in = R"("inlets": [{"group": "Inlet", "speed": 0.1}])";
+    const QByteArray out = R"("outlets": [{"group": "Outlet"}])";
+    auto flow = [&](const QByteArray &rest) {
+        return QByteArray(R"([{"name": "F", "kind": "flow", )") + rest + "}]";
+    };
+    // Read without its inlet or outlet, which may come after the step, as
+    // a buckling step's load may; the case refuses it (FlowCase).
+    CHECK(withSteps(flow(out)).isEmpty() && withSteps(flow(in)).isEmpty());
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "speed": 0}], )" + out))
+          == "steps[0].inlets[0].speed: 0; a speed above 0, into the fluid across the face");
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet"}], )" + out))
+          == "steps[0].inlets[0].speed: not given; a speed above 0, into the fluid across the face");
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Pipe", "speed": 1}], )" + out))
+          == "steps[0].inlets[0]: no group \"Pipe\"");
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Water", "speed": 1}], )" + out))
+          == "steps[0].inlets[0]: an inlet is a group of faces; group \"Water\" has none");
+    CHECK(withSteps(flow(in + R"(, "outlets": [{"group": "Outlet", "pressure": "high"}])"))
+          == "steps[0].outlets[0].pressure: not a number");
+    CHECK(withSteps(flow(in + R"(, "outlets": [{"group": "Inlet"}])"))
+          == "steps[0]: face 3 is in the inlet \"Inlet\" and in the outlet \"Inlet\"; a face takes one "
+             "condition");
+    CHECK(withSteps(flow(in + ", " + out + R"(, "symmetry": [{"group": "Wall"}, {"group": "Outlet"}])"))
+          == "steps[0]: face 2 is in the outlet \"Outlet\" and in the symmetry plane \"Outlet\"; a face "
+             "takes one condition");
+    CHECK(withSteps(flow(in + ", " + out + R"(, "iterations": 0)"))
+          == "steps[0].iterations: 0; the most iterations, a whole number, 1 or more");
+    CHECK(withSteps(flow(in + ", " + out + R"(, "loads": [{"group": "Wall", "pressure": 1}])"))
+          == "steps[0].loads: a flow step takes none; its inlets and outlets drive it");
+    CHECK(withSteps(flow(in + ", " + out + R"(, "supports": [{"group": "Wall", "fixed": true}])"))
+          == "steps[0].supports: a flow step takes none; every face not an inlet, outlet or symmetry plane is a "
+             "wall");
+    CHECK(withSteps(flow(in + ", " + out), R"({"supports": [{"group": "Wall", "fixed": true}]})")
+          == "supports: a flow takes none; every face not an inlet, outlet or symmetry plane is a wall");
+    CHECK(withSteps((QByteArray(R"([{"name": "F", "kind": "flow", )") + in + ", " + out
+                     + R"(}, {"name": "P", "loads": [{"group": "Wall", "pressure": 1}]}])")
+                        .constData())
+          == "steps[1]: a flow step is the only step of its set-up");
+    CHECK(withSteps(R"([{"name": "P", "inlets": [{"group": "Inlet", "speed": 1}],
+                         "loads": [{"group": "Wall", "pressure": 1}]}])")
+          == "steps[0].inlets: only a flow step has them");
+    CHECK(withSteps(flow(in + ", " + out), R"({"contact": [{"between": ["Wall", "Inlet"], "stiffness": 1}]})")
+          == "contact: a flow takes none");
+    // A material's kinematic viscosity is a value a study may give.
+    QJsonObject o = json(pipeFlow);
+    o["materials"] = json(R"({"m": {"Water": {"values": {"KinematicViscosity": -1}}}})")["m"];
+    QString error;
+    readSetup(o, &error);
+    CHECK(error == "materials.Water.values.KinematicViscosity: -1; a viscosity is above 0");
 }

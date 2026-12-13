@@ -497,6 +497,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 | IsotropicLinearElastic | f6f9e48c-b116-4e82-ad7f-3659a9219c50 | YoungsModulus, PoissonRatio |
 | LinearElastic | 7b561d1d-fb9b-44f6-9da9-56a4f74d7536 | YoungsModulus, PoissonRatio |
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
+| Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
 
 (FreeCAD 1.1's own cards use the first; TenSense writes the second.
 Both checked in FreeCAD 1.1.4's model files.)
@@ -555,7 +556,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `modal` and `dynamic` later |
+| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `modal` and `dynamic` later |
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
@@ -724,6 +725,64 @@ the interaction, which it keeps among its materials; the deck says so.
 Checked by `fixtures/calculix/box-contact`: two 10 mm blocks of steel in
 series with a contact between them, pushed 0.021 mm, give -210 MPa and
 an overclosure of 0.001 mm, by hand.
+
+### 4.10 Steady flow (added 2026-12-13)
+
+A step of kind `flow` is the steady, incompressible flow of a fluid
+through the meshed solid, which is the fluid itself: a pipe's water given
+as a solid, or the fluid around a part (a mesh step's `around`, 2.1).
+Version 1 is laminar; a turbulence model follows.
+
+The fluid is a material (4.3) with a `Density` and a `KinematicViscosity`
+(FreeCAD's names, its Fluid model), from its card or given in the study
+in the study's units (4.1): mm-N-s takes t/mm3 and mm2/s, m-N-s kg/m3
+and m2/s. It is assigned to the fluid's solid as any material is (4.4).
+
+| field | meaning |
+|---|---|
+| `inlets` | `[{"group": "<faces>", "speed": v}]`: the fluid comes in through these faces at a uniform speed `v` along each face's inward normal, in the study's lengths per second, above 0 |
+| `outlets` | `[{"group": "<faces>", "pressure": p}]`: the fluid leaves through these faces, held at the static pressure `p` (the study's pressure, absent: 0); the velocity there free (zero gradient) |
+| `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
+| `iterations` | the most iterations of the solver; absent: 2000 |
+
+Every face that is neither an inlet, an outlet nor a symmetry plane is a
+wall: the fluid does not slip on it (velocity 0). A face takes one of
+these at most. A flow step is solved with at least one inlet and one outlet (it may be
+written before them, as a buckling step before its load), and
+takes no supports or loads, in it or from the start, and no contact; it
+is the only step of its set-up. CalculiX refuses a flow; the solve step
+asks OpenFOAM's toolkit for the kind `fluid.incompressible.steady`.
+
+What the solve gives back, at the mesh's nodes: `velocity` (the study's
+lengths per second; 0 on the walls, as their condition says), `speed`
+(its size) and `pressure` (the static pressure in the study's pressure
+units: OpenFOAM's incompressible solvers work with the pressure over the
+density, which GridForge multiplies back by the fluid's density and
+says so). In results.json, under `"flow"`: the pressure drop from the
+inlets to the outlets (each the area-weighted average over all their
+faces, OpenFOAM's own), the inlet and outlet pressures, the flow in and
+out (the study's volume per second), whether it converged and in how
+many iterations, and how much the drop moved over the last tenth of
+them.
+
+Converged means: OpenFOAM's SIMPLE loop stopped on its residual control
+(the initial residuals of the pressure under 1e-5 and of each velocity
+component under 1e-6) before `iterations` ran out. A solve that runs out
+of iterations is kept and shown, said to be not converged, in its log,
+its notes and results.json.
+
+How it is solved (openfoam/FlowCase): OpenFOAM's incompressibleFluid
+module, steady (SIMPLE, consistent), on the mesh's polyhedral dual; an
+inlet's speed as flowRateInletVelocity's meanVelocity, the pressure free
+there; an outlet's pressure fixed, the velocity free; walls noSlip.
+Convection by linearUpwind, its gradient by least squares (on the dual's
+cells Gauss's gradient put the pipe's pressure gradient 1.4 % over
+Hagen-Poiseuille; least squares 0.3 % under: `examples/pipe-flow`).
+
+The first test (`examples/pipe-flow`): water at 10 mm/s in a 10 mm
+bore, Re 99.5; where the flow is developed, its pressure gradient within
+0.3 % of Hagen-Poiseuille's and its centre speed within 0.5 % of 2U, at
+1, 0.7 and 0.5 mm.
 
 ## 5. Settled with the approval (2026-11-17)
 

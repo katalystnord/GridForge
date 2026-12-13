@@ -47,4 +47,16 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
                                     const FieldFile &displacement, const FieldFile &stress, double toLength,
                                     double toPascals, const std::set<QString> &held, QString *error);
 
+// A flow's results (openfoam/FlowCase): one time point, the mesh's grid
+// with "velocity" (U times `toSpeed`, the study's length per metre),
+// "speed" (its magnitude) and "pressure" (the solver's p, the pressure
+// over the density, times `toPressure`: the density over the pascals per
+// pressure unit of the study). At a node whose cell has a face on one of
+// the `walls` the velocity is 0, as the condition there says; elsewhere
+// each node's value is carried from its cell as above. The mesh's sets.
+// An empty series, with *error, on a fault.
+gf::core::ResultsSeries dualFlowResults(const gf::core::ResultsSeries &mesh, const gf::core::PolyMesh &dual,
+                                        const FieldFile &velocity, const FieldFile &pressure, double toSpeed,
+                                        double toPressure, const std::set<QString> &walls, QString *error);
+
 } // namespace gf::openfoam

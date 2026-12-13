@@ -265,6 +265,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 {
     if (mesh.points.empty() || !mesh.points.front().grid)
         fault("no mesh");
+    for (const gf::core::AnalysisStep &step : setup.steps)
+        if (step.kind == "flow")
+            fault(QString("step %1: a flow, which CalculiX's structural solver does not solve; OpenFOAM's toolkit "
+                          "does")
+                      .arg(step.name));
     // Which face each outside side is on, where the mesh says (outerFaces).
     const std::map<gf::core::SideKey, int> sides = gf::core::sideFaces(mesh.points.front().grid);
     bool byNodes = false;

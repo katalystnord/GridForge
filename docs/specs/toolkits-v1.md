@@ -249,7 +249,7 @@ settled.)
 |---|---|---|---|
 | CalculiX | solve | structural.static, structural.modal; later structural.dynamic, thermal | ccx GPL-2.0-only, run as a process |
 | Gmsh | mesh | tetrahedral and hexahedral solid meshes | GPL-2.0-or-later, run as a process; built 2026-11-28 (gf-gmsh): tetrahedra of any solid, hexahedra of blocks (transfinite), linear or quadratic |
-| OpenFOAM® | mesh, solve | fluid.incompressible.steady and .transient first | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
+| OpenFOAM® | mesh, solve | structural.static (2026-12-12), fluid.incompressible.steady (2026-12-13, laminar); .transient later | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
 
 ## 9. In code so far (2026-11-14)
 
@@ -261,7 +261,8 @@ whether its programs are there, and the command for a job folder. The
 shipped manifests are `toolkits/calculix/`, `toolkits/gmsh/` and
 `toolkits/openfoam/`; their adapters are `gf-calculix`, `gf-gmsh` and
 `gf-openfoam` (2026-12-12: OpenFOAM®'s solid solver for a structural.static
-solve, on the mesh's polyhedral dual). Not yet: parameter schemas.
+solve, on the mesh's polyhedral dual; 2026-12-13: its incompressible
+solver for a fluid.incompressible.steady one, laminar). Not yet: parameter schemas.
 
 ## 10. Open questions for David
 

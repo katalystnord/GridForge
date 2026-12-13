@@ -133,7 +133,7 @@ bool ResultsFile::open(const QString &path, QString *error)
 
 QString ResultsFile::preferredField() const
 {
-    for (const char *f : {"PE", "von Mises stress (derived)"})
+    for (const char *f : {"PE", "von Mises stress (derived)", "speed"})
         if (m_fields.contains(f))
             return f;
     return m_fields.value(0);

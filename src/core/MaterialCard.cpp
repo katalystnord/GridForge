@@ -16,12 +16,17 @@ const std::set<std::string> elasticModels = {
     "7b561d1d-fb9b-44f6-9da9-56a4f74d7536",  // LinearElastic
 };
 const std::string densityModel = "454661e5-265b-4320-8e6f-fcf6223ac3af";
+// FreeCAD's Fluid model (Resources/Models/Fluid/Fluid.yml): it inherits
+// the density and adds the viscosities.
+const std::string fluidModel = "1ae66d8c-1ba1-4211-ad12-b9917573b202";
 
 // Each unit's factor to MPa (pressures) or to kg/m^3 (densities).
 const std::map<QString, double> pressure = {{"Pa", 1e-6}, {"kPa", 1e-3}, {"MPa", 1},
                                             {"GPa", 1e3}, {"N/mm^2", 1}, {"N/m^2", 1e-6}};
 const std::map<QString, double> density = {{"kg/m^3", 1},    {"g/cm^3", 1e3}, {"t/m^3", 1e3},
                                            {"kg/mm^3", 1e9}, {"g/mm^3", 1e6}, {"t/mm^3", 1e12}};
+// Each unit's factor to m^2/s (kinematic viscosities).
+const std::map<QString, double> viscosity = {{"m^2/s", 1}, {"cm^2/s", 1e-4}, {"mm^2/s", 1e-6}};
 
 struct Fault {
     QString text;
@@ -43,6 +48,14 @@ double convert(const QString &text, const QString &property, Units units)
         if (!unit.isEmpty())
             throw Fault{where + ": Poisson's ratio has no unit"};
         return value;
+    }
+    if (property == "KinematicViscosity") {
+        const auto it = viscosity.find(unit);
+        if (it == viscosity.end())
+            throw Fault{QString("%1: %2 is not a unit GridForge converts (m^2/s, cm^2/s, mm^2/s)")
+                            .arg(where, unit.isEmpty() ? QString("no unit") : unit)};
+        const double base = value * it->second;  // m^2/s
+        return units == Units::MillimetreNewtonSecond ? base * 1e6 : base;
     }
     const bool isPressure = property == "YoungsModulus";
     const auto &table = isPressure ? pressure : density;
@@ -84,6 +97,8 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 properties = {"YoungsModulus", "PoissonRatio"};
             else if (uuid == densityModel)
                 properties = {"Density"};
+            else if (uuid == fluidModel)
+                properties = {"Density", "KinematicViscosity"};
             for (const QString &property : properties) {
                 const YAML::Node v = model[property.toStdString()];
                 if (!v)

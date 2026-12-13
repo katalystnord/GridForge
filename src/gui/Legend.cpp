@@ -11,7 +11,7 @@ namespace gf::gui {
 
 namespace {
 
-enum class Kind { None, Stress, Length, Force };
+enum class Kind { None, Stress, Length, Force, Speed };
 
 struct Known {
     const char *name;
@@ -33,6 +33,10 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"COPEN", {"Contact opening", Kind::Length}},
         {"FORC (magnitude)", {"Force", Kind::Force}},
         {"reaction (magnitude)", {"Reaction force", Kind::Force}},
+        // A flow's (DualResults' dualFlowResults).
+        {"speed", {"Speed", Kind::Speed}},
+        {"velocity (magnitude)", {"Speed", Kind::Speed}},
+        {"pressure", {"Pressure", Kind::Stress}},
     };
     const auto it = known.find(field);
     if (it == known.end())
@@ -43,6 +47,7 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     case Kind::Stress: unit = metres ? "Pa" : "MPa"; break;
     case Kind::Length: unit = metres ? "m" : "mm"; break;
     case Kind::Force: unit = "N"; break;
+    case Kind::Speed: unit = metres ? "m/s" : "mm/s"; break;
     case Kind::None: break;
     }
     return {it->second.name, unit};

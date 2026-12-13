@@ -213,6 +213,79 @@ std::vector<FoamTerm> foamTerms(const QJsonObject &m, const QString &where)
     return out;
 }
 
+// A flow step's inlets, outlets, symmetry planes and iterations (study
+// spec 4.10), each face given one condition at most.
+void readFlow(const Setup &s, const QJsonObject &st, const QString &where, AnalysisStep &step)
+{
+    if (st.contains("loads"))
+        fault(where + ".loads", "a flow step takes none; its inlets and outlets drive it");
+    if (st.contains("supports"))
+        fault(where + ".supports",
+              "a flow step takes none; every face not an inlet, outlet or symmetry plane is a wall");
+    auto faces = [&](const QString &name, const QString &at, const char *what) {
+        needGroup(s, name, at);
+        const Group *g = s.group(name);
+        if (g->faces.empty())
+            fault(at, QString("%1 is a group of faces; group \"%2\" has none").arg(what, name));
+        return g;
+    };
+    std::map<int, QString> taken;  // face -> what it is, in words
+    auto take = [&](const Group *g, const QString &role) {
+        const QString said = QString("the %1 \"%2\"").arg(role, g->name);
+        for (int f : g->faces) {
+            const auto [at, fresh] = taken.emplace(f, said);
+            if (!fresh)
+                fault(where, QString("face %1 is in %2 and in %3; a face takes one condition")
+                                 .arg(f)
+                                 .arg(at->second, said));
+        }
+    };
+    const QString speedWants = "a speed above 0, into the fluid across the face";
+    const QJsonArray inlets = st["inlets"].toArray();
+    for (int k = 0; k < inlets.size(); ++k) {
+        const QString at = where + QString(".inlets[%1]").arg(k);
+        const QJsonObject o = inlets[k].toObject();
+        Inlet inlet{o["group"].toString(), 0};
+        const Group *g = faces(inlet.group, at, "an inlet");
+        if (!o.contains("speed"))
+            fault(at + ".speed", "not given; " + speedWants);
+        if (!o["speed"].isDouble() || !(o["speed"].toDouble() > 0) || !std::isfinite(o["speed"].toDouble()))
+            fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
+        inlet.speed = o["speed"].toDouble();
+        take(g, "inlet");
+        step.inlets.push_back(inlet);
+    }
+    const QJsonArray outlets = st["outlets"].toArray();
+    for (int k = 0; k < outlets.size(); ++k) {
+        const QString at = where + QString(".outlets[%1]").arg(k);
+        const QJsonObject o = outlets[k].toObject();
+        Outlet outlet{o["group"].toString(), 0};
+        const Group *g = faces(outlet.group, at, "an outlet");
+        if (o.contains("pressure")) {
+            if (!o["pressure"].isDouble())
+                fault(at + ".pressure", "not a number");
+            outlet.pressure = o["pressure"].toDouble();
+        }
+        take(g, "outlet");
+        step.outlets.push_back(outlet);
+    }
+    const QJsonArray symmetry = st["symmetry"].toArray();
+    for (int k = 0; k < symmetry.size(); ++k) {
+        const QString name = symmetry[k].toObject()["group"].toString();
+        take(faces(name, where + QString(".symmetry[%1]").arg(k), "a symmetry plane"), "symmetry plane");
+        step.symmetryPlanes << name;
+    }
+    // Inlets and outlets may come after the step, as a buckling step's
+    // load may: the case refuses a flow without them.
+    if (st.contains("iterations")) {
+        const std::optional<int> n = wholeNumber(st["iterations"], 1);
+        if (!n)
+            fault(where + ".iterations",
+                  st["iterations"].toVariant().toString() + "; the most iterations, a whole number, 1 or more");
+        step.iterations = *n;
+    }
+}
+
 Setup read(const QJsonObject &o)
 {
     Setup s;
@@ -278,10 +351,14 @@ Setup read(const QJsonObject &o)
         for (auto v = values.begin(); v != values.end(); ++v) {
             // Only what a material takes: a key misspelt was passed over,
             // and a card's value used in its place (review 2026-11-28).
-            if (!QStringList{"YoungsModulus", "PoissonRatio", "Density"}.contains(v.key()))
-                fault(where + ".values." + v.key(), "not one of YoungsModulus, PoissonRatio, Density");
+            if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity"}.contains(v.key()))
+                fault(where + ".values." + v.key(),
+                      "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity");
             if (!v.value().isDouble())
                 fault(where + ".values." + v.key(), "not a number");
+            if (v.key() == "KinematicViscosity" && !(v.value().toDouble() > 0))
+                fault(where + ".values." + v.key(),
+                      QString::number(v.value().toDouble()) + "; a viscosity is above 0");
             material.values[v.key()] = v.value().toDouble();
         }
         // Where the values came from, in a job's resolved set-up.
@@ -338,8 +415,21 @@ Setup read(const QJsonObject &o)
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
-        if (step.kind != "static" && step.kind != "buckle")
-            fault(where, QString("kind \"%1\" is not written yet; static and buckle are").arg(step.kind));
+        if (step.kind != "static" && step.kind != "buckle" && step.kind != "flow")
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle and flow are").arg(step.kind));
+        // A flow is the whole of its set-up: the fluid's own, not a stage
+        // of a part's loading.
+        if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
+            fault(where, "a flow step is the only step of its set-up");
+        if (step.kind != "flow")
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations"})
+                if (st.contains(key))
+                    fault(where + "." + key, "only a flow step has them");
+        if (step.kind == "flow") {
+            readFlow(s, st, where, step);
+            s.steps.push_back(step);
+            continue;
+        }
         const bool buckle = step.kind == "buckle";
         if (st.contains("modes")) {
             if (!buckle)
@@ -511,6 +601,12 @@ Setup read(const QJsonObject &o)
             }
             s.contacts.push_back(contact);
         }
+    }
+    if (s.steps.front().kind == "flow") {
+        if (!s.supports.empty())
+            fault("supports", "a flow takes none; every face not an inlet, outlet or symmetry plane is a wall");
+        if (o.contains("contact"))
+            fault("contact", "a flow takes none");
     }
     return s;
 }

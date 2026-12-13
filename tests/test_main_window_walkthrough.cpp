@@ -331,6 +331,84 @@ private slots:
         QVERIFY2(quadratic->text(1).contains("quadratic"), qPrintable(quadratic->text(1)));
     }
 
+    // A flow set up from the window (study spec 4.10, added 2026-12-13):
+    // the pipe's example without its outlet; the banner asks for it, a
+    // face clicked is offered the flow's choices, not a support or load;
+    // the inlet's speed edited where it stands; Add Step offers Flow.
+    void a_flow_is_set_up_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/pipe-flow", to = dir.filePath("pipe-flow");
+        QDir().mkpath(to);
+        for (const char *f : {"pipe.step", "Water.FCMat"})
+            QVERIFY(QFile::copy(from + "/" + f, to + "/" + f));
+        QFile in(from + "/study.json");
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QJsonObject study = QJsonDocument::fromJson(in.readAll()).object();
+        QJsonObject setup = study["setup"].toObject();
+        QJsonArray steps = setup["steps"].toArray();
+        QJsonObject flow = steps[0].toObject();
+        flow.remove("outlets");
+        steps[0] = flow;
+        setup["steps"] = steps;
+        study["setup"] = setup;
+        QJsonArray graph = study["steps"].toArray();
+        QJsonObject mesh = graph[1].toObject();
+        mesh["parameters"] = QJsonObject{{"maxSize", 2}, {"order", 1}};  // quicker
+        graph[1] = mesh;
+        study["steps"] = graph;
+        QFile out(to + "/study.json");
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(QJsonDocument(study).toJson());
+        out.close();
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(to));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        QCOMPARE(banner->text(),
+                 QString("Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties."));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(findItem(tree, "Inlet: Inlet") && findItem(tree, "Walls"));
+        QVERIFY(!findItem(tree, "Supports"));
+
+        // The outlet's end, z = 200 mm, clicked: the flow's form.
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 1, 1, 200));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 2"));
+        QVERIFY(!props->findChild<QToolButton *>("kind:move"));
+        auto *outlet = props->findChild<QToolButton *>("flow:outlet");
+        QVERIFY(outlet);
+        QTest::mouseClick(outlet, Qt::LeftButton);
+        QCOMPARE(props->findChild<QLineEdit *>("flowValue")->placeholderText(), QString("0"));
+        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        QTRY_VERIFY(findItem(tree, "Outlet: Outlet"));
+        QCOMPARE(findItem(tree, "Outlet: Outlet")->text(1), QString("out at 0 MPa"));
+        QCOMPARE(banner->text(), QString("Mesh ready. Press Run (F5) to solve the flow with OpenFOAM."));
+
+        // The inlet's speed, edited.
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        auto *value = props->findChild<QLineEdit *>("flowValue");
+        QVERIFY(value && props->findChild<QToolButton *>("flow:inlet")->isChecked());
+        QCOMPARE(value->text(), QString("10"));
+        value->selectAll();
+        QTest::keyClicks(value, "20");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
+        QFile f(to + "/study.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(f.readAll()).contains("\"speed\": 20"));
+
+        // Add Step offers Flow, beside Static and Buckling.
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *kind = w.findChild<QWidget *>("properties")->findChild<QComboBox *>("stepKind");
+        QVERIFY(kind && kind->findData("flow") >= 0);
+    }
+
     void gridforge_is_told_from_paraview_at_a_glance()
     {
         // David, 2026-11-17: ParaView's layout, GridForge's own colours.

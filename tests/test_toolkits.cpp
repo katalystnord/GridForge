@@ -75,9 +75,11 @@ CASE(the_shipped_calculix_and_openfoam_manifests_are_read)
     CHECK(of && of->notices.size() == 2
           && of->notices[0].startsWith("This offering is not approved or endorsed by OpenCFD"));
     // Since 2026-12-12 its one stage is what gf-openfoam does: a static
-    // solid solve (OpenFOAM's solidDisplacement), linear elastic.
+    // solid solve (OpenFOAM's solidDisplacement), linear elastic; since
+    // 2026-12-13 a steady laminar flow too (incompressibleFluid).
     CHECK(of && of->stages.size() == 1 && of->stages[0].stage == "solve"
-          && of->stages[0].kinds == QStringList{"structural.static"} && of->stages[0].features.isEmpty());
+          && of->stages[0].kinds == (QStringList{"structural.static", "fluid.incompressible.steady"})
+          && of->stages[0].features.isEmpty());
     // Gmsh: a mesh stage, its program named so it can be looked for.
     const Toolkit *gmsh = set.find("gmsh");
     CHECK(gmsh && gmsh->name == "Gmsh" && gmsh->stages.size() == 1 && gmsh->stages[0].stage == "mesh");

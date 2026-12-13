@@ -1,16 +1,19 @@
 // gf-openfoam: the OpenFOAM® toolkit's adapter (docs/specs/toolkits-v1.md),
-// for a structural.static solve by OpenFOAM's solid solver.
+// for a structural.static solve by OpenFOAM's solid solver and a
+// fluid.incompressible.steady solve by its incompressible one (laminar).
 //
 //   gf-openfoam JOB
 //
 // Reads the job folder (job.json, mesh/mesh.vtu), makes the mesh's
 // polyhedral dual (mesh/Dual: a cell for each node of its linear
 // tetrahedra) and writes it as a case in JOB/work/case, with the set-up as
-// openfoam/SolidCase writes it; runs foamRun there as its own process,
-// saying the displacement's residual as it falls, OpenFOAM's errors in its
-// own words; then gives the solution back as node values on the job's own
-// mesh (openfoam/DualResults), with its sets: JOB/results/results.vtkhdf
-// and results.json. OpenFOAM's own files stay in work/case (tenet 10).
+// openfoam/SolidCase or openfoam/FlowCase writes it; runs foamRun there as
+// its own process, saying the residuals as they fall, OpenFOAM's errors in
+// its own words; then gives the solution back as node values on the job's
+// own mesh (openfoam/DualResults), with its sets: JOB/results/results.vtkhdf
+// and results.json; a flow's also with its pressure drop and flow rates,
+// and whether it converged. OpenFOAM's own files stay in work/case (tenet
+// 10).
 //
 // OpenFOAM is found as its users set it up: foamRun on PATH in an
 // environment already read (WM_PROJECT_DIR set); else the foamRun that
@@ -20,7 +23,8 @@
 // pvdataserver --version, which on Ubuntu 26.04 never returns (seen
 // 2026-12-11).
 //
-// Exit codes: 0 solved; 1 OpenFOAM failed or did not converge; 2 the job
+// Exit codes: 0 solved (a flow that ran out of iterations too, said to be
+// not converged); 1 OpenFOAM failed, or the solid did not converge; 2 the job
 // could not be started; 3 cancelled (SIGTERM: foamRun is stopped, its
 // files kept, no results written).
 //
@@ -36,6 +40,7 @@
 #include "mesh/Dual.h"
 #include "openfoam/DualResults.h"
 #include "openfoam/FieldFile.h"
+#include "openfoam/FlowCase.h"
 #include "openfoam/PolyMeshWriter.h"
 #include "openfoam/SolidCase.h"
 
@@ -50,6 +55,9 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+
+#include <algorithm>
+#include <set>
 
 #include <cmath>
 #include <csignal>
@@ -135,6 +143,159 @@ std::optional<Runner> findOpenFoam(QString *looked)
 
 } // namespace
 
+// The solver and its version, from foamRun's log.
+QString solverOf(const QString &log, const QString &module)
+{
+    const QRegularExpressionMatch version = QRegularExpression("Version:\\s+(\\S+)").match(log);
+    const QRegularExpressionMatch build = QRegularExpression("Build\\s*:\\s*(\\S+)").match(log);
+    return QString("OpenFOAM %1 (build %2), %3")
+        .arg(version.hasMatch() ? version.captured(1) : QString("(version not said)"),
+             build.hasMatch() ? build.captured(1) : QString("not said"), module);
+}
+
+// A flow solved: its fields at the job's nodes, its pressure drop and flow
+// rates from OpenFOAM's own averages, whether it converged; the results
+// written as a structural solve's are, results.json with a "flow" part.
+int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core::Setup &setup,
+                const gf::core::PolyMesh &dual, const gf::openfoam::FlowCase &fluid,
+                const gf::openfoam::FlowProgress &progress, const QString &log, double toMetres, double toPascals)
+{
+    const QDir work(job.filePath("work"));
+    const QDir caseDir(work.filePath("case"));
+    // The last iteration written: where it converged, or the last allowed.
+    QString last;
+    double lastTime = 0;
+    for (const QString &d : caseDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool number = false;
+        const double t = d.toDouble(&number);
+        if (number && t > lastTime)
+            lastTime = t, last = d;
+    }
+    if (last.isEmpty())
+        return refuse("foamRun wrote no solution (work/foamRun.log)", 1);
+    const int iterations = progress.converged ? progress.convergedAt : int(lastTime);
+    const QString solver = solverOf(log, "incompressibleFluid");
+    say({{"type", "log"},
+         {"level", progress.converged ? "info" : "warning"},
+         {"text", progress.converged
+                      ? QString("foamRun converged in %1 iterations; reading its fields").arg(iterations)
+                      : QString("foamRun did not converge in its %1 iterations: the residuals %2 (velocity) and %3 "
+                                "(pressure), where %4 and %5 were asked; its last iteration is kept and read")
+                            .arg(iterations)
+                            .arg(progress.velocity, 0, 'g', 3)
+                            .arg(progress.pressure, 0, 'g', 3)
+                            .arg(gf::openfoam::kFlowVelocityResidual)
+                            .arg(gf::openfoam::kFlowPressureResidual)}});
+    const gf::openfoam::FieldFile u = gf::openfoam::readField(caseDir.filePath(last + "/U"));
+    if (!u.ok())
+        return refuse(u.error, 1);
+    const gf::openfoam::FieldFile p = gf::openfoam::readField(caseDir.filePath(last + "/p"));
+    if (!p.ok())
+        return refuse(p.error, 1);
+    QString error;
+    const std::set<QString> walls(fluid.walls.begin(), fluid.walls.end());
+    // The solver's pressure over density, m^2/s^2, times the density is
+    // pascals; over the pascals per study pressure unit, the study's.
+    const double toPressure = fluid.density / toPascals;
+    gf::core::ResultsSeries results =
+        gf::openfoam::dualFlowResults(solve.mesh, dual, u, p, 1 / toMetres, toPressure, walls, &error);
+    if (!error.isEmpty())
+        return refuse("the results: " + error, 1);
+
+    // OpenFOAM's own averages over the inlets and outlets, each iteration.
+    auto values = [&](const char *name) {
+        return gf::openfoam::surfaceValues(
+            readAll(caseDir.filePath(QString("postProcessing/%1/0/surfaceFieldValue.dat").arg(name))));
+    };
+    const auto inP = values("inletPressure"), outP = values("outletPressure"), inQ = values("inletFlowRate"),
+               outQ = values("outletFlowRate");
+    if (inP.empty() || outP.empty() || inQ.empty() || outQ.empty())
+        return refuse("foamRun wrote no averages over the inlets and outlets (work/case/postProcessing)", 1);
+    const double toVolume = 1 / (toMetres * toMetres * toMetres);  // m^3 to the study's
+    auto drop = [&](size_t k) { return (inP[k].second - outP[k].second) * toPressure; };
+    const size_t n = std::min(inP.size(), outP.size());
+    const double pressureDrop = drop(n - 1);
+    // How much the drop still moved over the last tenth of the iterations.
+    const size_t tenth = n - 1 - std::min(n - 1, std::max<size_t>(1, n / 10));
+    const double settled = pressureDrop != 0 ? std::abs(pressureDrop - drop(tenth)) / std::abs(pressureDrop) : 0;
+    const double inflow = -inQ.back().second * toVolume, outflow = outQ.back().second * toVolume;
+    const bool millimetres = setup.units == gf::core::Units::MillimetreNewtonSecond;
+    const QString pressureUnit = millimetres ? "MPa" : "Pa", flowUnit = millimetres ? "mm^3/s" : "m^3/s";
+    say({{"type", "log"},
+         {"level", "info"},
+         {"text", QString("the pressure drop from the inlets to the outlets %1 %2 (it moved %3% over the last "
+                          "tenth of the iterations); %4 %5 in, %6 %5 out")
+                      .arg(pressureDrop, 0, 'g', 6)
+                      .arg(pressureUnit)
+                      .arg(settled * 100, 0, 'g', 2)
+                      .arg(inflow, 0, 'g', 6)
+                      .arg(flowUnit)
+                      .arg(outflow, 0, 'g', 6)}});
+
+    QStringList notes{
+        "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
+        "centre to the node by the cell's least-squares gradient (derived); on the walls the velocity is 0, as their "
+        "condition says",
+        QString("steady, incompressible and laminar; the pressure is the solver's pressure over the density times "
+                "the fluid's density, %1 kg/m^3")
+            .arg(fluid.density),
+        progress.converged
+            ? QString("converged in %1 iterations: every residual under SIMPLE's control (velocity %2, pressure %3)")
+                  .arg(iterations)
+                  .arg(gf::openfoam::kFlowVelocityResidual)
+                  .arg(gf::openfoam::kFlowPressureResidual)
+            : QString("NOT converged: the %1 iterations ran out with the residuals at %2 (velocity) and %3 "
+                      "(pressure); the last iteration is shown")
+                  .arg(iterations)
+                  .arg(progress.velocity, 0, 'g', 3)
+                  .arg(progress.pressure, 0, 'g', 3)};
+    results.provenance << "solver: " + solver;
+    for (const QString &note : notes)
+        results.provenance << "note: " + note;
+    results.provenance << QString("toolkit: gf-openfoam (%1 %2, build %3)")
+                              .arg(gf::core::applicationName(), gf::core::applicationVersion(),
+                                   gf::core::applicationBuild());
+    if (!gf::core::writeVtkHdf(results, job.filePath("results/results.vtkhdf"), &error))
+        return refuse(error, 1);
+    QJsonArray provenance;
+    for (const QString &line : results.provenance)
+        provenance.append(line);
+    const QJsonObject summary{{"converged", progress.converged},
+                              {"iterations", iterations},
+                              {"pressure drop", pressureDrop},
+                              {"pressure drop moved over the last tenth", settled},
+                              {"inlet pressure", inP.back().second * toPressure},
+                              {"outlet pressure", outP.back().second * toPressure},
+                              {"inflow", inflow},
+                              {"outflow", outflow},
+                              {"pressure unit", pressureUnit},
+                              {"flow unit", flowUnit},
+                              {"density", fluid.density}};
+    const QJsonObject report{{"format", "gridforge-results"},
+                             {"version", "1.0"},
+                             {"toolkit", "openfoam"},
+                             {"toolkit_version", gf::core::applicationVersion()},
+                             {"solver", solver},
+                             {"trust", "solved"},
+                             {"files", QJsonArray{"results/results.vtkhdf"}},
+                             {"deck", "work/case/0/U"},
+                             {"time points", QJsonArray{1}},
+                             {"flow", summary},
+                             {"notes", QJsonArray::fromStringList(notes)},
+                             {"provenance", provenance}};
+    if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
+        return refuse("cannot write " + job.filePath("results/results.json"), 1);
+    if (cancelled) {
+        QFile::remove(job.filePath("results/results.vtkhdf"));
+        QFile::remove(job.filePath("results/results.json"));
+        return refuse("cancelled: foamRun had finished, its results written but not offered; its files are kept in "
+                      "work/case",
+                      3);
+    }
+    say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -150,8 +311,11 @@ int main(int argc, char *argv[])
     const gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
     if (!error.isEmpty())
         return refuse(error, 2);
-    if (solve.kind != "structural.static")
-        return refuse(QString("gf-openfoam solves structural.static; this job is %1").arg(solve.kind), 2);
+    const bool flow = solve.kind == "fluid.incompressible.steady";
+    if (solve.kind != "structural.static" && !flow)
+        return refuse(
+            QString("gf-openfoam solves structural.static and fluid.incompressible.steady; this job is %1").arg(solve.kind),
+            2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
@@ -163,11 +327,18 @@ int main(int argc, char *argv[])
         return refuse("the mesh's polyhedral dual is not sound as OpenFOAM's checkMesh checks it: "
                           + gf::mesh::unsound(quality).join("; "),
                       2);
-    const gf::openfoam::SolidCase solid = gf::openfoam::solidCase(setup, dual, kTolerance, &error);
+    gf::openfoam::SolidCase solid;
+    gf::openfoam::FlowCase fluid;
+    if (flow)
+        fluid = gf::openfoam::flowCase(setup, dual, &error);
+    else
+        solid = gf::openfoam::solidCase(setup, dual, kTolerance, &error);
     if (!error.isEmpty())
         return refuse(error, 2);
+    const std::map<QString, QString> &caseFiles = flow ? fluid.files : solid.files;
+    const std::map<QString, QString> &patchTypes = flow ? fluid.patchTypes : solid.patchTypes;
     for (gf::core::PolyPatch &p : dual.patches)
-        if (const auto it = solid.patchTypes.find(p.name); it != solid.patchTypes.end())
+        if (const auto it = patchTypes.find(p.name); it != patchTypes.end())
             p.type = it->second;
     const bool millimetres = setup.units == gf::core::Units::MillimetreNewtonSecond;
     const double toMetres = millimetres ? 1e-3 : 1, toPascals = millimetres ? 1e6 : 1;
@@ -176,7 +347,7 @@ int main(int argc, char *argv[])
     QDir(casePath).removeRecursively();
     if (!gf::openfoam::writeCase(dual, casePath, "case", toMetres, &error))
         return refuse(error, 2);
-    for (const auto &[path, text] : solid.files) {
+    for (const auto &[path, text] : caseFiles) {
         if (!QDir().mkpath(QFileInfo(QDir(casePath).filePath(path)).absolutePath())
             || !writeText(QDir(casePath).filePath(path), text))
             return refuse("cannot write " + QDir(casePath).filePath(path), 2);
@@ -186,10 +357,11 @@ int main(int argc, char *argv[])
          {"text", QString("the case: the mesh's polyhedral dual, %1 cells for its %1 nodes; %2")
                       .arg(dual.cells)
                       .arg(gf::mesh::soundness(quality))}});
-    for (const QString &line : solid.said)
+    for (const QString &line : flow ? fluid.said : solid.said)
         say({{"type", "log"}, {"level", "info"}, {"text", line}});
     // The boundary conditions are what a deck is to ccx: said at once.
-    say({{"type", "file"}, {"path", "work/case/0/D"}, {"role", "deck"}});
+    const QString deck = flow ? "work/case/0/U" : "work/case/0/D";
+    say({{"type", "file"}, {"path", deck}, {"role", "deck"}});
 
     // foamRun.
     QString looked;
@@ -213,6 +385,41 @@ int main(int argc, char *argv[])
     int corrections = 0;
     double first = 0, last = 0;
     std::array<double, 3> latest{1, 1, 1};
+    // A flow's: its residuals over SIMPLE's control, the worse of the two.
+    gf::openfoam::FlowProgress flowProgress;
+    int flowSaid = 0;
+    double flowFirst = 0;
+    const int maxIterations = flow ? setup.steps.front().iterations : 0;
+    auto followFlow = [&](const QString &text) {
+        gf::openfoam::followFlow(flowProgress, text);
+        if (flowProgress.iterations == flowSaid || !flowProgress.pressureSeen)
+            return;
+        flowSaid = flowProgress.iterations;
+        const double over = std::max(flowProgress.velocity / gf::openfoam::kFlowVelocityResidual,
+                                     flowProgress.pressure / gf::openfoam::kFlowPressureResidual);
+        if (flowFirst == 0)
+            flowFirst = over;
+        const double byResidual =
+            flowFirst > 1 && over > 0 ? std::clamp(std::log(flowFirst / over) / std::log(flowFirst), 0.0, 1.0) : 0;
+        const double fraction = std::max(byResidual, double(flowSaid) / std::max(maxIterations, 1));
+        say({{"type", "metric"},
+             {"name", "velocity residual"},
+             {"value", flowProgress.velocity},
+             {"text", QString("iteration %1").arg(flowSaid)}});
+        say({{"type", "metric"},
+             {"name", "pressure residual"},
+             {"value", flowProgress.pressure},
+             {"text", QString("iteration %1").arg(flowSaid)}});
+        say({{"type", "progress"},
+             {"fraction", std::min(fraction, 1.0)},
+             {"text", QString("iteration %1 of at most %2, residuals %3 (velocity, to %4) and %5 (pressure, to %6)")
+                          .arg(flowSaid)
+                          .arg(maxIterations)
+                          .arg(flowProgress.velocity, 0, 'g', 3)
+                          .arg(gf::openfoam::kFlowVelocityResidual)
+                          .arg(flowProgress.pressure, 0, 'g', 3)
+                          .arg(gf::openfoam::kFlowPressureResidual)}});
+    };
     auto follow = [&] {
         const QByteArray log = readAll(work.filePath("foamRun.log"));
         const qsizetype end = log.lastIndexOf('\n') + 1;
@@ -220,6 +427,10 @@ int main(int argc, char *argv[])
             return;
         const QString text = QString::fromUtf8(log.mid(seen, end - seen));
         seen = end;
+        if (flow) {
+            followFlow(text);
+            return;
+        }
         bool any = false;
         for (auto it = residual.globalMatch(text); it.hasNext();) {
             const QRegularExpressionMatch m = it.next();
@@ -256,6 +467,10 @@ int main(int argc, char *argv[])
                 process.waitForFinished(5000);
             }
             follow();
+            if (flow)
+                return refuse(QString("cancelled: foamRun stopped after %1 iterations; its files are kept in work/case")
+                                  .arg(flowProgress.iterations),
+                              3);
             return refuse(corrections == 0 ? QString("cancelled: before foamRun's first correction")
                                            : QString("cancelled: foamRun stopped after %1 corrections, the residual "
                                                      "%2; its files are kept in work/case")
@@ -284,6 +499,8 @@ int main(int argc, char *argv[])
                           .arg(words.isEmpty() ? QString() : ": " + words),
                       1);
     }
+    if (flow)
+        return flowResults(job, solve, setup, dual, fluid, flowProgress, log, toMetres, toPascals);
     if (!(last <= kTolerance))
         return refuse(QString("OpenFOAM's solid solver did not converge: the displacement's residual %1 after %2 "
                               "corrections, where %3 was asked (work/foamRun.log)")
@@ -291,11 +508,7 @@ int main(int argc, char *argv[])
                           .arg(corrections)
                           .arg(kTolerance),
                       1);
-    const QRegularExpressionMatch version = QRegularExpression("Version:\\s+(\\S+)").match(log);
-    const QRegularExpressionMatch build = QRegularExpression("Build\\s*:\\s*(\\S+)").match(log);
-    const QString solver = QString("OpenFOAM %1 (build %2), solidDisplacement")
-                               .arg(version.hasMatch() ? version.captured(1) : QString("(version not said)"),
-                                    build.hasMatch() ? build.captured(1) : QString("not said"));
+    const QString solver = solverOf(log, "solidDisplacement");
 
     // The results on the job's mesh.
     say({{"type", "log"}, {"level", "info"}, {"text", QString("foamRun finished after %1 corrections; reading its fields").arg(corrections)}});

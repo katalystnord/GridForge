@@ -1,0 +1,55 @@
+#pragma once
+
+// The Properties form for a flow's condition on a group of faces (study
+// spec 4.10), in place of the load form when the study is a flow:
+//
+//   Flow      [Inlet] [Outlet] [Symmetry]
+//   Speed     10 mm/s               (an inlet: into the fluid, along the faces' normal)
+//   Pressure  0 MPa                 (an outlet: the static pressure there)
+//   [Apply] [Delete]
+//
+// Every face given none of these is a wall, the fluid still on it.
+
+#include <QJsonObject>
+#include <QWidget>
+
+class QButtonGroup;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+
+namespace gf::gui {
+
+class FlowForm : public QWidget
+{
+    Q_OBJECT
+public:
+    enum Kind { Inlet = 0, Outlet = 1, Symmetry = 2 };
+    struct Start {
+        int kind = -1;  // none chosen yet, for new faces
+        double value = 0;
+        bool editing = false;
+        QString length = "mm", stress = "MPa";
+    };
+    FlowForm(const Start &start, QWidget *parent = nullptr);
+
+    // The entry study.json holds for the choice on `group`; empty, with
+    // *problem, if it cannot be written as it stands.
+    QJsonObject entry(const QString &group, QString *problem) const;
+
+signals:
+    void applyClicked();
+    void removeClicked();
+
+private:
+    void showKind();
+
+    Start m_start;
+    QButtonGroup *m_kinds = nullptr;
+    QLabel *m_valueLabel = nullptr, *m_unit = nullptr, *m_note = nullptr;
+    QLineEdit *m_value = nullptr;
+    QWidget *m_valueRow = nullptr;
+    QPushButton *m_apply = nullptr;
+};
+
+} // namespace gf::gui

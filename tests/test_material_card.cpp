@@ -72,6 +72,22 @@ CASE(freecads_own_card_is_read_in_si)
     CHECK(near(value(c, "Density"), 7900));
 }
 
+// A fluid's card (FreeCAD's Fluid model, added 2026-12-13): its density
+// and kinematic viscosity, which a flow needs; a viscosity of 1.005e-6
+// m^2/s is 1.005 mm^2/s.
+CASE(freecads_water_card_gives_a_fluids_density_and_viscosity)
+{
+    const MaterialCard mm = readMaterialCard(card("Water.FCMat"), Units::MillimetreNewtonSecond);
+    CHECK(mm.ok());
+    CHECK(near(value(mm, "Density"), 9.98e-10));  // 998 kg/m^3 in t/mm^3
+    CHECK(near(value(mm, "KinematicViscosity"), 1.005));
+    CHECK(mm.values.count("KinematicViscosity") && mm.values.at("KinematicViscosity").asWritten == "1.005e-6 m^2/s");
+    CHECK(mm.values.size() == 2);  // its dynamic viscosity, thermal and other models are not read
+    const MaterialCard si = readMaterialCard(card("Water.FCMat"), Units::MetreNewtonSecond);
+    CHECK(near(value(si, "Density"), 998));
+    CHECK(near(value(si, "KinematicViscosity"), 1.005e-6));
+}
+
 CASE(a_card_tensense_wrote_is_read_from_the_other_elastic_model)
 {
     const MaterialCard c = readMaterialCard(card("tensense-ro.FCMat"), Units::MillimetreNewtonSecond);

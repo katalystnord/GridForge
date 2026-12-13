@@ -577,6 +577,25 @@ In priority order:
    pipe: the pressure drop and the velocity profile known exactly
    (Hagen-Poiseuille). The whole path checked against it, the mesh
    convergence check included.
+   Where 1 to 4 stand (2026-12-13): the flow path runs end to end on
+   Linux with the OpenFOAM Foundation's OpenFOAM 14, from the window or
+   `gf-study run`. Done: `around` in a study's mesh step (checked,
+   converted from metres, in the spec); a fluid's card (FreeCAD's Fluid
+   model: density, kinematic viscosity); the `flow` step (inlets at a
+   speed, outlets at a pressure, symmetry planes, every other face a
+   wall), in the spec, the tree, its checklist and the banner, set from
+   Properties (the flow form) and made from Add Step, which turns the
+   study's mesh straight-edged and its solve to OpenFOAM; the toolkit's
+   fluid.incompressible.steady (incompressibleFluid, laminar, SIMPLE to
+   its residual control), its residuals said as it runs, a run out of
+   iterations kept and said not converged; velocity, speed and pressure
+   (in the study's units) at the nodes, the pressure drop, flows in and
+   out and the convergence in results.json; `examples/pipe-flow`, within
+   0.3 % of Hagen-Poiseuille at 1, 0.7 and 0.5 mm, its test holding the
+   0.7 mm mesh to 1 %. Still open: `around` in the window's Properties;
+   the dual with wall layers round a part's edges (with 7, flow around a
+   body); OpenCFD's line (simpleFoam), needed for Windows and macOS; the
+   residuals drawn as a plot in the Job panel (said as metrics now).
 5. **Windows and macOS in CI (M), started early.** GridForge built and
    its headless tests run on GitHub's Windows and macOS runners (see
    that section). Problems found late in a port compound, so this runs

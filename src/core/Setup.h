@@ -7,7 +7,7 @@
 // Solver-neutral; the CalculiX deck is written from it elsewhere.
 //
 // Version 1 here: supports (fixed, displacement, symmetry) and static
-// steps with loads: a given displacement, a total force or a pressure on
+// steps with loads; a steady flow step with its inlets and outlets: a given displacement, a total force or a pressure on
 // a group of faces, gravity on the solids (all, or a group's); contact
 // pairs between groups of faces.
 
@@ -87,10 +87,26 @@ struct Increments {
     std::optional<double> initial, period, min, max;
 };
 
+// Where a flow comes in (study spec 4.10): through a group's faces, at a
+// uniform speed into the fluid, in the study's lengths per second.
+struct Inlet {
+    QString group;
+    double speed = 0;
+};
+
+// Where a flow leaves: through a group's faces, held at a static
+// pressure, in the study's pressure units.
+struct Outlet {
+    QString group;
+    double pressure = 0;
+};
+
 struct AnalysisStep {
     QString name;
-    QString kind;  // "static", or "buckle": linear buckling, the factors
-                   // its own loads are multiplied by to buckle
+    QString kind;  // "static"; "buckle": linear buckling, the factors
+                   // its own loads are multiplied by to buckle; "flow":
+                   // steady, incompressible, laminar flow of the fluid
+                   // that fills the solids (study spec 4.10)
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -102,6 +118,13 @@ struct AnalysisStep {
     // "buckle": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;
+    // "flow": its inlets, outlets and planes of symmetry (groups of
+    // faces); every other face is a wall. The most iterations its solver
+    // may take.
+    std::vector<Inlet> inlets;
+    std::vector<Outlet> outlets;
+    QStringList symmetryPlanes;
+    int iterations = 2000;
 };
 
 // Two groups of faces that may touch (study spec 4.9), as ccx's

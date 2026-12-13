@@ -194,7 +194,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
 
     // What holds the part: a support, in every step or in one, or a
     // displacement given in a step.
-    bool held = !setup.supports.empty();
+    const bool flow = !setup.steps.empty() && setup.steps.front().kind == "flow";
+    bool held = flow || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
         for (const Load &l : st.loads)
@@ -233,7 +234,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     for (size_t i = 0; i < setup.steps.size(); ++i) {
         const AnalysisStep &st = setup.steps[i];
         QString detail = st.kind;
-        if (st.kind == "buckle")
+        if (st.kind == "flow")
+            detail = "steady flow, laminar";
+        else if (st.kind == "buckle")
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.nonlinearGeometry.value_or(anyPlastic))
@@ -243,6 +246,19 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         OutlineItem item{st.name, detail, "step", QString("step:%1").arg(i), {}};
         for (size_t k = 0; k < st.supports.size(); ++k)
             item.children.push_back(support(st.supports[k], u, QString("support:%1:%2").arg(i).arg(k)));
+        for (size_t k = 0; k < st.inlets.size(); ++k)
+            item.children.push_back({"Inlet: " + st.inlets[k].group,
+                                     QString("%1 %2/s in").arg(number(st.inlets[k].speed), u.length), "inlet",
+                                     QString("inlet:%1:%2").arg(i).arg(k), {}});
+        for (size_t k = 0; k < st.outlets.size(); ++k)
+            item.children.push_back({"Outlet: " + st.outlets[k].group,
+                                     QString("out at %1 %2").arg(number(st.outlets[k].pressure), u.stress), "outlet",
+                                     QString("outlet:%1:%2").arg(i).arg(k), {}});
+        for (qsizetype k = 0; k < st.symmetryPlanes.size(); ++k)
+            item.children.push_back({"Symmetry: " + st.symmetryPlanes[k], "the fluid slides along it", "symmetry",
+                                     QString("symmetry:%1:%2").arg(i).arg(k), {}});
+        if (st.kind == "flow")
+            item.children.push_back({"Walls", "every other face: the fluid still on it", "walls", {}, {}});
         for (size_t k = 0; k < st.loads.size(); ++k) {
             const Load &l = st.loads[k];
             const QString key = QString("load:%1:%2").arg(i).arg(k);
@@ -268,7 +284,14 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     bool anyLoad = false;
     for (const AnalysisStep &st : setup.steps)
         anyLoad = anyLoad || !st.loads.empty();
-    if (anyLoad)
+    if (flow) {
+        const AnalysisStep &st = setup.steps.front();
+        if (!st.inlets.empty() && !st.outlets.empty())
+            steps.status = "done";
+        else
+            steps.status = "missing",
+            steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
+    } else if (anyLoad)
         steps.status = "done";
     else
         steps.status = "missing", steps.statusNote = "No step has a load yet";

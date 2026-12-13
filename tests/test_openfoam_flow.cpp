@@ -1,0 +1,390 @@
+// OpenFOAM®'s steady incompressible flow (openfoam/FlowCase, study spec
+// 4.10): a flow step's set-up as the incompressibleFluid solver module's
+// case files, worked by hand for a pipe's water; what it cannot do refused
+// by name.
+
+#include "core/PolyMesh.h"
+#include "core/ResultsSeries.h"
+#include "core/Setup.h"
+#include "mesh/Dual.h"
+#include "mesh/Mesher.h"
+#include "openfoam/DualResults.h"
+#include "openfoam/FlowCase.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+
+#include <vtkDataArray.h>
+#include <vtkDataAssembly.h>
+#include <vtkHDFReader.h>
+#include <vtkNew.h>
+#include <vtkPartitionedDataSetCollection.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                              \
+            ++failures;                                                                                                \
+        }                                                                                                              \
+    } while (0)
+
+std::vector<std::pair<const char *, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<const char *, std::function<void()>>> list;
+    return list;
+}
+struct Register {
+    Register(const char *name, std::function<void()> f) { cases().emplace_back(name, std::move(f)); }
+};
+#define CASE(name)                                                                                                     \
+    void name();                                                                                                       \
+    Register register_##name(#name, name);                                                                             \
+    void name()
+
+using gf::core::PolyMesh;
+
+// The pipe's water (fixtures/step/pipe.step): wall face 1, outlet face 2
+// at z = 200 mm, inlet face 3 at z = 0.
+const gf::core::ResultsSeries &pipeTets()
+{
+    static gf::core::ResultsSeries tets = [] {
+        QString error;
+        return gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/pipe.step", {4, 1}, &error);
+    }();
+    return tets;
+}
+
+const PolyMesh &pipeDual()
+{
+    static PolyMesh dual = [] {
+        QString error;
+        return gf::mesh::dualMesh(pipeTets(), &error);
+    }();
+    return dual;
+}
+
+// Water in mm-N-s: 998 kg/m^3 is 9.98e-10 t/mm^3; 1.005e-6 m^2/s is
+// 1.005 mm^2/s. `step` is the flow step's JSON, `material` the water's.
+gf::core::Setup pipeSetup(const char *step, const char *material = R"({"Density": 9.98e-10, "KinematicViscosity": 1.005})",
+                          const char *units = "mm-N-s")
+{
+    const QByteArray text = QString(R"({"units": "%3",
+        "groups": {"Water": {"solids": [1]}, "Wall": {"faces": [1]}, "Outlet": {"faces": [2]}, "Inlet": {"faces": [3]}},
+        "materials": {"Water": {"values": %2}},
+        "assign": {"Water": "Water"},
+        "steps": [%1]})")
+                                 .arg(step, material, units)
+                                 .toUtf8();
+    QString error;
+    gf::core::Setup s = gf::core::readSetup(QJsonDocument::fromJson(text).object(), &error);
+    if (!error.isEmpty())
+        std::printf("  (set-up: %s)\n", qPrintable(error));
+    return s;
+}
+
+const char *flowStep = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
+                           "outlets": [{"group": "Outlet", "pressure": 0.001}]})";
+
+// A patch's entry in a field file's text.
+QString entry(const QString &file, const QString &patch)
+{
+    const qsizetype at = file.indexOf("    " + patch + "\n    {");
+    return at < 0 ? QString() : file.mid(at, file.indexOf("}", at) - at).simplified();
+}
+
+QString file(const gf::openfoam::FlowCase &c, const char *path)
+{
+    return c.files.count(path) ? c.files.at(path) : QString();
+}
+
+} // namespace
+
+CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
+{
+    QString error;
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(pipeSetup(flowStep), pipeDual(), &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    // The velocity: 0.1 mm/s in through the inlet, along its normal; the
+    // wall holds the water still; the outlet lets it go as it comes.
+    const QString u = file(c, "0/U");
+    CHECK(u.contains("dimensions      [0 1 -1 0 0 0 0];"));
+    CHECK(entry(u, "Face3") == "Face3 { type flowRateInletVelocity; meanVelocity 1e-04; value uniform (0 0 0);");
+    CHECK(entry(u, "Face1") == "Face1 { type noSlip;");
+    CHECK(entry(u, "Face2") == "Face2 { type zeroGradient;");
+    // The pressure, kinematic as the solver takes it: 0.001 MPa is 1000
+    // Pa, over 998 kg/m^3.
+    const QString p = file(c, "0/p");
+    CHECK(p.contains("dimensions      [0 2 -2 0 0 0 0];"));
+    CHECK(entry(p, "Face2") == "Face2 { type fixedValue; value uniform 1.002004008016032;");
+    CHECK(entry(p, "Face1") == "Face1 { type zeroGradient;");
+    CHECK(entry(p, "Face3") == "Face3 { type zeroGradient;");
+    CHECK(c.patchTypes == (std::map<QString, QString>{{"Face1", "wall"}}));
+    CHECK(c.inlets == QStringList{"Face3"} && c.outlets == QStringList{"Face2"} && c.walls == QStringList{"Face1"});
+    CHECK(std::abs(c.density - 998) < 1e-9);
+    // The water: its kinematic viscosity in m^2/s; laminar.
+    CHECK(file(c, "constant/physicalProperties").contains("viscosityModel  constant;\nnu              1.005e-06;"));
+    CHECK(file(c, "constant/momentumTransport").contains("simulationType  laminar;"));
+    // Steady: SIMPLE until the residuals are under the control, at most
+    // the step's iterations; the inlet's and outlet's averages each one.
+    const QString control = file(c, "system/controlDict");
+    CHECK(control.contains("solver          incompressibleFluid;") && control.contains("endTime         2000;"));
+    CHECK(control.contains("    inletPressure\n    {\n        type            surfaceFieldValue;"));
+    CHECK(control.contains("patches         (Face3);") && control.contains("patches         (Face2);"));
+    CHECK(control.contains("operation       areaAverage;") && control.contains("operation       sum;"));
+    const QString solution = file(c, "system/fvSolution");
+    CHECK(solution.contains("residualControl\n    {\n        p               1e-05;\n        U               1e-06;"));
+    CHECK(file(c, "system/fvSchemes").contains("div(phi,U)      bounded Gauss linearUpwind grad(U);"));
+    CHECK(file(c, "system/fvSchemes").contains("grad(U)         leastSquares;"));
+    // In SI, the same water and the same case.
+    const gf::openfoam::FlowCase si = gf::openfoam::flowCase(
+        pipeSetup(R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.0001}],
+                      "outlets": [{"group": "Outlet", "pressure": 1000}], "iterations": 300})",
+                  R"({"Density": 998, "KinematicViscosity": 1.005e-6})", "m-N-s"),
+        pipeDual(), &error);
+    CHECK(error.isEmpty() && entry(file(si, "0/U"), "Face3") == entry(u, "Face3")
+          && entry(file(si, "0/p"), "Face2") == entry(p, "Face2")
+          && file(si, "constant/physicalProperties").contains("viscosityModel  constant;\nnu              1.005e-06;")
+          && file(si, "system/controlDict").contains("endTime         300;"));
+}
+
+CASE(a_symmetry_plane_slides_and_more_faces_share_one_average)
+{
+    // The wall a plane of symmetry instead (as if half a channel), and the
+    // inlet and wall each one patch per face of its group.
+    QString error;
+    gf::core::Setup s = pipeSetup(R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 1}],
+                                      "outlets": [{"group": "Outlet"}], "symmetry": [{"group": "Wall"}]})");
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(s, pipeDual(), &error);
+    CHECK(error.isEmpty());
+    CHECK(entry(file(c, "0/U"), "Face1") == "Face1 { type symmetry;");
+    CHECK(entry(file(c, "0/p"), "Face1") == "Face1 { type symmetry;");
+    CHECK(c.patchTypes == (std::map<QString, QString>{{"Face1", "symmetry"}}));
+    CHECK(c.walls.isEmpty());
+    s.groups.push_back({"Ends", {2, 3}, {}, {}});
+    s.steps[0].outlets = {};
+    s.steps[0].inlets = {{"Ends", 1}};
+    s.steps[0].symmetryPlanes = {};
+    const gf::openfoam::FlowCase two = gf::openfoam::flowCase(s, pipeDual(), &error);
+    CHECK(error == "OpenFOAM's incompressible solver (incompressibleFluid) needs an outlet; the step has none");
+    s.groups.push_back({"Out", {1}, {}, {}});
+    s.steps[0].outlets = {{"Out", 0}};
+    const gf::openfoam::FlowCase both = gf::openfoam::flowCase(s, pipeDual(), &error);
+    CHECK(error.isEmpty() && both.inlets == (QStringList{"Face2", "Face3"}));
+    CHECK(file(both, "system/controlDict").contains("patches         (Face2 Face3);"));
+}
+
+CASE(what_the_flow_solver_does_not_do_is_refused_by_name)
+{
+    QString error;
+    auto refused = [&](const gf::core::Setup &s) {
+        const gf::openfoam::FlowCase c = gf::openfoam::flowCase(s, pipeDual(), &error);
+        CHECK(c.files.empty());
+        return error;
+    };
+    const QString solver = "OpenFOAM's incompressible solver (incompressibleFluid)";
+    CHECK(refused(pipeSetup(flowStep, R"({"Density": 9.98e-10})"))
+          == "\"Water\" needs its kinematic viscosity (KinematicViscosity) for a flow");
+    CHECK(refused(pipeSetup(flowStep, R"({"KinematicViscosity": 1.005})"))
+          == "\"Water\" needs its density, which gives the pressure back from the solver's pressure over density");
+    CHECK(refused(pipeSetup(R"({"name": "Pull", "loads": [{"group": "Outlet", "pressure": 1}]})"))
+          == solver + " solves a flow step; \"Pull\" is static");
+}
+
+// The solution given back at the mesh's nodes: the velocity in the
+// study's lengths per second, the pressure in its pressure units (the
+// solver's pressure over density times the density), the speed; on the
+// walls the fluid is still, as the condition says. A uniform field makes
+// it a sum by hand: 0.1 m/s along z is 100 mm/s; 2 m^2/s^2 over 998
+// kg/m^3 is 1996 Pa, 0.001996 MPa.
+CASE(the_flow_comes_back_at_the_nodes_still_on_the_walls)
+{
+    gf::openfoam::FieldFile u, p;
+    u.cls = "volVectorField", u.components = 3, u.internal = {true, {0, 0, 0.1}};
+    p.cls = "volScalarField", p.components = 1, p.internal = {true, {2}};
+    QString error;
+    const gf::core::ResultsSeries r =
+        gf::openfoam::dualFlowResults(pipeTets(), pipeDual(), u, p, 1000, 998 * 1e-6, {"Face1"}, &error);
+    CHECK(error.isEmpty() && r.points.size() == 1 && r.points[0].grid);
+    if (r.points.empty() || !r.points[0].grid)
+        return;
+    vtkUnstructuredGrid *g = r.points[0].grid;
+    vtkDataArray *velocity = g->GetPointData()->GetArray("velocity"), *pressure = g->GetPointData()->GetArray("pressure"),
+                 *speed = g->GetPointData()->GetArray("speed");
+    CHECK(velocity && pressure && speed && velocity->GetNumberOfComponents() == 3);
+    if (!velocity || !pressure || !speed)
+        return;
+    // A wall node: on the pipe's round face, r = 5 mm.
+    int still = 0, moving = 0;
+    double worst = 0;
+    for (vtkIdType k = 0; k < g->GetNumberOfPoints(); ++k) {
+        double x[3], v[3];
+        g->GetPoint(k, x);
+        velocity->GetTuple(k, v);
+        const bool wall = std::abs(std::hypot(x[0], x[1]) - 5) < 1e-6;
+        const double want = wall ? 0 : 100;
+        worst = std::max({worst, std::abs(v[0]), std::abs(v[1]), std::abs(v[2] - want),
+                          std::abs(speed->GetComponent(k, 0) - want)});
+        worst = std::max(worst, std::abs(pressure->GetComponent(k, 0) - 0.001996) * 1e6);
+        (wall ? still : moving)++;
+    }
+    CHECK(still > 0 && moving > 0);
+    CHECK(worst < 1e-9);
+    CHECK(r.sets.size() == pipeTets().sets.size());
+}
+
+// OpenFOAM's per-iteration averages (surfaceFieldValue.dat, as OpenFOAM
+// 14 wrote it for the pipe): its comments skipped, each iteration's value.
+CASE(a_surface_averages_file_is_read_iteration_by_iteration)
+{
+    const QByteArray text = "# Selection       : patch(Face3)\n# Faces           : 84\n"
+                            "# Area            : 7.8003176534e-05\n# Time            \tareaAverage(p)\n"
+                            "0                 \t0.0000000000e+00\n1                 \t7.8047553274e-04\n"
+                            "125               \t7.2327957437e-04\n126               \t7.2327957437e-04\n";
+    const std::vector<std::pair<double, double>> v = gf::openfoam::surfaceValues(text);
+    CHECK(v.size() == 4 && v[1].first == 1 && v[1].second == 7.8047553274e-04 && v[3].first == 126
+          && v[3].second == 7.2327957437e-04);
+    CHECK(gf::openfoam::surfaceValues("# Time\tsum(phi)\n").empty());
+}
+
+// foamRun's log followed as it grows: each iteration's first residuals
+// (the pressure is solved twice an iteration, with a non-orthogonal
+// correction; SIMPLE's control takes the first), and its own word that
+// it converged. Lines as OpenFOAM 14 wrote them for the pipe.
+CASE(the_flow_solvers_log_is_followed_iteration_by_iteration)
+{
+    gf::openfoam::FlowProgress p;
+    gf::openfoam::followFlow(p, "Time = 1s\n\n"
+                                "smoothSolver:  Solving for Ux, Initial residual = 0.9999999999, Final residual = 0.01, No Iterations 1\n"
+                                "smoothSolver:  Solving for Uy, Initial residual = 0.5, Final residual = 0.02, No Iterations 1\n"
+                                "smoothSolver:  Solving for Uz, Initial residual = 1, Final residual = 0.03, No Iterations 1\n"
+                                "GAMG:  Solving for p, Initial residual = 1, Final residual = 0.04, No Iterations 4\n"
+                                "GAMG:  Solving for p, Initial residual = 0.0283216295, Final residual = 0.001, No Iterations 1\n");
+    CHECK(p.iterations == 1 && p.velocity == 1 && p.pressure == 1 && !p.converged);
+    gf::openfoam::followFlow(p, "Time = 2s\n\n"
+                                "smoothSolver:  Solving for Ux, Initial residual = 0.69, Final residual = 0.02, No Iterations 2\n"
+                                "smoothSolver:  Solving for Uy, Initial residual = 0.7, Final residual = 0.02, No Iterations 2\n"
+                                "smoothSolver:  Solving for Uz, Initial residual = 0.2, Final residual = 0.02, No Iterations 2\n"
+                                "GAMG:  Solving for p, Initial residual = 0.3, Final residual = 0.01, No Iterations 3\n"
+                                "GAMG:  Solving for p, Initial residual = 0.01, Final residual = 0.001, No Iterations 1\n");
+    CHECK(p.iterations == 2 && p.velocity == 0.7 && p.pressure == 0.3 && !p.converged);
+    gf::openfoam::followFlow(p, "\nSIMPLE solution converged in 126 iterations\n\nEnd\n");
+    CHECK(p.converged && p.convergedAt == 126);
+}
+
+// The pipe flow example (examples/pipe-flow) run end to end by gf-study
+// through the OpenFOAM toolkit, its results file read back and held to
+// Hagen-Poiseuille where the flow is developed: water at 10 mm/s in a
+// 10 mm bore, Re = 99.5, the entrance about 0.06 Re D = 60 mm long. Over
+// z = 80 to 180 mm the pressure falls by 8 rho nu U / R^2 = 3.2096e-9
+// MPa per mm; on the axis the speed is 2U = 20 mm/s. What came in goes
+// out. 77 (skipped) where OpenFOAM is not installed.
+int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    bool here = !QStandardPaths::findExecutable("foamRun").isEmpty() || qEnvironmentVariableIsSet("GF_FOAMRUN");
+    for (const QString &d : QDir("/opt").entryList({"openfoam*"}, QDir::Dirs))
+        here = here || QFileInfo("/opt/" + d + "/etc/bashrc").isFile();
+    if (!here) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "pipe.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-flow/" + f, out + "/" + f));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    const QString said = QString::fromUtf8(run.readAll());
+    std::printf("%s", qPrintable(said));
+    CHECK(run.exitCode() == 0);
+    CHECK(said.contains(QRegularExpression("solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by "
+                                           "OpenFOAM [0-9]+ \\(build [^)]+\\), incompressibleFluid\\)")));
+
+    const QString runDir = out + "/steps/solve/runs/1/";
+    QFile reportFile(runDir + "results/results.json");
+    CHECK(reportFile.open(QIODevice::ReadOnly));
+    const QJsonObject report = QJsonDocument::fromJson(reportFile.readAll()).object();
+    const QJsonObject flow = report["flow"].toObject();
+    CHECK(report["toolkit"] == "openfoam" && report["trust"] == "solved" && report["deck"] == "work/case/0/U");
+    CHECK(flow["converged"].toBool() && flow["pressure unit"] == "MPa" && flow["flow unit"] == "mm^3/s");
+    // In as out; the inlet's area is the faceted circle's, a little under
+    // pi R^2, so the flow a little under pi R^2 U = 785.40 mm^3/s.
+    const double in = flow["inflow"].toDouble(), outflow = flow["outflow"].toDouble();
+    CHECK(std::abs(in - outflow) <= 1e-6 * in && in > 0.99 * 785.398 && in < 785.398);
+    CHECK(flow["pressure drop moved over the last tenth"].toDouble() < 1e-3);
+
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
+    reader->Update();
+    auto *pdc = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    vtkDataAssembly *a = pdc ? pdc->GetDataAssembly() : nullptr;
+    const int node = a ? a->GetFirstNodeByPath((QString("/") + a->GetRootNodeName() + "/Model").toUtf8().constData()) : -1;
+    const std::vector<unsigned int> model = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
+    vtkUnstructuredGrid *g = model.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(model[0], 0)) : nullptr;
+    vtkDataArray *u = g ? g->GetPointData()->GetArray("velocity") : nullptr;
+    vtkDataArray *p = g ? g->GetPointData()->GetArray("pressure") : nullptr;
+    CHECK(u && p);
+    if (!u || !p)
+        return 1;
+    // The pressure along the developed part: a line fitted to the nodes
+    // near the axis (r < 1 mm), its slope; the speed on the axis there.
+    double sz = 0, sp = 0, szz = 0, szp = 0, centre = 0;
+    int n = 0, onAxis = 0;
+    for (vtkIdType k = 0; k < g->GetNumberOfPoints(); ++k) {
+        double x[3];
+        g->GetPoint(k, x);
+        const double r = std::hypot(x[0], x[1]);
+        if (x[2] < 80 || x[2] > 180 || r > 1)
+            continue;
+        const double pk = p->GetComponent(k, 0);
+        sz += x[2], sp += pk, szz += x[2] * x[2], szp += x[2] * pk, ++n;
+        if (r < 0.35) {
+            centre += u->GetComponent(k, 2);
+            ++onAxis;
+        }
+    }
+    const double slope = (n * szp - sz * sp) / (n * szz - sz * sz);
+    centre /= std::max(onAxis, 1);
+    const double want = 8 * 9.98e-10 * 1.005 * 10 / 25;  // MPa per mm
+    std::printf("  (the pipe: %d nodes near the axis; the pressure falls %.5g MPa/mm, Hagen-Poiseuille %.5g (%+.2f%%); "
+                "the centre speed %.4g mm/s over %d nodes (%+.2f%% of 2U))\n",
+                n, -slope, want, (-slope / want - 1) * 100, centre, onAxis, (centre / 20 - 1) * 100);
+    CHECK(n > 50 && onAxis > 5);
+    CHECK(std::abs(-slope / want - 1) < 0.01);
+    CHECK(std::abs(centre / 20 - 1) < 0.01);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc == 5 && QString(argv[1]) == "--solve")
+        return solveThePipeThroughTheToolkit(argv[2], argv[3], argv[4]);
+    for (const auto &[name, f] : cases()) {
+        const int before = failures;
+        f();
+        std::printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

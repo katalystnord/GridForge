@@ -48,6 +48,22 @@ int main()
     check(s, "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
     s.hasLoad = true;
     check(s, "Mesh ready. Press Run (F5) to solve with CalculiX.");
+    // A flow (study spec 4.10, added 2026-12-13): its fluid, where it comes
+    // in and where it leaves; no support or load asked.
+    {
+        WindowState f = s;
+        f.flow = true;
+        f.toolkit = "OpenFOAM";
+        f.hasMaterial = f.hasInlet = f.hasOutlet = false;
+        f.hasSupport = f.hasLoad = false;
+        check(f, "Give the fluid a material, with its density and viscosity: Study, Add Material.");
+        f.hasMaterial = true;
+        check(f, "Where the fluid comes in: click the inlet's faces, then choose Inlet in Properties.");
+        f.hasInlet = true;
+        check(f, "Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties.");
+        f.hasOutlet = true;
+        check(f, "Mesh ready. Press Run (F5) to solve the flow with OpenFOAM.");
+    }
     // A group signed on faces the geometry no longer has (study spec 4.2):
     // said before a solve is tried, even after one.
     s.changedGroup = "Top";
