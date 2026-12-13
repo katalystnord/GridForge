@@ -111,6 +111,9 @@ add_library(gf_mesh STATIC
 target_include_directories(gf_mesh PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(gf_mesh SYSTEM PRIVATE ${NETGEN_OCC_INCLUDE_DIR})
 target_link_libraries(gf_mesh PUBLIC gf_core PRIVATE nglib ngcore ${NETGEN_OCC_LIBRARIES})
+# Netgen names OpenCASCADE's libraries bare (TKBO, ...) beside the folder
+# they are in; MSVC's linker looks only where it is told (2026-12-13).
+target_link_directories(gf_mesh PUBLIC ${NETGEN_OCC_LIBRARY_DIR})
 target_compile_definitions(gf_mesh PRIVATE OCCGEOMETRY  # Netgen's OCC interface
     GF_NETGEN_VERSION="${NETGEN_VERSION}"
     GF_NETGEN_COMMIT="${GF_NETGEN_COMMIT}")

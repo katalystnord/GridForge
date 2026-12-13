@@ -57,9 +57,17 @@ Tokens tokenize(const QByteArray &text)
 
 bool number(const QByteArray &token, double *x)
 {
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
     const char *b = token.constData(), *e = b + token.size();
     const auto r = std::from_chars(b, e, *x);
     return r.ec == std::errc() && r.ptr == e;
+#else
+    // Xcode's libc++ reads no double with from_chars; Qt's reading is
+    // the C locale's as well, whole token or nothing.
+    bool ok = false;
+    *x = token.toDouble(&ok);
+    return ok && !token.isEmpty() && !QChar(token.front()).isSpace() && !QChar(token.back()).isSpace();
+#endif
 }
 
 // One value of `components` numbers: a number, or "( ... )".
