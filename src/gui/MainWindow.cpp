@@ -339,6 +339,10 @@ MainWindow::~MainWindow()
     // window (review 2026-11-28; the walkthrough's closing case).
     m_runner.disconnect(this);
     m_meshRun.disconnect(this);
+    // QWidget's destructor hides the docks, and each says so (nameDocksOnce)
+    // to a window already past its own destructor (UBSan, 2026-12-14).
+    for (QDockWidget *d : findChildren<QDockWidget *>())
+        d->disconnect(this);
     if (m_status) {
         m_status->disconnect(this);
         m_status->kill();

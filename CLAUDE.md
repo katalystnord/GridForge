@@ -92,7 +92,9 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   waits (ROADMAP, Release 1.0).
 - **Platforms (David, 2026-12-12):** Linux, Windows and macOS are the
   target platforms. On Linux, the AppImage and the Ubuntu .deb packages
-  for now; other distributions' packages (Flatpak, RPM) wait.
+  for now; other distributions' packages (Flatpak, RPM) wait. The
+  Windows and macOS installers ship unsigned (David, 2026-12-14): no
+  Apple notarisation, no Windows certificate.
 - **Stack:** C++20, Qt 6 (LGPL modules only: never Qt Charts, Graphs,
   Quick 3D or Data Visualization), VTK, CMake.
   Kept over newer toolkits such as egui (David, 2026-11-16): engineering

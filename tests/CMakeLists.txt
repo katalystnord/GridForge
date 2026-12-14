@@ -2025,3 +2025,9 @@ add_test(NAME the_build_reported_is_the_source_built
 # study.json: Access is denied", before core/FileWrite tried again while a
 # reader held it. test_file_write cannot be red on Linux, which replaces a
 # file being read; its red is that Windows run.
+# NEGATIVE CHECK, 2026-12-14, the window's panels on closing: under the
+# sanitizers (check's sanitized job, run 49400241202, and tools/sanitize.sh
+# here) the walkthrough's first case stopped at "downcast of address ...
+# which does not point to an object of type 'MainWindow'", a panel's
+# visibilityChanged reaching nameDocksOnce from QWidget's destructor;
+# green once ~MainWindow disconnects the panels first.

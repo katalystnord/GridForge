@@ -611,8 +611,8 @@ In priority order:
    temperature-displacement: temperatures, films, the stress from
    expansion; a bar heated end to end against the hand answer.
 10. **Installers for Windows and macOS (M).** With the solvers inside.
-    Signing (Apple's notarisation, a Windows certificate) is David's
-    decision.
+    Unsigned (David, 2026-12-14): no Apple notarisation, no Windows
+    certificate; the README says how to open them past the warning.
 
 What waits until after 1.0, however tempting: the other toolkits
 (preCICE, SU2, slimmed-down Elmer, openCFS); Python as a toolkit (gf-study
@@ -685,8 +685,7 @@ headless tests. Begun 2026-12-13 (the ports workflow, from conda-forge's
 Qt, VTK and OpenCASCADE). Still to make: a run's Stop on Windows, which
 has no SIGTERM from one process to another (the toolkits spec's cancel
 is SIGTERM; there, a Stop can only kill). Then packages: an installer for Windows, a disk image
-with the app for macOS. Signing (Apple's notarisation, a Windows code
-signing certificate) is David's decision. On Linux, other distributions'
+with the app for macOS, both unsigned (David, 2026-12-14). On Linux, other distributions'
 packages (Flatpak, RPM) wait.
 
 ## Later
