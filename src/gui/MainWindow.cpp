@@ -1932,6 +1932,9 @@ void MainWindow::refreshRuns()
                                         ? icon("FEM_MeshNetgenFromShape")
                                         : icon("pqVcrPlay");
                 item->setIcon(0, badged(plain, toneColour(tone)));
+                // The name too, so the state is seen without finding the
+                // badge (David, 2026-12-14); plain when up to date.
+                item->setForeground(0, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
                 item->setForeground(1, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
             }
         }

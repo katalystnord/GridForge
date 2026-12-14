@@ -1949,3 +1949,5 @@ add_test(NAME the_build_reported_is_the_source_built
 # nothing); a_step_under_runs_says_its_state_by_a_badge red with the run
 # rows iconless, and red at "not known" while a gf-study that cannot start
 # left the rows saying "checking..." for good (QProcess never finished).
+# NEGATIVE CHECK, 2026-12-14: a_step_under_runs_says_its_state_by_a_badge red
+# with the run rows' names left plain (David could not find the badges).

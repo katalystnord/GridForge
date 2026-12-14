@@ -461,6 +461,9 @@ private slots:
         QVERIFY(!solve->icon(0).isNull());
         QCOMPARE(solve->data(0, Qt::UserRole + 2).toString(), QString("pending"));
         QCOMPARE(solve->toolTip(0), QString("solve: not run yet"));
+        // The name in the same colour, so the state is seen without
+        // finding the badge (David, 2026-12-14).
+        QCOMPARE(solve->foreground(0).color(), gf::gui::toneColour(gf::gui::Tone::Warning));
         const QColor amber = badgeOf(solve);
         QVERIFY2(amber.red() > amber.blue() + 60 && amber.green() > amber.blue(), qPrintable(amber.name()));
         // gf-study not found: the state not known, in red.
@@ -477,6 +480,7 @@ private slots:
         solve = runs->child(runs->childCount() - 1);
         QTRY_VERIFY_WITH_TIMEOUT(solve->text(1).startsWith("not known"), 30000);
         QCOMPARE(solve->data(0, Qt::UserRole + 2).toString(), QString("problem"));
+        QCOMPARE(solve->foreground(0).color(), gf::gui::toneColour(gf::gui::Tone::Problem));
         const QColor red = badgeOf(solve);
         QVERIFY2(red.red() > red.green() + 60 && red.red() > red.blue() + 60, qPrintable(red.name()));
     }
@@ -1883,6 +1887,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 1)"), 30000);
         // Up to date: a green badge, as a done row of the set-up.
         QCOMPARE(mesh->data(0, Qt::UserRole + 2).toString(), QString("done"));
+        QCOMPARE(mesh->foreground(0).style(), Qt::NoBrush);  // up to date: plain
         const QColor green = badgeOf(mesh);
         QVERIFY2(green.green() > green.red() && green.green() > green.blue(), qPrintable(green.name()));
         // Not offered on anything but a step under Runs.
