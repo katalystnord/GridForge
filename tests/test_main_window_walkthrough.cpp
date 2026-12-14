@@ -55,6 +55,11 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <vtkActor.h>
@@ -3253,6 +3258,12 @@ int main(int argc, char *argv[])
     // Each line out as written: a run killed at its time limit (Windows,
     // where a pipe's output is otherwise held back) still says how far it got.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef Q_OS_WIN
+    // No dialog for a library that will not load or a crash: on CI's
+    // runner no one closes it, and the run waits out its time limit
+    // saying nothing (ports, 2026-12-14). It fails at once instead.
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
     ensureHeadless(argv);
     std::vector<char *> rest;
     for (int i = 0; i < argc; ++i) {
@@ -3269,7 +3280,7 @@ int main(int argc, char *argv[])
     Q_INIT_RESOURCE(icons);
     // The CalculiX adapter, as the window finds it beside itself when
     // installed; here it is in the build's src/.
-    qputenv("PATH", QByteArray(GF_ADAPTER_DIR) + ":" + qgetenv("PATH"));
+    qputenv("PATH", QByteArray(GF_ADAPTER_DIR) + QDir::listSeparator().toLatin1() + qgetenv("PATH"));
     MainWindowWalkthrough test;
     return QTest::qExec(&test, n, rest.data());
 }

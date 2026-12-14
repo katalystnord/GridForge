@@ -103,6 +103,13 @@ jobs:
           echo "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z" | sha256sum -c
           7z e -obuild/tests mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
           ls -l build/tests/opengl32.dll build/tests/libgallium_wgl.dll
+          # What they need, and the walkthrough alone under a short limit:
+          # where it stops, said before the whole suite runs.
+          dumpbin -nologo -dependents build/tests/opengl32.dll build/tests/libgallium_wgl.dll | grep -i "\.dll"
+          GALLIUM_DRIVER=llvmpipe timeout 120 build/tests/test_main_window_walkthrough.exe -functions | head -5 \
+            || echo "walkthrough -functions: exit $?"
+          GALLIUM_DRIVER=llvmpipe timeout 180 build/tests/test_main_window_walkthrough.exe \
+            the_view_gets_most_of_the_window 2>&1 | grep -v "^[0-9]*: " | head -60 || true
 
       - name: Test
         env:
