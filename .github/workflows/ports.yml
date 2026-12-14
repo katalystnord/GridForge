@@ -108,8 +108,17 @@ jobs:
           dumpbin -nologo -dependents build/tests/opengl32.dll build/tests/libgallium_wgl.dll | grep -i "\.dll"
           GALLIUM_DRIVER=llvmpipe timeout 120 build/tests/test_main_window_walkthrough.exe -functions | head -5 \
             || echo "walkthrough -functions: exit $?"
-          GALLIUM_DRIVER=llvmpipe timeout 180 build/tests/test_main_window_walkthrough.exe \
-            the_view_gets_most_of_the_window 2>&1 | grep -v "^[0-9]*: " | head -60 || true
+          # One case that draws nothing, one that opens the window: each
+          # its exit code (124: the limit; 5: an access violation) and Qt
+          # Test's own log, written to a file as well as to the pipe.
+          for case in the_legend_is_centred_on_its_bar_top_to_bottom_and_kept_right the_window_has_layout_a; do
+            GALLIUM_DRIVER=llvmpipe QT_LOGGING_RULES="qt.qpa.gl=true" timeout 180 \
+              build/tests/test_main_window_walkthrough.exe "$case" -o walk.txt,txt -o -,txt > walk.out 2>&1
+            echo "== $case: exit $?"
+            cat walk.txt 2>/dev/null || echo "(no log file)"
+            grep -v "^[0-9]*: " walk.out | head -60
+            rm -f walk.txt walk.out
+          done
 
       - name: Test
         env:
