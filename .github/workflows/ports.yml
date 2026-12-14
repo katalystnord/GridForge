@@ -89,7 +89,24 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      # The Windows runner has no GPU, and the OpenGL it offers is 3.0
+      # ("GLSL 1.50 is not supported"), where VTK needs 3.2: every frame of
+      # the walkthrough failed. Mesa's llvmpipe (pal1000/mesa-dist-win, MIT)
+      # gives 4.5 in software; its opengl32.dll beside the tests, which
+      # Windows loads before the system's, so nothing of the runner's own
+      # is replaced.
+      - name: OpenGL for the tests (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -sSfL -o mesa.7z \
+            https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          echo "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z" | sha256sum -c
+          7z e -obuild/tests mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+          ls -l build/tests/opengl32.dll build/tests/libgallium_wgl.dll
+
       - name: Test
         env:
           GF_MESH_HASH_WARN: '1'
+          # Mesa's software renderer, where the step above put it (Windows)
+          GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
