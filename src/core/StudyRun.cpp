@@ -139,6 +139,9 @@ StudyCheck checkStudy(const Study &study, QString *error)
     QJsonObject before;
     if (kept.open(QIODevice::ReadOnly))
         before = QJsonDocument::fromJson(kept.readAll()).object()["files"].toObject();
+    // Closed now: the hashes are saved over it at the end, and Windows
+    // replaces no file that is open ("cannot write steps/hashes.json").
+    kept.close();
     for (const QString &file : hashes.files()) {
         const QString key = root.relativeFilePath(file);
         const QJsonObject was = before[key].toObject();

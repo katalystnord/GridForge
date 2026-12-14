@@ -55,6 +55,17 @@ struct Register {
 
 QString fixture(const char *rel) { return QString(GF_FIXTURES) + "/toolkits/" + rel; }
 
+// A fixture's launcher, as a toolkit's command finds it: `name` on Linux
+// and macOS (a shell script), `name`.cmd beside it on Windows.
+QString launcher(const QString &folder, const QString &name)
+{
+#ifdef Q_OS_WIN
+    return QDir(folder).absoluteFilePath(name + ".cmd");
+#else
+    return QDir(folder).absoluteFilePath(name);
+#endif
+}
+
 // The shell a scripted toolkit runs in: sh as found on the PATH, as
 // Windows has no /bin/sh (Git's sh there).
 QString shell()
@@ -173,7 +184,7 @@ CASE(a_toolkit_whose_programs_are_missing_says_which)
     CHECK(!a.ready);
     CHECK(a.missing.contains("no-such-program-gf-test"));
     // Its own program, in its folder, is found there.
-    CHECK(!a.missing.contains("run.sh"));
+    CHECK(!a.missing.contains("run"));
 }
 
 CASE(a_required_program_may_be_named_by_the_environment)
@@ -185,7 +196,7 @@ CASE(a_required_program_may_be_named_by_the_environment)
     CHECK(t);
     if (!t)
         return;
-    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", QDir(fixture("needs-missing")).absoluteFilePath("run.sh").toLocal8Bit());
+    qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", launcher(fixture("needs-missing"), "run").toLocal8Bit());
     CHECK(availability(*t).ready);
     qputenv("GF_NO_SUCH_PROGRAM_GF_TEST", "/no/such/file");
     CHECK(!availability(*t).ready);  // named, but not there: still missing
@@ -248,7 +259,7 @@ CASE(the_command_names_the_job_folder)
         return;
     const QStringList argv = commandFor(*t, "/tmp/job 1");
     CHECK(argv.size() == 2);
-    CHECK(argv.value(0) == QDir(fixture("needs-missing")).absoluteFilePath("run.sh"));
+    CHECK(argv.value(0) == launcher(fixture("needs-missing"), "run"));
     CHECK(argv.value(1) == "/tmp/job 1");
 }
 
@@ -367,7 +378,7 @@ CASE(a_required_programs_version_is_asked_as_its_manifest_says)
         return;
     CHECK(t->requirements.size() == 1 && t->requirements[0].versionArguments == QStringList{"--version"});
     CHECK(t->stages.size() == 1 && t->stages[0].repeatable);
-    qputenv("GF_FAKEPROG", (root + "/fakeprog").toLocal8Bit());
+    qputenv("GF_FAKEPROG", launcher(root, "fakeprog").toLocal8Bit());
     std::map<QString, QString> v = programVersions(*t);
     CHECK(v.size() == 1 && v["fakeprog"] == "3.1.4");
     qputenv("GF_FAKEPROG", "/no/such/fakeprog");

@@ -91,6 +91,11 @@ Each toolkit is a folder holding `toolkit.json`:
   needs no new window code.
 - **`command`**: the program and its arguments; `{job}` is replaced by the
   job folder's path. Relative to the toolkit's folder unless on PATH.
+  The program is named without an extension, as on PATH: on Windows it
+  is found with the system's own (`gf-calculix` is `gf-calculix.exe`).
+  A toolkit whose program is a script ships it as, say, `run` for Linux
+  and macOS and `run.cmd` beside it for Windows, which runs no script
+  by its first line.
 - **`requires`**: programs the toolkit needs, each `{"program": name}` or
   `{"one_of": [names]}` (OpenFOAM's two lines name their solvers
   differently); checked before running it, and a missing one is named.

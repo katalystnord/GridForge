@@ -385,6 +385,12 @@ CASE(a_solve_is_cancelled_by_sigterm_and_says_so)
     // The application stops a toolkit with SIGTERM (toolkits spec, 5):
     // the adapter stops ccx, keeps its files, says where it had got to,
     // leaves no results and exits with 3.
+#ifdef _WIN32
+    // No SIGTERM on Windows: its Stop is still to be made (ROADMAP,
+    // Windows and macOS), as ctrl_c_cancels_... says.
+    std::printf("  (not on Windows: no SIGTERM)\n");
+    return;
+#endif
     QTemporaryDir dir;
     makeJob(dir.path());
     Slow s;
@@ -406,6 +412,11 @@ CASE(a_solve_is_cancelled_by_sigterm_and_says_so)
 // offered, as if no Stop had been asked for.
 CASE(a_cancel_as_ccx_ends_is_a_cancel_and_offers_no_results)
 {
+#ifdef _WIN32
+    // The stand-in's SIGTERM to the adapter: none on Windows (as above).
+    std::printf("  (not on Windows: no SIGTERM)\n");
+    return;
+#endif
     QTemporaryDir dir;
     makeJob(dir.path());
     QProcess p;
@@ -469,20 +480,29 @@ CASE(the_ccx_beside_the_adapter_is_found_without_being_named)
     // GF_CCX, no ccx on PATH (David, 2026-11-18: ccx is bundled).
     QTemporaryDir dir, kit;
     makeJob(dir.path());
-    CHECK(QFile::copy(GF_ADAPTER, kit.filePath("gf-calculix")) && QFile::copy(fake, kit.filePath("ccx")));
-    for (const char *f : {"gf-calculix", "ccx"})
+#ifdef _WIN32
+    const QString exe = ".exe";
+#else
+    const QString exe;
+#endif
+    CHECK(QFile::copy(GF_ADAPTER, kit.filePath("gf-calculix" + exe)) && QFile::copy(fake, kit.filePath("ccx" + exe)));
+    for (const QString &f : {"gf-calculix" + exe, "ccx" + exe})
         QFile(kit.filePath(f)).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     QProcess p;
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.remove("GF_CCX");
+#ifndef _WIN32
+    // No ccx on PATH. On Windows the PATH is kept: the copied adapter finds
+    // its libraries by it, and no ccx is installed there.
     env.insert("PATH", "/usr/bin:/bin");
+#endif
     env.insert("FAKE_CCX_FROM", fixtures + "/calculix/box-setup");
     p.setProcessEnvironment(env);
-    p.start(kit.filePath("gf-calculix"), {dir.path()});
+    p.start(kit.filePath("gf-calculix" + exe), {dir.path()});
     p.waitForFinished(60000);
     CHECK(p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0);
     CHECK(QFile::exists(dir.filePath("results/results.vtkhdf")));
-    CHECK(QString(p.readAllStandardOutput()).contains(kit.filePath("ccx")));  // said which ran
+    CHECK(QString(p.readAllStandardOutput()).contains(kit.filePath("ccx" + exe)));  // said which ran
 }
 
 CASE(a_folder_that_is_not_a_job_is_refused)

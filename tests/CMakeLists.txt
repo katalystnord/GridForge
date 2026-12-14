@@ -1987,3 +1987,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # comparison (plain sh) red with the measures taken as differing.
 # NEGATIVE CHECK, 2026-12-14, stand_in_mesher.cpp: test_mesh_run's crash
 # case red with the stand-in ending normally when named "crashing".
+# NEGATIVE CHECK, 2026-12-14, checkStudy on Windows: test_study_run's
+# "cannot write steps/hashes.json" red on Windows CI before checkStudy
+# closed the hashes it had read (Linux replaces an open file, so it is
+# red only there).
