@@ -403,16 +403,16 @@ private slots:
             QVERIFY2(titleHeight(tabbed) <= 2, qPrintable(QString("%1 %2").arg(tabbed).arg(titleHeight(tabbed))));
         QVERIFY2(titleHeight("studyDock") >= 12, qPrintable(QString::number(titleHeight("studyDock"))));
         auto *properties = w.findChild<QDockWidget *>("propertiesDock");
+        // Waited for: a window floats when the window system says so (late
+        // on macOS: 0 after 100 ms on CI's runner, 2026-12-14).
         properties->setFloating(true);
-        QTest::qWait(100);
-        QVERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
+        QTRY_VERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
         // Information, left alone in its place, is named again.
-        QVERIFY2(titleHeight("informationDock") >= 12, qPrintable(QString::number(titleHeight("informationDock"))));
+        QTRY_VERIFY2(titleHeight("informationDock") >= 12, qPrintable(QString::number(titleHeight("informationDock"))));
         // Docked again (as a double click on its title bar does), back
         // among its tabs: named once again.
         properties->setFloating(false);
-        QTest::qWait(100);
-        QVERIFY(w.tabifiedDockWidgets(properties).contains(w.findChild<QDockWidget *>("informationDock")));
+        QTRY_VERIFY(w.tabifiedDockWidgets(properties).contains(w.findChild<QDockWidget *>("informationDock")));
         QTRY_VERIFY(titleHeight("propertiesDock") <= 2);
         // Without its title bar a panel still comes out of its group: its
         // tab dragged away floats it, as Qt's dock tabs do.
