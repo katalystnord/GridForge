@@ -108,17 +108,18 @@ jobs:
           dumpbin -nologo -dependents build/tests/opengl32.dll build/tests/libgallium_wgl.dll | grep -i "\.dll"
           GALLIUM_DRIVER=llvmpipe timeout 120 build/tests/test_main_window_walkthrough.exe -functions | head -5 \
             || echo "walkthrough -functions: exit $?"
-          # One case that draws nothing, one that opens the window: each
-          # its exit code (124: the limit; 5: an access violation) and Qt
-          # Test's own log, written to a file as well as to the pipe.
-          for case in the_legend_is_centred_on_its_bar_top_to_bottom_and_kept_right the_window_has_layout_a; do
-            GALLIUM_DRIVER=llvmpipe QT_LOGGING_RULES="qt.qpa.gl=true" timeout 180 \
-              build/tests/test_main_window_walkthrough.exe "$case" -o walk.txt,txt -o -,txt > walk.out 2>&1
-            echo "== $case: exit $?"
-            cat walk.txt 2>/dev/null || echo "(no log file)"
-            grep -v "^[0-9]*: " walk.out | head -60
-            rm -f walk.txt walk.out
-          done
+          # Both pass alone (2026-12-14): OpenGL 4.6 from llvmpipe. The
+          # whole walkthrough with up to 15 minutes, each case's time in Qt
+          # Test's JUnit file: slow everywhere, or stuck at one case.
+          GALLIUM_DRIVER=llvmpipe timeout 900 build/tests/test_main_window_walkthrough.exe \
+            -o walk.xml,junitxml -o -,txt > walk.out 2>&1
+          echo "walkthrough: exit $?"
+          # Its standard output is unbuffered: it says how far it got even
+          # when the limit stopped it.
+          grep -c "^PASS" walk.out || true
+          grep -E "^(PASS|FAIL|Totals)" walk.out | tail -5 || true
+          grep -o 'testcase name="[^"]*"[^>]*time="[0-9.]*"' walk.xml \
+            | sed 's/testcase name="\([^"]*\)".*time="\([0-9.]*\)"/\2 \1/' | sort -rn | head -15 || true
 
       - name: Test
         env:
