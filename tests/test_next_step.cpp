@@ -84,6 +84,12 @@ int main()
     s.running = false;
     s.outcome = WindowState::Outcome::Solved;
     check(s, "Run 2 solved. Step through the increments in Results, or Open in ParaView.");
+    // Results shown with no run record (made before GridForge kept them,
+    // or copied without it): not called solved, as the tree's Runs says
+    // "not run yet" for them (David, 2026-12-14; tenet 10).
+    s.outcome = WindowState::Outcome::Unrecorded;
+    check(s, "Results of run 2 are shown, but the run has no record, so it cannot be traced. Press Run (F5) to "
+             "solve again.");
     s.outcome = WindowState::Outcome::Cancelled;
     check(s, "Run 2 cancelled; its files are kept. Press Run (F5) to solve again.");
     s.outcome = WindowState::Outcome::Failed;

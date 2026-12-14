@@ -234,6 +234,32 @@ QColor badgeOf(QTreeWidgetItem *item)
     return item->icon(0).pixmap(16, 16).toImage().pixelColor(13, 13);
 }
 
+// How much of the view the visible model's box takes on screen: its
+// largest share of the view's width or height; 2 when it crosses the
+// view's edge.
+double modelShareOfView(MainWindow &w)
+{
+    auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+    vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+    double b[6];
+    r->ComputeVisiblePropBounds(b);
+    double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+    for (int i = 0; i < 8; ++i) {
+        r->SetWorldPoint(b[i & 1], b[2 + ((i >> 1) & 1)], b[4 + ((i >> 2) & 1)], 1);
+        r->WorldToDisplay();
+        const double *d = r->GetDisplayPoint();
+        for (int k = 0; k < 2; ++k) {
+            lo[k] = std::min(lo[k], d[k]);
+            hi[k] = std::max(hi[k], d[k]);
+        }
+    }
+    const int *size = r->GetSize();
+    // Past the view's edge: not seen whole, however small (2 says so).
+    if (lo[0] < 0 || lo[1] < 0 || hi[0] > size[0] || hi[1] > size[1])
+        return 2;
+    return std::max((hi[0] - lo[0]) / size[0], (hi[1] - lo[1]) / size[1]);
+}
+
 // A move's violet (160, 110, 230), however lit: blue over red over green.
 bool violet(const QColor &c) { return c.blue() > c.red() + 30 && c.red() > c.green() + 20; }
 bool emberish(const QColor &c) { return c.red() > 1.6 * c.green() + 8 && c.red() > 2.5 * c.blue() + 8; }
@@ -268,8 +294,13 @@ void viewAndRowFit(MainWindow &w)
     QVERIFY(std::abs(stepBar->mapTo(&w, QPoint(0, stepBar->height() / 2)).y() - row) < 8);
     QVERIFY(stepBar->isVisible());
     QVERIFY(!resultsBar->isVisible());
+    QVERIFY(!w.findChild<QToolBar *>("vcrToolbar")->isVisible());
     layouts->setCurrentIndex(1);
     QVERIFY(resultsBar->isVisible());
+    // The increments' buttons and words too: Results' alone, not shown
+    // over the model (David, 2026-12-14).
+    auto *vcr = w.findChild<QToolBar *>("vcrToolbar");
+    QVERIFY(vcr && vcr->isVisible());
     // Nothing in the row squeezed when the result controls join it: both
     // tabs whole, the step chooser not folded away (filled as the plate
     // study fills them).
@@ -283,6 +314,7 @@ void viewAndRowFit(MainWindow &w)
     QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
     layouts->setCurrentIndex(0);
     QVERIFY(!resultsBar->isVisible());
+    QVERIFY(!vcr->isVisible());
 }
 
 } // namespace
@@ -460,6 +492,14 @@ private slots:
         QVERIFY(solve);
         QTRY_COMPARE_WITH_TIMEOUT(solve->text(1), QString("not run yet"), 30000);
         QVERIFY(!solve->icon(0).isNull());
+        // Told from the job of the same name at a glance (David, 2026-12-14:
+        // "solve" twice with one icon): Runs and its rows have their own
+        // icon. Compared away from the badge's corner.
+        auto corner = [](const QIcon &i) { return i.pixmap(16, 16).toImage().copy(0, 0, 9, 9); };
+        QTreeWidgetItem *jobs = findItem(tree, "Jobs");
+        QVERIFY(jobs && jobs->childCount() > 0);
+        QVERIFY(corner(runs->icon(0)) != corner(jobs->icon(0)));
+        QVERIFY(corner(solve->icon(0)) != corner(jobs->child(0)->icon(0)));
         QCOMPARE(solve->data(0, Qt::UserRole + 2).toString(), QString("pending"));
         QCOMPARE(solve->toolTip(0), QString("solve: not run yet"));
         // The name in the same colour, so the state is seen without
@@ -486,6 +526,29 @@ private slots:
         QVERIFY2(red.red() > red.green() + 60 && red.red() > red.blue() + 60, qPrintable(red.name()));
     }
 
+    // A study opened, and Reset Camera, fill the view with the model (David,
+    // 2026-12-14: the dogbone took half the view's width), not the sphere
+    // around it that VTK's own reset leaves room for.
+    void the_model_fills_the_view_when_opened_and_reset()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openStudy(dogboneStudy()));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTest::qWait(100);
+        const double opened = modelShareOfView(w);
+        qInfo("opened: the model's box takes %.0f %% of the view", 100 * opened);
+        QVERIFY2(opened >= 0.8 && opened <= 0.98, qPrintable(QString::number(opened)));
+        // Turned away, then Reset Camera: filled again.
+        w.findChild<QAction *>("pqYPlus")->trigger();
+        QVERIFY2(modelShareOfView(w) >= 0.8, qPrintable(QString::number(modelShareOfView(w))));
+        w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->GetRenderers()->GetFirstRenderer()
+            ->GetActiveCamera()->Zoom(0.3);
+        w.findChild<QAction *>("resetCamera")->trigger();
+        QVERIFY2(modelShareOfView(w) >= 0.8, qPrintable(QString::number(modelShareOfView(w))));
+    }
+
     // The window's size and its docks as the user left them, as FreeCAD's
     // and ParaView's (David, 2026-12-14); kept in a settings file of the
     // test's own, never the user's.
@@ -503,6 +566,7 @@ private slots:
             QTest::qWait(50);
             widened = study->width();
             w.findChild<QDockWidget *>("jobDock")->raise();
+            w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);  // kept with Results shown
             w.saveLayout(settings);
         }
         MainWindow again;
@@ -512,6 +576,10 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(again.findChild<QDockWidget *>("studyDock")->width(), widened);
         QVERIFY(!again.findChild<QDockWidget *>("jobDock")->visibleRegion().isEmpty());
+        // Opened on Model: the increments not shown, though kept shown (red
+        // in the full walkthrough without the window's own say, 2026-12-14).
+        QCOMPARE(again.findChild<QTabBar *>("layouts")->currentIndex(), 0);
+        QVERIFY(!again.findChild<QToolBar *>("vcrToolbar")->isVisible());
         // Nothing kept yet: the window as it starts.
         QSettings empty(dir.filePath("none.ini"), QSettings::IniFormat);
         MainWindow fresh;
@@ -1391,6 +1459,10 @@ private slots:
         QVERIFY2(label.startsWith("buckling mode 1, factor 10813.54 (2 of 4), "), qPrintable(label));
         QVERIFY2(label.contains("a mode's size is arbitrary"), qPrintable(label));
         QVERIFY(w.findChild<QDoubleSpinBox *>("deformFactor")->value() > 1);  // drawn so it shows
+        // The mode drawn large is seen whole: the view fitted to it, not to
+        // the column before it was bent (2026-12-14: its top cut off).
+        QTest::qWait(100);
+        QVERIFY2(modelShareOfView(w) <= 0.95, qPrintable(QString::number(modelShareOfView(w))));
         if (!screenshot.isEmpty()) {
             w.resize(1500, 950);
             w.findChild<QComboBox *>("colourBy")->setCurrentText("DISP (magnitude)");
@@ -2294,6 +2366,37 @@ private slots:
         // The latest run's deck, as results.json names it.
         QVERIFY(again.findChild<QPlainTextEdit *>("deck")->toPlainText().contains("*STEP"));
         QVERIFY(again.findChild<QDockWidget *>("deckDock")->windowTitle().contains("run 1"));
+    }
+
+    // A run with results and no run record (made before GridForge kept
+    // them, or copied without it) is shown but not called solved: the
+    // banner and the Jobs row say what the tree's Runs says (David's
+    // screenshot, 2026-12-14: "Run 1 solved" over an amber "solve").
+    void a_run_without_its_record_is_shown_but_not_called_solved()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openStudy(study));
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+            w.findChild<QAction *>("run")->trigger();
+            QTRY_COMPARE_WITH_TIMEOUT(findItem(w.findChild<QTreeWidget *>("studyTree"), "solve")->text(1),
+                                      QString("CalculiX, solved (run 1)"), 60000);
+            QVERIFY(w.findChild<QLabel *>("nextStep")->text().startsWith("Run 1 solved."));
+        }
+        QVERIFY(QFile::remove(QDir(study).filePath("steps/solve/runs/1/run.json")));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QVERIFY(w.findChild<QAction *>("lastIncrement")->isEnabled());  // shown all the same
+        const QString banner = w.findChild<QLabel *>("nextStep")->text();
+        QVERIFY2(banner.startsWith("Results of run 1 are shown, but the run has no record"), qPrintable(banner));
+        QCOMPARE(findItem(w.findChild<QTreeWidget *>("studyTree"), "solve")->text(1),
+                 QString("CalculiX, results of run 1 shown, not recorded"));
     }
 
     void results_without_their_report_are_shown_and_the_lack_said()

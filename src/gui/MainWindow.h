@@ -321,6 +321,10 @@ private:
     // process of its own (it may ask ccx its version), each step's line
     // put beside it when it answers.
     void refreshRuns();
+    // VTK's reset, then nearer until the model's box takes nine tenths of
+    // the view's width or height: VTK leaves room for the sphere around
+    // it, so a long part took half the view (David, 2026-12-14).
+    void fitCamera();
     // A dock in a group of tabs named by its tab only, its title bar
     // hidden; alone or floating, its title shown. Asked again whenever a
     // dock moves (once per turn of the event loop).

@@ -610,7 +610,7 @@ void MainWindow::buildActions()
     QAction *reset = camera->addAction(icon("pqResetCamera"), tr("Reset Camera"));
     reset->setObjectName(QStringLiteral("resetCamera"));
     connect(reset, &QAction::triggered, this, [this] {
-        m_renderer->ResetCamera();
+        fitCamera();
         m_view->renderWindow()->Render();
     });
     struct Axis {
@@ -655,6 +655,7 @@ void MainWindow::buildActions()
     m_increments = new QLabel(this);
     m_increments->setObjectName(QStringLiteral("incrementLabel"));
     vcr->addWidget(m_increments);
+    vcr->setVisible(false);  // on the Results tab only (showLayer)
 
     auto *stepBar = new QToolBar(tr("Step"), this);
     m_viewBar->addWidget(stepBar);
@@ -752,7 +753,7 @@ void MainWindow::exaggerate()
         const double distance = c->GetDistance();
         c->SetPosition(focal[0] - distance * turned[0], focal[1] - distance * turned[1], focal[2] - distance * turned[2]);
         c->SetViewUp(upright.data());
-        m_renderer->ResetCamera();
+        fitCamera();
     }
     m_view->renderWindow()->Render();
 }
@@ -763,8 +764,64 @@ void MainWindow::setCamera(double dx, double dy, double dz, double ux, double uy
     c->SetFocalPoint(0, 0, 0);
     c->SetPosition(-dx, -dy, -dz);
     c->SetViewUp(ux, uy, uz);
-    m_renderer->ResetCamera();
+    fitCamera();
     m_view->renderWindow()->Render();
+}
+
+void MainWindow::fitCamera()
+{
+    m_renderer->ResetCamera();
+    const int *size = m_renderer->GetSize();
+    if (size[0] < 2 || size[1] < 2)
+        return;  // not drawn yet: VTK's reset alone
+    vtkCamera *c = m_renderer->GetActiveCamera();
+    // A few times: in perspective the near side of the box grows more than
+    // the far as the camera nears, so its picture is centred and sized
+    // again, each pass closer.
+    for (int pass = 0; pass < 4; ++pass) {
+        double b[6];
+        m_renderer->ComputeVisiblePropBounds(b);
+        if (b[0] > b[1])
+            return;  // nothing shown
+        double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+        for (int i = 0; i < 8; ++i) {
+            m_renderer->SetWorldPoint(b[i & 1], b[2 + ((i >> 1) & 1)], b[4 + ((i >> 2) & 1)], 1);
+            m_renderer->WorldToDisplay();
+            const double *d = m_renderer->GetDisplayPoint();
+            for (int k = 0; k < 2; ++k) {
+                lo[k] = std::min(lo[k], d[k]);
+                hi[k] = std::max(hi[k], d[k]);
+            }
+        }
+        const double share = std::max((hi[0] - lo[0]) / size[0], (hi[1] - lo[1]) / size[1]);
+        if (!(share > 0))
+            return;
+        // The picture's middle moved to the view's: the camera slid
+        // sideways, at the focal point's depth, by what that is in the world.
+        double focal[3], position[3], from[4], to[4];
+        c->GetFocalPoint(focal);
+        c->GetPosition(position);
+        m_renderer->SetWorldPoint(focal[0], focal[1], focal[2], 1);
+        m_renderer->WorldToDisplay();
+        const double depth = m_renderer->GetDisplayPoint()[2];
+        m_renderer->SetDisplayPoint((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, depth);
+        m_renderer->DisplayToWorld();
+        std::copy_n(m_renderer->GetWorldPoint(), 4, from);
+        m_renderer->SetDisplayPoint(size[0] / 2.0, size[1] / 2.0, depth);
+        m_renderer->DisplayToWorld();
+        std::copy_n(m_renderer->GetWorldPoint(), 4, to);
+        if (from[3] != 0 && to[3] != 0)
+            for (int k = 0; k < 3; ++k) {
+                const double slide = from[k] / from[3] - to[k] / to[3];
+                focal[k] += slide;
+                position[k] += slide;
+            }
+        c->SetFocalPoint(focal);
+        c->SetPosition(position);
+        // Nearer, not a narrower lens (Zoom): the view angle stays as set.
+        c->Dolly(0.9 / share);
+        m_renderer->ResetCameraClippingRange();
+    }
 }
 
 void MainWindow::say(const QString &message, Tone tone)
@@ -847,7 +904,9 @@ bool MainWindow::openStudy(const QString &path)
         // the Results.
         auto *runs = new QTreeWidgetItem;
         runs->setText(0, tr("Runs"));
-        runs->setIcon(0, icon("pqVcrPlay"));
+        // ParaView's recent files (a page, a clock): what has run, told from
+        // Jobs' play at a glance (David, 2026-12-14).
+        runs->setIcon(0, icon("pqRecentFile"));
         runs->setData(0, Qt::UserRole + 1, QStringLiteral("runs"));
         runs->setToolTip(0, tr("Each step of the study that runs: up to date and from which run, "
                                "or out of date and what changed"));
@@ -857,10 +916,9 @@ bool MainWindow::openStudy(const QString &path)
             auto *item = new QTreeWidgetItem(runs);
             item->setText(0, st.id);
             item->setText(1, tr("checking..."));
-            // Its step's icon, as Jobs and Mesh have; the badge comes with
-            // its state (refreshRuns).
-            item->setIcon(0, st.kind == "mesh" ? icon("FEM_MeshNetgenFromShape") : icon("pqVcrPlay"));
-            item->setData(0, Qt::UserRole + 3, st.kind);
+            // The record's icon, as Runs has; the badge comes with its
+            // state (refreshRuns).
+            item->setIcon(0, icon("pqRecentFile"));
             item->setToolTip(0, tr("%1: checking...").arg(st.id));
             item->setData(0, Qt::UserRole + 1, QStringLiteral("run"));
         }
@@ -1928,10 +1986,7 @@ void MainWindow::refreshRuns()
                                          : QStringLiteral("problem");
                 const Tone tone = mark == "done" ? Tone::Done : mark == "pending" ? Tone::Warning : Tone::Problem;
                 item->setData(0, Qt::UserRole + 2, mark);
-                const QIcon plain = item->data(0, Qt::UserRole + 3).toString() == "mesh"
-                                        ? icon("FEM_MeshNetgenFromShape")
-                                        : icon("pqVcrPlay");
-                item->setIcon(0, badged(plain, toneColour(tone)));
+                item->setIcon(0, badged(icon("pqRecentFile"), toneColour(tone)));
                 // The name too, so the state is seen without finding the
                 // badge (David, 2026-12-14); plain when up to date.
                 item->setForeground(0, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
@@ -2142,6 +2197,11 @@ bool MainWindow::restoreLayout(const QSettings &settings)
     if (geometry.isEmpty() || state.isEmpty())
         return false;
     const bool restored = restoreGeometry(geometry) && restoreState(state, layoutVersion);
+    // A layout kept while Results was shown: the increments follow the tab
+    // shown now, not the one shown then (Qt shows the toolbar again in the
+    // full walkthrough, not when its case runs alone; 2026-12-14).
+    if (auto *vcr = findChild<QToolBar *>(QStringLiteral("vcrToolbar")))
+        vcr->setVisible(m_layouts && m_layouts->currentIndex() == 1);
     nameDocksOnce();
     return restored;
 }
@@ -3406,9 +3466,12 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
             const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
             const core::Toolkit *t = toolkits.find(solve->by);
             m_toolkitName = t ? t->name : solve->by;
-            setJobState(tr("solved (run %1)").arg(run));
+            // Solved only with its run's record: without it the run cannot
+            // be traced, and the tree's Runs says "not run yet" (tenet 10).
+            const bool recorded = QFileInfo(QFileInfo(resultsFile).absoluteDir().filePath("../run.json")).isFile();
+            setJobState(recorded ? tr("solved (run %1)").arg(run) : tr("results of run %1 shown, not recorded").arg(run));
             m_runNumber = run.toInt();
-            m_outcome = WindowState::Outcome::Solved;
+            m_outcome = recorded ? WindowState::Outcome::Solved : WindowState::Outcome::Unrecorded;
         }
     }
     if (r.contains("deck"))
@@ -3725,6 +3788,10 @@ void MainWindow::showLayer(int layout)
 {
     if (m_resultsBar)
         m_resultsBar->setVisible(layout == 1);
+    // The increments' buttons and words are Results' too: not over the
+    // model (David, 2026-12-14).
+    if (auto *vcr = findChild<QToolBar *>(QStringLiteral("vcrToolbar")))
+        vcr->setVisible(layout == 1);
     m_renderer->RemoveAllViewProps();
     if (layout == 1 && m_resultsActor) {
         m_renderer->AddActor(m_resultsActor);

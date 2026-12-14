@@ -28,7 +28,9 @@ struct WindowState {
     int run = 0;              // the run running, or the last
     QString progress;         // "step 1, increment 7"
     int percent = 0;
-    enum class Outcome { None, Solved, Cancelled, Failed } outcome = Outcome::None;
+    // Unrecorded: results shown whose run has no record (run.json), so it
+    // cannot be traced (tenet 10).
+    enum class Outcome { None, Solved, Unrecorded, Cancelled, Failed } outcome = Outcome::None;
 };
 
 QString nextStep(const WindowState &s);

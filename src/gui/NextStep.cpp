@@ -26,6 +26,10 @@ QString nextStep(const WindowState &s)
             .arg(s.percent);
     if (s.outcome == O::Solved)
         return QStringLiteral("Run %1 solved. Step through the increments in Results, or Open in ParaView.").arg(s.run);
+    if (s.outcome == O::Unrecorded)
+        return QStringLiteral("Results of run %1 are shown, but the run has no record, so it cannot be traced. "
+                              "Press Run (F5) to solve again.")
+            .arg(s.run);
     if (s.outcome == O::Cancelled)
         return QStringLiteral("Run %1 cancelled; its files are kept. Press Run (F5) to solve again.").arg(s.run);
     if (s.outcome == O::Failed)

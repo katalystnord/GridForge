@@ -1951,3 +1951,13 @@ add_test(NAME the_build_reported_is_the_source_built
 # left the rows saying "checking..." for good (QProcess never finished).
 # NEGATIVE CHECK, 2026-12-14: a_step_under_runs_says_its_state_by_a_badge red
 # with the run rows' names left plain (David could not find the badges).
+# NEGATIVE CHECKS, 2026-12-14, David's four (the look reviewed):
+# a_run_without_its_record_is_shown_but_not_called_solved red with every
+# run taken as recorded ("Run 1 solved." over an amber solve), and
+# test_next_step red without the Unrecorded outcome; a_step_under_runs_...
+# red with Runs on Jobs' play icon; the_view_gets_most_of_the_window red
+# with the increments' toolbar shown on Model; the_model_fills_the_view_
+# when_opened_and_reset red at VTK's reset alone (49 % of the view), and,
+# once the measure failed a box past the view's edge, red with the box
+# sized but not centred (the dogbone and the buckled column, whose top
+# was cut off, both crossed an edge).
