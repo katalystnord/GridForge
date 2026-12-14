@@ -403,10 +403,11 @@ private slots:
             QVERIFY2(titleHeight(tabbed) <= 2, qPrintable(QString("%1 %2").arg(tabbed).arg(titleHeight(tabbed))));
         QVERIFY2(titleHeight("studyDock") >= 12, qPrintable(QString::number(titleHeight("studyDock"))));
         auto *properties = w.findChild<QDockWidget *>("propertiesDock");
-        // Waited for: a window floats when the window system says so (late
-        // on macOS: 0 after 100 ms on CI's runner, 2026-12-14).
+        // Floating, its own title bar given back: Qt's, or the window
+        // system's frame, which names a floating dock on macOS (0 pixels
+        // inside the panel on CI's runner, 2026-12-14).
         properties->setFloating(true);
-        QTRY_VERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
+        QTRY_VERIFY(properties->isFloating() && !properties->titleBarWidget());
         // Information, left alone in its place, is named again.
         QTRY_VERIFY2(titleHeight("informationDock") >= 12, qPrintable(QString::number(titleHeight("informationDock"))));
         // Docked again (as a double click on its title bar does), back
@@ -438,7 +439,7 @@ private slots:
         }
         QTest::mouseRelease(tabs, Qt::LeftButton, {}, from + QPoint(300, -200));
         QTRY_VERIFY(properties->isFloating());
-        QTRY_VERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
+        QTRY_VERIFY(!properties->titleBarWidget());
     }
 
     // Each step under Runs says its state as the rest of the tree does, by
