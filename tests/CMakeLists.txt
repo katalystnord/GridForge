@@ -1531,6 +1531,9 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
+elseif(WIN32)
+    # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
+    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
 else()
     set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300)
 endif()

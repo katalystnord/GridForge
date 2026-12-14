@@ -111,16 +111,28 @@ jobs:
           # Both pass alone (2026-12-14): OpenGL 4.6 from llvmpipe. The
           # whole walkthrough with up to 15 minutes, each case's time in Qt
           # Test's JUnit file: slow everywhere, or stuck at one case.
-          GALLIUM_DRIVER=llvmpipe timeout 900 build/tests/test_main_window_walkthrough.exe \
-            -o walk.xml,junitxml -o -,txt > walk.out 2>&1 && code=0 || code=$?
+          GALLIUM_DRIVER=llvmpipe timeout 1200 build/tests/test_main_window_walkthrough.exe \
+            -o walk.xml,junitxml -o walk.txt,txt > walk.out 2>&1 && code=0 || code=$?
           echo "walkthrough: exit $code (Qt Test: the number of cases failed)"
-          # Its standard output is unbuffered: it says how far it got even
-          # when the limit stopped it.
-          grep -c "^PASS" walk.out || true
-          grep -E "^(PASS|FAIL|Totals)" walk.out | tail -5 || true
-          grep -A4 "^FAIL" walk.out | cut -c1-300 || true
+          # What it started and left running (its stand-ins: ccx, gf-calculix,
+          # a mesher), which hold its files and output open.
+          tasklist //FI "STATUS eq RUNNING" | grep -iE "ccx|gf-|stand|crashing|slow|sleep|GridForge" || echo "(none left)"
+          sleep 5
+          grep -c "^PASS" walk.txt || true
+          grep -A4 "^FAIL" walk.txt | cut -c1-300 || true
           grep -o 'testcase name="[^"]*"[^>]*time="[0-9.]*"' walk.xml \
-            | sed 's/testcase name="\([^"]*\)".*time="\([0-9.]*\)"/\2 \1/' | sort -rn | head -15 || true
+            | sed 's/testcase name="\([^"]*\)".*time="\([0-9.]*\)"/\2 \1/' | sort -rn | head -10 || true
+
+      - name: Keep the walkthrough's logs (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: walkthrough-windows
+          path: |
+            walk.txt
+            walk.xml
+            walk.out
+          if-no-files-found: ignore
 
       - name: Test
         env:
