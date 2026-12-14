@@ -36,6 +36,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScrollArea>
+#include <QSettings>
 #include <QPlainTextEdit>
 #include <QStatusBar>
 #include <QTabBar>
@@ -230,6 +231,53 @@ int pixelsNear(MainWindow &w, const QPoint &at, const std::function<bool(const Q
 bool violet(const QColor &c) { return c.blue() > c.red() + 30 && c.red() > c.green() + 20; }
 bool emberish(const QColor &c) { return c.red() > 1.6 * c.green() + 8 && c.red() > 2.5 * c.blue() + 8; }
 
+// The view gets most of the window and the row over it is whole: the
+// step chooser and the result controls beside the Model and Results tabs.
+void viewAndRowFit(MainWindow &w)
+{
+    auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+    auto *properties = w.findChild<QDockWidget *>("propertiesDock");
+    auto *messages = w.findChild<QDockWidget *>("messagesDock");
+    const QRect v(view->mapTo(&w, QPoint(0, 0)), view->size());
+    const double share = double(v.width()) * v.height() / (double(w.width()) * w.height());
+    qInfo("view %dx%d of %dx%d: %.0f %% of the window", v.width(), v.height(), w.width(), w.height(), 100 * share);
+    // 34 % before the redesign (its left docks stopped at the bottom
+    // docks, which ran the full width and started 200 pixels high); 35 %
+    // at 1024 by 768 with the left column 435 wide (2026-12-14). With it
+    // 280 wide: 53 % at 1400 by 900, 48 % at 1366 by 768, where tomviz's
+    // view has about 40 % and Range FEA's 39 % (David's screenshots).
+    QVERIFY2(share >= 0.45, qPrintable(QString::number(share)));
+    // Messages under the view, not under the left docks.
+    QVERIFY(messages->geometry().left() >= properties->geometry().right());
+    QVERIFY(properties->geometry().bottom() > messages->geometry().top());
+    // The step chooser and the result controls in the row over the view,
+    // beside its Model and Results tabs, not a toolbar row of their own;
+    // the result controls only on the Results tab (step 6).
+    auto *layouts = w.findChild<QTabBar *>("layouts");
+    auto *stepBar = w.findChild<QToolBar *>("stepToolbar");
+    auto *resultsBar = w.findChild<QToolBar *>("resultsToolbar");
+    QVERIFY(layouts && stepBar && resultsBar);
+    const int row = layouts->mapTo(&w, QPoint(0, layouts->height() / 2)).y();
+    QVERIFY(std::abs(stepBar->mapTo(&w, QPoint(0, stepBar->height() / 2)).y() - row) < 8);
+    QVERIFY(stepBar->isVisible());
+    QVERIFY(!resultsBar->isVisible());
+    layouts->setCurrentIndex(1);
+    QVERIFY(resultsBar->isVisible());
+    // Nothing in the row squeezed when the result controls join it: both
+    // tabs whole, the step chooser not folded away (filled as the plate
+    // study fills them).
+    w.findChild<QComboBox *>("stepChooser")->addItem("Pull");
+    w.findChild<QComboBox *>("colourBy")->addItems(
+        {"von Mises stress (derived)", "principal stresses (derived) (magnitude)", "DISP (magnitude)"});
+    QTest::qWait(50);
+    QVERIFY2(layouts->width() >= layouts->sizeHint().width(), qPrintable(QString::number(layouts->width())));
+    QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
+    QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(), qPrintable(QString::number(resultsBar->width())));
+    QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
+    layouts->setCurrentIndex(0);
+    QVERIFY(!resultsBar->isVisible());
+}
+
 } // namespace
 
 class MainWindowWalkthrough : public QObject
@@ -266,61 +314,80 @@ private slots:
     // the bottom docks sit under the view only, and start low.
     void the_view_gets_most_of_the_window()
     {
+        // At the window's own size and at a laptop's (David, 2026-12-14:
+        // FreeCAD, tomviz and Range FEA all work at small sizes, so
+        // GridForge must too). Each size asked of the window itself; a
+        // screen too small for one (macOS's CI runner, 1024 by 768) skips it.
+        for (const QSize size : {QSize(1400, 900), QSize(1366, 768), QSize(1280, 720)}) {
+            MainWindow w;
+            w.resize(size);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QTest::qWait(50);
+            if (w.size() != size) {
+                qInfo("%dx%d not checked: the screen gave %dx%d", size.width(), size.height(), w.width(), w.height());
+                continue;
+            }
+            viewAndRowFit(w);
+            if (QTest::currentTestFailed())
+                QFAIL(qPrintable(QString("at %1x%2").arg(size.width()).arg(size.height())));
+        }
+    }
+
+    // The left column as FreeCAD's and tomviz's (David, 2026-12-14): the
+    // Study tree names each item, its value in Properties when selected, so
+    // the column starts narrow and the view keeps the room.
+    void the_study_tree_names_its_items_and_properties_gives_their_values()
+    {
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openStudy(dogboneStudy()));
         QTest::qWait(50);
-        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
-        auto *properties = w.findChild<QDockWidget *>("propertiesDock");
-        auto *messages = w.findChild<QDockWidget *>("messagesDock");
-        const QRect v(view->mapTo(&w, QPoint(0, 0)), view->size());
-        const double share = double(v.width()) * v.height() / (double(w.width()) * w.height());
-        qInfo("view %dx%d of %dx%d: %.0f %% of the window", v.width(), v.height(), w.width(), w.height(), 100 * share);
-        // 34 % before the redesign (its left docks stopped at the bottom
-        // docks, which ran the full width and started 200 pixels high).
-        // Measured at the window's own size, 1400 by 900; a screen too
-        // small for it (macOS's CI runner, 1024 by 768) gives less, and
-        // the share on a small screen is a question of its own.
-        if (w.size() == QSize(1400, 900))
-            QVERIFY2(share >= 0.45, qPrintable(QString::number(share)));
-        else
-            qInfo("the share not checked: the screen is smaller than the window's own 1400 by 900");
-        // Messages under the view, not under the left docks.
-        QVERIFY(messages->geometry().left() >= properties->geometry().right());
-        QVERIFY(properties->geometry().bottom() > messages->geometry().top());
-        // The step chooser and the result controls in the row over the
-        // view, beside its Model and Results tabs, not a toolbar row of
-        // their own; the result controls only on the Results tab (step 6).
-        auto *layouts = w.findChild<QTabBar *>("layouts");
-        auto *stepBar = w.findChild<QToolBar *>("stepToolbar");
-        auto *resultsBar = w.findChild<QToolBar *>("resultsToolbar");
-        QVERIFY(layouts && stepBar && resultsBar);
-        const int row = layouts->mapTo(&w, QPoint(0, layouts->height() / 2)).y();
-        QVERIFY(std::abs(stepBar->mapTo(&w, QPoint(0, stepBar->height() / 2)).y() - row) < 8);
-        QVERIFY(stepBar->isVisible());
-        QVERIFY(!resultsBar->isVisible());
-        layouts->setCurrentIndex(1);
-        QVERIFY(resultsBar->isVisible());
-        // Nothing in the row squeezed when the result controls join it:
-        // both tabs whole, the step chooser not folded away (filled as the
-        // plate study fills them).
-        w.findChild<QComboBox *>("stepChooser")->addItem("Pull");
-        w.findChild<QComboBox *>("colourBy")->addItems(
-            {"von Mises stress (derived)", "principal stresses (derived) (magnitude)", "DISP (magnitude)"});
-        QTest::qWait(50);
-        // At the window's own size, as the share above; on a smaller
-        // screen (macOS's CI runner) the row squeezed is the same question.
-        if (w.size() == QSize(1400, 900)) {
-            QVERIFY2(layouts->width() >= layouts->sizeHint().width(), qPrintable(QString::number(layouts->width())));
-            QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
-            QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(),
-                     qPrintable(QString::number(resultsBar->width())));
-        } else {
-            qInfo("the row's widths not checked: the screen is smaller than the window's own 1400 by 900");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(tree->isColumnHidden(1));
+        auto *study = w.findChild<QDockWidget *>("studyDock");
+        QVERIFY2(study->width() <= 300, qPrintable(QString::number(study->width())));
+        // The deepest name fits beside its indent, not cut off.
+        QTreeWidgetItem *load = findItem(tree, "Displacement: Pulled grip");
+        QVERIFY(load);
+        const QRect r = tree->visualItemRect(load);
+        QVERIFY2(r.left() + tree->fontMetrics().horizontalAdvance(load->text(0)) + 24 <= tree->viewport()->width(),
+                 qPrintable(QString("%1 + name in %2").arg(r.left()).arg(tree->viewport()->width())));
+        tree->setCurrentItem(load);
+        QCOMPARE(propertyValue(w.findChild<QWidget *>("properties"), "Value"), QString("x 1.5, y 0, z 0 mm"));
+    }
+
+    // The window's size and its docks as the user left them, as FreeCAD's
+    // and ParaView's (David, 2026-12-14); kept in a settings file of the
+    // test's own, never the user's.
+    void the_layout_left_is_the_layout_found_next_time()
+    {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("gridforge.ini"), QSettings::IniFormat);
+        int widened = 0;
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto *study = w.findChild<QDockWidget *>("studyDock");
+            w.resizeDocks({study}, {study->width() + 120}, Qt::Horizontal);
+            QTest::qWait(50);
+            widened = study->width();
+            w.findChild<QDockWidget *>("jobDock")->raise();
+            w.saveLayout(settings);
         }
-        QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
-        layouts->setCurrentIndex(0);
-        QVERIFY(!resultsBar->isVisible());
+        MainWindow again;
+        again.restoreLayout(settings);
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        QTest::qWait(50);
+        QCOMPARE(again.findChild<QDockWidget *>("studyDock")->width(), widened);
+        QVERIFY(!again.findChild<QDockWidget *>("jobDock")->visibleRegion().isEmpty());
+        // Nothing kept yet: the window as it starts.
+        QSettings empty(dir.filePath("none.ini"), QSettings::IniFormat);
+        MainWindow fresh;
+        QVERIFY(!fresh.restoreLayout(empty));
     }
 
     // Step 8 of the redesign (review 2026-12-12): the plate solved by two

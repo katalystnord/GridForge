@@ -3,6 +3,7 @@
 #include "gui/Style.h"
 
 #include <QApplication>
+#include <QSettings>
 #include <QSurfaceFormat>
 #include <QVTKOpenGLNativeWidget.h>
 
@@ -35,6 +36,10 @@ int main(int argc, char *argv[])
     Q_INIT_RESOURCE(icons);  // the icons live in the static gf_gui library
 
     gf::gui::MainWindow window;
+    // The window's size and docks as the user left them last time.
+    QSettings settings;
+    window.restoreLayout(settings);
+    QObject::connect(&app, &QApplication::aboutToQuit, &window, [&window, &settings] { window.saveLayout(settings); });
     window.show();
     // A study folder named on the command line is opened.
     const QStringList args = QApplication::arguments();

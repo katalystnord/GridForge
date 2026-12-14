@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+class QSettings;
 class QComboBox;
 class QHBoxLayout;
 class QToolBar;
@@ -115,6 +116,12 @@ public:
     bool openStudy(const QString &path);
 
     const gf::core::Study &study() const { return m_study; }
+
+    // The window's size and its docks, kept as the user left them and found
+    // again next time. False if nothing usable is kept: the window as it
+    // starts.
+    void saveLayout(QSettings &settings) const;
+    bool restoreLayout(const QSettings &settings);
     // True from the start of meshing until the window has taken the mesh
     // in (or said why not), not only while the meshing thread runs.
     bool meshing() const { return m_meshPending; }

@@ -53,6 +53,7 @@
 #include <QDoubleSpinBox>
 #include <QFontDatabase>
 #include <QScrollArea>
+#include <QSettings>
 #include <QTableWidget>
 #include <QMouseEvent>
 #include <QSignalBlocker>
@@ -348,6 +349,11 @@ void MainWindow::buildDocks()
     m_tree->setObjectName(QStringLiteral("studyTree"));
     m_tree->setColumnCount(2);
     m_tree->setHeaderHidden(true);
+    // Names only, as FreeCAD's and ParaView's trees: an item's value is
+    // shown in Properties when it is selected, so the column stays narrow
+    // and the view keeps the room (David, 2026-12-14). The values are kept
+    // in the second column, hidden.
+    m_tree->setColumnHidden(1, true);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
         showProperties(now);
@@ -446,7 +452,7 @@ void MainWindow::buildDocks()
     // sit under the view only, so the view gets most of the window
     // (docs/window-redesign.md, step 1).
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
-    resizeDocks({study}, {430}, Qt::Horizontal);  // room for the values beside the names
+    resizeDocks({study}, {280}, Qt::Horizontal);  // as FreeCAD's and tomviz's; the user drags it wider
     resizeDocks({study, properties}, {470, 330}, Qt::Vertical);
 }
 
@@ -2043,6 +2049,27 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
     if (!propertiesTakeInput())
         showProperties(m_tree->currentItem());
     updateActions();
+}
+
+namespace {
+// Raised when the docks change so much that a layout kept by an older
+// GridForge would misplace them: that one is then set aside.
+constexpr int layoutVersion = 1;
+} // namespace
+
+void MainWindow::saveLayout(QSettings &settings) const
+{
+    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+    settings.setValue(QStringLiteral("window/state"), saveState(layoutVersion));
+}
+
+bool MainWindow::restoreLayout(const QSettings &settings)
+{
+    const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
+    const QByteArray state = settings.value(QStringLiteral("window/state")).toByteArray();
+    if (geometry.isEmpty() || state.isEmpty())
+        return false;
+    return restoreGeometry(geometry) && restoreState(state, layoutVersion);
 }
 
 QStringList MainWindow::paraviewCommand(const QString &file, bool paraviewOnPath, bool flatpak)

@@ -1935,3 +1935,9 @@ add_test(NAME the_build_reported_is_the_source_built
 # window put the status and its badge on the rows.
 # NEGATIVE CHECK, 2026-12-13, the freeze case's second try: with the limit
 # set to 50 ms both tries ran (81 and 60 ms) and the case was red.
+# NEGATIVE CHECKS, 2026-12-14, the window at a laptop's size (David: FreeCAD,
+# tomviz and Range FEA work small, so GridForge must): the_view_gets_most_of_
+# the_window red with the left column back at 430 pixels (42 % at 1366 by
+# 768, under the 45 % held); the_study_tree_names_its_items_... red with the
+# value column shown and with the column at 430; the_layout_left_is_the_
+# layout_found_next_time red with saving and restoring left empty.
