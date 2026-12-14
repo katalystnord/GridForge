@@ -1449,7 +1449,8 @@ endif()
 # NEGATIVE CHECKS, 2026-11-17, Properties after a run and the legend: the
 # study's "Runs" not refreshed when a run finishes: red ("none yet"); the
 # refresh made regardless of edits not yet applied: red (the typed value
-# wiped); legendLeft fixed at 0.86: red.
+# wiped); legendLeft fixed at 0.86: red (legendLeft since replaced by
+# legendPlace, 2026-12-14).
 # NEGATIVE CHECKS, 2026-11-17, the status bar (seen by David: a note ran
 # over the units): the case red first for the test's own fault (a folder
 # that did not exist is named by its parent, short); then the message not
@@ -1991,3 +1992,13 @@ add_test(NAME the_build_reported_is_the_source_built
 # "cannot write steps/hashes.json" red on Windows CI before checkStudy
 # closed the hashes it had read (Linux replaces an open file, so it is
 # red only there).
+# NEGATIVE CHECKS, 2026-12-14, the run row in Properties and the legend:
+# a_step_is_run_again_from_its_line_under_runs red ("up to date (run 1)"
+# in Properties after run 2) before refreshRuns showed the selected row
+# again. The legend (David: its title centred over the bar, the legend
+# centred top to bottom and to the right, its notes in the caption):
+# the_legend_is_centred_on_its_bar_... red against a stub and against a
+# legendPlace with its foot at 0.12 of the view and its title 20 pixels
+# off the bar; the_results_are_read_off_the_windows_thread's drawn check
+# red against the latter too (title 1010.5 to 1104.5, bar 1025 to 1050);
+# test_legend's legendNoteLine cases did not link before it was written.

@@ -34,6 +34,9 @@ std::vector<double> legendLabels(double lo, double hi);
 // (results.json beside the file), and "derived" where GridForge made the
 // field from the solver's.
 QStringList legendNote(const QString &field, const QStringList &provenance);
+// The notes as one line, named for their field: "von Mises stress: at the
+// nodes, ...; derived by GridForge from STRESS"; none, no line.
+QString legendNoteLine(const QString &name, const QStringList &note);
 
 // The caption's first line: the step and run whose results are shown
 // (from the file's place in the study, steps/<step>/runs/<n>/results), and

@@ -1973,6 +1973,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("mesh: run 2"), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 2)"), 30000);
+        // Properties, showing the selected row, says the same, not what the
+        // row said before the run (David's screenshot, 2026-12-14: "not run
+        // yet" beside a solve just made).
+        QTRY_COMPARE_WITH_TIMEOUT(propertyValue(w.findChild<QWidget *>("properties"), "Value"),
+                                  QString("up to date (run 2)"), 5000);
         QVERIFY(QFile::exists(study + "/steps/mesh/runs/2/run.json"));
         QVERIFY2(job->toPlainText().contains("gf-study run --again mesh"), qPrintable(job->toPlainText()));
     }
@@ -2150,7 +2155,7 @@ private slots:
         QCOMPARE(colourBy->currentText(), QString("DISP (magnitude)"));
         w.findChild<QTabBar *>("layouts")->setCurrentIndex(1);
         QCOMPARE(vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0)), shown);  // not read and drawn again
-        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its note, the caption
+        QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its title, the caption
     }
 
     // Review 2026-11-28: only the generic form was spared; every other form
@@ -2288,22 +2293,39 @@ private slots:
         QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);
         auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
         QVERIFY(legend);
-        QCOMPARE(QString(legend->GetTitle()), QString("Displacement\nmm"));
+        auto *title = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));
+        QVERIFY(title);
+        QCOMPARE(QString(title->GetInput()), QString("Displacement\nmm"));
         QVERIFY(legend->GetUseCustomLabels());
         vtkDoubleArray *labels = legend->GetCustomLabels();
         QVERIFY(labels && labels->GetNumberOfTuples() >= 2);
         const double *range = legend->GetLookupTable()->GetRange();
         QCOMPARE(labels->GetValue(0), range[0]);
         QCOMPARE(labels->GetValue(labels->GetNumberOfTuples() - 1), range[1]);
-        auto *note = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));
-        QVERIFY(note);
-        QCOMPARE(QString(note->GetInput()), QString("At the nodes"));
         // The view says what it shows (step 5): which run, which solver,
-        // and the shape's scale.
+        // the shape's scale, and how the values were made.
         auto *caption = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
         QVERIFY(caption);
         const QString said = caption->GetInput();
-        QVERIFY2(said.contains(", run 1") && said.contains("true scale"), qPrintable(said));
+        QVERIFY2(said.contains(", run 1") && said.contains("true scale") && said.contains("\nDisplacement: at the nodes"),
+                 qPrintable(said));
+        // As drawn: the title centred over the bar, the two centred top to
+        // bottom in the view, the labels near its right edge.
+        view->renderWindow()->Render();
+        int bar[4];
+        legend->GetScalarBarRect(bar, r);
+        double box[4];
+        title->GetBoundingBox(r, box);  // about its anchor
+        for (int k = 0; k < 4; ++k)
+            box[k] += title->GetPosition()[k / 2];
+        const int *size = r->GetSize();
+        QVERIFY2(std::abs((box[0] + box[1]) / 2 - (bar[0] + bar[2] / 2.0)) <= 1.5,
+                 qPrintable(QString("title %1 to %2, bar %3 to %4").arg(box[0]).arg(box[1]).arg(bar[0]).arg(bar[0] + bar[2])));
+        QVERIFY(box[2] > bar[1] + bar[3]);
+        const double above = size[1] - box[3], below = bar[1];
+        QVERIFY2(std::abs(above - below) <= 12, qPrintable(QString("%1 above, %2 below").arg(above).arg(below)));
+        QVERIFY2(size[0] - (bar[0] + bar[2]) < 90 && box[1] <= size[0] - 10,
+                 qPrintable(QString("bar ends %1, title %2, view %3").arg(bar[0] + bar[2]).arg(box[1]).arg(size[0])));
         // The mesh faint over the colours (step 10); at true scale the
         // shape is the undeformed one to the eye: no outline beside it.
         QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);
@@ -2340,7 +2362,7 @@ private slots:
             auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
             vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
             QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the results and their mesh edges
-            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its note, the caption
+            QCOMPARE(r->GetActors2D()->GetNumberOfItems(), 3);  // the legend, its title, the caption
             colourBy->setCurrentText("DISP (magnitude)");
             // The Model tab shows the mesh again, without the legend.
             w.findChild<QTabBar *>("layouts")->setCurrentIndex(0);
@@ -2939,16 +2961,27 @@ private slots:
         }
     }
 
-    void a_long_legend_title_moves_the_legend_into_the_view()
+    // The legend (David, 2026-12-14): its title centred over the bar, the
+    // two together centred top to bottom, and as far right as the labels
+    // and the title let them go.
+    void the_legend_is_centred_on_its_bar_top_to_bottom_and_kept_right()
     {
-        // Seen in the results view: "von Mises stress (derived)" cut off
-        // at the right edge. A short title leaves the legend where it was.
-        QCOMPARE(MainWindow::legendLeft(1000, 120, 40), 0.86);
-        const double x = MainWindow::legendLeft(1000, 120, 200);
-        QVERIFY(x < 0.86);
-        QCOMPARE(x * 1000 + 120 / 2.0 + 200 / 2.0, 1000.0 - 8);
-        // A view too narrow for any of it starts the legend at its edge.
-        QCOMPARE(MainWindow::legendLeft(100, 120, 400), 0.0);
+        const double W = 1300, H = 580, titleW = 110, titleH = 36, bar = 26, labels = 45, half = 7;
+        const MainWindow::LegendPlace p = MainWindow::legendPlace(W, H, titleW, titleH, bar, labels, half);
+        QCOMPARE(p.titleCentre, p.barLeft + bar / 2);  // the title over the bar's middle
+        const double above = H - p.titleTop, below = p.barBottom - half;  // the lowest label's foot
+        QVERIFY2(std::abs(above - below) < 1e-9, qPrintable(QString("%1 above, %2 below").arg(above).arg(below)));
+        QVERIFY(p.titleTop - titleH > p.barBottom + p.barLength + half);  // over the top label, clear of it
+        QCOMPARE(p.barLeft + bar + labels, W - 16);  // the labels reach the margin
+        // A title wider than the labels: it, centred, reaches the margin.
+        const MainWindow::LegendPlace wide = MainWindow::legendPlace(W, H, 260, titleH, bar, labels, half);
+        QCOMPARE(wide.titleCentre + 130, W - 16);
+        // A view too narrow for it: kept from the left edge instead.
+        const MainWindow::LegendPlace narrow = MainWindow::legendPlace(100, H, 200, titleH, bar, labels, half);
+        QCOMPARE(narrow.titleCentre - 100, 16.0);
+        // A view too short for the usual bar: the bar shortened, all inside.
+        const MainWindow::LegendPlace low = MainWindow::legendPlace(W, 120, titleW, titleH, bar, labels, half);
+        QVERIFY(low.barLength > 0 && low.barBottom - half >= 0 && low.titleTop <= 120);
     }
 
     void paraview_is_found_on_path_or_as_its_flatpak()

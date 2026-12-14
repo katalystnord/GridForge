@@ -167,7 +167,15 @@ public:
     static std::pair<std::array<double, 3>, std::array<double, 3>>
     viewAcross(const std::array<double, 3> &view, const std::array<double, 3> &up, const std::array<double, 3> &moved);
 
-    static double legendLeft(double viewPixels, double boxPixels, double titlePixels);
+    // Where the legend goes, in the view's pixels from its lower left: the
+    // bar, and its title centred over it; the two centred top to bottom,
+    // as far right as the labels (`labelsWidth` right of the bar, each
+    // `labelHalf` above and below its value) and the title let them.
+    struct LegendPlace {
+        double barLeft = 0, barBottom = 0, barLength = 0, titleCentre = 0, titleTop = 0;
+    };
+    static LegendPlace legendPlace(double viewWidth, double viewHeight, double titleWidth, double titleHeight,
+                                   double barWidth, double labelsWidth, double labelHalf);
 
     // Whether the undeformed outline is drawn beside the shape: when the
     // shape has moved a visible distance from it, a two-hundredth of the
@@ -373,7 +381,9 @@ private:
     vtkSmartPointer<vtkPolyData> m_geometryEdges;
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
     vtkScalarBarActor *m_scalarBar = nullptr;
-    vtkSmartPointer<vtkTextActor> m_legendNote;  // under the legend: how the values were made
+    vtkSmartPointer<vtkTextActor> m_legendTitle;  // over the bar: the field and its unit
+    QString m_captionWide, m_captionNarrow;       // the caption, and split for a narrow view
+    QString m_legendPlaced;                       // what the legend was last placed for
     vtkSmartPointer<vtkTextActor> m_caption;     // top left: which run, solver, increment and scale
     vtkSmartPointer<vtkActor> m_resultEdges;     // the mesh's edges, faint over the colours
     vtkSmartPointer<vtkActor> m_outline;         // the part undeformed, beside an exaggerated shape

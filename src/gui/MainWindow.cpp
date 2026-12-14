@@ -90,6 +90,7 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
+#include <vtkObjectFactory.h>
 #include <vtkDoubleArray.h>
 #include <vtkCellPicker.h>
 #include <vtkIdList.h>
@@ -956,7 +957,8 @@ bool MainWindow::openStudy(const QString &path)
                 o->UnRegister(nullptr);
         m_resultsActor = nullptr;
         m_scalarBar = nullptr;
-        m_legendNote = nullptr;
+        m_legendTitle = nullptr;
+        m_legendPlaced.clear();
         m_caption = nullptr;
         m_resultEdges = nullptr;
         m_outline = nullptr;
@@ -1992,6 +1994,11 @@ void MainWindow::refreshRuns()
                 item->setForeground(0, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
                 item->setForeground(1, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
             }
+            // A run row selected: Properties says its state as now, not as
+            // before the run (a form holding what was typed is left alone).
+            const QTreeWidgetItem *current = m_tree->currentItem();
+            if (current && current->parent() == runs && !propertiesTakeInput())
+                showProperties(m_tree->currentItem());
         }
         if (m_statusAgain) {
             m_statusAgain = false;
@@ -3393,29 +3400,99 @@ MainWindow::viewAcross(const std::array<double, 3> &view, const std::array<doubl
     return {turned, upright};
 }
 
-double MainWindow::legendLeft(double viewPixels, double boxPixels, double titlePixels)
+MainWindow::LegendPlace MainWindow::legendPlace(double viewWidth, double viewHeight, double titleWidth,
+                                                double titleHeight, double barWidth, double labelsWidth,
+                                                double labelHalf)
 {
-    if (viewPixels <= 0)
-        return 0.86;
-    const double fit = (viewPixels - 8 - (boxPixels + titlePixels) / 2) / viewPixels;
-    return std::clamp(fit, 0.0, 0.86);
+    constexpr double margin = 16, gap = 8;  // from the view's edges; title to the top label
+    LegendPlace p;
+    // The bar 0.6 of the view, shorter when the view is too low for it.
+    const double room = viewHeight - 2 * margin - titleHeight - gap - 2 * labelHalf;
+    p.barLength = std::max(1.0, std::min(0.6 * viewHeight, room));
+    const double total = titleHeight + gap + 2 * labelHalf + p.barLength;
+    const double foot = std::max(0.0, (viewHeight - total) / 2);
+    p.barBottom = foot + labelHalf;
+    p.titleTop = p.barBottom + p.barLength + labelHalf + gap + titleHeight;
+    // Across: the bar's middle as far right as its labels and the title,
+    // centred on it, let it; never past the left margin.
+    const double right = std::max(barWidth / 2 + labelsWidth, titleWidth / 2);
+    const double left = std::max(barWidth / 2, titleWidth / 2);
+    const double middle = std::max(viewWidth - margin - right, margin + left);
+    p.barLeft = middle - barWidth / 2;
+    p.titleCentre = middle;
+    return p;
 }
+
+namespace {
+
+// VTK's scalar bar, its layout made on asking: placeLegend reads where the
+// bar falls in the actor before it is drawn, not one frame late.
+class LegendBar : public vtkScalarBarActor
+{
+public:
+    static LegendBar *New();
+    vtkTypeMacro(LegendBar, vtkScalarBarActor);
+    void layOut(vtkViewport *viewport) { RebuildLayoutIfNeeded(viewport); }
+};
+vtkStandardNewMacro(LegendBar);
+
+}  // namespace
 
 void MainWindow::placeLegend()
 {
-    if (!m_scalarBar || !m_scalarBar->GetTitle())
+    if (!m_scalarBar || !m_legendTitle || !m_legendTitle->GetInput())
         return;
     const int *size = m_renderer->GetSize();
-    int box[4] = {0, 0, 0, 0};
-    vtkTextRenderer::GetInstance()->GetBoundingBox(m_scalarBar->GetTitleTextProperty(), m_scalarBar->GetTitle(), box,
-                                                   m_view->renderWindow()->GetDPI());
-    const double boxPixels = std::min(0.12 * size[0], double(m_scalarBar->GetMaximumWidthInPixels()));
-    m_scalarBar->SetPosition(legendLeft(size[0], boxPixels, box[1] - box[0]), 0.12);
-    // The note under the bar, its right edge where the view's is.
-    if (m_legendNote)
-        m_legendNote->SetPosition(size[0] - 10, 0.12 * size[1] - 6);
-    if (m_caption)
+    if (size[0] <= 0 || size[1] <= 0)
+        return;
+    vtkDoubleArray *labels = m_scalarBar->GetCustomLabels();
+    const QString key = QString("%1x%2|%3|%4|%5")
+                            .arg(size[0])
+                            .arg(size[1])
+                            .arg(m_legendTitle->GetInput())
+                            .arg(labels ? labels->GetMTime() : 0)
+                            .arg(m_captionWide);
+    if (key == m_legendPlaced)
+        return;
+    m_legendPlaced = key;
+    const int dpi = m_view->renderWindow()->GetDPI();
+    auto measure = [&](vtkTextProperty *t, const QString &text) {
+        int box[4] = {0, 0, 0, 0};
+        vtkTextRenderer::GetInstance()->GetBoundingBox(t, text.toUtf8().constData(), box, dpi);
+        return std::pair<double, double>(box[1] - box[0], box[3] - box[2]);
+    };
+    const auto [titleW, titleH] = measure(m_legendTitle->GetTextProperty(), m_legendTitle->GetInput());
+    double labelsW = 0, labelH = 0;
+    for (vtkIdType k = 0; labels && k < labels->GetNumberOfTuples(); ++k) {
+        char text[64];
+        std::snprintf(text, sizeof text, m_scalarBar->GetLabelFormat(), labels->GetValue(k));
+        const auto [w, h] = measure(m_scalarBar->GetLabelTextProperty(), QString::fromUtf8(text));
+        labelsW = std::max(labelsW, w);
+        labelH = std::max(labelH, h);
+    }
+    // Where VTK puts the bar inside its actor, laid out once where it is.
+    auto *bar = static_cast<LegendBar *>(m_scalarBar);
+    const double width = std::min(0.12 * size[0], double(bar->GetMaximumWidthInPixels()));
+    const double trial = 0.8 * size[1];
+    bar->SetPosition(0, 0);
+    bar->SetWidth(width / size[0]);
+    bar->SetHeight(trial / size[1]);
+    bar->layOut(m_renderer);
+    int rect[4];
+    bar->GetScalarBarRect(rect, m_renderer);
+    const double beside = rect[2] + bar->GetTextPad() + 2;  // the labels start past the bar and its pad
+    const LegendPlace p = legendPlace(size[0], size[1], titleW, titleH, rect[2], beside - rect[2] + labelsW, labelH / 2);
+    bar->SetHeight((p.barLength + trial - rect[3]) / size[1]);
+    bar->SetPosition((p.barLeft - rect[0]) / size[0], (p.barBottom - rect[1]) / size[1]);
+    m_legendTitle->SetPosition(p.titleCentre, p.titleTop);
+    // The caption, split at its notes' semicolons when it would reach the
+    // legend.
+    if (m_caption) {
         m_caption->SetPosition(10, size[1] - 10);
+        const double legendLeft = std::min(p.barLeft, p.titleCentre - titleW / 2);
+        const bool fits = 10 + measure(m_caption->GetTextProperty(), m_captionWide).first < legendLeft - 16;
+        m_caption->SetInput((fits ? m_captionWide : m_captionNarrow).toUtf8().constData());
+    }
 }
 
 QString MainWindow::latestResults() const
@@ -3676,13 +3753,13 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(1, 1);
     if (!m_resultsActor) {
         m_resultsActor = vtkActor::New();
-        m_scalarBar = vtkScalarBarActor::New();
+        m_scalarBar = LegendBar::New();
         // As ParaView's legend: plain text at fixed sizes, four digits.
         // The true extremes at the ends, round values between (gui/Legend).
         m_scalarBar->SetUseCustomLabels(true);
         m_scalarBar->SetLabelFormat("%-.4g");
         m_scalarBar->UnconstrainedFontSizeOn();
-        m_scalarBar->SetBarRatio(0.2);
+        m_scalarBar->SetBarRatio(0.28);  // the bar about 24 pixels wide, as when VTK drew the title
         m_scalarBar->SetMaximumWidthInPixels(130);
         for (vtkTextProperty *t : {m_scalarBar->GetTitleTextProperty(), m_scalarBar->GetLabelTextProperty()}) {
             t->BoldOff();
@@ -3692,10 +3769,12 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         }
         m_scalarBar->GetTitleTextProperty()->SetFontSize(14);
         m_scalarBar->GetLabelTextProperty()->SetFontSize(13);
-        m_scalarBar->SetVerticalTitleSeparation(6);  // the top label clear of the title
-        m_scalarBar->SetPosition(0.86, 0.12);  // moved left for a long title: placeLegend
-        m_scalarBar->SetWidth(0.12);
-        m_scalarBar->SetHeight(0.7);
+        // Its title drawn apart, centred over the bar (placeLegend).
+        m_legendTitle = vtkSmartPointer<vtkTextActor>::New();
+        vtkTextProperty *lt = m_legendTitle->GetTextProperty();
+        lt->ShallowCopy(m_scalarBar->GetTitleTextProperty());
+        lt->SetJustificationToCentered();
+        lt->SetVerticalJustificationToTop();
         m_caption = vtkSmartPointer<vtkTextActor>::New();
         vtkTextProperty *ct = m_caption->GetTextProperty();
         ct->SetFontSize(13);
@@ -3712,13 +3791,6 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_outline->GetProperty()->SetOpacity(0.7);
         m_outline->GetProperty()->LightingOff();
         m_outline->PickableOff();
-        m_legendNote = vtkSmartPointer<vtkTextActor>::New();
-        vtkTextProperty *t = m_legendNote->GetTextProperty();
-        t->SetFontSize(12);
-        t->SetColor(0.78, 0.8, 0.83);
-        t->SetJustificationToRight();
-        t->SetVerticalJustificationToTop();
-        t->ShadowOff();
     }
     m_resultsActor->SetMapper(mapper);
     vtkNew<vtkPolyDataMapper> edgesMapper;
@@ -3734,12 +3806,11 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // The field in words, its unit on a line of its own (gui/Legend).
     const LegendTitle title = legendTitle(field, m_study.setup.units);
     const QString titleText = title.unit.isEmpty() ? title.name : title.name + "\n" + title.unit;
-    m_scalarBar->SetTitle(titleText.toUtf8().constData());
+    m_legendTitle->SetInput(titleText.toUtf8().constData());
     vtkNew<vtkDoubleArray> labels;
     for (double v : legendLabels(range[0], range[1]))
         labels->InsertNextValue(v);
     m_scalarBar->SetCustomLabels(labels);
-    m_legendNote->SetInput(legendNote(field, m_results->provenance()).join("\n").toUtf8().constData());
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
     const QString name = m_results->name(frame.k);
@@ -3761,8 +3832,14 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // The view says what it shows (tenet 9): the step, run and solver,
     // the increment and the shape's scale.
     const QString source = resultsSource(m_results->path(), m_results->solver());
-    const QString caption = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed();
-    m_caption->SetInput(caption.toUtf8().constData());
+    // And how the values were made (David, 2026-12-14: with the other
+    // notes, not under the bar), split at its semicolons where narrow.
+    const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
+    m_captionWide = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed()
+                    + (note.isEmpty() ? QString() : "\n" + note);
+    m_captionNarrow = QString(m_captionWide).replace("; ", ";\n    ");
+    m_caption->SetInput(m_captionWide.toUtf8().constData());
+    m_legendPlaced.clear();
     showLayer(m_layouts->currentIndex());
     updateActions();
 }
@@ -3800,8 +3877,8 @@ void MainWindow::showLayer(int layout)
         if (m_outline && outlineShown(m_frame.deform, m_frame.largestDisplacement, m_frame.length))
             m_renderer->AddActor(m_outline);
         m_renderer->AddViewProp(m_scalarBar);
-        if (m_legendNote)
-            m_renderer->AddViewProp(m_legendNote);
+        if (m_legendTitle)
+            m_renderer->AddViewProp(m_legendTitle);
         if (m_caption)
             m_renderer->AddViewProp(m_caption);
     } else if (m_meshActor) {

@@ -90,6 +90,13 @@ int main()
     same(legendNote("von Mises stress (derived)", foam).join(" | "),
          "At the nodes, carried from the cell centres | Derived by GridForge", "OpenFOAM von Mises");
     same(legendNote("PE", {}).join(" | "), "", "no provenance");
+    // The notes as one line of the caption, named for their field (David,
+    // 2026-12-14: with the other notes, top left, not under the bar).
+    same(legendNoteLine("von Mises stress", {"At the nodes, extrapolated by the solver", "Derived by GridForge from STRESS"}),
+         "von Mises stress: at the nodes, extrapolated by the solver; derived by GridForge from STRESS",
+         "the notes' line");
+    same(legendNoteLine("Displacement", {"At the nodes"}), "Displacement: at the nodes", "one note");
+    same(legendNoteLine("PE", {}), "", "no notes, no line");
 
     // The caption in the view's corner: which step, run and solver made
     // what is shown (step 5, tenet 9).

@@ -114,4 +114,14 @@ QString resultsSource(const QString &resultsFile, const QString &solver)
     return solver.isEmpty() ? run : QStringLiteral("%1, solved by %2").arg(run, solver);
 }
 
+QString legendNoteLine(const QString &name, const QStringList &note)
+{
+    if (note.isEmpty())
+        return {};
+    QStringList lower;
+    for (const QString &n : note)
+        lower << (n.isEmpty() ? n : n.left(1).toLower() + n.mid(1));
+    return name + ": " + lower.join("; ");
+}
+
 } // namespace gf::gui
