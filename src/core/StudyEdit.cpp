@@ -660,7 +660,7 @@ bool rewriteStudy(const QString &folder, const std::function<QJsonObject(const Q
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(after).toJson()) < 0 || !out.commit()) {
         if (error)
-            *error = "cannot write " + path;
+            *error = "cannot write " + path + ": " + out.errorString();  // what the system said
         return false;
     }
     if (error)
@@ -720,7 +720,7 @@ bool createStudy(const QString &folder, const QString &geometry, double maxSize,
                                             {"output", QJsonArray{"displacement", "reaction", "stress"}}}}}}}};
     QSaveFile out(dir.filePath("study.json"));
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(study).toJson()) < 0 || !out.commit())
-        return fail("cannot write " + dir.filePath("study.json"));
+        return fail("cannot write " + dir.filePath("study.json") + ": " + out.errorString());
     if (error)
         error->clear();
     return true;

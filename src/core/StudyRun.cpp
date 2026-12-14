@@ -121,7 +121,7 @@ bool HashCache::save(QString *error)
     const QJsonObject o{{"format", "gridforge-hashes"}, {"version", "1.0"}, {"files", m_files}};
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit()) {
         if (error)
-            *error = "cannot write " + f.fileName();
+            *error = "cannot write " + f.fileName() + ": " + f.errorString();
         return false;
     }
     m_changed = false;

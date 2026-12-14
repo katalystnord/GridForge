@@ -56,6 +56,10 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
+#ifndef Q_OS_WIN
+#include <signal.h>
+#include <sys/types.h>
+#endif
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -129,15 +133,48 @@ QString slowWait()
     return QString("60.%1").arg(QCoreApplication::applicationPid());
 }
 
+// Where the stand-in writes its process id as it starts (the last one's).
+QString standInPidFile()
+{
+    return QDir::temp().filePath(QString("gf-walkthrough-ccx-%1.pid").arg(QCoreApplication::applicationPid()));
+}
+
 void stand_in_ccx(bool slow)
 {
     qputenv("GF_CCX", QByteArray(GF_FAKE_CCX));
     qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-setup");
     qunsetenv("FAKE_CCX_JOB");
-    if (slow)
+    QFile::remove(standInPidFile());
+    if (slow) {
         qputenv("FAKE_CCX_SLOW", slowWait().toUtf8());
-    else
+        qputenv("FAKE_CCX_PIDFILE", standInPidFile().toLocal8Bit());
+    } else {
         qunsetenv("FAKE_CCX_SLOW");
+        qunsetenv("FAKE_CCX_PIDFILE");
+    }
+}
+
+// Whether the stand-in ccx last started still runs: a stopped solve must
+// leave none (on every platform: pgrep, the check before, is not on
+// Windows, 2026-12-14).
+bool standInRunning()
+{
+    QFile f(standInPidFile());
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const qint64 pid = f.readAll().trimmed().toLongLong();
+    if (pid <= 0)
+        return false;
+#ifdef Q_OS_WIN
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, DWORD(pid));
+    if (!h)
+        return false;
+    const bool running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return running;
+#else
+    return ::kill(pid_t(pid), 0) == 0;
+#endif
 }
 
 QStringList topLevel(QTreeWidget *t)
@@ -905,21 +942,26 @@ private slots:
             QVERIFY(QTest::qWaitForWindowExposed(&w));
             int ticks = 0;
             qint64 last = 0, longest = 0;
+            QString when;  // where the longest hold-up ended, for its report
             QElapsedTimer clock;
             QTimer tick;
             QObject::connect(&tick, &QTimer::timeout, [&] {
                 ++ticks;
-                longest = std::max(longest, clock.elapsed() - last);
+                if (clock.elapsed() - last > longest) {
+                    longest = clock.elapsed() - last;
+                    when = QString("ending at %1 ms, %2").arg(clock.elapsed()).arg(w.meshing() ? "meshing" : "meshed");
+                }
                 last = clock.elapsed();
             });
             clock.start();
             tick.start(20);
             QVERIFY(w.openStudy(dogboneStudy()));
+            qInfo("opened in %lld ms", clock.elapsed());
             QVERIFY(w.meshing());
             QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 120000);
             QTest::qWait(100);  // the mesh's first drawing, after it arrived
             QVERIFY2(ticks > 5, qPrintable(QString("only %1 ticks in %2 ms").arg(ticks).arg(clock.elapsed())));
-            qInfo("held up at most %lld ms", longest);
+            qInfo("held up at most %lld ms, %s", longest, qPrintable(when));
             *longestOut = longest;
         };
         // About 70 ms here (drawing the mesh the first time), 614 before.
@@ -3055,10 +3097,8 @@ private slots:
                                      "Refining stopped; the passes made are kept"),
                                  30000);
         QTRY_VERIFY_WITH_TIMEOUT(refine->isEnabled(), 15000);
-        QProcess ps;
-        ps.start("pgrep", {"-f", "^sleep " + QRegularExpression::escape(slowWait()) + "$"});
-        ps.waitForFinished(5000);
-        QCOMPARE(ps.exitCode(), 1);  // pgrep: none found
+        QVERIFY(QFile::exists(standInPidFile()));  // it ran
+        QTRY_VERIFY_WITH_TIMEOUT(!standInRunning(), 10000);  // and ended with its toolkit
         stand_in_ccx(false);
     }
 
@@ -3083,10 +3123,8 @@ private slots:
         delete w;
         QVERIFY2(closing.elapsed() < 5000, qPrintable(QString("closing took %1 ms").arg(closing.elapsed())));
         // Nothing of the solve left running: no stand-in still waiting.
-        QProcess ps;
-        ps.start("pgrep", {"-f", "^sleep " + QRegularExpression::escape(slowWait()) + "$"});
-        ps.waitForFinished(5000);
-        QCOMPARE(ps.exitCode(), 1);  // pgrep: none found
+        QVERIFY(QFile::exists(standInPidFile()));  // it ran
+        QTRY_VERIFY_WITH_TIMEOUT(!standInRunning(), 10000);  // and ended with its toolkit
         stand_in_ccx(false);
     }
 
