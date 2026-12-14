@@ -1941,3 +1941,11 @@ add_test(NAME the_build_reported_is_the_source_built
 # 768, under the 45 % held); the_study_tree_names_its_items_... red with the
 # value column shown and with the column at 430; the_layout_left_is_the_
 # layout_found_next_time red with saving and restoring left empty.
+# NEGATIVE CHECKS, 2026-12-14, the left column and the run rows (David's
+# 1050 by 750 screenshot): the_study_tree_has_most_of_the_left_column red at
+# the old 470 over 330 (0.61); a_tabbed_panel_is_named_once red with every
+# title bar shown (Properties' contents 20 pixels down), and red at the drag
+# without QMainWindow::GroupedDragging (the tab dragged away floated
+# nothing); a_step_under_runs_says_its_state_by_a_badge red with the run
+# rows iconless, and red at "not known" while a gf-study that cannot start
+# left the rows saying "checking..." for good (QProcess never finished).

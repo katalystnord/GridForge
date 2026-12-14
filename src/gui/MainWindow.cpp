@@ -54,6 +54,7 @@
 #include <QFontDatabase>
 #include <QScrollArea>
 #include <QSettings>
+#include <QTimer>
 #include <QTableWidget>
 #include <QMouseEvent>
 #include <QSignalBlocker>
@@ -308,6 +309,24 @@ MainWindow::MainWindow(QWidget *parent)
     // Messages and its neighbours start low, once the window has its size.
     if (auto *messages = findChild<QDockWidget *>(QStringLiteral("messagesDock")))
         resizeDocks({messages}, {110}, Qt::Vertical);
+    // The Study tree two thirds of the left column, Properties the rest, as
+    // FreeCAD's tree has most of its column (David, 2026-12-14).
+    auto *study = findChild<QDockWidget *>(QStringLiteral("studyDock"));
+    auto *properties = findChild<QDockWidget *>(QStringLiteral("propertiesDock"));
+    if (study && properties) {
+        const int both = study->height() + properties->height();
+        resizeDocks({study, properties}, {both * 2 / 3, both - both * 2 / 3}, Qt::Vertical);
+    }
+    // Each dock named once: by its tab in a group, else by its title bar.
+    // A tab dragged away takes its dock out of the group, as the title bar
+    // it no longer shows would (Qt does so only with GroupedDragging).
+    setDockOptions(dockOptions() | QMainWindow::GroupedDragging);
+    for (QDockWidget *d : findChildren<QDockWidget *>()) {
+        connect(d, &QDockWidget::topLevelChanged, this, &MainWindow::nameDocksOnce);
+        connect(d, &QDockWidget::dockLocationChanged, this, &MainWindow::nameDocksOnce);
+        connect(d, &QDockWidget::visibilityChanged, this, &MainWindow::nameDocksOnce);
+    }
+    nameDocksOnce();
 }
 
 MainWindow::~MainWindow()
@@ -453,7 +472,6 @@ void MainWindow::buildDocks()
     // (docs/window-redesign.md, step 1).
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
     resizeDocks({study}, {280}, Qt::Horizontal);  // as FreeCAD's and tomviz's; the user drags it wider
-    resizeDocks({study, properties}, {470, 330}, Qt::Vertical);
 }
 
 void MainWindow::buildActions()
@@ -839,6 +857,11 @@ bool MainWindow::openStudy(const QString &path)
             auto *item = new QTreeWidgetItem(runs);
             item->setText(0, st.id);
             item->setText(1, tr("checking..."));
+            // Its step's icon, as Jobs and Mesh have; the badge comes with
+            // its state (refreshRuns).
+            item->setIcon(0, st.kind == "mesh" ? icon("FEM_MeshNetgenFromShape") : icon("pqVcrPlay"));
+            item->setData(0, Qt::UserRole + 3, st.kind);
+            item->setToolTip(0, tr("%1: checking...").arg(st.id));
             item->setData(0, Qt::UserRole + 1, QStringLiteral("run"));
         }
         const int results = m_tree->topLevelItemCount() - 1;  // the outline ends with Results
@@ -1874,7 +1897,9 @@ void MainWindow::refreshRuns()
         QProcess *p = m_status;
         m_status = nullptr;
         const QString out = QString::fromUtf8(p->readAllStandardOutput());
-        const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+        QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+        if (err.isEmpty() && p->error() == QProcess::FailedToStart)
+            err = tr("%1 cannot be started (%2)").arg(p->program(), p->errorString());
         p->deleteLater();
         if (folder == m_study.folder) {
             QTreeWidgetItem *runs = nullptr;
@@ -1892,14 +1917,35 @@ void MainWindow::refreshRuns()
                                                           : tr("not known");
                 item->setText(1, words);
                 item->setToolTip(1, words);
-                const bool upToDate = words.startsWith("up to date");
-                item->setForeground(1, upToDate ? QBrush() : QBrush(toneColour(Tone::Warning)));
+                item->setToolTip(0, QStringLiteral("%1: %2").arg(item->text(0), words));
+                // Up to date green, to run (not yet, out of date, after
+                // another) amber, anything else (its state not taken) red:
+                // the checklist's badges (StepState::words gives the words).
+                const QString mark = words.startsWith("up to date") ? QStringLiteral("done")
+                                     : words.startsWith("not run yet") || words.startsWith("out of date")
+                                             || words.startsWith("runs after") || words.startsWith("run ")
+                                         ? QStringLiteral("pending")
+                                         : QStringLiteral("problem");
+                const Tone tone = mark == "done" ? Tone::Done : mark == "pending" ? Tone::Warning : Tone::Problem;
+                item->setData(0, Qt::UserRole + 2, mark);
+                const QIcon plain = item->data(0, Qt::UserRole + 3).toString() == "mesh"
+                                        ? icon("FEM_MeshNetgenFromShape")
+                                        : icon("pqVcrPlay");
+                item->setIcon(0, badged(plain, toneColour(tone)));
+                item->setForeground(1, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
             }
         }
         if (m_statusAgain) {
             m_statusAgain = false;
             refreshRuns();
         }
+    });
+    // Not started (gf-study not found): said on the rows as not known, as
+    // a status that ended badly is, else they would say "checking..." for
+    // good and no state would be asked again.
+    connect(m_status, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart && m_status)
+            emit m_status->finished(-1, QProcess::CrashExit);
     });
     m_status->start(program, {"status", folder});
 }
@@ -2051,6 +2097,29 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
     updateActions();
 }
 
+void MainWindow::nameDocksOnce()
+{
+    if (m_namingAsked)
+        return;
+    m_namingAsked = true;
+    // After the move is done: a dock tabbed or taken out is told so first.
+    QTimer::singleShot(0, this, [this] {
+        m_namingAsked = false;
+        for (QDockWidget *d : findChildren<QDockWidget *>()) {
+            const bool tabbed = !d->isFloating() && !tabifiedDockWidgets(d).isEmpty();
+            if (tabbed && !d->titleBarWidget()) {
+                auto *none = new QWidget(d);
+                none->setFixedHeight(0);
+                d->setTitleBarWidget(none);
+            } else if (!tabbed && d->titleBarWidget()) {
+                QWidget *none = d->titleBarWidget();
+                d->setTitleBarWidget(nullptr);
+                none->deleteLater();
+            }
+        }
+    });
+}
+
 namespace {
 // Raised when the docks change so much that a layout kept by an older
 // GridForge would misplace them: that one is then set aside.
@@ -2069,7 +2138,9 @@ bool MainWindow::restoreLayout(const QSettings &settings)
     const QByteArray state = settings.value(QStringLiteral("window/state")).toByteArray();
     if (geometry.isEmpty() || state.isEmpty())
         return false;
-    return restoreGeometry(geometry) && restoreState(state, layoutVersion);
+    const bool restored = restoreGeometry(geometry) && restoreState(state, layoutVersion);
+    nameDocksOnce();
+    return restored;
 }
 
 QStringList MainWindow::paraviewCommand(const QString &file, bool paraviewOnPath, bool flatpak)

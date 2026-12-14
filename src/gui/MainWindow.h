@@ -321,6 +321,11 @@ private:
     // process of its own (it may ask ccx its version), each step's line
     // put beside it when it answers.
     void refreshRuns();
+    // A dock in a group of tabs named by its tab only, its title bar
+    // hidden; alone or floating, its title shown. Asked again whenever a
+    // dock moves (once per turn of the event loop).
+    void nameDocksOnce();
+    bool m_namingAsked = false;
     // The mesh in `file` read on a worker, as a made one is.
     void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from

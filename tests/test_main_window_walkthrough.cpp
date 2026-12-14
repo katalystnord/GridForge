@@ -36,6 +36,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScrollArea>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QPlainTextEdit>
 #include <QStatusBar>
@@ -227,6 +228,12 @@ int pixelsNear(MainWindow &w, const QPoint &at, const std::function<bool(const Q
     return n;
 }
 
+// The colour in the lower right corner of a tree row's icon: its badge.
+QColor badgeOf(QTreeWidgetItem *item)
+{
+    return item->icon(0).pixmap(16, 16).toImage().pixelColor(13, 13);
+}
+
 // A move's violet (160, 110, 230), however lit: blue over red over green.
 bool violet(const QColor &c) { return c.blue() > c.red() + 30 && c.red() > c.green() + 20; }
 bool emberish(const QColor &c) { return c.red() > 1.6 * c.green() + 8 && c.red() > 2.5 * c.blue() + 8; }
@@ -356,6 +363,122 @@ private slots:
                  qPrintable(QString("%1 + name in %2").arg(r.left()).arg(tree->viewport()->width())));
         tree->setCurrentItem(load);
         QCOMPARE(propertyValue(w.findChild<QWidget *>("properties"), "Value"), QString("x 1.5, y 0, z 0 mm"));
+    }
+
+    // The tree has most of the left column, Properties the rest, as
+    // FreeCAD's (David, 2026-12-14: at 1050 by 750 Runs and Results fell
+    // below the tree's foot while Properties had room to spare).
+    void the_study_tree_has_most_of_the_left_column()
+    {
+        for (const QSize size : {QSize(1400, 900), QSize(1366, 768), QSize(1050, 750)}) {
+            MainWindow w;
+            w.resize(size);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QTest::qWait(50);
+            if (w.size() != size)
+                continue;
+            const int study = w.findChild<QDockWidget *>("studyDock")->height(),
+                      properties = w.findChild<QDockWidget *>("propertiesDock")->height();
+            const double share = double(study) / (study + properties);
+            qInfo("%dx%d: the tree %d, Properties %d", size.width(), size.height(), study, properties);
+            QVERIFY2(share >= 0.64, qPrintable(QString("%1 at %2x%3").arg(share).arg(size.width()).arg(size.height())));
+        }
+    }
+
+    // A panel in a group of tabs is named by its tab, not again by a title
+    // bar under it (David, 2026-12-14); alone, or floated, it has its title.
+    void a_tabbed_panel_is_named_once()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTest::qWait(50);
+        // Where the panel's contents start below the panel's own top.
+        auto titleHeight = [&](const char *name) {
+            auto *d = w.findChild<QDockWidget *>(name);
+            return d->widget()->geometry().top();
+        };
+        for (const char *tabbed : {"propertiesDock", "messagesDock"})
+            QVERIFY2(titleHeight(tabbed) <= 2, qPrintable(QString("%1 %2").arg(tabbed).arg(titleHeight(tabbed))));
+        QVERIFY2(titleHeight("studyDock") >= 12, qPrintable(QString::number(titleHeight("studyDock"))));
+        auto *properties = w.findChild<QDockWidget *>("propertiesDock");
+        properties->setFloating(true);
+        QTest::qWait(100);
+        QVERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
+        // Information, left alone in its place, is named again.
+        QVERIFY2(titleHeight("informationDock") >= 12, qPrintable(QString::number(titleHeight("informationDock"))));
+        // Docked again (as a double click on its title bar does), back
+        // among its tabs: named once again.
+        properties->setFloating(false);
+        QTest::qWait(100);
+        QVERIFY(w.tabifiedDockWidgets(properties).contains(w.findChild<QDockWidget *>("informationDock")));
+        QTRY_VERIFY(titleHeight("propertiesDock") <= 2);
+        // Without its title bar a panel still comes out of its group: its
+        // tab dragged away floats it, as Qt's dock tabs do.
+        QTabBar *tabs = nullptr;
+        for (QTabBar *t : w.findChildren<QTabBar *>())
+            if (t->parent() == &w)
+                for (int i = 0; i < t->count(); ++i)
+                    if (t->tabText(i) == "Information")
+                        tabs = t;
+        QVERIFY(tabs);
+        int at = -1;
+        for (int i = 0; i < tabs->count(); ++i)
+            if (tabs->tabText(i) == "Properties")
+                at = i;
+        QVERIFY(at >= 0);
+        const QPoint from = tabs->tabRect(at).center();
+        QTest::mousePress(tabs, Qt::LeftButton, {}, from);
+        for (int k = 1; k <= 10; ++k) {
+            QMouseEvent move(QEvent::MouseMove, from + QPoint(30 * k, -20 * k), tabs->mapToGlobal(from + QPoint(30 * k, -20 * k)),
+                             Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(tabs, &move);
+            QTest::qWait(20);
+        }
+        QTest::mouseRelease(tabs, Qt::LeftButton, {}, from + QPoint(300, -200));
+        QTRY_VERIFY(properties->isFloating());
+        QTRY_VERIFY2(titleHeight("propertiesDock") >= 12, qPrintable(QString::number(titleHeight("propertiesDock"))));
+    }
+
+    // Each step under Runs says its state as the rest of the tree does, by
+    // a badge on its icon (David, 2026-12-14): amber not run or out of
+    // date, red when its state cannot be taken; its words on hover.
+    void a_step_under_runs_says_its_state_by_a_badge()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(dogboneStudy()));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *runs = findItem(tree, "Runs");
+        QVERIFY(runs);
+        QTreeWidgetItem *solve = nullptr;
+        for (int k = 0; k < runs->childCount(); ++k)
+            if (runs->child(k)->text(0) == "solve")
+                solve = runs->child(k);
+        QVERIFY(solve);
+        QTRY_COMPARE_WITH_TIMEOUT(solve->text(1), QString("not run yet"), 30000);
+        QVERIFY(!solve->icon(0).isNull());
+        QCOMPARE(solve->data(0, Qt::UserRole + 2).toString(), QString("pending"));
+        QCOMPARE(solve->toolTip(0), QString("solve: not run yet"));
+        const QColor amber = badgeOf(solve);
+        QVERIFY2(amber.red() > amber.blue() + 60 && amber.green() > amber.blue(), qPrintable(amber.name()));
+        // gf-study not found: the state not known, in red.
+        const QByteArray was = qgetenv("GF_STUDY");
+        const auto back = qScopeGuard([&] {
+            if (was.isEmpty())
+                qunsetenv("GF_STUDY");
+            else
+                qputenv("GF_STUDY", was);
+        });
+        qputenv("GF_STUDY", "/nonexistent/gf-study");
+        QVERIFY(w.openStudy(w.study().folder));
+        runs = findItem(tree, "Runs");
+        solve = runs->child(runs->childCount() - 1);
+        QTRY_VERIFY_WITH_TIMEOUT(solve->text(1).startsWith("not known"), 30000);
+        QCOMPARE(solve->data(0, Qt::UserRole + 2).toString(), QString("problem"));
+        const QColor red = badgeOf(solve);
+        QVERIFY2(red.red() > red.green() + 60 && red.red() > red.blue() + 60, qPrintable(red.name()));
     }
 
     // The window's size and its docks as the user left them, as FreeCAD's
@@ -1758,6 +1881,10 @@ private slots:
         QTreeWidgetItem *mesh = runs->child(0);
         QCOMPARE(mesh->text(0), QString("mesh"));
         QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 1)"), 30000);
+        // Up to date: a green badge, as a done row of the set-up.
+        QCOMPARE(mesh->data(0, Qt::UserRole + 2).toString(), QString("done"));
+        const QColor green = badgeOf(mesh);
+        QVERIFY2(green.green() > green.red() && green.green() > green.blue(), qPrintable(green.name()));
         // Not offered on anything but a step under Runs.
         tree->setCurrentItem(runs);
         QVERIFY(!again->isEnabled());
