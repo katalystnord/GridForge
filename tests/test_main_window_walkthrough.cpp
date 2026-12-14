@@ -113,7 +113,7 @@ QString dogboneStudy()
     return to;
 }
 
-// ccx stood in for by fixtures/fake-ccx, replaying ccx 2.23's own files for
+// ccx stood in for by fake_ccx.cpp, replaying ccx 2.23's own files for
 // box-setup (which has this study's mesh); slow, to be cancelled.
 // The stand-in's long wait, a number of seconds no other process on the
 // machine sleeps for: another session's watcher loop running "sleep 60"
@@ -125,7 +125,7 @@ QString slowWait()
 
 void stand_in_ccx(bool slow)
 {
-    qputenv("GF_CCX", QByteArray(GF_FIXTURES) + "/fake-ccx/ccx");
+    qputenv("GF_CCX", QByteArray(GF_FAKE_CCX));
     qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-setup");
     qunsetenv("FAKE_CCX_JOB");
     if (slow)

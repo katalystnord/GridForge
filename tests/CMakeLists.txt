@@ -12,6 +12,19 @@
 #   Not yet covered: VTK rendering headers in the core are refused by the
 #   configure guard only if linked; an include alone is not tested.
 
+# The stand-in for ccx (fake_ccx.cpp), a program on every platform (it was
+# a shell script, which Windows cannot start; 2026-12-14). Built as ccx
+# into its own folder, named to the tests and to GridForge by GF_CCX.
+add_executable(gf_fake_ccx fake_ccx.cpp)
+set_target_properties(gf_fake_ccx PROPERTIES OUTPUT_NAME ccx
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/fake-ccx>")
+set(GF_FAKE_CCX "${CMAKE_CURRENT_BINARY_DIR}/fake-ccx/ccx${CMAKE_EXECUTABLE_SUFFIX}")
+add_compile_definitions(GF_FAKE_CCX="${GF_FAKE_CCX}")
+
+# A test whose command is a script is started by sh, not as a program:
+# Windows starts no script by itself (Git's sh is on the PATH of GitHub's
+# Windows runners, where a test's "sh -c" already ran).
+
 # The version every program reports is the project's, from one place.
 add_test(NAME cli_reports_its_version COMMAND gf-study --version)
 set_tests_properties(cli_reports_its_version PROPERTIES
@@ -1025,7 +1038,7 @@ add_test(NAME cli_solve_keeps_the_residuals_for_verbose
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2
             -o ${CMAKE_CURRENT_BINARY_DIR}/solve-quiet)
 set_tests_properties(cli_solve_keeps_the_residuals_for_verbose PROPERTIES
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-plastic"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-plastic"
     PASS_REGULAR_EXPRESSION "100%  step 1, increment 50\n.*info: ccx finished; reading its results"
     FAIL_REGULAR_EXPRESSION "force residual")
 add_test(NAME cli_solve_says_the_residuals_when_verbose
@@ -1033,7 +1046,7 @@ add_test(NAME cli_solve_says_the_residuals_when_verbose
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --verbose
             -o ${CMAKE_CURRENT_BINARY_DIR}/solve-verbose)
 set_tests_properties(cli_solve_says_the_residuals_when_verbose PROPERTIES
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-plastic"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-plastic"
     PASS_REGULAR_EXPRESSION "force residual: ")
 # NEGATIVE CHECKS, 2026-11-19, a quiet solve: both written first against
 # box-setup's replay, whose one residual line... was none: the quiet case
@@ -1074,7 +1087,7 @@ add_test(NAME cli_checks_the_results_against_the_mesh
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.5
             -o ${CMAKE_CURRENT_BINARY_DIR}/converge-out)
 set_tests_properties(cli_checks_the_results_against_the_mesh PROPERTIES
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "mesh 1 of 3: every size over 1\n.*mesh 2 of 3: every size over 1\\.5\n.*mesh 3 of 3: every size over 2\\.25\n.*mesh convergence \\(ratio 1\\.5; Celik et al\\. 2008, grid convergence index\\):\n.*  largest displacement: [0-9.e-]+ mm on the finest mesh; the same on all three meshes\n.*wrote [^\n]*converge-out/convergence\\.json")
 add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
     COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
@@ -1116,7 +1129,7 @@ add_test(NAME cli_solves_a_setup_through_its_toolkit
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2
             -o ${CMAKE_CURRENT_BINARY_DIR}/solve-out)
 set_tests_properties(cli_solves_a_setup_through_its_toolkit PROPERTIES
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "solving with CalculiX .*100%  step 1, increment 1\n.*results: [^\n]*solve-out/results/results\\.vtkhdf \\(solved by CalculiX Version 2\\.23\\)")
 
 # A study run as study spec 2.2 says (gf-study run): every step the first
@@ -1135,7 +1148,7 @@ add_test(NAME cli_runs_a_study_meshed_again_by_its_own_error
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
 set_tests_properties(cli_runs_a_study_meshed_again_by_its_own_error PROPERTIES
     FIXTURES_REQUIRED run_study_copy
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "part: box\\.step\ntest: Zx3\\.vtp\nmesh: run 1, meshing box\\.step\\.\\.\\.\nmesh: run 1 made 229 tetrahedra, 508 nodes [^\n]*\nsolve: run 1, solving with CalculiX \\(508 nodes, 229 elements\\)\n.*solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\nfiner: run 1, meshing box\\.step\\.\\.\\.\nfiner: run 1 made [^\n]*\nfiner:   sizes from results: results\\.vtkhdf \\(sha256 [0-9a-f]+\\), [^\n]* over the target of 5 % at 0 of 508 nodes[^\n]*\nsolve-finer: run 1, solving with CalculiX \\([0-9]+ nodes, [0-9]+ elements\\)\n.*solve-finer: run 1 made steps/solve-finer/runs/1/results/results\\.vtkhdf \\(solved by [^\n]*\ncompare: solve-finer run 1 against the test: predicted against measured, ")
 # gf-study refine (core/Refine): a copy of box-sized of its own. The
 # stand-in ccx answers every solve with box-force's uniform tension, so
@@ -1173,13 +1186,13 @@ add_test(NAME cli_refine_stops_when_every_nodes_error_is_under_the_target
     COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 5)
 set_tests_properties(cli_refine_stops_when_every_nodes_error_is_under_the_target PROPERTIES
     FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_needs_a_target_error
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "\nrefine: solve-finer: 508 nodes, peak 210 MPa, 0 nodes over 5 % \\([^)]*\\)\nrefine: stopped: every node's error is under 5 % \\([^)]*\\)\n$")
 add_test(NAME cli_refine_adds_a_pass_and_stops_when_the_peak_settles
     COMMAND gf-study refine ${CMAKE_CURRENT_BINARY_DIR}/refine-study --target-error 1e-14 --passes 1)
 set_tests_properties(cli_refine_adds_a_pass_and_stops_when_the_peak_settles PROPERTIES
     FIXTURES_REQUIRED refine_copy DEPENDS cli_refine_stops_when_every_nodes_error_is_under_the_target
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "refine: solve-finer: 508 nodes, peak 210 MPa, 508 nodes over 1e-14 % [^\n]*\nrefine: 508 nodes over 1e-14 %; pass 1: refine-1 \\(meshed by solve-finer's error, under 1e-14 %\\) and refine-1-solve added\n.*refine-1-solve: run 1 made steps/refine-1-solve/runs/1/results/results\\.vtkhdf [^\n]*\nrefine: refine-1-solve: 508 nodes, peak 210 MPa, [^\n]*\nrefine: stopped: the peak settled: 210 MPa, 0 % from the pass before\n$")
 add_test(NAME cli_runs_only_a_studys_out_of_date_steps
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study)
@@ -1207,13 +1220,13 @@ add_test(NAME cli_runs_steps_again_and_finds_the_same_bytes
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study --again mesh,solve)
 set_tests_properties(cli_runs_steps_again_and_finds_the_same_bytes PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_checks_every_file_a_study_knows
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "mesh: run 2 made the same bytes as run 1 from the same fingerprint \\(repeatable, checked\\)\n.*solve: run 2 made the same bytes as run 1 from the same fingerprint \\(repeatable, checked\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
 add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/run-study --again solve --jobs 1)
 set_tests_properties(cli_says_a_repeatable_step_that_did_not_repeat PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_runs_steps_again_and_finds_the_same_bytes
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_DIFFER=1"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_DIFFER=1"
     PASS_REGULAR_EXPRESSION "gf-study: solve: run 3 is not what run 2 made from the same fingerprint \\(results/results\\.vtkhdf differ\\), and CalculiX is to repeat itself byte for byte \\(study spec 2\\.3\\); run 3 is kept, and the steps after go on from run 2\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
 add_test(NAME cli_says_a_repeatable_step_that_did_not_repeat_by_name
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/run-study/steps/solve/runs/3/run.json)
@@ -1235,7 +1248,7 @@ add_test(NAME cli_runs_a_mesh_step_with_wall_layers
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/layers-study)
 set_tests_properties(cli_runs_a_mesh_step_with_wall_layers PROPERTIES
     FIXTURES_REQUIRED layers_study_copy
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force"
     PASS_REGULAR_EXPRESSION "mesh: run 1 made 229 tetrahedra and 216 wedges, 264 nodes [^\n]*\nmesh:   wall layers: GridForge's, on faces 3, 4, 5, 6: 3 layers from 0\\.5, growing by 1\\.2, 1\\.82 in all; 216 prisms; 100\\.0 % of the walls' area at the full thickness\nmesh:   wall layers: face 3: 22 triangles, 1\\.82 asked, made\nmesh:   wall layers: face 4: [^\n]*\nmesh:   wall layers: face 5: [^\n]*\nmesh:   wall layers: face 6: [^\n]*\nmesh:   finite-volume case: the polyhedral dual, the wall layers' prisms kept, 264 cells, [0-9]+ faces, 6 patches, in metres \\(case/case\\.foam\\)\nmesh:   finite-volume case: sound as OpenFOAM's checkMesh checks it, filling 6000 mm3; non-orthogonality [0-9.]+ degrees at most, [0-9.]+ on average\nsolve: run 1, solving with CalculiX \\(264 nodes, 445 elements\\)\n.*solve: run 1 made ")
 # Every file of the case kept in the mesh run's record, hashed.
 add_test(NAME cli_keeps_a_mesh_steps_finite_volume_case_in_its_record
@@ -1259,7 +1272,7 @@ add_test(NAME cli_says_each_steps_state_after_its_runs
     COMMAND gf-study status ${CMAKE_CURRENT_BINARY_DIR}/run-study)
 set_tests_properties(cli_says_each_steps_state_after_its_runs PROPERTIES
     FIXTURES_REQUIRED run_study_copy DEPENDS cli_says_a_repeatable_step_that_did_not_repeat_by_name
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX}"
     PASS_REGULAR_EXPRESSION "^mesh: up to date \\(run 2\\)\nsolve: up to date \\(run 2\\)\nfiner: up to date \\(run 1\\)\nsolve-finer: up to date \\(run 1\\)\ncompare: up to date \\(run 1\\)\n$")
 # NEGATIVE CHECK, 2026-12-11, states: test_study_run's
 # what_changed_since_a_run_is_said_in_words and
@@ -1289,7 +1302,7 @@ add_test(NAME cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --jobs 2)
 set_tests_properties(cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both PROPERTIES
     FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
-    ENVIRONMENT "GF_CCX=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fake-ccx/ccx;FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
     PASS_REGULAR_EXPRESSION "sizes: run 1, deriving with Byte count \\(derive\\.count\\)\n.*sizes: run 1 made steps/sizes/runs/1/results/sizes\\.csv \\(derived\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_derived_sizes
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/branch-study/steps/sizes/runs/1/results/sizes.csv)
@@ -1587,7 +1600,7 @@ add_test(NAME groups_from_freecad_are_found_by_their_faces_signatures COMMAND te
 # its Flatpak); skipped elsewhere (CI). Its group file against the one
 # written by hand from the box's faces; then GridForge reads its files.
 add_test(NAME the_freecad_macro_writes_the_groups_as_specified
-    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/freecad/run-macro-test.sh ${CMAKE_SOURCE_DIR}
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/freecad/run-macro-test.sh ${CMAKE_SOURCE_DIR}
             ${CMAKE_CURRENT_BINARY_DIR}/freecad-out)
 set_tests_properties(the_freecad_macro_writes_the_groups_as_specified PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 300 FIXTURES_SETUP freecad_macro)
@@ -1822,7 +1835,7 @@ foreach(kind tetrahedra dual layers core fluid)
         set(args --size 5 --around -10,-10,-10,20,30,40 --layers 1,2,3,4,5,6 --first-layer 0.5 --case)
     endif()
     add_test(NAME openfoams_checkmesh_passes_the_${kind}_case_and_agrees_with_its_measures
-        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/openfoam/run-checkmesh.sh $<TARGET_FILE:gf-study>
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/openfoam/run-checkmesh.sh $<TARGET_FILE:gf-study>
                 ${CMAKE_CURRENT_BINARY_DIR}/checkmesh-${kind} ${name} --
                 ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step ${args})
     set_tests_properties(openfoams_checkmesh_passes_the_${kind}_case_and_agrees_with_its_measures PROPERTIES
@@ -1961,3 +1974,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # once the measure failed a box past the view's edge, red with the box
 # sized but not centred (the dogbone and the buckled column, whose top
 # was cut off, both crossed an edge).
+# NEGATIVE CHECKS, 2026-12-14, the ports' stand-ins: fake_ccx.cpp checked
+# byte for byte against the shell stand-in it replaces (log, .sta, .cvg,
+# .frd, plain and FAKE_CCX_DIFFER, and -v); run-checkmesh.sh's one-line
+# comparison (plain sh) red with the measures taken as differing.

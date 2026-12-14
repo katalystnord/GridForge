@@ -336,6 +336,8 @@ CASE(a_file_is_known_by_its_size_and_time_until_a_full_check)
     CHECK(cache.save(&error));
     const Study s = c.read();
     const StudyCheck check = checkStudy(s, &error);
+    if (!error.isEmpty())
+        std::printf("  checkStudy: %s\n", qPrintable(error));
     CHECK(error.isEmpty());
     CHECK(check.files == 2);  // the two files kept; no runs
     CHECK(check.changed == QStringList{"dogbone.step"});

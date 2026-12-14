@@ -1,7 +1,7 @@
 // gf-calculix, the CalculiX toolkit's adapter (toolkits spec, sections 4
 // and 5): given a job folder it writes the deck into work/, runs ccx
 // there, says its progress as JSON lines, and leaves the results in
-// results/. Run here with a stand-in ccx (fixtures/fake-ccx) that replays
+// results/. Run here with a stand-in ccx (fake_ccx.cpp) that replays
 // what ccx 2.23 wrote for box-setup, so the test needs no ccx; the job is
 // box-setup's, so the replayed results fit its mesh.
 
@@ -125,7 +125,7 @@ const QJsonObject *first(const Run &r, const QString &type, const QString &level
     return nullptr;
 }
 
-const QString fake = fixtures + "/fake-ccx/ccx";
+const QString fake = QString(GF_FAKE_CCX);
 
 } // namespace
 

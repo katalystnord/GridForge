@@ -8,7 +8,7 @@ tests/fixtures/tensense/Zx3.vtp); the box meshed at size 5, quadratic
 solve's stress error with a target of 5 %; solved again on the new mesh;
 that solve compared with the test, as the CLI's compare test does.
 
-The stand-in ccx (tests/fixtures/fake-ccx) replays ccx 2.23's own files
+The stand-in ccx (tests/fake_ccx.cpp) replays ccx 2.23's own files
 for box-force for both solves. In uniform tension ccx's estimate is
 rounding (3.8e-13 % at most, weighted), so no node is over the target and
 the second mesh keeps each node's size: what is tested with it is the run

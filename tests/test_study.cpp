@@ -860,6 +860,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     QFile f(folder + "/study.json");
     CHECK(f.open(QIODevice::ReadOnly));
     const QJsonObject release = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject()["steps"].toArray()[1].toObject();
+    f.close();  // Windows replaces no file that is open (the buckling step below was refused there)
     CHECK(!release.contains("replace") && !release.contains("nonlinear geometry") && !release.contains("increments"));
     // A buckling step: added last, offering its modes alone.
     CHECK(addStep(folder, "Buckle", &error, "buckle") && error.isEmpty());

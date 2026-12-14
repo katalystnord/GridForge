@@ -55,6 +55,14 @@ struct Register {
 
 QString fixture(const char *rel) { return QString(GF_FIXTURES) + "/toolkits/" + rel; }
 
+// The shell a scripted toolkit runs in: sh as found on the PATH, as
+// Windows has no /bin/sh (Git's sh there).
+QString shell()
+{
+    const QString found = QStandardPaths::findExecutable("sh");
+    return found.isEmpty() ? QStringLiteral("/bin/sh") : found;
+}
+
 const Offer *offerFor(const std::vector<Offer> &offers, const QString &id)
 {
     for (const auto &o : offers)
@@ -267,7 +275,7 @@ CASE(a_deck_said_after_the_results_is_not_taken_for_them)
     // A toolkit may say its files in any order; only a file without a role
     // is the results (toolkits spec, section 5).
     Toolkit t;
-    t.command = {"/bin/sh", "-c",
+    t.command = {shell(), "-c",
                  R"(echo '{"type": "file", "path": "results/r.vtkhdf"}'; )"
                  R"(echo '{"type": "file", "path": "work/job.inp", "role": "deck"}')",
                  "{job}"};
@@ -295,7 +303,7 @@ struct Ran {
 Ran runScript(const QString &script, const QString &job)
 {
     Toolkit t;
-    t.command = {"/bin/sh", "-c", script, "{job}"};
+    t.command = {shell(), "-c", script, "{job}"};
     JobRunner runner;
     Ran ran;
     QObject::connect(&runner, &JobRunner::line, [&](const ProtocolLine &l) { ran.lines.push_back(l); });
@@ -382,7 +390,7 @@ CASE(the_shipped_toolkits_ask_their_programs_versions)
     CHECK(ccx && ccx->requirements.size() == 1 && ccx->requirements[0].versionArguments == QStringList{"-v"});
     if (!ccx)
         return;
-    qputenv("GF_CCX", QByteArray(GF_FIXTURES) + "/fake-ccx/ccx");
+    qputenv("GF_CCX", QByteArray(GF_FAKE_CCX));
     std::map<QString, QString> v = programVersions(*ccx);
     CHECK(v["ccx"] == "2.23");
     qunsetenv("GF_CCX");

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # A case GridForge writes, checked by OpenFOAM's own checkMesh where
 # OpenFOAM is installed (the OpenFOAM Foundation's package, /opt/openfoamN,
 # or an environment already set up); skipped elsewhere (exit 77, as CI).
@@ -65,10 +65,10 @@ theirs=$(awk '
     END { printf "%.1f %.1f %.2f %.3g\n", mx, av, sk, ar }' "$out/checkMesh.log")
 echo "  gf-study:  $ours (non-orthogonality at most, on average; skewness; aspect ratio)"
 echo "  checkMesh: $theirs"
-# The aspect ratio as gf-study prints it (Qt's 'g', 3 places).
-read -r a b c d <<<"$ours"
-read -r e f g h <<<"$theirs"
-if [ "$a" != "$e" ] || [ "$b" != "$f" ] || [ "$c" != "$g" ] || [ "$d" != "$h" ]; then
+# The aspect ratio as gf-study prints it (Qt's 'g', 3 places). Both lines
+# are four numbers with one space between, so they are compared whole
+# (plain sh: Windows starts this through Git's sh).
+if [ "$ours" != "$theirs" ]; then
     echo "the measures differ"
     exit 1
 fi
