@@ -173,6 +173,11 @@ add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # shown with large displacements: each red.
 
 # A study's steps run (study spec 2.2): run records, out of date, links.
+# A file replaced whole, even while another process reads it (Windows).
+add_executable(test_file_write test_file_write.cpp)
+target_link_libraries(test_file_write PRIVATE gf_core)
+add_test(NAME a_file_is_replaced_whole_even_while_it_is_read COMMAND test_file_write)
+
 add_executable(test_study_run test_study_run.cpp)
 target_link_libraries(test_study_run PRIVATE gf_core)
 target_compile_definitions(test_study_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -2015,3 +2020,8 @@ add_test(NAME the_build_reported_is_the_source_built
 # closing_the_window_during_a_solve_... (10 s) red before askToStop ended
 # the process at once there, where terminate() never reaches a console
 # program.
+# NEGATIVE CHECK, 2026-12-14, a file replaced while it is read: on Windows
+# (CI run 49383094119) a comparison could not be taken out, "cannot write
+# study.json: Access is denied", before core/FileWrite tried again while a
+# reader held it. test_file_write cannot be red on Linux, which replaces a
+# file being read; its red is that Windows run.

@@ -1,4 +1,5 @@
 #include "core/StudyEdit.h"
+#include "core/FileWrite.h"
 
 #include <QDir>
 #include <QFile>
@@ -657,12 +658,8 @@ bool rewriteStudy(const QString &folder, const std::function<QJsonObject(const Q
             *error = problem;
         return false;
     }
-    QSaveFile out(path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(after).toJson()) < 0 || !out.commit()) {
-        if (error)
-            *error = "cannot write " + path + ": " + out.errorString();  // what the system said
+    if (!replaceFile(path, QJsonDocument(after).toJson(), error))
         return false;
-    }
     if (error)
         error->clear();
     return true;
@@ -718,9 +715,9 @@ bool createStudy(const QString &folder, const QString &geometry, double maxSize,
                                             {"name", "Step 1"},
                                             {"kind", "static"},
                                             {"output", QJsonArray{"displacement", "reaction", "stress"}}}}}}}};
-    QSaveFile out(dir.filePath("study.json"));
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(study).toJson()) < 0 || !out.commit())
-        return fail("cannot write " + dir.filePath("study.json") + ": " + out.errorString());
+    QString why;
+    if (!replaceFile(dir.filePath("study.json"), QJsonDocument(study).toJson(), &why))
+        return fail(why);
     if (error)
         error->clear();
     return true;

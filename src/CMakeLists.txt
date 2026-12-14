@@ -9,6 +9,7 @@ add_library(gf_core STATIC
     core/Toolkit.cpp
     core/Signals.cpp
     core/ProcessTree.cpp
+    core/FileWrite.cpp
     core/Stress.cpp
     core/ResultsSeries.cpp
     core/Setup.cpp

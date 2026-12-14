@@ -1,4 +1,5 @@
 #include "core/StudyRun.h"
+#include "core/FileWrite.h"
 
 #include "core/ApplicationInfo.h"
 #include "core/Setup.h"
@@ -117,13 +118,9 @@ bool HashCache::save(QString *error)
     if (!m_changed)
         return true;
     QDir().mkpath(QDir(m_folder).filePath("steps"));
-    QSaveFile f(QDir(m_folder).filePath("steps/hashes.json"));
     const QJsonObject o{{"format", "gridforge-hashes"}, {"version", "1.0"}, {"files", m_files}};
-    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit()) {
-        if (error)
-            *error = "cannot write " + f.fileName() + ": " + f.errorString();
+    if (!replaceFile(QDir(m_folder).filePath("steps/hashes.json"), QJsonDocument(o).toJson(), error))
         return false;
-    }
     m_changed = false;
     return true;
 }

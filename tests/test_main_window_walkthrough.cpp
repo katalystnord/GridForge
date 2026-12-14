@@ -979,6 +979,11 @@ private slots:
 #else
         const qint64 limit = 300;
 #endif
+        // Windows' CI runner draws with Mesa's llvmpipe on 4 cores (ports.yml
+        // sets GALLIUM_DRIVER): the mesh's first drawing alone held it about
+        // 395 ms, after the mesh had arrived (2026-12-14), where a user's
+        // GPU draws it at once. Allowed what a sanitized build is.
+        const qint64 allowed = qgetenv("GALLIUM_DRIVER") == "llvmpipe" ? std::max<qint64>(limit, 600) : limit;
         // A busy machine holds any program up now and then (319 ms here
         // with a load of 13, 2026-12-13); work of the window's own holds it
         // up every time. So a second try, in a new window, when the first
@@ -989,14 +994,14 @@ private slots:
         if (QTest::currentTestFailed())
             return;
         std::unique_ptr<MainWindow> second;
-        if (longest >= limit) {
+        if (longest >= allowed) {
             first->hide();
             second = std::make_unique<MainWindow>();
             measure(*second, &longest);
             if (QTest::currentTestFailed())
                 return;
         }
-        QVERIFY2(longest < limit, qPrintable(QString("the window was held up %1 ms").arg(longest)));
+        QVERIFY2(longest < allowed, qPrintable(QString("the window was held up %1 ms").arg(longest)));
         MainWindow &w = second ? *second : *first;
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *mesh = findItem(tree, "Mesh");
