@@ -1,9 +1,8 @@
 name: ports
 
 # GridForge on Windows and macOS (ROADMAP, release 1.0 item 5): built from
-# conda-forge's Qt, VTK and OpenCASCADE, and its tests run. Being brought
-# up: a red port shows in its job, and the run stays green until the port
-# is (continue-on-error, taken out then).
+# conda-forge's Qt, VTK and OpenCASCADE, and its tests run. Both green on
+# 2026-12-14 (115 of 115): a red port is a red run from then on.
 
 on:
   push:
@@ -18,7 +17,6 @@ jobs:
   port:
     name: GridForge on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -103,36 +101,6 @@ jobs:
           echo "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z" | sha256sum -c
           7z e -obuild/tests mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
           ls -l build/tests/opengl32.dll build/tests/libgallium_wgl.dll
-          # What they need, and the walkthrough alone under a short limit:
-          # where it stops, said before the whole suite runs.
-          dumpbin -nologo -dependents build/tests/opengl32.dll build/tests/libgallium_wgl.dll | grep -i "\.dll"
-          GALLIUM_DRIVER=llvmpipe timeout 120 build/tests/test_main_window_walkthrough.exe -functions | head -5 \
-            || echo "walkthrough -functions: exit $?"
-          # Both pass alone (2026-12-14): OpenGL 4.6 from llvmpipe. The
-          # whole walkthrough with up to 15 minutes, each case's time in Qt
-          # Test's JUnit file: slow everywhere, or stuck at one case.
-          GALLIUM_DRIVER=llvmpipe timeout 1200 build/tests/test_main_window_walkthrough.exe \
-            -o walk.xml,junitxml -o walk.txt,txt > walk.out 2>&1 && code=0 || code=$?
-          echo "walkthrough: exit $code (Qt Test: the number of cases failed)"
-          # What it started and left running (its stand-ins: ccx, gf-calculix,
-          # a mesher), which hold its files and output open.
-          tasklist //FI "STATUS eq RUNNING" | grep -iE "ccx|gf-|stand|crashing|slow|sleep|GridForge" || echo "(none left)"
-          sleep 5
-          grep -c "^PASS" walk.txt || true
-          grep -A4 "^FAIL" walk.txt | cut -c1-300 || true
-          grep -o 'testcase name="[^"]*"[^>]*time="[0-9.]*"' walk.xml \
-            | sed 's/testcase name="\([^"]*\)".*time="\([0-9.]*\)"/\2 \1/' | sort -rn | head -10 || true
-
-      - name: Keep the walkthrough's logs (Windows)
-        if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: walkthrough-windows
-          path: |
-            walk.txt
-            walk.xml
-            walk.out
-          if-no-files-found: ignore
 
       - name: Test
         env:
