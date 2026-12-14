@@ -60,16 +60,18 @@ struct Register {
         }                                                                              \
     } while (0)
 
-// A stand-in mesher: a shell script doing `body`.
-QString standIn(const QTemporaryDir &dir, const char *name, const char *body)
+// A stand-in mesher (stand_in_mesher.cpp), copied in as `name`, which
+// says what it does: "crashing", "slow", else it ends at once. A program,
+// not a script, so Windows starts it too.
+QString standIn(const QTemporaryDir &dir, const char *name)
 {
-    const QString path = dir.filePath(name);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly))
+    QString path = dir.filePath(name);
+#ifdef Q_OS_WIN
+    path += ".exe";
+#endif
+    if (!QFile::copy(GF_STAND_IN_MESHER, path))
         return {};
-    f.write(QByteArray("#!/bin/sh\n") + body + "\n");
-    f.close();
-    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     return path;
 }
 
@@ -216,7 +218,7 @@ CASE(the_worker_s_reason_is_passed_on)
 CASE(a_mesher_that_crashes_is_said_and_the_caller_goes_on)
 {
     QTemporaryDir dir;
-    const QString crash = standIn(dir, "crashing", "echo 'double free or corruption (out)' >&2\nkill -ABRT $$");
+    const QString crash = standIn(dir, "crashing");
     MeshRun meshing;
     const auto end = run(meshing, crash, QString(GF_FIXTURES) + "/step/box.step", QJsonObject{{"maxSize", 5}},
                          dir.filePath("mesh.vtu"));
@@ -229,7 +231,7 @@ CASE(a_mesher_that_crashes_is_said_and_the_caller_goes_on)
 CASE(stop_ends_the_mesher_at_once)
 {
     QTemporaryDir dir;
-    const QString slow = standIn(dir, "slow", "exec sleep 60");
+    const QString slow = standIn(dir, "slow");
     MeshRun meshing;
     QElapsedTimer took;
     took.start();
@@ -243,8 +245,8 @@ CASE(stop_ends_the_mesher_at_once)
 CASE(a_new_meshing_replaces_the_one_running_and_only_its_end_is_said)
 {
     QTemporaryDir dir;
-    const QString slow = standIn(dir, "slow", "exec sleep 60");
-    const QString quick = standIn(dir, "quick", "exit 0");
+    const QString slow = standIn(dir, "slow");
+    const QString quick = standIn(dir, "quick");
     MeshRun meshing;
     int ends = 0;
     QObject::connect(&meshing, &MeshRun::finished, [&](const MeshEnd &) { ++ends; });
@@ -260,8 +262,8 @@ CASE(a_new_meshing_replaces_the_one_running_and_only_its_end_is_said)
 CASE(the_worker_is_the_installed_gf_study_else_the_one_built)
 {
     QTemporaryDir installed;
-    standIn(installed, "gf-study", "exit 0");
-    CHECK(meshWorkerProgram(installed.path(), "/build/src/gf-study") == installed.filePath("gf-study"));
+    const QString worker = standIn(installed, "gf-study");
+    CHECK(meshWorkerProgram(installed.path(), "/build/src/gf-study") == worker);
     QTemporaryDir bare;
     CHECK(meshWorkerProgram(bare.path(), "/build/src/gf-study") == "/build/src/gf-study");
 }

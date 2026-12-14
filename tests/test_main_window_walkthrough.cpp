@@ -1001,12 +1001,12 @@ private slots:
     void a_mesher_that_crashes_is_said_and_the_window_goes_on()
     {
         QTemporaryDir dir;
-        const QString crash = dir.filePath("crashing");
-        {
-            QFile f(crash);
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("#!/bin/sh\necho 'double free or corruption (out)' >&2\nkill -ABRT $$\n");
-        }
+        // The stand-in (stand_in_mesher.cpp) crashes when named so.
+        QString crash = dir.filePath("crashing");
+#ifdef Q_OS_WIN
+        crash += ".exe";
+#endif
+        QVERIFY(QFile::copy(GF_STAND_IN_MESHER, crash));
         QFile::setPermissions(crash, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         qputenv("GF_MESH_WORKER", crash.toUtf8());
         MainWindow w;
@@ -3217,6 +3217,9 @@ static void ensureHeadless(char *argv[])
 
 int main(int argc, char *argv[])
 {
+    // Each line out as written: a run killed at its time limit (Windows,
+    // where a pipe's output is otherwise held back) still says how far it got.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     ensureHeadless(argv);
     std::vector<char *> rest;
     for (int i = 0; i < argc; ++i) {

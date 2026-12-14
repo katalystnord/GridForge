@@ -20,6 +20,13 @@ set_target_properties(gf_fake_ccx PROPERTIES OUTPUT_NAME ccx
     RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/fake-ccx>")
 set(GF_FAKE_CCX "${CMAKE_CURRENT_BINARY_DIR}/fake-ccx/ccx${CMAKE_EXECUTABLE_SUFFIX}")
 add_compile_definitions(GF_FAKE_CCX="${GF_FAKE_CCX}")
+# The stand-in mesher (stand_in_mesher.cpp): a test copies it in under the
+# name saying what it does (crashing, slow, else done at once).
+add_executable(gf_stand_in_mesher stand_in_mesher.cpp)
+set_target_properties(gf_stand_in_mesher PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/stand-in>")
+add_compile_definitions(
+    GF_STAND_IN_MESHER="${CMAKE_CURRENT_BINARY_DIR}/stand-in/gf_stand_in_mesher${CMAKE_EXECUTABLE_SUFFIX}")
 
 # A test whose command is a script is started by sh, not as a program:
 # Windows starts no script by itself (Git's sh is on the PATH of GitHub's
@@ -1978,3 +1985,5 @@ add_test(NAME the_build_reported_is_the_source_built
 # byte for byte against the shell stand-in it replaces (log, .sta, .cvg,
 # .frd, plain and FAKE_CCX_DIFFER, and -v); run-checkmesh.sh's one-line
 # comparison (plain sh) red with the measures taken as differing.
+# NEGATIVE CHECK, 2026-12-14, stand_in_mesher.cpp: test_mesh_run's crash
+# case red with the stand-in ending normally when named "crashing".
