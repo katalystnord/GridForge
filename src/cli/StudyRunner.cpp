@@ -1,3 +1,4 @@
+#include "core/ProcessTree.h"
 #include "cli/StudyRunner.h"
 
 #include "core/Job.h"
@@ -255,6 +256,7 @@ bool StudyRunner::startMesh(Run &r, QString *why)
                 say(nullptr, id, "  " + line);
         made(r, gf::core::meshRunOutputs(r.folder), "mesh.log");
     });
+    gf::core::endsWithThisProcess(*r.worker);
     r.worker->start(m_options.worker, {"mesh-worker", geometry, "--recipe",
                                        QString::fromUtf8(QJsonDocument(recipe).toJson(QJsonDocument::Compact)), "-o",
                                        QDir(r.folder).filePath("mesh.vtu")});

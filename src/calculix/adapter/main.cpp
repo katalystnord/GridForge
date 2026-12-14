@@ -21,6 +21,7 @@
 //
 // ccx is GPL-2.0-only and is run, never linked.
 
+#include "core/ProcessTree.h"
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
@@ -85,6 +86,7 @@ QByteArray readAll(const QString &path)
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    gf::core::endChildrenWithThisProcess();  // ccx ends with this, however it ends
     gf::core::catchSignals({SIGTERM}, onTerm);
     if (argc != 2)
         return refuse("usage: gf-calculix JOB", 2);
@@ -131,6 +133,7 @@ int main(int argc, char *argv[])
     process.setWorkingDirectory(work.path());
     process.setStandardOutputFile(work.filePath("ccx.log"));
     process.setProcessChannelMode(QProcess::MergedChannels);
+    gf::core::endsWithThisProcess(process);
     process.start(ccx, {"-i", "job"});
     if (!process.waitForStarted(10000))
         return refuse("ccx did not start: " + ccx, 2);

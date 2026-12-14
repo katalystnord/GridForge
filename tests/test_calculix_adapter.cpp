@@ -20,6 +20,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <QThread>
 
 #include <vtkDataAssembly.h>
 #include <vtkHDFReader.h>
@@ -30,6 +31,15 @@
 #include <cstdio>
 #include <functional>
 #include <vector>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 using namespace gf::core;
 
@@ -356,6 +366,21 @@ CASE(a_foam_reaches_the_deck_through_the_job)
 
 // Starts `program args` with the stand-in ccx made slow; returns once a
 // line holding `ready` has been printed (or 20 s have passed).
+// Whether the process of that id still runs.
+bool alive(qint64 pid)
+{
+#ifdef _WIN32
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, DWORD(pid));
+    if (!h)
+        return false;
+    const bool running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return running;
+#else
+    return ::kill(pid_t(pid), 0) == 0;
+#endif
+}
+
 struct Slow {
     QProcess p;
     QByteArray out;
@@ -435,6 +460,44 @@ CASE(a_cancel_as_ccx_ends_is_a_cancel_and_offers_no_results)
     CHECK(d.exists("work/job.frd") && d.exists("work/job.inp"));  // kept, as every cancel keeps them
     if (p.exitCode() != 3)
         std::printf("  (exit %d)\n", p.exitCode());
+}
+
+// A killed adapter takes its ccx with it (ports, 2026-12-14): on Windows,
+// QProcess::terminate() does nothing to a console program and kill() ends
+// the adapter alone, so ccx went on solving, holding the files and output
+// the adapter had been handed (the walkthrough's logs locked on CI). The
+// same on Linux when the adapter is killed rather than asked to stop.
+CASE(a_killed_adapter_takes_its_ccx_with_it)
+{
+#ifdef Q_OS_MACOS
+    // No way for a child to follow its parent's end on macOS: what is
+    // asked of the adapter there is SIGTERM, which it passes on.
+    std::printf("  (not on macOS: no parent-death signal)\n");
+    return;
+#else
+    QTemporaryDir dir;
+    makeJob(dir.path());
+    const QString pidFile = dir.filePath("ccx.pid");
+    qputenv("FAKE_CCX_PIDFILE", pidFile.toLocal8Bit());
+    Slow s;
+    const bool started = s.start(GF_ADAPTER, {dir.path()}, "step 1, increment 1");
+    qunsetenv("FAKE_CCX_PIDFILE");
+    CHECK(started);
+    QFile f(pidFile);
+    CHECK(f.open(QIODevice::ReadOnly));
+    const qint64 ccx = f.readAll().trimmed().toLongLong();
+    f.close();
+    CHECK(ccx > 0 && alive(ccx));
+    s.p.kill();
+    s.finish(15000);
+    QElapsedTimer clock;
+    clock.start();
+    while (alive(ccx) && clock.elapsed() < 10000)
+        QThread::msleep(100);
+    CHECK(!alive(ccx));
+    if (alive(ccx))
+        std::printf("  (ccx %lld still running)\n", ccx);
+#endif
 }
 
 CASE(ctrl_c_cancels_a_solve_from_the_command_line)

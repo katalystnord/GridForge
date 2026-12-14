@@ -73,6 +73,7 @@
 //   terminal, the report for agents in <name>.quality.json beside it, and
 //   each cell's "mean ratio" on the grid for ParaView.
 
+#include "core/ProcessTree.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
@@ -303,6 +304,7 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
     }
     const QStringList command = gf::core::commandFor(*toolkit, job.absolutePath());
     QProcess process;
+    gf::core::endsWithThisProcess(process);
     process.start(command.front(), command.mid(1));
     if (!process.waitForStarted(10000)) {
         *error = QString("%1 could not be started: %2").arg(toolkit->name, command.front());
@@ -1276,6 +1278,7 @@ extern "C" __declspec(dllimport) int __stdcall SetConsoleOutputCP(unsigned int c
 
 int main(int argc, char *argv[])
 {
+    gf::core::endChildrenWithThisProcess();  // what it starts ends with it (Windows)
 #ifdef _WIN32
     SetConsoleOutputCP(65001);  // CP_UTF8
 #endif

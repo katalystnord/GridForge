@@ -1,3 +1,4 @@
+#include "core/ProcessTree.h"
 #include "core/JobRunner.h"
 
 #include <QDir>
@@ -88,6 +89,7 @@ bool JobRunner::start(const Toolkit &toolkit, const QString &jobFolder, QString 
     m_pending.clear();
     m_stopping = false;
     const QStringList command = commandFor(toolkit, m_job);
+    endsWithThisProcess(m_process);
     m_process.start(command.first(), command.mid(1));
     if (!m_process.waitForStarted(10000)) {
         if (error)

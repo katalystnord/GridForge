@@ -33,6 +33,7 @@
 // the OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM®
 // and OpenCFD® trade marks.
 
+#include "core/ProcessTree.h"
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
 #include "core/Setup.h"
@@ -301,6 +302,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    gf::core::endChildrenWithThisProcess();
     gf::core::catchSignals({SIGTERM}, onTerm);
     if (argc != 2)
         return refuse("usage: gf-openfoam JOB", 2);
@@ -373,6 +375,7 @@ int main(int argc, char *argv[])
     process.setStandardOutputFile(work.filePath("foamRun.log"));
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.setStandardInputFile(QProcess::nullDevice());
+    gf::core::endsWithThisProcess(process);
     process.start(runner->program, runner->arguments + QStringList{casePath});
     if (!process.waitForStarted(10000))
         return refuse("foamRun did not start: " + runner->where, 2);

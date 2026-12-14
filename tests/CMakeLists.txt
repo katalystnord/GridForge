@@ -2005,3 +2005,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # off the bar; the_results_are_read_off_the_windows_thread's drawn check
 # red against the latter too (title 1010.5 to 1104.5, bar 1025 to 1050);
 # test_legend's legendNoteLine cases did not link before it was written.
+# NEGATIVE CHECK, 2026-12-14, a stopped adapter's solver: test_calculix_
+# adapter's a_killed_adapter_takes_its_ccx_with_it red on Linux ("ccx
+# 2761110 still running") before core/ProcessTree; on Windows its locked
+# files were the walkthrough's on CI (kill() ends the adapter alone there).

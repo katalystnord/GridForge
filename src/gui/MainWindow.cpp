@@ -1,3 +1,4 @@
+#include "core/ProcessTree.h"
 #include "gui/MainWindow.h"
 #include "core/StudyLengths.h"
 #include "core/TestCurve.h"
@@ -730,10 +731,17 @@ void MainWindow::buildActions()
                                 && QProcess::execute("flatpak", {"info", "org.paraview.ParaView"}) == 0);
         if (cmd.isEmpty())
             say(tr("ParaView was not found (neither paraview on PATH nor its Flatpak)"), Tone::Problem);
-        else if (QProcess::startDetached(cmd.first(), cmd.mid(1)))
-            say(tr("Opened in ParaView: %1").arg(m_results->path()));
-        else
-            say(tr("ParaView did not start: %1").arg(cmd.join(' ')), Tone::Problem);
+        else {
+            // ParaView stays open when GridForge closes.
+            QProcess paraview;
+            paraview.setProgram(cmd.first());
+            paraview.setArguments(cmd.mid(1));
+            core::outlivesThisProcess(paraview);
+            if (paraview.startDetached())
+                say(tr("Opened in ParaView: %1").arg(m_results->path()));
+            else
+                say(tr("ParaView did not start: %1").arg(cmd.join(' ')), Tone::Problem);
+        }
     });
     updateActions();  // every action and control now exists
 }
@@ -1936,6 +1944,7 @@ void MainWindow::startStudyProcess(const QStringList &arguments)
     connect(m_rest, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         onRestFinished(status == QProcess::NormalExit ? code : -1);
     });
+    core::endsWithThisProcess(*m_rest);
     m_rest->start(program, arguments);
     updateActions();
 }
@@ -2012,6 +2021,7 @@ void MainWindow::refreshRuns()
         if (e == QProcess::FailedToStart && m_status)
             emit m_status->finished(-1, QProcess::CrashExit);
     });
+    core::endsWithThisProcess(*m_status);
     m_status->start(program, {"status", folder});
 }
 

@@ -1,3 +1,4 @@
+#include "core/ProcessTree.h"
 #include "core/MeshRun.h"
 
 #include "core/Toolkit.h"
@@ -203,6 +204,7 @@ void MeshRun::start(const QString &program, const QString &geometry, const QJson
     m_stopping = false;
     m_file = QFileInfo(geometry).fileName();
     QFile::remove(out);
+    endsWithThisProcess(m_process);
     m_process.start(program, {"mesh-worker", geometry, "--recipe",
                               QString::fromUtf8(QJsonDocument(parameters).toJson(QJsonDocument::Compact)), "-o", out});
 }

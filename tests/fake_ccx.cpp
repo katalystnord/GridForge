@@ -28,6 +28,8 @@
 //   FAKE_CCX_DIFFER      a solver that does not repeat itself: the .frd's
 //                        last value line has its first number's last digit
 //                        before an exponent made 7
+//   FAKE_CCX_PIDFILE     its process id written there as it starts: a test
+//                        that kills the adapter looks for it afterwards
 //   FAKE_CCX_TERM_PARENT a Stop pressed just as ccx ends: SIGTERM to the
 //                        adapter (this program's parent), then exit 0
 //                        (Linux and macOS: Windows has no SIGTERM)
@@ -148,6 +150,8 @@ int main(int argc, char *argv[])
         return 2;
     }
     const std::string job = argv[2];
+    if (set("FAKE_CCX_PIDFILE"))
+        writeAll(env("FAKE_CCX_PIDFILE"), std::to_string(processId()));
     if (!fs::is_regular_file(job + ".inp")) {
         std::fprintf(stderr, "fake ccx: no %s.inp\n", job.c_str());
         return 2;

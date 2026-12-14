@@ -24,6 +24,7 @@
 //
 // Gmsh is GPL-2.0-or-later and is run, never linked.
 
+#include "core/ProcessTree.h"
 #include "core/Toolkit.h"
 #include "core/ApplicationInfo.h"
 #include "core/MeshRun.h"
@@ -99,6 +100,7 @@ bool runGmsh(const QString &gmsh, const QDir &work, const QStringList &arguments
     process.setProcessEnvironment(env);
     process.setStandardOutputFile(work.filePath(log));
     process.setProcessChannelMode(QProcess::MergedChannels);
+    gf::core::endsWithThisProcess(process);
     process.start(gmsh, arguments);
     if (!process.waitForStarted(10000)) {
         *why = "Gmsh did not start: " + gmsh;
@@ -144,6 +146,7 @@ bool runGmsh(const QString &gmsh, const QDir &work, const QStringList &arguments
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    gf::core::endChildrenWithThisProcess();
     gf::core::catchSignals({SIGTERM}, onTerm);
     if (argc != 2)
         return refuse("usage: gf-gmsh JOB", 2);

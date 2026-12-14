@@ -5,6 +5,7 @@
 //
 //   test_main_window_walkthrough [--screenshot FILE]   also saves the window
 
+#include "core/ProcessTree.h"
 #include "core/Study.h"
 #include "core/StudyEdit.h"
 #include "mesh/Mesher.h"
@@ -3265,6 +3266,7 @@ int main(int argc, char *argv[])
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 #endif
     ensureHeadless(argv);
+    gf::core::endChildrenWithThisProcess();  // nothing it started outlives it (Windows)
     std::vector<char *> rest;
     for (int i = 0; i < argc; ++i) {
         if (QByteArray(argv[i]) == "--screenshot" && i + 1 < argc) {

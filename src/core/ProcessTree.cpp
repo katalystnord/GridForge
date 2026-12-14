@@ -1,0 +1,54 @@
+#include "core/ProcessTree.h"
+
+#include <QProcess>
+
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#elif defined(Q_OS_LINUX)
+#include <csignal>
+#include <sys/prctl.h>
+#endif
+
+namespace gf::core {
+
+void endChildrenWithThisProcess()
+{
+#ifdef Q_OS_WIN
+    // Never closed: the handle goes when the process does, and the job's
+    // processes with it. Breakaway allowed, for a program meant to outlive
+    // this one (outlivesThisProcess).
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (!job)
+        return;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)
+        || !AssignProcessToJobObject(job, GetCurrentProcess()))
+        CloseHandle(job);
+#endif
+}
+
+void endsWithThisProcess(QProcess &p)
+{
+#ifdef Q_OS_LINUX
+    // In the child, between fork and exec. The signal comes when the
+    // thread that started it ends: QProcess starts it from this one.
+    p.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGKILL); });
+#else
+    (void)p;
+#endif
+}
+
+void outlivesThisProcess(QProcess &p)
+{
+#ifdef Q_OS_WIN
+    p.setCreateProcessArgumentsModifier(
+        [](QProcess::CreateProcessArguments *args) { args->flags |= CREATE_BREAKAWAY_FROM_JOB; });
+#else
+    (void)p;
+#endif
+}
+
+} // namespace gf::core

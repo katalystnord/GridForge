@@ -1,3 +1,4 @@
+#include "core/ProcessTree.h"
 #include "core/ApplicationInfo.h"
 #include "gui/MainWindow.h"
 #include "gui/Style.h"
@@ -12,6 +13,7 @@
 
 int main(int argc, char *argv[])
 {
+    gf::core::endChildrenWithThisProcess();  // what it starts ends with it (Windows)
     // Answered before any window system is touched, so a package or a
     // script can ask on a machine with no display.
     for (int i = 1; i < argc; ++i) {
