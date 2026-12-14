@@ -819,6 +819,7 @@ private slots:
         QFile f(QDir(study).filePath("study.json"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(QString::fromUtf8(f.readAll()).contains("\"kind\": \"compare\""));
+        f.close();  // Windows: a file held open cannot be replaced, and the window edits it below
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *item = findItem(tree, "Measured against predicted: Zx3.vtp");
         QVERIFY(item);
