@@ -177,7 +177,7 @@ int main(int argc, char *argv[])
     while (!process.waitForFinished(200)) {
         follow();
         if (cancelled) {
-            process.terminate();
+            gf::core::askToStop(process);
             if (!process.waitForFinished(5000)) {
                 process.kill();
                 process.waitForFinished(5000);

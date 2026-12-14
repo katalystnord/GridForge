@@ -21,6 +21,13 @@ void endChildrenWithThisProcess();
 // Before each p.start(): Linux only; nothing elsewhere.
 void endsWithThisProcess(QProcess &p);
 
+// Asks p to stop: SIGTERM on Linux and macOS, which a toolkit answers by
+// stopping its solver, keeping its files and saying where it had got to
+// (toolkits spec 5). Windows cannot ask a console program anything:
+// there p is ended, and with it all it started (endChildrenWithThisProcess
+// in p). Its files stay as they were, as after any cancel.
+void askToStop(QProcess &p);
+
 // For a program meant to outlive this one (ParaView, opened on results):
 // started outside the job on Windows, without the signal on Linux.
 void outlivesThisProcess(QProcess &p);

@@ -41,6 +41,15 @@ void endsWithThisProcess(QProcess &p)
 #endif
 }
 
+void askToStop(QProcess &p)
+{
+#ifdef Q_OS_WIN
+    p.kill();
+#else
+    p.terminate();
+#endif
+}
+
 void outlivesThisProcess(QProcess &p)
 {
 #ifdef Q_OS_WIN

@@ -122,7 +122,7 @@ bool runGmsh(const QString &gmsh, const QDir &work, const QStringList &arguments
                      {"text", QString(stages[k].first).toLower()}});
             }
         if (cancelled) {
-            process.terminate();
+            gf::core::askToStop(process);
             if (!process.waitForFinished(5000)) {
                 process.kill();
                 process.waitForFinished(5000);

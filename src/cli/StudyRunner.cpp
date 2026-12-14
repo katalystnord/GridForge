@@ -59,7 +59,7 @@ void StudyRunner::stop()
         if (r->job)
             r->job->stop();
         if (r->worker)
-            r->worker->terminate();
+            gf::core::askToStop(*r->worker);
     }
     QTimer::singleShot(0, this, &StudyRunner::next);
 }

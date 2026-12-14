@@ -348,7 +348,7 @@ MainWindow::~MainWindow()
         // The study's other steps stopped as Stop stops them, the toolkit
         // given its time to end (toolkits spec 5).
         m_rest->disconnect(this);
-        m_rest->terminate();
+        core::askToStop(*m_rest);
         if (!m_rest->waitForFinished(15000))
             m_rest->kill();
         m_rest->waitForFinished(1000);
@@ -599,7 +599,7 @@ void MainWindow::buildActions()
         } else if (m_rest) {
             // gf-study asks its toolkit to stop, as the window's own run does.
             m_restStopped = true;
-            m_rest->terminate();
+            core::askToStop(*m_rest);
         } else {
             m_runner.stop();
         }
@@ -1945,7 +1945,8 @@ void MainWindow::startStudyProcess(const QStringList &arguments)
         onRestFinished(status == QProcess::NormalExit ? code : -1);
     });
     core::endsWithThisProcess(*m_rest);
-    m_rest->start(program, arguments);
+    // In text mode: Windows ends gf-study's lines with "\r\n", read as "\n".
+    m_rest->start(program, arguments, QIODevice::ReadWrite | QIODevice::Text);
     updateActions();
 }
 
@@ -2022,7 +2023,7 @@ void MainWindow::refreshRuns()
             emit m_status->finished(-1, QProcess::CrashExit);
     });
     core::endsWithThisProcess(*m_status);
-    m_status->start(program, {"status", folder});
+    m_status->start(program, {"status", folder}, QIODevice::ReadOnly | QIODevice::Text);  // "\r\n" read as "\n"
 }
 
 void MainWindow::onRestFinished(int exitCode)

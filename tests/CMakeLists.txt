@@ -2009,3 +2009,9 @@ add_test(NAME the_build_reported_is_the_source_built
 # adapter's a_killed_adapter_takes_its_ccx_with_it red on Linux ("ccx
 # 2761110 still running") before core/ProcessTree; on Windows its locked
 # files were the walkthrough's on CI (kill() ends the adapter alone there).
+# NEGATIVE CHECKS, 2026-12-14, Windows (CI, run 49367367716): the run rows
+# read "up to date (run 1)\r" (three walkthrough cases) before gf-study's
+# output was read in text mode; stop_ends_a_refine_... (54 s) and
+# closing_the_window_during_a_solve_... (10 s) red before askToStop ended
+# the process at once there, where terminate() never reaches a console
+# program.

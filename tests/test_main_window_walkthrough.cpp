@@ -825,7 +825,8 @@ private slots:
         auto *remove = w.findChild<QWidget *>("properties")->findChild<QPushButton *>("removeCompare");
         QVERIFY(remove);
         QTest::mouseClick(remove, Qt::LeftButton);
-        QVERIFY(!findItem(w.findChild<QTreeWidget *>("studyTree"), "Measured against predicted: Zx3.vtp"));
+        QVERIFY2(!findItem(w.findChild<QTreeWidget *>("studyTree"), "Measured against predicted: Zx3.vtp"),
+                 qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText().right(400)));
     }
 
     void the_selected_tab_has_an_ember_line_under_it()
@@ -2994,8 +2995,11 @@ private slots:
     {
         QCOMPARE(MainWindow::paraviewCommand("/r/results.vtkhdf", true, true),
                  QStringList({"paraview", "/r/results.vtkhdf"}));
+#ifdef Q_OS_LINUX
+        // Flatpak is Linux's alone (elsewhere "/r" is made absolute: "D:/r").
         QCOMPARE(MainWindow::paraviewCommand("/r/results.vtkhdf", false, true),
                  QStringList({"flatpak", "run", "--filesystem=/r", "org.paraview.ParaView", "/r/results.vtkhdf"}));
+#endif
         QVERIFY(MainWindow::paraviewCommand("/r/results.vtkhdf", false, false).isEmpty());
     }
 
@@ -3015,7 +3019,12 @@ private slots:
         stop->trigger();
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, cancelled (run 1)"), 15000);
+#ifndef Q_OS_WIN
+        // The toolkit asked, it says where ccx had got to. Windows cannot
+        // ask a console program: there the adapter is ended, ccx with it,
+        // and has nothing more to say (core/ProcessTree).
         QVERIFY(job->toPlainText().contains("cancelled: ccx stopped after step 1, increment 1"));
+#endif
         stand_in_ccx(false);
     }
 
