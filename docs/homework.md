@@ -77,7 +77,7 @@ The Windows installer with CalculiX inside, unsigned (David,
 |---|------|--------|
 | 1 | Rules for code that runs on every platform | Done: CLAUDE.md, How this project is run |
 | 2 | One way to start and stop a process | Done: core::stopAndWait (asked, its grace, then ended) in the three adapters, JobRunner and the window; the version probes end with their asker |
-| 3a | The results view | |
+| 3a | The results view | Done: gui/ResultsView draws the model, edges, outline, legend and caption; the legend placement, deformation factor, outline rule, shape words and narrow caption are pure functions, tested in test_results_view without a window. MainWindow.cpp 4,086 to 3,870 lines |
 | 3b | The group form | |
 | 3c | The contact form | |
 | 3d | The comparison form | |

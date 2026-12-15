@@ -1,0 +1,95 @@
+#pragma once
+
+// The results as the view draws them: the model coloured by a field, its
+// mesh's edges faint over it, the part's undeformed outline beside an
+// exaggerated shape, the legend (bar, title, labels) and the caption that
+// says what is shown (tenet 9). Apart from the window (homework 3a,
+// 2026-12-15): the window says what to show, this draws it.
+
+#include "gui/ResultsFile.h"
+
+#include <QString>
+
+#include <vtkSmartPointer.h>
+
+#include <vector>
+
+class vtkActor;
+class vtkRenderer;
+class vtkScalarBarActor;
+class vtkTextActor;
+
+namespace gf::gui {
+
+// Where the legend goes, in the view's pixels from its lower left: the
+// bar, and its title centred over it; the two centred top to bottom, as
+// far right as the labels (`labelsWidth` right of the bar, each
+// `labelHalf` above and below its value) and the title let them.
+struct LegendPlace {
+    double barLeft = 0, barBottom = 0, barLength = 0, titleCentre = 0, titleTop = 0;
+};
+LegendPlace legendPlace(double viewWidth, double viewHeight, double titleWidth, double titleHeight,
+                        double barWidth, double labelsWidth, double labelHalf);
+
+// The factor that makes the largest displacement a tenth of the model,
+// rounded down to 1, 2 or 5 times a power of ten; never below true scale.
+double autoDeform(double modelSize, double largestDisplacement);
+
+// Whether the undeformed outline is drawn beside the shape: when the
+// shape has moved a visible distance from it, a two-hundredth of the
+// model's size (at true scale a small displacement is not seen, and the
+// outline would lie on the part's own edges).
+bool outlineShown(double deform, double largestDisplacement, double modelSize);
+
+// The shape's scale in words, said beside the increment so an exaggerated
+// shape is never taken for the real one. A mode's shape has no size of
+// its own: never "true scale".
+QString shapeWords(bool canDeform, double deform, bool mode);
+
+// The caption split at its notes' semicolons, for a view too narrow for
+// it beside the legend.
+QString captionNarrow(const QString &caption);
+
+class ResultsView
+{
+public:
+    ResultsView();
+    ~ResultsView();
+    ResultsView(const ResultsView &) = delete;
+    ResultsView &operator=(const ResultsView &) = delete;
+
+    // Nothing drawn yet, or cleared.
+    bool empty() const { return !m_results; }
+
+    // The frame coloured by its field ("shown", Cool to Warm over its
+    // range), the legend titled `title` with `labels` on it, and `caption`
+    // top left.
+    void draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
+              const QString &caption);
+
+    // Into r, in the order the view keeps them: the model, its edges, the
+    // outline when the shape has moved far enough; the legend, its title,
+    // the caption. Nothing when empty.
+    void addTo(vtkRenderer *r) const;
+
+    // The legend placed for r's size (`dpi` the window's, to measure its
+    // text), and the caption split where it would reach it. Placed again
+    // only when the size, title, labels or caption have changed.
+    void place(vtkRenderer *r, int dpi);
+
+    // Nothing of the last results stays: a new study.
+    void clear();
+
+private:
+    vtkActor *m_results = nullptr;  // owned here, as the bar is
+    vtkScalarBarActor *m_bar = nullptr;
+    vtkSmartPointer<vtkTextActor> m_title;    // over the bar: the field and its unit
+    vtkSmartPointer<vtkTextActor> m_caption;  // top left: which run, solver, increment and scale
+    vtkSmartPointer<vtkActor> m_edges;        // the mesh's element edges, faint
+    vtkSmartPointer<vtkActor> m_outline;      // the part undeformed, beside an exaggerated shape
+    ResultsFrame m_frame;
+    QString m_captionWide, m_captionNarrow;
+    QString m_placed;  // what the legend was last placed for
+};
+
+} // namespace gf::gui

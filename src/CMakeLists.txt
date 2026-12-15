@@ -127,6 +127,7 @@ add_library(gf_gui STATIC
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
     gui/Legend.cpp
+    gui/ResultsView.cpp
     gui/Markers.cpp
     gui/ResultsFile.cpp
     gui/NextStep.cpp

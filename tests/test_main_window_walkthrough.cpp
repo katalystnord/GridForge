@@ -2882,21 +2882,6 @@ private slots:
         QVERIFY(!emberAt(w, side));
     }
 
-    void the_auto_factor_makes_the_largest_displacement_a_tenth_of_the_model_in_round_numbers()
-    {
-        // 0.01 mm on a 37 mm box: a tenth of it is 3.7 mm, 370 times; the
-        // factor is rounded down to 1, 2 or 5 times a power of ten.
-        QCOMPARE(MainWindow::autoDeform(37.4, 0.01), 200.0);
-        QCOMPARE(MainWindow::autoDeform(100, 0.1), 100.0);
-        QCOMPARE(MainWindow::autoDeform(100, 0.04), 200.0);
-        QCOMPARE(MainWindow::autoDeform(100, 0.02), 500.0);
-        // 0.1 x 5 / 1e-5 is 49999.99999999999 in doubles: still 50000.
-        QCOMPARE(MainWindow::autoDeform(5, 1e-5), 50000.0);
-        // Already large (a plastic dogbone): never shrunk below true scale.
-        QCOMPARE(MainWindow::autoDeform(150, 20), 1.0);
-        QCOMPARE(MainWindow::autoDeform(150, 0), 1.0);
-    }
-
     void the_results_are_shown_deformed_and_say_by_how_much()
     {
         stand_in_ccx(false);
@@ -3014,29 +2999,6 @@ private slots:
             QTest::qWait(100);
             w.grab().save(screenshot.chopped(4) + "-steps.png");
         }
-    }
-
-    // The legend (David, 2026-12-14): its title centred over the bar, the
-    // two together centred top to bottom, and as far right as the labels
-    // and the title let them go.
-    void the_legend_is_centred_on_its_bar_top_to_bottom_and_kept_right()
-    {
-        const double W = 1300, H = 580, titleW = 110, titleH = 36, bar = 26, labels = 45, half = 7;
-        const MainWindow::LegendPlace p = MainWindow::legendPlace(W, H, titleW, titleH, bar, labels, half);
-        QCOMPARE(p.titleCentre, p.barLeft + bar / 2);  // the title over the bar's middle
-        const double above = H - p.titleTop, below = p.barBottom - half;  // the lowest label's foot
-        QVERIFY2(std::abs(above - below) < 1e-9, qPrintable(QString("%1 above, %2 below").arg(above).arg(below)));
-        QVERIFY(p.titleTop - titleH > p.barBottom + p.barLength + half);  // over the top label, clear of it
-        QCOMPARE(p.barLeft + bar + labels, W - 16);  // the labels reach the margin
-        // A title wider than the labels: it, centred, reaches the margin.
-        const MainWindow::LegendPlace wide = MainWindow::legendPlace(W, H, 260, titleH, bar, labels, half);
-        QCOMPARE(wide.titleCentre + 130, W - 16);
-        // A view too narrow for it: kept from the left edge instead.
-        const MainWindow::LegendPlace narrow = MainWindow::legendPlace(100, H, 200, titleH, bar, labels, half);
-        QCOMPARE(narrow.titleCentre - 100, 16.0);
-        // A view too short for the usual bar: the bar shortened, all inside.
-        const MainWindow::LegendPlace low = MainWindow::legendPlace(W, 120, titleW, titleH, bar, labels, half);
-        QVERIFY(low.barLength > 0 && low.barBottom - half >= 0 && low.titleTop <= 120);
     }
 
     void paraview_is_found_on_path_or_as_its_flatpak()

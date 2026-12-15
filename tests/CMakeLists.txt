@@ -1359,6 +1359,11 @@ add_executable(test_legend test_legend.cpp)
 target_link_libraries(test_legend PRIVATE gf_gui)
 add_test(NAME the_legend_says_what_the_colours_are COMMAND test_legend)
 
+# The results as the view draws them, apart from the window.
+add_executable(test_results_view test_results_view.cpp)
+target_link_libraries(test_results_view PRIVATE gf_gui)
+add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND test_results_view)
+
 # A run's results as the window reads them (no display needed).
 add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
@@ -2043,3 +2048,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # returning false unasked (all three cases); its "ignores the ask" case was
 # also red once against the real one, the stand-in asked before it had set
 # itself to ignore it, so it now says "ready" first and the test waits.
+# NEGATIVE CHECK, 2026-12-15, test_results_view: red before gui/ResultsView
+# existed (it did not build); its first frame case was then wrong itself
+# (a displacement big enough to show the outline at true scale), mended
+# before the view was written.

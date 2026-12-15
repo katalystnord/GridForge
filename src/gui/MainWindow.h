@@ -18,6 +18,7 @@
 #include "core/MeshRun.h"
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
+#include "gui/ResultsView.h"
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
 #include "core/Study.h"
@@ -33,7 +34,6 @@
 #include <QTemporaryDir>
 
 #include <vtkSmartPointer.h>
-#include <vtkTextActor.h>
 
 #include <array>
 #include <memory>
@@ -59,7 +59,6 @@ class QVTKOpenGLNativeWidget;
 class QFormLayout;
 class vtkRenderer;
 class vtkActor;
-class vtkScalarBarActor;
 class vtkPolyData;
 class vtkStaticCellLocator;
 
@@ -157,8 +156,6 @@ public:
     // kept), meshed, and each group's faces checked on it.
     bool replaceGeometry(const QString &geometry);
 
-    static double autoDeform(double modelSize, double largestDisplacement);
-
     // A view (the direction looked in, and up) turned to show a movement
     // along `moved`: tipped in the plane of the view and the movement until
     // it is at least 70 degrees from it, so the movement is seen at 94 % of
@@ -167,21 +164,6 @@ public:
     static std::pair<std::array<double, 3>, std::array<double, 3>>
     viewAcross(const std::array<double, 3> &view, const std::array<double, 3> &up, const std::array<double, 3> &moved);
 
-    // Where the legend goes, in the view's pixels from its lower left: the
-    // bar, and its title centred over it; the two centred top to bottom,
-    // as far right as the labels (`labelsWidth` right of the bar, each
-    // `labelHalf` above and below its value) and the title let them.
-    struct LegendPlace {
-        double barLeft = 0, barBottom = 0, barLength = 0, titleCentre = 0, titleTop = 0;
-    };
-    static LegendPlace legendPlace(double viewWidth, double viewHeight, double titleWidth, double titleHeight,
-                                   double barWidth, double labelsWidth, double labelHalf);
-
-    // Whether the undeformed outline is drawn beside the shape: when the
-    // shape has moved a visible distance from it, a two-hundredth of the
-    // model's size (at true scale a small displacement is not seen, and
-    // the outline would lie on the part's own edges).
-    static bool outlineShown(double deform, double largestDisplacement, double modelSize);
 
 signals:
     void meshReady();
@@ -375,18 +357,11 @@ private:
     std::optional<std::pair<QString, QString>> m_compareWanted;  // results file, comparison to plot
     vtkActor *m_meshActor = nullptr;     // owned by the renderer while shown
     vtkActor *m_edgesActor = nullptr;    // the mesh's element edges, drawn over it
-    vtkActor *m_resultsActor = nullptr;
+    ResultsView m_resultsView;  // the results drawn: model, legend, caption (gui/ResultsView)
     vtkActor *m_markersActor = nullptr;  // the supports' and loads' arrows and cones
     vtkActor *m_edgesPickActor = nullptr;  // the geometry's edges, drawn while one is picked
     vtkSmartPointer<vtkPolyData> m_geometryEdges;
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
-    vtkScalarBarActor *m_scalarBar = nullptr;
-    vtkSmartPointer<vtkTextActor> m_legendTitle;  // over the bar: the field and its unit
-    QString m_captionWide, m_captionNarrow;       // the caption, and split for a narrow view
-    QString m_legendPlaced;                       // what the legend was last placed for
-    vtkSmartPointer<vtkTextActor> m_caption;     // top left: which run, solver, increment and scale
-    vtkSmartPointer<vtkActor> m_resultEdges;     // the mesh's edges, faint over the colours
-    vtkSmartPointer<vtkActor> m_outline;         // the part undeformed, beside an exaggerated shape
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
