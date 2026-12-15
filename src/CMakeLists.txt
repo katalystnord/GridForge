@@ -130,6 +130,7 @@ add_library(gf_gui STATIC
     gui/ResultsView.cpp
     gui/GroupForm.cpp
     gui/ContactForm.cpp
+    gui/CompareForm.cpp
     gui/Markers.cpp
     gui/ResultsFile.cpp
     gui/NextStep.cpp

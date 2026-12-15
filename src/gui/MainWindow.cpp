@@ -7,6 +7,7 @@
 #include "gui/ResultsView.h"
 #include "gui/GroupForm.h"
 #include "gui/ContactForm.h"
+#include "gui/CompareForm.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -2704,111 +2705,38 @@ void MainWindow::showCompareForm(const QString &id)
         delete row->widget();
         delete row;
     }
-    // A comparison kept in the study (kind "compare"), or a new one.
-    const core::StudyStep *kept = id.isEmpty() ? nullptr : m_study.step(id);
-    const core::StudyStep *test = nullptr;
-    if (kept && kept->inputs.count("measured"))
-        test = m_study.step(kept->inputs.at("measured").value(0).section('.', 0, 0));
-    auto *fileRow = new QWidget(m_properties);
-    auto *fileLayout = new QHBoxLayout(fileRow);
-    fileLayout->setContentsMargins(0, 0, 0, 0);
-    auto *file = new QLineEdit(test ? test->file : QString(), fileRow);
-    file->setObjectName(QStringLiteral("testFile"));
-    file->setPlaceholderText(tr("TenSense's analysed curve, a .vtp"));
-    file->setEnabled(!kept);  // a kept comparison's curve is in the study's inputs
-    auto *choose = new QPushButton(tr("Choose..."), fileRow);
-    choose->setEnabled(!kept);
-    fileLayout->addWidget(file, 1);
-    fileLayout->addWidget(choose);
-    m_propertyForm->addRow(tr("Test"), fileRow);
-    connect(choose, &QPushButton::clicked, this, [this, file] {
-        const QString f = QFileDialog::getOpenFileName(this, tr("A test's curve"), m_study.folder,
-                                                       tr("TenSense curves (*.vtp)"));
-        if (!f.isEmpty())
-            file->setText(f);
-    });
-    // Where the force acts: a group of faces.
-    auto *group = new QComboBox(m_properties);
-    group->setObjectName(QStringLiteral("forceOn"));
+    // A comparison kept in the study (kind "compare"), or a new one
+    // (gui/CompareForm).
+    CompareForm::Context c;
+    c.folder = m_study.folder;
     for (const core::Group &g : m_study.setup.groups)
         if (!g.faces.empty())
-            group->addItem(g.name);
-    if (kept)
-        group->setCurrentText(kept->parameters["forceOn"].toString());
-    m_propertyForm->addRow(tr("Force on"), group);
-    // The extensometer: two points of the part as it was made.
-    auto pointText = [&](int k) {
-        if (!kept)
-            return QString();
-        const QJsonArray p = kept->parameters["gauge"].toArray()[k].toArray();
-        return QString("%1, %2, %3").arg(p[0].toDouble()).arg(p[1].toDouble()).arg(p[2].toDouble());
-    };
-    auto *from = new QLineEdit(pointText(0), m_properties), *to = new QLineEdit(pointText(1), m_properties);
-    from->setObjectName(QStringLiteral("gaugeFrom"));
-    to->setObjectName(QStringLiteral("gaugeTo"));
-    from->setPlaceholderText(tr("x, y, z"));
-    to->setPlaceholderText(tr("x, y, z"));
-    m_propertyForm->addRow(tr("Extensometer from"), from);
-    m_propertyForm->addRow(tr("to"), to);
-    auto *share = new QSpinBox(m_properties);
-    share->setObjectName(QStringLiteral("modelShare"));
-    share->setRange(1, 64);
-    share->setPrefix(tr("1/"));
-    share->setValue(kept ? kept->parameters["modelShare"].toInt(1) : 1);
-    share->setToolTip(tr("The model's part of the test piece by symmetry (a quarter: 1/4); its force is taken that "
-                         "many times"));
-    m_propertyForm->addRow(tr("Model is"), share);
-    auto *buttons = new QWidget(m_properties);
-    auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
-    auto *apply = new QPushButton(icon("pqApply"), kept ? tr("Apply") : tr("Compare"), buttons);
-    apply->setObjectName(QStringLiteral("applyCompare"));
-    row->addWidget(apply);
-    if (kept) {
-        auto *remove = new QPushButton(icon("pqDelete"), tr("Remove comparison"), buttons);
-        remove->setObjectName(QStringLiteral("removeCompare"));
-        row->addWidget(remove);
-        connect(remove, &QPushButton::clicked, this, [this, id] {
-            QString error;
-            if (!core::removeComparison(m_study.folder, id, &error)) {
-                say(tr("Cannot remove the comparison: %1").arg(error), Tone::Problem);
-                return;
-            }
-            say(tr("Comparison %1 taken out of the study").arg(id), Tone::Done);
-            openStudy(m_study.folder);
-        });
-    }
-    row->addStretch();
-    m_propertyForm->addRow(buttons);
-    connect(apply, &QPushButton::clicked, this, [this, id, file, group, from, to, share] {
-        auto point = [](const QString &text, std::array<double, 3> *out) {
-            const QStringList xyz = text.split(',');
-            bool ok = xyz.size() == 3;
-            for (int d = 0; ok && d < 3; ++d)
-                (*out)[d] = xyz[d].trimmed().toDouble(&ok);
-            return ok;
+            c.faceGroups << g.name;
+    if (const core::StudyStep *kept = id.isEmpty() ? nullptr : m_study.step(id)) {
+        c.id = id;
+        if (kept->inputs.count("measured"))
+            if (const core::StudyStep *test = m_study.step(kept->inputs.at("measured").value(0).section('.', 0, 0)))
+                c.file = test->file;
+        c.forceOn = kept->parameters["forceOn"].toString();
+        auto pointText = [&](int k) {
+            const QJsonArray p = kept->parameters["gauge"].toArray()[k].toArray();
+            return QString("%1, %2, %3").arg(p[0].toDouble()).arg(p[1].toDouble()).arg(p[2].toDouble());
         };
-        std::array<double, 3> a{}, b{};
-        if (!point(from->text(), &a) || !point(to->text(), &b)) {
-            say(tr("Cannot compare: the gauge's points are each x, y, z"), Tone::Problem);
-            return;
-        }
-        QString error, kept = id;
-        const bool done = id.isEmpty()
-                              ? core::addComparison(m_study.folder, file->text().trimmed(), group->currentText(), a, b,
-                                                    share->value(), &kept, &error)
-                              : core::setComparison(m_study.folder, id, group->currentText(), a, b, share->value(),
-                                                    &error);
-        if (!done) {
-            say(tr("Cannot compare: %1").arg(error), Tone::Problem);
-            return;
-        }
-        say(id.isEmpty() ? tr("Comparison %1 kept in the study; it runs again with every solve").arg(kept)
-                         : tr("Comparison %1 changed").arg(kept),
-            Tone::Done);
-        reopenAt("compare:" + kept);
+        c.gaugeFrom = pointText(0);
+        c.gaugeTo = pointText(1);
+        c.modelShare = kept->parameters["modelShare"].toInt(1);
+    }
+    auto *form = new CompareForm(c, m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &CompareForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
+    connect(form, &CompareForm::edited, this, [this](const QString &m, const QString &key) {
+        say(m, Tone::Done);
+        reopenAt(key);
+        if (!key.startsWith("compare:"))
+            return;  // taken out
+        // Kept or changed: run on the results there are, and shown.
         if (m_results->timeCount() > 0)
-            runComparisons(m_results->path(), kept);
+            runComparisons(m_results->path(), key.mid(QStringLiteral("compare:").size()));
         if (auto *d = findChild<QDockWidget *>("compareDock")) {
             d->show();
             d->raise();
