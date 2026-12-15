@@ -86,3 +86,88 @@ Fusion, Inspire, Mecway, AsterStudy: Fusion applies the study material per compo
 - [39] https://docaster-en-codeaster-doc-4113bb35b8213385c636b94f1536856d7f617.gitlab.io/manuals/man_s/sv1/sv1.01.02/Cr_ation_du_cas.html (search-quoted)
 
 Caveat: the DocAster GitLab site looks like code_aster's own English documentation, but I did not check who owns it.
+
+## 4. Picking a material: the chooser itself
+
+Added 2026-12-15, asked for by David before the material window is
+designed. Sections 1 to 3 cover libraries and assignment; this covers
+the window where the user picks. Made the same way: official help pages,
+and for open source the code itself (FreeCAD main and 1.0.0, PrePoMax
+master, ElmerGUI devel). SolidWorks again only through search-quoted
+help text. Siemens NX: only support articles found, so left out. No
+program was run.
+
+| Program | Layout | Search | Favourites / recent | Value source shown | Preview / compare | Library value changed in the study |
+|---|---|---|---|---|---|---|
+| ANSYS Mechanical, Material View | Favourites and Recent, search bar, project materials, material data [m1] | text (name, label, property) plus filters: labels, libraries, models, property ranges with sliders [m2] | starred; last 5 added, kept across sessions [m1] | library icon, source on hover [m3] | detail before adding; tick several to compare [m3][m4] | not editable there; edit in Engineering Data, then refresh [m5] |
+| ANSYS Engineering Data | workspace: Sources, Outline, Properties, Table, Chart [m6] | filter by physics and solver; name search not checked [m7] | Favourites is a source [m8] | Source column with link state: matches, differs, missing [m8] | Table and Chart panes | copy keeps a link; "Refresh from linked source" or "Break link" [m8] |
+| COMSOL Material Browser | library tree; properties table with units, inputs (T), reference text; Done/Cancel [c1] | name or material number (UNS, DIN, WNr, ASTM, AISI, ...) [c1] | Recent Materials folder; no favourites found [c1] | reference text per material; status icon per property: required, used, computed [c1][c2] | properties before adding; no compare found | a Library Link node is read only, Reload or Break Link to edit [c3] |
+| Abaqus/CAE | Material Library tab in the model tree; category tree or A to Z [a1] | name only [a1] | not found | free-text tags (source, units, vendor) [a2] | tags only; no compare [a2] | copy, no link [a1] |
+| SolidWorks Simulation | tree of libraries left, tabs right [s1] | box filters every library as you type [s1] | favourites on the right-click menu [s1] | not checked | Tables & Curves tab shows the curve [s2] | shipped library read only; copy to Custom Materials [s1] |
+| Fusion Simulation | table, one row per component, a material drop-down per row; Properties pane [f1] | library filter; unusable materials flagged yellow with the reason [f1] | Favourites [f1] | marks whether study material differs from the design's [f2] | no compare; "make several studies" [f2] | library read only; edit a copy in Favourites [f3] |
+| Onshape | select parts, then Assign material: Library, Custom, Variable tabs [o1] | name or category [o1] | not in help | document units [o1] | none | library is a CSV; parts not updated when it changes [o2] |
+| SimScale | "+" by Materials opens Default and My Materials [k1] | not checked | not checked | properties shown depend on analysis type [k1] | none found | values editable after assigning; copy to My Materials [k1][k2] |
+| FreeCAD FEM | a name line that expands to a library tree; Launch Editor (modal) [r1] | none; only filtered by required model (fluid) [r2] | Favorites and Recent folders, by UUID, 5 recent [r1] | source URL and reference per material; Units column [r3] | read-only fields fill before OK; compare is an open request [r2][r4] | "Use this task panel" sets UUID to "" and name to "Custom" [r2] |
+| PrePoMax | modal: Libraries, Library Materials (tree), FE Model Materials; arrows copy between [p1] | none | none | converted to the model's units [p2] | "Preview material properties" box; no compare [p2] | deep copy, renamed on clash; no link [p2] |
+| ElmerGUI | file combo, flat list, OK/Append [e1] | none | none | bare numbers, no units [e2] | none | values copied into the editor; no link [e3] |
+| Mecway | no shipped library; .liml files; "Assign material from library" on a component [w1] | none | none | unit drop-down per value, converts [w1] | none | imported into the model; link not stated [w1] |
+
+What the survey shows:
+
+- Only two pickers search by property: ANSYS Mechanical (property
+  ranges with sliders) and Granta MI from Workbench (by engineering
+  properties) [m2][g1]. COMSOL's search by standard number (UNS, DIN,
+  ASTM) is the one engineers would type most often [c1].
+- Only ANSYS Mechanical compares materials side by side [m4]. FreeCAD
+  users have asked for it (issue 10901) [r4].
+- Two programs say whether a study's material still matches its library:
+  ANSYS (link-state icons, refresh, break link) and COMSOL (read-only
+  linked node, reload, break link) [m8][c3]. Everyone else copies and
+  forgets, FreeCAD marking an edit only by renaming it "Custom".
+- Every program with a shipped library keeps it read only and makes you
+  copy to change it.
+- Assignment: COMSOL and Onshape choose bodies and material in one step;
+  Fusion picks per row, with several rows at once [f1]; ANSYS, Abaqus and
+  PrePoMax pick first and assign elsewhere.
+- No picker shows the source of each value, only of each material.
+  ANSYS (hover) and COMSOL (reference text) come closest.
+- Faults reported in FreeCAD's picker: editing values "almost
+  impossible" (issue 19996), saving over a custom card hides the
+  original (25802), small values become 0 (25804) [r5].
+
+Sources (2026-12-15):
+
+- [m1] https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_eda_mat_view.html
+- [m2] https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_eda_search_field.html
+- [m3] https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_eda_mat_data_pane.html
+- [m4] https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_eda_Material_Compare.html
+- [m5] https://ansyshelp.ansys.com/public/views/secured/corp/v261/en/wb_sim/ds_edit_materials.html
+- [m6] https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/wb_eda/eda_book.html
+- [m7] https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/wb_eda/eda_filter_data.html
+- [m8] https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/wb_eda/eda_outline_pane.html
+- [g1] https://ansyshelp.ansys.com/public/Views/Secured/Granta/v252/en/Materials_Gateway/gw/finding_materials_in_your_granta_mi_database.html
+- [c1] https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_materials.25.05.html
+- [c2] https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_materials.25.12.html
+- [c3] https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_materials.25.13.html
+- [a1] https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prplibraryoverview.htm
+- [a2] https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prplibrarymanage.htm
+- [s1] https://help.solidworks.com/2024/English/SolidWorks/Cworks/r_material_editor.htm (search-quoted)
+- [s2] https://help.solidworks.com/2017/English/SolidWorks/cworks/HIDD_DLG_MATEDITTAB_TABLESCURVES.htm (search-quoted)
+- [f1] https://help.autodesk.com/cloudhelp/ENU/Fusion-Simulate/files/GUID-B13CC32E-E173-420E-B898-7FB512FD006C.htm
+- [f2] https://help.autodesk.com/cloudhelp/ENU/Fusion-Simulate/files/GUID-0FE730BE-E39E-4190-A043-857702518429.htm
+- [f3] https://help.autodesk.com/cloudhelp/ENU/Fusion-Simulate/files/SIM-MANAGE-LIBRY-CPT.htm
+- [o1] https://cad.onshape.com/help/Content/material_library.htm
+- [o2] https://cad.onshape.com/help/Content/PartStudio/customizing_part_materials.htm
+- [k1] https://www.simscale.com/docs/simulation-setup/materials/
+- [k2] https://www.simscale.com/knowledge-base/custom-materials-in-simscale/
+- [r1] https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/Material/Gui/MaterialTreeWidget.cpp
+- [r2] https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/Fem/femtaskpanels/task_material_common.py
+- [r3] https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/Material/Gui/MaterialsEditor.ui
+- [r4] https://github.com/FreeCAD/FreeCAD/issues/10901
+- [r5] https://github.com/FreeCAD/FreeCAD/issues/19996, /25802, /25804
+- [p1] https://github.com/PrePoMax/PrePoMax/blob/master/PrePoMax/Forms/41_Material/FrmMaterialLibrary.Designer.cs
+- [p2] https://github.com/PrePoMax/PrePoMax/blob/master/PrePoMax/Forms/41_Material/FrmMaterialLibrary.cs
+- [e1] https://github.com/ElmerCSC/elmerfem/blob/devel/ElmerGUI/Application/forms/materiallibrary.ui
+- [e2] https://github.com/ElmerCSC/elmerfem/blob/devel/ElmerGUI/Application/edf/egmaterials.xml
+- [e3] https://github.com/ElmerCSC/elmerfem/blob/devel/ElmerGUI/Application/src/materiallibrary.cpp
+- [w1] https://mecway.com/manual.pdf (Version 37, sections 1.9 and 8.1)
