@@ -224,6 +224,16 @@ private:
     void reopenAt(const QString &key);
     // The tree's row with this key selected; false if there is none.
     bool selectKey(const QString &key);
+    // A Properties form's edits said, and the study opened again at the
+    // row the form names (gui/GroupForm, ContactForm, StepForms).
+    template <class Form> void connectEdits(Form *form)
+    {
+        connect(form, &Form::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
+        connect(form, &Form::edited, this, [this](const QString &m, const QString &key) {
+            say(m, Tone::Done);
+            reopenAt(key);
+        });
+    }
     void showDeck(const QString &path, int run);
     void fillSteps();
     // The supports and loads that hold in the step chosen in the toolbar,

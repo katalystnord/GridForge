@@ -1,0 +1,165 @@
+#include "gui/StepForms.h"
+
+#include "core/StudyEdit.h"
+#include "gui/Icon.h"
+
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QStyle>
+
+namespace gf::gui {
+
+QString proposedStepName(const QStringList &names)
+{
+    for (int n = int(names.size()) + 1;; ++n) {
+        const QString candidate = QCoreApplication::translate("gf::gui::NewStepForm", "Step %1").arg(n);
+        if (!names.contains(candidate))
+            return candidate;
+    }
+}
+
+NewStepForm::NewStepForm(const Context &context, QWidget *parent)
+    : QWidget(parent), m_context(context)
+{
+    auto *form = new QFormLayout(this);
+    form->setContentsMargins(0, 0, 0, 0);
+    // A name not taken, to keep or change.
+    auto *name = new QLineEdit(proposedStepName(context.names), this);
+    name->setObjectName(QStringLiteral("stepName"));
+    form->addRow(tr("Name"), name);
+    auto *kind = new QComboBox(this);
+    kind->setObjectName(QStringLiteral("stepKind"));
+    kind->addItem(tr("Static"), QStringLiteral("static"));
+    kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
+    kind->addItem(tr("Flow"), QStringLiteral("flow"));
+    form->addRow(tr("Kind"), kind);
+    auto *about = new QLabel(this);
+    about->setWordWrap(true);
+    form->addRow(about);
+    auto explain = [about, kind] {
+        if (kind->currentData().toString() == "flow") {
+            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar. It becomes the "
+                              "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
+                              "inlets and outlets are set on faces after."));
+            return;
+        }
+        about->setText(kind->currentData().toString() == "buckle"
+                           ? tr("Buckling, after the last step and the last of all: the factors its own loads are "
+                                "multiplied by to buckle, and each mode's shape. The supports hold in it; earlier "
+                                "loads are no part of it.")
+                           : tr("Static, after the last step. What it sets stays for the steps after it; its "
+                                "Properties say whether it replaces what came before."));
+    };
+    explain();
+    connect(kind, &QComboBox::currentIndexChanged, this, explain);
+    auto *apply = new QPushButton(icon("pqApply"), tr("Add step"), this);
+    apply->setObjectName(QStringLiteral("applyStep"));
+    form->addRow(apply);
+    auto add = [this, name, kind] {
+        const QString named = name->text().trimmed();
+        const QString k = kind->currentData().toString();
+        QString error;
+        if (!core::addStep(m_context.folder, named, &error, k)) {
+            emit problem(tr("Cannot add the step: %1").arg(error));
+            return;
+        }
+        // A flow becomes the study's one step; any other goes after the last.
+        const QString key = QString("step:%1").arg(k == "flow" ? 0 : m_context.names.size());
+        if (k == "flow")
+            emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
+                           "to OpenFOAM. Pick the inlet's faces next.")
+                            .arg(named),
+                        key);
+        else
+            emit edited(tr("Step %1 added, after the last").arg(named), key);
+    };
+    connect(apply, &QPushButton::clicked, this, add);
+    connect(name, &QLineEdit::returnPressed, this, add);
+    name->setFocus();
+    name->selectAll();
+}
+
+StepEditForm::StepEditForm(const Context &context, QWidget *parent)
+    : QWidget(parent), m_context(context)
+{
+    const int index = context.index, count = context.count;
+    auto *form = new QFormLayout(this);
+    form->setContentsMargins(0, 0, 0, 0);
+    // A step renamed, moved among the others, or deleted with its loads.
+    auto *name = new QLineEdit(context.name, this);
+    name->setObjectName(QStringLiteral("stepRename"));
+    form->addRow(tr("New name"), name);
+    auto *buttons = new QWidget(this);
+    auto *row = new QHBoxLayout(buttons);
+    row->setContentsMargins(0, 6, 0, 6);
+    auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
+    rename->setObjectName(QStringLiteral("renameStep"));
+    auto *up = new QPushButton(style()->standardIcon(QStyle::SP_ArrowUp), tr("Earlier"), buttons);
+    up->setObjectName(QStringLiteral("stepEarlier"));
+    up->setToolTip(tr("Before the step above it; what a step sets stays for the steps after it"));
+    up->setEnabled(index > 0);
+    auto *down = new QPushButton(style()->standardIcon(QStyle::SP_ArrowDown), tr("Later"), buttons);
+    down->setObjectName(QStringLiteral("stepLater"));
+    down->setToolTip(tr("After the step below it; what a step sets stays for the steps after it"));
+    down->setEnabled(index + 1 < count);
+    auto *remove = new QPushButton(icon("pqDelete"), tr("Delete step"), buttons);
+    remove->setObjectName(QStringLiteral("deleteStep"));
+    remove->setToolTip(count > 1 ? tr("The step and its own loads and supports") : tr("A study needs at least one step"));
+    remove->setEnabled(count > 1);
+    row->addWidget(rename);
+    row->addWidget(up);
+    row->addWidget(down);
+    row->addWidget(remove);
+    row->addStretch();
+    form->addRow(buttons);
+
+    auto doRename = [this, name] {
+        const QString to = name->text().trimmed();
+        if (to == m_context.name)
+            return;
+        QString error;
+        if (!core::renameStep(m_context.folder, m_context.index, to, &error)) {
+            emit problem(tr("Cannot rename %1: %2").arg(m_context.name, error));
+            return;
+        }
+        emit edited(tr("Step %1 renamed %2").arg(m_context.name, to), QString("step:%1").arg(m_context.index));
+    };
+    connect(rename, &QPushButton::clicked, this, doRename);
+    connect(name, &QLineEdit::returnPressed, this, doRename);
+    auto doMove = [this](int to) {
+        QString error;
+        if (!core::moveStep(m_context.folder, m_context.index, to, &error)) {
+            emit problem(tr("Cannot move %1: %2").arg(m_context.name, error));
+            return;
+        }
+        emit edited(tr("Step %1 moved to place %2 of %3; what it sets now stays from there on")
+                        .arg(m_context.name)
+                        .arg(to + 1)
+                        .arg(m_context.count),
+                    QString("step:%1").arg(to));
+    };
+    connect(up, &QPushButton::clicked, this, [doMove, index] { doMove(index - 1); });
+    connect(down, &QPushButton::clicked, this, [doMove, index] { doMove(index + 1); });
+    connect(remove, &QPushButton::clicked, this, [this] {
+        QString error;
+        if (!core::deleteStep(m_context.folder, m_context.index, &error)) {
+            emit problem(tr("Cannot delete %1: %2").arg(m_context.name, error));
+            return;
+        }
+        QStringList own;
+        if (const int n = m_context.loads)
+            own << (n == 1 ? tr("1 load") : tr("%1 loads").arg(n));
+        if (const int n = m_context.supports)
+            own << (n == 1 ? tr("1 support") : tr("%1 supports").arg(n));
+        emit edited(own.isEmpty() ? tr("Step %1 deleted").arg(m_context.name)
+                                  : tr("Step %1 deleted, with its %2").arg(m_context.name, own.join(tr(" and "))),
+                    QString());
+    });
+}
+
+} // namespace gf::gui

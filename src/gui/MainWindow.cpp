@@ -8,6 +8,7 @@
 #include "gui/GroupForm.h"
 #include "gui/ContactForm.h"
 #include "gui/CompareForm.h"
+#include "gui/StepForms.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -1174,98 +1175,22 @@ void MainWindow::showContactForm()
             c.proposedStiffness = QString::number(50 * e->second, 'g', 12);
     auto *form = new ContactForm(c, m_properties);
     m_propertyForm->addRow(form);
-    connect(form, &ContactForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
-    connect(form, &ContactForm::edited, this, [this](const QString &m, const QString &key) {
-        say(m, Tone::Done);
-        reopenAt(key);
-    });
+    connectEdits(form);
 }
 
 void MainWindow::showStepEditing(int index)
 {
-    // A step renamed, moved among the others, or deleted with its loads.
+    // A step renamed, moved among the others, or deleted with its loads
+    // (gui/StepForms).
     const int count = int(m_study.setup.steps.size());
     if (index < 0 || index >= count)
         return;
-    const core::AnalysisStep step = m_study.setup.steps[index];
-    auto *name = new QLineEdit(step.name, m_properties);
-    name->setObjectName(QStringLiteral("stepRename"));
-    m_propertyForm->addRow(tr("New name"), name);
-    auto *buttons = new QWidget(m_properties);
-    auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
-    auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
-    rename->setObjectName(QStringLiteral("renameStep"));
-    auto *up = new QPushButton(style()->standardIcon(QStyle::SP_ArrowUp), tr("Earlier"), buttons);
-    up->setObjectName(QStringLiteral("stepEarlier"));
-    up->setToolTip(tr("Before the step above it; what a step sets stays for the steps after it"));
-    up->setEnabled(index > 0);
-    auto *down = new QPushButton(style()->standardIcon(QStyle::SP_ArrowDown), tr("Later"), buttons);
-    down->setObjectName(QStringLiteral("stepLater"));
-    down->setToolTip(tr("After the step below it; what a step sets stays for the steps after it"));
-    down->setEnabled(index + 1 < count);
-    auto *remove = new QPushButton(icon("pqDelete"), tr("Delete step"), buttons);
-    remove->setObjectName(QStringLiteral("deleteStep"));
-    remove->setToolTip(count > 1 ? tr("The step and its own loads and supports") : tr("A study needs at least one step"));
-    remove->setEnabled(count > 1);
-    row->addWidget(rename);
-    row->addWidget(up);
-    row->addWidget(down);
-    row->addWidget(remove);
-    row->addStretch();
-    m_propertyForm->addRow(buttons);
-
-    // The study opened again, and the step selected where it is now.
-    auto reopenAt = [this](int at) {
-        openStudy(m_study.folder);
-        const QString key = QString("step:%1").arg(at);
-        selectKey(key);
-    };
-    auto doRename = [this, name, index, step, reopenAt] {
-        const QString to = name->text().trimmed();
-        if (to == step.name)
-            return;
-        QString error;
-        if (!core::renameStep(m_study.folder, index, to, &error)) {
-            say(tr("Cannot rename %1: %2").arg(step.name, error), Tone::Problem);
-            return;
-        }
-        say(tr("Step %1 renamed %2").arg(step.name, to), Tone::Done);
-        reopenAt(index);
-    };
-    connect(rename, &QPushButton::clicked, this, doRename);
-    connect(name, &QLineEdit::returnPressed, this, doRename);
-    auto doMove = [this, index, step, reopenAt](int to) {
-        QString error;
-        if (!core::moveStep(m_study.folder, index, to, &error)) {
-            say(tr("Cannot move %1: %2").arg(step.name, error), Tone::Problem);
-            return;
-        }
-        say(tr("Step %1 moved to place %2 of %3; what it sets now stays from there on")
-                .arg(step.name)
-                .arg(to + 1)
-                .arg(m_study.setup.steps.size()),
-            Tone::Done);
-        reopenAt(to);
-    };
-    connect(up, &QPushButton::clicked, this, [doMove, index] { doMove(index - 1); });
-    connect(down, &QPushButton::clicked, this, [doMove, index] { doMove(index + 1); });
-    connect(remove, &QPushButton::clicked, this, [this, index, step] {
-        QString error;
-        if (!core::deleteStep(m_study.folder, index, &error)) {
-            say(tr("Cannot delete %1: %2").arg(step.name, error), Tone::Problem);
-            return;
-        }
-        QStringList own;
-        if (const size_t n = step.loads.size())
-            own << (n == 1 ? tr("1 load") : tr("%1 loads").arg(n));
-        if (const size_t n = step.supports.size())
-            own << (n == 1 ? tr("1 support") : tr("%1 supports").arg(n));
-        say(own.isEmpty() ? tr("Step %1 deleted").arg(step.name)
-                          : tr("Step %1 deleted, with its %2").arg(step.name, own.join(tr(" and "))),
-            Tone::Done);
-        openStudy(m_study.folder);
-    });
+    const core::AnalysisStep &step = m_study.setup.steps[index];
+    auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
+                                   int(step.supports.size())},
+                                  m_properties);
+    m_propertyForm->addRow(form);
+    connectEdits(form);
 }
 
 void MainWindow::startMeshing()
@@ -2532,11 +2457,7 @@ void MainWindow::showGroupEditing(const QString &group)
     }
     auto *form = new GroupForm(c, m_properties);
     m_propertyForm->addRow(form);
-    connect(form, &GroupForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
-    connect(form, &GroupForm::edited, this, [this](const QString &m, const QString &key) {
-        say(m, Tone::Done);
-        reopenAt(key);
-    });
+    connectEdits(form);
 }
 
 void MainWindow::reopenAt(const QString &key)
@@ -2927,69 +2848,13 @@ void MainWindow::showStepForm()
         delete row->widget();
         delete row;
     }
-    // A name not taken, to keep or change.
-    QString proposed;
-    for (int n = int(m_study.setup.steps.size()) + 1; proposed.isEmpty(); ++n) {
-        const QString candidate = tr("Step %1").arg(n);
-        bool taken = false;
-        for (const core::AnalysisStep &st : m_study.setup.steps)
-            taken = taken || st.name == candidate;
-        if (!taken)
-            proposed = candidate;
-    }
-    auto *name = new QLineEdit(proposed, m_properties);
-    name->setObjectName(QStringLiteral("stepName"));
-    m_propertyForm->addRow(tr("Name"), name);
-    auto *kind = new QComboBox(m_properties);
-    kind->setObjectName(QStringLiteral("stepKind"));
-    kind->addItem(tr("Static"), QStringLiteral("static"));
-    kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
-    kind->addItem(tr("Flow"), QStringLiteral("flow"));
-    m_propertyForm->addRow(tr("Kind"), kind);
-    auto *about = new QLabel(m_properties);
-    about->setWordWrap(true);
-    m_propertyForm->addRow(about);
-    auto explain = [about, kind] {
-        if (kind->currentData().toString() == "flow") {
-            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar. It becomes the "
-                              "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
-                              "inlets and outlets are set on faces after."));
-            return;
-        }
-        about->setText(kind->currentData().toString() == "buckle"
-                           ? tr("Buckling, after the last step and the last of all: the factors its own loads are "
-                                "multiplied by to buckle, and each mode's shape. The supports hold in it; earlier "
-                                "loads are no part of it.")
-                           : tr("Static, after the last step. What it sets stays for the steps after it; its "
-                                "Properties say whether it replaces what came before."));
-    };
-    explain();
-    connect(kind, &QComboBox::currentIndexChanged, this, explain);
-    auto *apply = new QPushButton(icon("pqApply"), tr("Add step"), m_properties);
-    apply->setObjectName(QStringLiteral("applyStep"));
-    m_propertyForm->addRow(apply);
-    auto add = [this, name, kind] {
-        const QString named = name->text().trimmed();
-        QString error;
-        if (!core::addStep(m_study.folder, named, &error, kind->currentData().toString())) {
-            say(tr("Cannot add the step: %1").arg(error), Tone::Problem);
-            return;
-        }
-        if (kind->currentData().toString() == "flow")
-            say(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes to "
-                   "OpenFOAM. Pick the inlet's faces next.")
-                    .arg(named),
-                Tone::Done);
-        else
-            say(tr("Step %1 added, after the last").arg(named), Tone::Done);
-        openStudy(m_study.folder);
-        const QString key = QString("step:%1").arg(m_study.setup.steps.size() - 1);
-        selectKey(key);
-    };
-    connect(apply, &QPushButton::clicked, this, add);
-    connect(name, &QLineEdit::returnPressed, this, add);
-    name->setFocus();
-    name->selectAll();
+    // A name not taken, to keep or change, and the kind (gui/StepForms).
+    QStringList names;
+    for (const core::AnalysisStep &st : m_study.setup.steps)
+        names << st.name;
+    auto *form = new NewStepForm({m_study.folder, names}, m_properties);
+    m_propertyForm->addRow(form);
+    connectEdits(form);
 }
 
 void MainWindow::makeGroup()

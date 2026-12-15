@@ -81,5 +81,5 @@ The Windows installer with CalculiX inside, unsigned (David,
 | 3b | The group form | Done: gui/GroupForm edits the study itself and says what it did; test_group_form drives its buttons on a copy of the box study, offscreen. The window's reopen-and-select, written out 12 times, is reopenAt and selectKey. MainWindow.cpp 3,870 to 3,700 lines |
 | 3c | The contact form | Done: gui/ContactForm checks and adds a contact; test_contact_form, offscreen. A study whose contact is mortar now opens the form with mortar's rules applied (before, mortar was chosen but the friction row and a stiffness still showed). MainWindow.cpp 3,700 to 3,600 lines |
 | 3d | The comparison form | Done: gui/CompareForm keeps, changes or takes out a comparison; the window runs a kept or changed one. test_compare_form, offscreen. MainWindow.cpp 3,600 to 3,530 lines |
-| 3e | The step forms | |
+| 3e | The step forms | Done: gui/StepForms (a new step, a kept one renamed, moved, deleted); test_step_forms, offscreen. The forms' edits connect to the window one way (connectEdits). MainWindow.cpp 3,530 to 3,400 lines |
 | 3f | gf-study from the window | |

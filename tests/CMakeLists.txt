@@ -1377,6 +1377,12 @@ target_link_libraries(test_compare_form PRIVATE gf_gui)
 target_compile_definitions(test_compare_form PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_comparisons_form_keeps_changes_and_takes_it_out COMMAND test_compare_form)
 
+# An analysis step's Properties forms, apart from the window (offscreen).
+add_executable(test_step_forms test_step_forms.cpp)
+target_link_libraries(test_step_forms PRIVATE gf_gui)
+target_compile_definitions(test_step_forms PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_steps_forms_add_rename_move_and_delete_it COMMAND test_step_forms)
+
 # The results as the view draws them, apart from the window.
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)
@@ -2077,4 +2083,6 @@ add_test(NAME the_build_reported_is_the_source_built
 # NEGATIVE CHECK, 2026-12-15, test_contact_form: red before gui/ContactForm
 # existed (it did not build).
 # NEGATIVE CHECK, 2026-12-15, test_compare_form: red before gui/CompareForm
+# existed (it did not build).
+# NEGATIVE CHECK, 2026-12-15, test_step_forms: red before gui/StepForms
 # existed (it did not build).
