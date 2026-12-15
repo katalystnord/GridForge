@@ -82,4 +82,4 @@ The Windows installer with CalculiX inside, unsigned (David,
 | 3c | The contact form | Done: gui/ContactForm checks and adds a contact; test_contact_form, offscreen. A study whose contact is mortar now opens the form with mortar's rules applied (before, mortar was chosen but the friction row and a stiffness still showed). MainWindow.cpp 3,700 to 3,600 lines |
 | 3d | The comparison form | Done: gui/CompareForm keeps, changes or takes out a comparison; the window runs a kept or changed one. test_compare_form, offscreen. MainWindow.cpp 3,600 to 3,530 lines |
 | 3e | The step forms | Done: gui/StepForms (a new step, a kept one renamed, moved, deleted); test_step_forms, offscreen. The forms' edits connect to the window one way (connectEdits). MainWindow.cpp 3,530 to 3,400 lines |
-| 3f | gf-study from the window | |
+| 3f | gf-study from the window | Done: gui/StudyProcess, the study's other steps run (StudyRun) and the status asked (StatusQuery); a gf-study line, the status's words and a run row's badge read by pure functions. test_study_process runs the stand-in sleeper and gf-study status itself. MainWindow.cpp 3,400 to 3,340 lines, 4,086 at the start |

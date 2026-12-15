@@ -19,6 +19,7 @@
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
 #include "gui/ResultsView.h"
+#include "gui/StudyProcess.h"
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
 #include "core/Study.h"
@@ -300,11 +301,8 @@ private:
     bool m_solveRepeatable = false;  // its toolkit's solve stage says it repeats
     // The rest of a study after its first solve (a mesh sized by its
     // error, a solve on that mesh), run by gf-study run in a process.
-    QProcess *m_rest = nullptr;
-    QProcess *m_status = nullptr;  // gf-study status, for the Runs item
-    bool m_statusAgain = false;    // asked again while it ran
-    QString m_restStudy, m_restLine;
-    bool m_restStopped = false;
+    StudyRun m_studyRun;          // gf-study run or refine (gui/StudyProcess)
+    StatusQuery m_statusQuery;    // gf-study status, for the Runs item
     bool m_restRefine = false;  // it is gf-study refine: the study read again after
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
@@ -322,6 +320,10 @@ private:
     // The step chosen under Runs; empty when the current item is not one.
     QString chosenRun() const;
     void onRestFinished(int exitCode);
+    void onStudyLine(const StudyLine &line);
+    void onStatus(const QString &folder, const std::map<QString, QString> &said, int exitCode, const QString &error);
+    // gf-study: GF_STUDY, else the one beside this program, else the one built.
+    QString studyProgram() const;
     // The Runs item's states (study spec 2.2): `gf-study status` asked in a
     // process of its own (it may ask ccx its version), each step's line
     // put beside it when it answers.

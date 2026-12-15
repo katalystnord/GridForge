@@ -9,6 +9,7 @@
 #include "gui/ContactForm.h"
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
+#include "gui/StudyProcess.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -306,6 +307,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
     connect(&m_meshRun, &core::MeshRun::finished, this, &MainWindow::onMeshRunEnded);
+    connect(&m_studyRun, &StudyRun::line, this, &MainWindow::onStudyLine);
+    connect(&m_studyRun, &StudyRun::finished, this, &MainWindow::onRestFinished);
+    connect(&m_statusQuery, &StatusQuery::answered, this, &MainWindow::onStatus);
     resize(1400, 900);
     // Messages and its neighbours start low, once the window has its size.
     if (auto *messages = findChild<QDockWidget *>(QStringLiteral("messagesDock")))
@@ -342,17 +346,10 @@ MainWindow::~MainWindow()
     // to a window already past its own destructor (UBSan, 2026-12-14).
     for (QDockWidget *d : findChildren<QDockWidget *>())
         d->disconnect(this);
-    if (m_status) {
-        m_status->disconnect(this);
-        m_status->kill();
-        m_status->waitForFinished(2000);
-    }
-    if (m_rest) {
-        // The study's other steps stopped as Stop stops them, the toolkit
-        // given its time to end (toolkits spec 5).
-        m_rest->disconnect(this);
-        core::stopAndWait(*m_rest, 15000);
-    }
+    // gf-study's two processes end as their objects go (gui/StudyProcess):
+    // the status at once, the other steps as Stop stops them.
+    m_statusQuery.disconnect(this);
+    m_studyRun.disconnect(this);
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -592,10 +589,9 @@ void MainWindow::buildActions()
     connect(m_stopAction, &QAction::triggered, this, [this] {
         if (m_meshRun.running()) {
             m_meshRun.stop();
-        } else if (m_rest) {
+        } else if (m_studyRun.running()) {
             // gf-study asks its toolkit to stop, as the window's own run does.
-            m_restStopped = true;
-            core::askToStop(*m_rest);
+            m_studyRun.stop();
         } else {
             m_runner.stop();
         }
@@ -1537,7 +1533,7 @@ void MainWindow::updateBanner()
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
                                                        : solves.front()->by;
-    s.running = m_runner.running() || (m_rest && m_restStudy == m_study.folder);
+    s.running = m_runner.running() || (m_studyRun.running() && m_studyRun.folder() == m_study.folder);
     s.run = m_runNumber;
     s.progress = m_progressText;
     s.percent = m_percent;
@@ -1553,12 +1549,12 @@ void MainWindow::updateActions()
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
-    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_rest
+    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
-    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_rest);
-    m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_rest);
+    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_studyRun.running());
+    m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_studyRun.running());
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
-                         && !m_meshRun.running() && !m_rest);
+                         && !m_meshRun.running() && !m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1707,154 +1703,97 @@ void MainWindow::refineStudy(double targetError)
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
 }
 
+QString MainWindow::studyProgram() const
+{
+    return qEnvironmentVariableIsSet("GF_STUDY")
+               ? qEnvironmentVariable("GF_STUDY")
+               : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
+}
+
 void MainWindow::startStudyProcess(const QStringList &arguments)
 {
     // In a process, so the window keeps answering (tenet 7), its lines in
-    // the Job dock.
-    const QString program = qEnvironmentVariableIsSet("GF_STUDY")
-                                ? qEnvironmentVariable("GF_STUDY")
-                                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
-    m_rest = new QProcess(this);
-    m_rest->setProcessChannelMode(QProcess::MergedChannels);
-    m_restStudy = m_study.folder;
-    m_restLine.clear();
-    m_restStopped = false;
-    connect(m_rest, &QProcess::readyRead, this, [this] {
-        QProcess *p = m_rest;
-        while (p && p->canReadLine()) {
-            const QString line = QString::fromUtf8(p->readLine()).trimmed();
-            if (line.isEmpty())
-                continue;
-            const bool problem = line.startsWith("gf-study:");
-            appendLine(m_job, line, problem ? Tone::Problem : Tone::Detail);
-            if (line.startsWith("refine: stopped: "))
-                m_refineVerdict = line.mid(int(qstrlen("refine: stopped: ")));
-            // "<step>: <what>": a step's own lines lead the status bar, its
-            // tool's (indented after the id) only the Job dock.
-            const qsizetype colon = line.indexOf(": ");
-            const bool detail = colon > 0 && line.mid(colon + 2).startsWith(' ');
-            if (!detail && !problem && m_restStudy == m_study.folder) {
-                m_restLine = line;
-                m_progressText = line;
-                updateBanner();
-                statusBar()->showMessage(line);
-            }
-        }
-    });
-    connect(m_rest, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        onRestFinished(status == QProcess::NormalExit ? code : -1);
-    });
-    core::endsWithThisProcess(*m_rest);
-    // In text mode: Windows ends gf-study's lines with "\r\n", read as "\n".
-    m_rest->start(program, arguments, QIODevice::ReadWrite | QIODevice::Text);
+    // the Job dock (gui/StudyProcess).
+    m_studyRun.start(studyProgram(), arguments, m_study.folder);
     updateActions();
+}
+
+void MainWindow::onStudyLine(const StudyLine &line)
+{
+    appendLine(m_job, line.text, line.problem ? Tone::Problem : Tone::Detail);
+    if (!line.verdict.isEmpty())
+        m_refineVerdict = line.verdict;
+    // A step's own lines lead the status bar, its tool's only the Job dock.
+    if (!line.detail && !line.problem && m_studyRun.folder() == m_study.folder) {
+        m_progressText = line.text;
+        updateBanner();
+        statusBar()->showMessage(line.text);
+    }
 }
 
 void MainWindow::refreshRuns()
 {
-    if (m_study.folder.isEmpty())
+    if (!m_study.folder.isEmpty())
+        m_statusQuery.ask(studyProgram(), m_study.folder);
+}
+
+void MainWindow::onStatus(const QString &folder, const std::map<QString, QString> &said, int code, const QString &err)
+{
+    if (folder != m_study.folder)
         return;
-    if (m_status) {
-        m_statusAgain = true;  // asked again when this answer is in
-        return;
+    QTreeWidgetItem *runs = nullptr;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == "runs")
+            runs = m_tree->topLevelItem(i);
+    for (int k = 0; runs && k < runs->childCount(); ++k) {
+        QTreeWidgetItem *item = runs->child(k);
+        const auto found = said.find(item->text(0));
+        const QString words = found != said.end() ? found->second
+                              : code != 0         ? tr("not known: %1").arg(err)
+                                                  : tr("not known");
+        item->setText(1, words);
+        item->setToolTip(1, words);
+        item->setToolTip(0, QStringLiteral("%1: %2").arg(item->text(0), words));
+        // The checklist's badges (StepState::words gives the words).
+        const RunMark mark = runMark(words);
+        const Tone tone = mark == RunMark::Done ? Tone::Done : mark == RunMark::Pending ? Tone::Warning : Tone::Problem;
+        item->setData(0, Qt::UserRole + 2, mark == RunMark::Done      ? QStringLiteral("done")
+                                           : mark == RunMark::Pending ? QStringLiteral("pending")
+                                                                      : QStringLiteral("problem"));
+        item->setIcon(0, badged(icon("pqRecentFile"), toneColour(tone)));
+        // The name too, so the state is seen without finding the badge
+        // (David, 2026-12-14); plain when up to date.
+        item->setForeground(0, mark == RunMark::Done ? QBrush() : QBrush(toneColour(tone)));
+        item->setForeground(1, mark == RunMark::Done ? QBrush() : QBrush(toneColour(tone)));
     }
-    const QString program = qEnvironmentVariableIsSet("GF_STUDY")
-                                ? qEnvironmentVariable("GF_STUDY")
-                                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
-    m_status = new QProcess(this);
-    const QString folder = m_study.folder;
-    connect(m_status, &QProcess::finished, this, [this, folder](int code, QProcess::ExitStatus) {
-        QProcess *p = m_status;
-        m_status = nullptr;
-        const QString out = QString::fromUtf8(p->readAllStandardOutput());
-        QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
-        if (err.isEmpty() && p->error() == QProcess::FailedToStart)
-            err = tr("%1 cannot be started (%2)").arg(p->program(), p->errorString());
-        p->deleteLater();
-        if (folder == m_study.folder) {
-            QTreeWidgetItem *runs = nullptr;
-            for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
-                if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == "runs")
-                    runs = m_tree->topLevelItem(i);
-            std::map<QString, QString> said;
-            for (const QString &line : out.split('\n', Qt::SkipEmptyParts))
-                said[line.section(": ", 0, 0)] = line.section(": ", 1);
-            for (int k = 0; runs && k < runs->childCount(); ++k) {
-                QTreeWidgetItem *item = runs->child(k);
-                const auto found = said.find(item->text(0));
-                const QString words = found != said.end() ? found->second
-                                      : code != 0         ? tr("not known: %1").arg(err)
-                                                          : tr("not known");
-                item->setText(1, words);
-                item->setToolTip(1, words);
-                item->setToolTip(0, QStringLiteral("%1: %2").arg(item->text(0), words));
-                // Up to date green, to run (not yet, out of date, after
-                // another) amber, anything else (its state not taken) red:
-                // the checklist's badges (StepState::words gives the words).
-                const QString mark = words.startsWith("up to date") ? QStringLiteral("done")
-                                     : words.startsWith("not run yet") || words.startsWith("out of date")
-                                             || words.startsWith("runs after") || words.startsWith("run ")
-                                         ? QStringLiteral("pending")
-                                         : QStringLiteral("problem");
-                const Tone tone = mark == "done" ? Tone::Done : mark == "pending" ? Tone::Warning : Tone::Problem;
-                item->setData(0, Qt::UserRole + 2, mark);
-                item->setIcon(0, badged(icon("pqRecentFile"), toneColour(tone)));
-                // The name too, so the state is seen without finding the
-                // badge (David, 2026-12-14); plain when up to date.
-                item->setForeground(0, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
-                item->setForeground(1, mark == "done" ? QBrush() : QBrush(toneColour(tone)));
-            }
-            // A run row selected: Properties says its state as now, not as
-            // before the run (a form holding what was typed is left alone).
-            const QTreeWidgetItem *current = m_tree->currentItem();
-            if (current && current->parent() == runs && !propertiesTakeInput())
-                showProperties(m_tree->currentItem());
-        }
-        if (m_statusAgain) {
-            m_statusAgain = false;
-            refreshRuns();
-        }
-    });
-    // Not started (gf-study not found): said on the rows as not known, as
-    // a status that ended badly is, else they would say "checking..." for
-    // good and no state would be asked again.
-    connect(m_status, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
-        if (e == QProcess::FailedToStart && m_status)
-            emit m_status->finished(-1, QProcess::CrashExit);
-    });
-    core::endsWithThisProcess(*m_status);
-    m_status->start(program, {"status", folder}, QIODevice::ReadOnly | QIODevice::Text);  // "\r\n" read as "\n"
+    // A run row selected: Properties says its state as now, not as before
+    // the run (a form holding what was typed is left alone).
+    const QTreeWidgetItem *current = m_tree->currentItem();
+    if (current && current->parent() == runs && !propertiesTakeInput())
+        showProperties(m_tree->currentItem());
 }
 
 void MainWindow::onRestFinished(int exitCode)
 {
-    QProcess *p = m_rest;
-    m_rest = nullptr;
-    if (p) {
-        const QString left = QString::fromUtf8(p->readAll()).trimmed();
-        for (const QString &line : left.split('\n', Qt::SkipEmptyParts))
-            appendLine(m_job, line, line.startsWith("gf-study:") ? Tone::Problem : Tone::Detail);
-        p->deleteLater();
-    }
     m_progressText.clear();
-    const bool here = m_restStudy == m_study.folder;
+    const bool here = m_studyRun.folder() == m_study.folder;
     if (m_restRefine) {
         // Its passes are steps of study.json now: the study read again
         // (the mesh kept when what it is made from is unchanged).
         if (here)
             openStudy(m_study.folder);
-        if (m_restStopped)
+        if (m_studyRun.stopped())
             say(tr("Refining stopped; the passes made are kept"), Tone::Warning);
         else if (exitCode != 0)
             say(tr("Refining failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
         else
             say(tr("Refined: %1").arg(m_refineVerdict), Tone::Done);
-    } else if (m_restStopped)
+    } else if (m_studyRun.stopped())
         say(tr("The study's other steps stopped; what they made is kept"), Tone::Warning);
     else if (exitCode != 0)
         say(tr("The study's other steps failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
     else
-        say(here ? tr("The study's other steps run") : tr("The other steps of %1 run").arg(m_restStudy), Tone::Done);
+        say(here ? tr("The study's other steps run") : tr("The other steps of %1 run").arg(m_studyRun.folder()), Tone::Done);
     refreshRuns();
     if (here) {
         const QString latest = latestResults();

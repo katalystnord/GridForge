@@ -1383,6 +1383,15 @@ target_link_libraries(test_step_forms PRIVATE gf_gui)
 target_compile_definitions(test_step_forms PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_steps_forms_add_rename_move_and_delete_it COMMAND test_step_forms)
 
+# gf-study from the window, apart from it: its lines, its status, its two
+# processes (the stand-in sleeper, and gf-study status itself).
+add_executable(test_study_process test_study_process.cpp)
+target_link_libraries(test_study_process PRIVATE gf_gui)
+target_compile_definitions(test_study_process PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_SLEEPER="$<TARGET_FILE:gf_stand_in_sleeper>" GF_STUDY_PROGRAM="$<TARGET_FILE:gf-study>")
+add_dependencies(test_study_process gf_stand_in_sleeper gf-study)
+add_test(NAME gf_study_is_run_and_asked_from_the_window COMMAND test_study_process)
+
 # The results as the view draws them, apart from the window.
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)
@@ -2086,3 +2095,8 @@ add_test(NAME the_build_reported_is_the_source_built
 # existed (it did not build).
 # NEGATIVE CHECK, 2026-12-15, test_step_forms: red before gui/StepForms
 # existed (it did not build).
+# NEGATIVE CHECK, 2026-12-15, test_study_process: red before
+# gui/StudyProcess existed (it did not build); its status case was then
+# red against gf-study itself, the test expecting the input step "part"
+# among the states, which gf-study status does not list: the test mended
+# to what gf-study says (mesh, solve).
