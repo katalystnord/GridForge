@@ -1,0 +1,85 @@
+# Homework before the installers (started 2026-12-15)
+
+David, 2026-12-15, after the Windows port: "lets do our homework first,
+and the new features", before the Windows installer with CalculiX
+inside. The port showed where GridForge was built on Linux habits; this
+is the review that came out of it, then the new features (the material
+window first), then the installers.
+
+Each step is one commit, as the window's redesign was: a failing test
+first, then the change, the full suite, the sanitized suite (on the
+branch, before any merge into main), then push and CI on all three
+platforms. Status is kept here so the work can be picked up where it
+stopped.
+
+## 1. Rules for code that runs on every platform
+
+Written down where every session reads them (CLAUDE.md, How this project
+is run), each from a fault the port found:
+
+- a file is closed before it is replaced, or opened by another process
+  (Windows refuses to replace a file that is open);
+- another program's output is read in text mode ("\r\n");
+- no program is asked to stop by a signal: core/ProcessTree's askToStop;
+- every child process ends with its parent (endsWithThisProcess);
+- tests start compiled stand-ins, never shell scripts;
+- paths and lists are joined with Qt's separators, never ":" or "/".
+
+## 2. One way to start and stop a process
+
+core/ProcessTree already holds the platform parts (the job object, the
+parent-death signal, askToStop). What is still repeated: the stop
+sequence (ask, wait, kill, wait) in each adapter, gf-study and the
+window, each with its own waits; and Toolkit's version probe starts a
+program that does not end with its parent. One stop function with one
+grace period, used everywhere; the probe made to end with its parent.
+
+## 3. The window in parts
+
+src/gui/MainWindow.cpp is 4,086 lines with 83 functions; the rest of
+gui/ is 1,600. Its parts that are their own subject leave it, each with
+its own test, as LoadForm and FlowForm did:
+
+| Part | Now in MainWindow | Lines |
+|------|-------------------|------:|
+| The results view: frames, legend, caption, camera, deformation | drawFrame, showResults, placeLegend, fitCamera, autoDeform, ... | about 500 |
+| The group form | showGroupEditing | 176 |
+| The contact form | showContactForm | 134 |
+| The comparison form | showCompareForm | 125 |
+| The step forms | showStepForm, showStepEditing | 170 |
+| gf-study from the window: its runs, its status, the rows under Runs | startStudyProcess, refreshRuns, ... | about 250 |
+
+The material form is not moved: the material window (new features,
+below) replaces it.
+
+## Then: new features
+
+1. The material window (David, 2026-12-14): a window for choosing a
+   material (FreeCAD's library and the user's own cards, searched, each
+   value with where it came from); Properties keeps the name, where it
+   is assigned and any value typed over the card.
+
+## Then: the installers
+
+The Windows installer with CalculiX inside, unsigned (David,
+2026-12-14).
+
+## Waiting on David
+
+- A Stop on Windows that the toolkit can answer (where ccx had got to):
+  the toolkits spec's cancel is SIGTERM, which Windows does not have; a
+  stop file in the job folder, or a line on the toolkit's input, would
+  be a change to the spec.
+
+## Status
+
+| # | Step | Status |
+|---|------|--------|
+| 1 | Rules for code that runs on every platform | Done: CLAUDE.md, How this project is run |
+| 2 | One way to start and stop a process | |
+| 3a | The results view | |
+| 3b | The group form | |
+| 3c | The contact form | |
+| 3d | The comparison form | |
+| 3e | The step forms | |
+| 3f | gf-study from the window | |

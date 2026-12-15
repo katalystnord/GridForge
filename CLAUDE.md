@@ -143,6 +143,17 @@ git config core.hooksPath tools/git-hooks       # once per clone
   themselves on a private X server, as TenSense's do).
 - **No em-dashes, ever**: `tools/check-no-em-dashes.sh`, in the hook and
   first in CI.
+- **Every platform (Linux, Windows, macOS), from the first line**: each
+  rule is a fault the Windows port found (2026-12-14). Close a file
+  before it is replaced, or before another process may replace it
+  (Windows refuses; core/FileWrite's replaceFile writes study files).
+  Read another program's output in text mode ("\r\n"). Never ask a
+  program to stop by a signal: core/ProcessTree's askToStop; every child
+  started with endsWithThisProcess. Tests start compiled stand-ins, never
+  shell scripts, and look for processes by their id, never pgrep. Join
+  paths and lists with Qt's separators (QDir, QDir::listSeparator).
+- **Before merging into main**, the sanitized suite (`tools/sanitize.sh`,
+  on a private X server): check's sanitized job runs on main only.
 
 ## Layout
 
