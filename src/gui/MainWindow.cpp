@@ -5,6 +5,8 @@
 #include "gui/CurvePlot.h"
 #include "gui/Legend.h"
 #include "gui/ResultsView.h"
+#include "gui/GroupForm.h"
+#include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
 #include "gui/Markers.h"
@@ -107,7 +109,6 @@ namespace gf::gui {
 
 namespace {
 
-QIcon icon(const QString &name) { return QIcon(":/icons/" + name + ".svg"); }
 
 // GridForge's identity (David, 2026-11-17): ParaView's layout, but its own
 // colours, so the two are told apart at a glance. Ember orange for the
@@ -428,11 +429,7 @@ void MainWindow::buildDocks()
     connect(m_steps, &QTableWidget::cellClicked, this, [this](int row, int column) {
         const QTableWidgetItem *cell = m_steps->item(row, column);
         const QString key = cell ? cell->data(Qt::UserRole).toString() : QString();
-        for (QTreeWidgetItemIterator it(m_tree); *it && !key.isEmpty(); ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == key) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
+        selectKey(key);
     });
     auto *steps = m_steps;
 
@@ -1277,11 +1274,7 @@ void MainWindow::showContactForm()
             Tone::Done);
         openStudy(m_study.folder);
         const QString key = QString("contact:%1").arg(m_study.setup.contacts.size() - 1);
-        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == key) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
+        selectKey(key);
     });
 }
 
@@ -1323,11 +1316,7 @@ void MainWindow::showStepEditing(int index)
     auto reopenAt = [this](int at) {
         openStudy(m_study.folder);
         const QString key = QString("step:%1").arg(at);
-        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == key) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
+        selectKey(key);
     };
     auto doRename = [this, name, index, step, reopenAt] {
         const QString to = name->text().trimmed();
@@ -1684,11 +1673,7 @@ void MainWindow::applyEdits()
     say(tr("Applied to study.json: %1").arg(key));
     openStudy(m_study.folder);
     // The same item selected again.
-    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toString() == key) {
-            m_tree->setCurrentItem(*it);
-            break;
-        }
+    selectKey(key);
 }
 
 void MainWindow::updateBanner()
@@ -2220,18 +2205,6 @@ QStringList MainWindow::paraviewCommand(const QString &file, bool paraviewOnPath
     return {};
 }
 
-namespace {
-
-QString facesText(const std::vector<int> &faces)
-{
-    QStringList n;
-    for (int f : faces)
-        n << QString::number(f);
-    return (faces.size() == 1 ? QStringLiteral("face ") : QStringLiteral("faces ")) + n.join(", ");
-}
-
-} // namespace
-
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_view && event->type() == QEvent::MouseMove) {
@@ -2467,14 +2440,11 @@ void MainWindow::applyFlow(FlowForm *form, const QString &key)
         return;
     }
     openStudy(m_study.folder);
-    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toString() == now) {
-            m_tree->setCurrentItem(*it);
-            say(tr("%1 in study.json: %2, %3")
-                    .arg(key.isEmpty() ? tr("Added") : tr("Applied"), (*it)->text(0), (*it)->text(1)),
-                Tone::Done);
-            break;
-        }
+    if (selectKey(now))
+        say(tr("%1 in study.json: %2, %3")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
+                     m_tree->currentItem()->text(1)),
+            Tone::Done);
 }
 
 void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
@@ -2579,14 +2549,11 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
         return;
     }
     openStudy(m_study.folder);
-    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toString() == now) {
-            m_tree->setCurrentItem(*it);
-            say(tr("%1 in study.json: %2, %3")
-                    .arg(key.isEmpty() ? tr("Added") : tr("Applied"), (*it)->text(0), (*it)->text(1)),
-                Tone::Done);
-            break;
-        }
+    if (selectKey(now))
+        say(tr("%1 in study.json: %2, %3")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
+                     m_tree->currentItem()->text(1)),
+            Tone::Done);
 }
 
 void MainWindow::fillSteps()
@@ -2635,178 +2602,56 @@ void MainWindow::showDeck(const QString &path, int run)
 
 void MainWindow::showGroupEditing(const QString &group)
 {
-    // A group's name changed (followed wherever the study uses it), or the
-    // group deleted if nothing does.
-    auto *name = new QLineEdit(group, m_properties);
-    name->setObjectName(QStringLiteral("groupRename"));
-    m_propertyForm->addRow(tr("New name"), name);
-    auto *buttons = new QWidget(m_properties);
-    auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
-    auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
-    rename->setObjectName(QStringLiteral("renameGroup"));
-    auto *remove = new QPushButton(icon("pqDelete"), tr("Delete group"), buttons);
-    remove->setObjectName(QStringLiteral("deleteGroup"));
-    remove->setToolTip(tr("Only a group no support, load or material uses"));
-    row->addWidget(rename);
-    row->addWidget(remove);
-    row->addStretch();
-    m_propertyForm->addRow(buttons);
-    // A finer mesh on a group of faces (the mesh step's "refine"): its
-    // largest element there; empty, as the rest of the mesh.
-    const core::Group *faceGroup = m_study.setup.group(group);
+    GroupForm::Context c;
+    c.folder = m_study.folder;
+    c.group = group;
+    const core::Group *g = m_study.setup.group(group);
+    if (g) {
+        c.faces = g->faces;
+        c.solids = g->solids;
+    }
+    // A finer mesh, where the mesh step can make one (GridForge's, Gmsh's).
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
-    if (faceGroup && !faceGroup->faces.empty() && !meshes.empty()
-        && (meshes.front()->by == "gridforge" || meshes.front()->by == "gmsh")) {
+    if (g && !g->faces.empty() && !meshes.empty() && (meshes.front()->by == "gridforge" || meshes.front()->by == "gmsh")) {
+        c.finerShown = true;
+        c.unit = m_study.setup.units == core::Units::MillimetreNewtonSecond ? "mm" : "m";
         const QJsonValue now = meshes.front()->parameters["refine"].toObject()[group];
-        const QString unit = m_study.setup.units == core::Units::MillimetreNewtonSecond ? "mm" : "m";
-        auto *finer = new QLineEdit(now.isDouble() ? QString::number(now.toDouble()) : QString(), m_properties);
-        finer->setObjectName(QStringLiteral("finerMesh"));
-        finer->setPlaceholderText(tr("as the rest of the mesh"));
-        finer->setToolTip(tr("The largest element on this group's faces, finer than the rest of the mesh"));
-        auto *finerRow = new QWidget(m_properties);
-        auto *finerLayout = new QHBoxLayout(finerRow);
-        finerLayout->setContentsMargins(0, 0, 0, 0);
-        finerLayout->addWidget(finer);
-        finerLayout->addWidget(new QLabel(unit, finerRow));
-        auto *setFiner = new QPushButton(icon("pqApply"), tr("Set"), finerRow);
-        setFiner->setObjectName(QStringLiteral("applyFinerMesh"));
-        finerLayout->addWidget(setFiner);
-        m_propertyForm->addRow(tr("Mesh finer here"), finerRow);
-        auto doFiner = [this, finer, group, unit] {
-            bool ok = true;
-            const QString text = finer->text().trimmed();
-            const double size = text.isEmpty() ? 0 : text.toDouble(&ok);
-            QString error;
-            if (!ok || !core::setFinerMesh(m_study.folder, group, size, &error)) {
-                say(tr("Cannot mesh %1 finer: %2").arg(group, ok ? error : tr("%1 is not a size").arg(text)),
-                    Tone::Problem);
-                return;
-            }
-            say(size > 0 ? tr("%1 meshed finer: %2 %3").arg(group, QString::number(size), unit)
-                         : tr("%1 meshed as the rest").arg(group),
-                Tone::Done);
-            openStudy(m_study.folder);
-            for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-                if ((*it)->data(0, Qt::UserRole).toString() == "group:" + group) {
-                    m_tree->setCurrentItem(*it);
-                    break;
-                }
-        };
-        connect(setFiner, &QPushButton::clicked, this, doFiner);
-        connect(finer, &QLineEdit::returnPressed, this, doFiner);
+        c.finer = now.isDouble() ? now.toDouble() : 0;
     }
-    // Faces no longer those it was made on: said, and kept as they are
-    // now only when asked (study spec 4.2).
-    if (const core::Group *g = m_study.setup.group(group)) {
-        const QString changed = mesh::faceChange(*g, m_mesh, m_study.setup.units);
-        if (!changed.isEmpty()) {
-            // The same faces, numbered anew on this geometry (exactly one
-            // face matches each one's signature): offered, never done
-            // unasked. When every changed face is found so, keeping the
-            // faces "as they are now" would put the group on whatever face
-            // has its old number: not offered then.
+    if (g) {
+        c.changed = mesh::faceChange(*g, m_mesh, m_study.setup.units);
+        if (!c.changed.isEmpty()) {
             const mesh::FaceFollowing following = mesh::followFaces(*g, m_mesh);
-            const bool allFound = !following.moved.empty() && following.lost.empty();
-            if (!allFound) {
-                auto *why = new QLabel(changed, m_properties);
-                why->setObjectName(QStringLiteral("facesChanged"));
-                why->setWordWrap(true);
-                QPalette p = why->palette();
-                p.setColor(QPalette::WindowText, toneColour(Tone::Problem));
-                why->setPalette(p);
-                m_propertyForm->addRow(tr("Faces"), why);
-            }
-            if (!following.moved.empty()) {
-                QStringList moves;
-                for (const auto &[from, to] : following.moved)
-                    moves << tr("face %1 is face %2 now").arg(from).arg(to);
-                auto *same = new QLabel(tr("The same faces, numbered anew: %1 (kind, area and centre as they were)")
-                                            .arg(moves.join(", ")),
-                                        m_properties);
-                same->setObjectName(QStringLiteral("facesFollow"));
-                same->setWordWrap(true);
-                m_propertyForm->addRow(QString(), same);
-                auto *follow = new QPushButton(icon("pqApply"), tr("Follow them to their new numbers"), m_properties);
-                follow->setObjectName(QStringLiteral("followFaces"));
-                m_propertyForm->addRow(follow);
-                const std::map<int, int> moved = following.moved;
-                connect(follow, &QPushButton::clicked, this, [this, group, moved] {
-                    QString error;
-                    if (!core::moveGroupFaces(m_study.folder, group, moved, &error)) {
-                        say(tr("Cannot follow the faces: %1").arg(error), Tone::Problem);
-                        return;
-                    }
-                    QStringList moves;
-                    for (const auto &[from, to] : moved)
-                        moves << tr("%1 to %2").arg(from).arg(to);
-                    say(tr("Group %1 followed its faces to their new numbers: %2").arg(group, moves.join(", ")), Tone::Done);
-                    openStudy(m_study.folder);
-                    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-                        if ((*it)->data(0, Qt::UserRole).toString() == "group:" + group) {
-                            m_tree->setCurrentItem(*it);
-                            break;
-                        }
-                });
-            }
-            auto *keep = new QPushButton(icon("pqApply"), tr("Keep the faces as they are now"), m_properties);
-            keep->setObjectName(QStringLiteral("keepFaces"));
-            keep->setVisible(!allFound);
-            if (allFound)
-                keep->setEnabled(false);
-            keep->setToolTip(tr("Sign the group's faces again as the geometry has them now"));
-            m_propertyForm->addRow(keep);
-            const std::vector<int> faces = g->faces;
-            connect(keep, &QPushButton::clicked, this, [this, group, faces] {
-                QString error;
-                if (!core::signGroup(m_study.folder, group, signaturesOf(faces), &error)) {
-                    say(tr("Cannot keep the faces: %1").arg(error), Tone::Problem);
-                    return;
-                }
-                say(tr("Group %1 kept on %2 as they are now").arg(group, facesText(faces)), Tone::Done);
-                openStudy(m_study.folder);
-                for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-                    if ((*it)->data(0, Qt::UserRole).toString() == "group:" + group) {
-                        m_tree->setCurrentItem(*it);
-                        break;
-                    }
-            });
+            c.moved = following.moved;
+            c.lostAny = !following.lost.empty();
+            c.signatures = signaturesOf(g->faces);
         }
     }
-    auto doRename = [this, name, group] {
-        const QString to = name->text().trimmed();
-        if (to == group)
-            return;
-        QString error;
-        if (!core::renameGroup(m_study.folder, group, to, &error)) {
-            say(tr("Cannot rename %1: %2").arg(group, error), Tone::Problem);
-            return;
-        }
-        say(tr("Group %1 renamed %2, wherever the study uses it").arg(group, to), Tone::Done);
-        openStudy(m_study.folder);
-        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == "group:" + to) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
-    };
-    connect(rename, &QPushButton::clicked, this, doRename);
-    connect(name, &QLineEdit::returnPressed, this, doRename);
-    connect(remove, &QPushButton::clicked, this, [this, group] {
-        const core::Group *g = m_study.setup.group(group);
-        QStringList what;
-        if (g && !g->faces.empty())
-            what << facesText(g->faces);
-        if (g && !g->solids.empty())
-            what << (g->solids.size() == 1 ? tr("solid %1").arg(g->solids[0]) : tr("%1 solids").arg(g->solids.size()));
-        QString error;
-        if (!core::deleteGroup(m_study.folder, group, &error)) {
-            say(tr("Cannot delete: %1").arg(error), Tone::Problem);
-            return;
-        }
-        say(tr("Group %1 deleted (%2)").arg(group, what.join("; ")), Tone::Done);
-        openStudy(m_study.folder);
+    auto *form = new GroupForm(c, m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &GroupForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
+    connect(form, &GroupForm::edited, this, [this](const QString &m, const QString &key) {
+        say(m, Tone::Done);
+        reopenAt(key);
     });
+}
+
+void MainWindow::reopenAt(const QString &key)
+{
+    openStudy(m_study.folder);
+    selectKey(key);
+}
+
+bool MainWindow::selectKey(const QString &key)
+{
+    if (key.isEmpty())
+        return false;
+    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+        if ((*it)->data(0, Qt::UserRole).toString() == key) {
+            m_tree->setCurrentItem(*it);
+            return true;
+        }
+    return false;
 }
 
 std::map<int, core::FaceSignature> MainWindow::signaturesOf(const std::vector<int> &faces) const
@@ -3059,12 +2904,7 @@ void MainWindow::showCompareForm(const QString &id)
         say(id.isEmpty() ? tr("Comparison %1 kept in the study; it runs again with every solve").arg(kept)
                          : tr("Comparison %1 changed").arg(kept),
             Tone::Done);
-        openStudy(m_study.folder);
-        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == "compare:" + kept) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
+        reopenAt("compare:" + kept);
         if (m_results->timeCount() > 0)
             runComparisons(m_results->path(), kept);
         if (auto *d = findChild<QDockWidget *>("compareDock")) {
@@ -3314,11 +3154,7 @@ void MainWindow::showStepForm()
             say(tr("Step %1 added, after the last").arg(named), Tone::Done);
         openStudy(m_study.folder);
         const QString key = QString("step:%1").arg(m_study.setup.steps.size() - 1);
-        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-            if ((*it)->data(0, Qt::UserRole).toString() == key) {
-                m_tree->setCurrentItem(*it);
-                break;
-            }
+        selectKey(key);
     };
     connect(apply, &QPushButton::clicked, this, add);
     connect(name, &QLineEdit::returnPressed, this, add);
@@ -3337,12 +3173,7 @@ void MainWindow::makeGroup()
         return;
     }
     say(tr("Group %1 made of %2, in study.json").arg(named, facesText(faces)), Tone::Done);
-    openStudy(m_study.folder);
-    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-        if ((*it)->data(0, Qt::UserRole).toString() == "group:" + named) {
-            m_tree->setCurrentItem(*it);
-            break;
-        }
+    reopenAt("group:" + named);
 }
 
 std::pair<std::array<double, 3>, std::array<double, 3>>

@@ -219,6 +219,11 @@ private:
     void applyFlow(FlowForm *form, const QString &key);
     bool isFlow() const;
     void showGroupEditing(const QString &group);
+    // The study opened again (after an edit), the tree's row with this key
+    // selected; none for an empty key.
+    void reopenAt(const QString &key);
+    // The tree's row with this key selected; false if there is none.
+    bool selectKey(const QString &key);
     void showDeck(const QString &path, int run);
     void fillSteps();
     // The supports and loads that hold in the step chosen in the toolbar,
