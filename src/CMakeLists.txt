@@ -129,6 +129,7 @@ add_library(gf_gui STATIC
     gui/Legend.cpp
     gui/ResultsView.cpp
     gui/GroupForm.cpp
+    gui/ContactForm.cpp
     gui/Markers.cpp
     gui/ResultsFile.cpp
     gui/NextStep.cpp

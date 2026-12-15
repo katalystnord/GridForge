@@ -79,7 +79,7 @@ The Windows installer with CalculiX inside, unsigned (David,
 | 2 | One way to start and stop a process | Done: core::stopAndWait (asked, its grace, then ended) in the three adapters, JobRunner and the window; the version probes end with their asker |
 | 3a | The results view | Done: gui/ResultsView draws the model, edges, outline, legend and caption; the legend placement, deformation factor, outline rule, shape words and narrow caption are pure functions, tested in test_results_view without a window. MainWindow.cpp 4,086 to 3,870 lines |
 | 3b | The group form | Done: gui/GroupForm edits the study itself and says what it did; test_group_form drives its buttons on a copy of the box study, offscreen. The window's reopen-and-select, written out 12 times, is reopenAt and selectKey. MainWindow.cpp 3,870 to 3,700 lines |
-| 3c | The contact form | |
+| 3c | The contact form | Done: gui/ContactForm checks and adds a contact; test_contact_form, offscreen. A study whose contact is mortar now opens the form with mortar's rules applied (before, mortar was chosen but the friction row and a stiffness still showed). MainWindow.cpp 3,700 to 3,600 lines |
 | 3d | The comparison form | |
 | 3e | The step forms | |
 | 3f | gf-study from the window | |

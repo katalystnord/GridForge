@@ -1365,6 +1365,12 @@ target_link_libraries(test_group_form PRIVATE gf_gui)
 target_compile_definitions(test_group_form PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_groups_form_edits_the_study_and_says_so COMMAND test_group_form)
 
+# A contact's Properties form, apart from the window (offscreen).
+add_executable(test_contact_form test_contact_form.cpp)
+target_link_libraries(test_contact_form PRIVATE gf_gui)
+target_compile_definitions(test_contact_form PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_contacts_form_checks_and_adds_it COMMAND test_contact_form)
+
 # The results as the view draws them, apart from the window.
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)
@@ -2062,3 +2068,5 @@ add_test(NAME the_build_reported_is_the_source_built
 # existed (it did not build), then red in its five editing cases while the
 # test's study copy lacked box.step (every edit refused by the study's
 # check), green once copied as the walkthrough copies it.
+# NEGATIVE CHECK, 2026-12-15, test_contact_form: red before gui/ContactForm
+# existed (it did not build).

@@ -6,6 +6,7 @@
 #include "gui/Legend.h"
 #include "gui/ResultsView.h"
 #include "gui/GroupForm.h"
+#include "gui/ContactForm.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -1156,125 +1157,26 @@ void MainWindow::showContactForm()
         delete row->widget();
         delete row;
     }
-    // Two groups of faces; ccx's face-to-face penalty contact between them.
-    QStringList faceGroups;
+    // Two groups of faces, and how they meet (gui/ContactForm).
+    ContactForm::Context c;
+    c.folder = m_study.folder;
     for (const core::Group &g : m_study.setup.groups)
         if (!g.faces.empty())
-            faceGroups << g.name;
-    auto *dependent = new QComboBox(m_properties);
-    dependent->setObjectName(QStringLiteral("contactDependent"));
-    dependent->addItems(faceGroups);
-    auto *independent = new QComboBox(m_properties);
-    independent->setObjectName(QStringLiteral("contactIndependent"));
-    independent->addItems(faceGroups);
-    if (faceGroups.size() > 1)
-        independent->setCurrentIndex(1);
-    m_propertyForm->addRow(tr("Faces"), dependent);
-    m_propertyForm->addRow(tr("Against"), independent);
-    // Face to face (penalty: a stiffness, friction, tied) or mortar (hard
-    // without a stiffness): ccx takes one kind in a deck.
-    auto *method = new QComboBox(m_properties);
-    method->setObjectName(QStringLiteral("contactMethod"));
-    method->addItem(tr("Face to face"), QStringLiteral("face to face"));
-    method->addItem(tr("Mortar"), QStringLiteral("mortar"));
-    if (!m_study.setup.contacts.empty())
-        method->setCurrentIndex(m_study.setup.contacts.front().mortar ? 1 : 0);
-    m_propertyForm->addRow(tr("Method"), method);
-    const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
-    const QString perLength = metres ? "Pa/m" : "MPa/mm";
+            c.faceGroups << g.name;
+    c.mortarFirst = !m_study.setup.contacts.empty() && m_study.setup.contacts.front().mortar;
+    c.contactsBefore = int(m_study.setup.contacts.size());
+    c.perLength = m_study.setup.units == core::Units::MetreNewtonSecond ? "Pa/m" : "MPa/mm";
     // Proposed: 50 times the first Young's modulus given in the study, ccx's
     // own rule for its penalty (5 to 50 times), per unit length.
-    QString proposed;
     for (const core::Material &m : m_study.setup.materials)
-        if (const auto e = m.values.find("YoungsModulus"); e != m.values.end() && proposed.isEmpty())
-            proposed = QString::number(50 * e->second, 'g', 12);
-    auto *stiffness = new QLineEdit(proposed, m_properties);
-    stiffness->setObjectName(QStringLiteral("contactStiffness"));
-    stiffness->setToolTip(tr("Contact pressure per length the faces go into each other; ccx advises 5 to 50 "
-                             "times Young's modulus. Stiffer is closer to hard contact, and harder to solve."));
-    m_propertyForm->addRow(tr("Stiffness (%1)").arg(perLength), stiffness);
-    auto *friction = new QLineEdit(m_properties);
-    friction->setObjectName(QStringLiteral("contactFriction"));
-    friction->setPlaceholderText(tr("frictionless"));
-    m_propertyForm->addRow(tr("Friction coefficient"), friction);
-    // Tied: held together in tension too, and sideways by a stick slope
-    // (ccx needs one for tied faces; friction means nothing to them).
-    auto *tied = new QCheckBox(tr("Tied: held together, pulled as well as pushed"), m_properties);
-    tied->setObjectName(QStringLiteral("contactTied"));
-    m_propertyForm->addRow(QString(), tied);
-    auto *stick = new QLineEdit(m_properties);
-    stick->setObjectName(QStringLiteral("contactStickSlope"));
-    stick->setToolTip(tr("The shear stress per length the tied faces slip by; as stiff as the stiffness holds them "
-                         "sideways as firmly as across"));
-    m_propertyForm->addRow(tr("Stick slope (%1)").arg(perLength), stick);
-    auto setRowVisible = [this](QWidget *field, bool on) {
-        field->setVisible(on);
-        if (QWidget *label = m_propertyForm->labelForField(field))
-            label->setVisible(on);
-    };
-    setRowVisible(stick, false);
-    connect(method, &QComboBox::currentIndexChanged, this, [=] {
-        const bool mortar = method->currentData().toString() == "mortar";
-        if (mortar) {
-            tied->setChecked(false);
-            friction->clear();
-            stiffness->clear();
-            stiffness->setPlaceholderText(tr("hard: none goes into the other"));
-        } else {
-            stiffness->setPlaceholderText({});
-        }
-        setRowVisible(friction, !mortar);
-        tied->setVisible(!mortar);
-    });
-    connect(tied, &QCheckBox::toggled, this, [=](bool on) {
-        setRowVisible(friction, !on);
-        setRowVisible(stick, on);
-        if (on && stick->text().isEmpty())
-            stick->setText(stiffness->text());
-    });
-    auto *about = new QLabel(tr("The mesh keeps solids that touch apart, a face each, so each side "
-                                "has its own surface: mesh again, and pick each side's faces for its group."),
-                             m_properties);
-    about->setWordWrap(true);
-    m_propertyForm->addRow(about);
-    auto *apply = new QPushButton(icon("pqApply"), tr("Add contact"), m_properties);
-    apply->setObjectName(QStringLiteral("applyContact"));
-    m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, method, stiffness, friction, tied, stick] {
-        bool ok = false;
-        core::Contact c;
-        c.dependent = dependent->currentText();
-        c.independent = independent->currentText();
-        c.mortar = method->currentData().toString() == "mortar";
-        c.stiffness = c.mortar && stiffness->text().trimmed().isEmpty() ? 0 : stiffness->text().trimmed().toDouble(&ok);
-        if (!ok && !(c.mortar && stiffness->text().trimmed().isEmpty())) {
-            say(tr("Cannot add the contact: the stiffness is a number"), Tone::Problem);
-            return;
-        }
-        c.tied = tied->isChecked();
-        if (c.tied) {
-            c.stickSlope = stick->text().trimmed().toDouble(&ok);
-            if (!ok) {
-                say(tr("Cannot add the contact: tied faces need a stick slope, a number"), Tone::Problem);
-                return;
-            }
-        } else if (!friction->text().trimmed().isEmpty()) {
-            c.friction = friction->text().trimmed().toDouble(&ok);
-            if (!ok) {
-                say(tr("Cannot add the contact: the friction coefficient is a number, or blank"), Tone::Problem);
-                return;
-            }
-        }
-        QString error;
-        if (!core::addContact(m_study.folder, c, &error)) {
-            say(tr("Cannot add the contact: %1").arg(error), Tone::Problem);
-            return;
-        }
-        say(tr("Contact between %1 and %2 added; the mesh keeps touching solids apart").arg(c.dependent, c.independent),
-            Tone::Done);
-        openStudy(m_study.folder);
-        const QString key = QString("contact:%1").arg(m_study.setup.contacts.size() - 1);
-        selectKey(key);
+        if (const auto e = m.values.find("YoungsModulus"); e != m.values.end() && c.proposedStiffness.isEmpty())
+            c.proposedStiffness = QString::number(50 * e->second, 'g', 12);
+    auto *form = new ContactForm(c, m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &ContactForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
+    connect(form, &ContactForm::edited, this, [this](const QString &m, const QString &key) {
+        say(m, Tone::Done);
+        reopenAt(key);
     });
 }
 

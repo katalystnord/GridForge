@@ -5,6 +5,7 @@
 
 #include "gui/GroupForm.h"
 #include "core/StudyEdit.h"
+#include "box_study.h"
 
 #include <QApplication>
 #include <QDir>
@@ -50,27 +51,8 @@ struct Register {
         }                                                                 \
     } while (0)
 
-// The box study copied to be changed: groups Back, Side and Bottom hold
-// it, Pulled is pulled, Steel part is its solid.
-struct Box {
-    QTemporaryDir dir;
-    QString folder;
-    Box()
-    {
-        folder = QDir(dir.path()).filePath("box-tension");
-        QDir().mkpath(folder);
-        for (const char *f : {"study.json", "box.step"}) {
-            QFile::copy(QString(GF_FIXTURES) + "/studies/box-tension/" + f, folder + "/" + f);
-            QFile(folder + "/" + f).setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-        }
-    }
-    QJsonObject study() const
-    {
-        QFile f(folder + "/study.json");
-        f.open(QIODevice::ReadOnly);
-        return QJsonDocument::fromJson(f.readAll()).object();
-    }
-    QJsonObject groups() const { return study()["setup"].toObject()["groups"].toObject(); }
+struct Box : BoxStudy {
+    QJsonObject groups() const { return setup()["groups"].toObject(); }
 };
 
 // What the form said, the last time.
