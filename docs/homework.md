@@ -57,7 +57,8 @@ below) replaces it.
 1. The material window (David, 2026-12-14): a window for choosing a
    material (FreeCAD's library and the user's own cards, searched, each
    value with where it came from); Properties keeps the name, where it
-   is assigned and any value typed over the card.
+   is assigned and any value typed over the card. The plan:
+   docs/material-window.md.
 
 ## Then: the installers
 
