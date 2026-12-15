@@ -173,6 +173,14 @@ add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # shown with large displacements: each red.
 
 # A study's steps run (study spec 2.2): run records, out of date, links.
+# A running child stopped: asked, given its time, then ended.
+add_executable(gf_stand_in_sleeper stand_in_sleeper.cpp)
+add_executable(test_process_tree test_process_tree.cpp)
+target_link_libraries(test_process_tree PRIVATE gf_core)
+target_compile_definitions(test_process_tree PRIVATE GF_SLEEPER="$<TARGET_FILE:gf_stand_in_sleeper>")
+add_dependencies(test_process_tree gf_stand_in_sleeper)
+add_test(NAME a_running_child_is_asked_to_stop_then_ended COMMAND test_process_tree)
+
 # A file replaced whole, even while another process reads it (Windows).
 add_executable(test_file_write test_file_write.cpp)
 target_link_libraries(test_file_write PRIVATE gf_core)
@@ -2031,3 +2039,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # which does not point to an object of type 'MainWindow'", a panel's
 # visibilityChanged reaching nameDocksOnce from QWidget's destructor;
 # green once ~MainWindow disconnects the panels first.
+# NEGATIVE CHECK, 2026-12-15, test_process_tree: red against stopAndWait
+# returning false unasked (all three cases); its "ignores the ask" case was
+# also red once against the real one, the stand-in asked before it had set
+# itself to ignore it, so it now says "ready" first and the test waits.

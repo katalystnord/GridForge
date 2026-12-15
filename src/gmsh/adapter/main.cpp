@@ -122,11 +122,7 @@ bool runGmsh(const QString &gmsh, const QDir &work, const QStringList &arguments
                      {"text", QString(stages[k].first).toLower()}});
             }
         if (cancelled) {
-            gf::core::askToStop(process);
-            if (!process.waitForFinished(5000)) {
-                process.kill();
-                process.waitForFinished(5000);
-            }
+            gf::core::stopAndWait(process, 5000);
             *stopped = true;
             return false;
         }
@@ -177,8 +173,10 @@ int main(int argc, char *argv[])
     if (gmsh.isEmpty())
         return refuse("Gmsh not found: " + named, 2);
     QProcess versionOf;
+    gf::core::endsWithThisProcess(versionOf);
     versionOf.start(gmsh, {"--version"});
-    versionOf.waitForFinished(10000);
+    if (!versionOf.waitForFinished(10000))
+        gf::core::stopAndWait(versionOf, 0);
     const QString version = QString::fromUtf8(versionOf.readAllStandardError() + versionOf.readAllStandardOutput())
                                 .trimmed()
                                 .section('\n', 0, 0);

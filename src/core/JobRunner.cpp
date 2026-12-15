@@ -70,10 +70,7 @@ JobRunner::~JobRunner()
 {
     // A toolkit must not outlive what started it: asked, then made, to stop.
     if (running()) {
-        askToStop(m_process);
-        if (!m_process.waitForFinished(10000))
-            m_process.kill();
-        m_process.waitForFinished(5000);
+        stopAndWait(m_process, 10000);
     }
 }
 

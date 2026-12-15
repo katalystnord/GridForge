@@ -28,6 +28,12 @@ void endsWithThisProcess(QProcess &p);
 // in p). Its files stay as they were, as after any cancel.
 void askToStop(QProcess &p);
 
+// Asks p to stop, gives it graceMs to end of itself, then ends it; waits
+// until it has. The one way a running child is stopped and waited for (a
+// toolkit's solver, gf-study's steps, a toolkit by the window): each had
+// its own waits before. True once p is not running.
+bool stopAndWait(QProcess &p, int graceMs);
+
 // For a program meant to outlive this one (ParaView, opened on results):
 // started outside the job on Windows, without the signal on Linux.
 void outlivesThisProcess(QProcess &p);

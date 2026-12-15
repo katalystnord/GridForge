@@ -76,7 +76,7 @@ The Windows installer with CalculiX inside, unsigned (David,
 | # | Step | Status |
 |---|------|--------|
 | 1 | Rules for code that runs on every platform | Done: CLAUDE.md, How this project is run |
-| 2 | One way to start and stop a process | |
+| 2 | One way to start and stop a process | Done: core::stopAndWait (asked, its grace, then ended) in the three adapters, JobRunner and the window; the version probes end with their asker |
 | 3a | The results view | |
 | 3b | The group form | |
 | 3c | The contact form | |

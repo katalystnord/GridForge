@@ -177,11 +177,7 @@ int main(int argc, char *argv[])
     while (!process.waitForFinished(200)) {
         follow();
         if (cancelled) {
-            gf::core::askToStop(process);
-            if (!process.waitForFinished(5000)) {
-                process.kill();
-                process.waitForFinished(5000);
-            }
+            gf::core::stopAndWait(process, 5000);
             follow();
             return refuse(reached.isEmpty() ? QString("cancelled: before ccx finished its first increment")
                                             : "cancelled: ccx stopped after " + reached,

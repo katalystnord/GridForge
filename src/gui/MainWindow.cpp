@@ -352,10 +352,7 @@ MainWindow::~MainWindow()
         // The study's other steps stopped as Stop stops them, the toolkit
         // given its time to end (toolkits spec 5).
         m_rest->disconnect(this);
-        core::askToStop(*m_rest);
-        if (!m_rest->waitForFinished(15000))
-            m_rest->kill();
-        m_rest->waitForFinished(1000);
+        core::stopAndWait(*m_rest, 15000);
     }
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();

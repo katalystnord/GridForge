@@ -1,4 +1,5 @@
 #include "core/Toolkit.h"
+#include "core/ProcessTree.h"
 
 #include <QDir>
 #include <QProcess>
@@ -290,12 +291,13 @@ std::map<QString, QString> programVersions(const Toolkit &t)
         if (!asked.count(key)) {
             QProcess p;
             p.setProcessChannelMode(QProcess::MergedChannels);
+            endsWithThisProcess(p);  // a probe that hangs ends with its asker
             p.start(found, r.versionArguments);
             QString said;
             if (p.waitForFinished(60000))
                 said = QString::fromLocal8Bit(p.readAll());
             else
-                p.kill();
+                stopAndWait(p, 0);
             const QRegularExpressionMatch m = QRegularExpression(r.versionPattern).match(said);
             asked[key] = m.hasMatch() && !m.captured(1).isEmpty() ? m.captured(1) : QStringLiteral("unknown");
         }

@@ -50,6 +50,17 @@ void askToStop(QProcess &p)
 #endif
 }
 
+bool stopAndWait(QProcess &p, int graceMs)
+{
+    if (p.state() == QProcess::NotRunning)
+        return true;
+    askToStop(p);
+    if (p.waitForFinished(graceMs))
+        return true;
+    p.kill();
+    return p.waitForFinished(5000) || p.state() == QProcess::NotRunning;
+}
+
 void outlivesThisProcess(QProcess &p)
 {
 #ifdef Q_OS_WIN
