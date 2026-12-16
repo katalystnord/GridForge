@@ -424,7 +424,10 @@ directions, coloured by kind, the selected one in ember.
   plotted in their own dock, the comparison kept in the run's folder.
   The comparison kept in study.json as a step of its own, run again with
   every solve (2026-11-19). Next: a test of another shape predicted;
-  SurView's strain fields (SurView writes no field file yet).
+  SurView's strain fields. SurView has written a field file (.vtu) since
+  2026-08-19; what it adds for this comparison, and how GridForge
+  compares against it, is SurView's docs/specs/field-export-v1.md
+  (draft, 2026-12-16).
 
 ## Theme: foams and cellular materials (David, 2026-11-18)
 
