@@ -194,6 +194,10 @@ add_executable(test_study test_study.cpp)
 target_link_libraries(test_study PRIVATE gf_core)
 target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_study_is_read_and_checked COMMAND test_study)
+# NEGATIVE CHECK, 2026-12-19, the material window's placing: giving_a_group_a_
+# material_moves_its_solids_and_says_from_where red with the old
+# material kept on the moved group; the card's value left out of the
+# hint: what_can_be_edited_is_offered_with_its_value_and_unit red.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28): a study of version 2.0,
 # or of none, red (read as 1.0) before the version was read; green after.
 # NEGATIVE CHECK, 2026-11-28, a study's folder: nothing_of_a_study_lies_
@@ -1482,7 +1486,10 @@ vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES
 find_program(GF_XVFB_RUN xvfb-run)
 if(GF_XVFB_RUN)
     # NEGATIVE CHECK, 2026-12-19: the chosen card not put in the form:
-    # a_card_chosen_in_the_material_window_fills_the_form red.
+    # a_card_chosen_in_the_material_window_fills_the_form red (since
+    # replaced by ..._becomes_a_material); the first material left waiting
+    # for a group: the_release_walkthrough_from_a_freecad_export_to_a_
+    # paraview_file red.
     add_test(NAME the_window_is_walked_through
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran

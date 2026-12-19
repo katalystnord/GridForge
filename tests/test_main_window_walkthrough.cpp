@@ -195,6 +195,51 @@ QTreeWidgetItem *findItem(QTreeWidget *t, const QString &title)
     return found.isEmpty() ? nullptr : found.first();
 }
 
+// The material window is modal: `work` is done in it from a timer once it
+// is open, while the call that opened it waits.
+void inMaterialWindow(std::function<void(gf::gui::MaterialWindow *)> work)
+{
+    auto *timer = new QTimer;
+    timer->setInterval(20);
+    QObject::connect(timer, &QTimer::timeout, [timer, work] {
+        for (QWidget *top : QApplication::topLevelWidgets())
+            if (auto *mw = qobject_cast<gf::gui::MaterialWindow *>(top); mw && mw->isVisible()) {
+                timer->stop();
+                timer->deleteLater();
+                work(mw);
+                return;
+            }
+    });
+    timer->start();
+}
+
+// In the material window: the card named `card` in the group `group`
+// found by the search and chosen with OK; false if it was not there.
+bool chooseCard(gf::gui::MaterialWindow *mw, const QString &card, const QString &group)
+{
+    mw->findChild<QLineEdit *>("materialSearch")->setText(card);
+    auto *tree = mw->findChild<QTreeWidget *>("materialTree");
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        if ((*it)->text(0) == card && !(*it)->isHidden() && (*it)->parent() && (*it)->parent()->text(0) == group) {
+            tree->setCurrentItem(*it);
+            break;
+        }
+    const bool chosen = mw->chosen() && mw->chosen()->card.name == card;
+    if (!screenshot.isEmpty() && chosen && card == "Steel-Generic") {
+        QCoreApplication::processEvents();
+        mw->grab().save(screenshot.chopped(4) + "-material-window.png");
+    }
+    mw->findChild<QDialogButtonBox *>("materialButtons")->button(QDialogButtonBox::Ok)->click();
+    return chosen;
+}
+
+// Add Material, then "Blank material": the form for typed values.
+void addBlankMaterial(gf::gui::MainWindow &w)
+{
+    inMaterialWindow([](gf::gui::MaterialWindow *mw) { mw->findChild<QPushButton *>("blankMaterial")->click(); });
+    w.findChild<QAction *>("addMaterial")->trigger();
+}
+
 QString propertyValue(QWidget *properties, const QString &label)
 {
     auto *form = qobject_cast<QFormLayout *>(properties->layout());
@@ -1595,11 +1640,13 @@ private slots:
         QVERIFY(!props->findChild<QPushButton *>("followFaces") && props->findChild<QPushButton *>("keepFaces"));
     }
 
-    // The material window (docs/material-window.md, step 3) from the
-    // form's Choose...: a card searched for and chosen fills the name and
-    // the card, says its values where they would be typed over, goes into
-    // the study, and is kept in Recent with the layout.
-    void a_card_chosen_in_the_material_window_fills_the_form()
+    // Add Material opens the material window (docs/material-window.md,
+    // steps 3 and 4): the chosen card becomes a material named after it,
+    // kept in Recent; the box has Steel on its one solid, so the new one
+    // waits to be given a group in Properties, which moves the solid to it
+    // and says so. A value typed over the card's goes back to the card's;
+    // Change card... replaces the card, dropping what was typed over it.
+    void a_card_chosen_in_the_material_window_becomes_a_material()
     {
         MainWindow w;
         w.show();
@@ -1607,51 +1654,70 @@ private slots:
         const QString study = boxStudy(dir);
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
-        w.findChild<QAction *>("addMaterial")->trigger();
-        auto *props = w.findChild<QWidget *>("properties");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
         bool chose = false;
-        // The window is modal: it is worked from a timer once it is open.
-        QTimer driver;
-        driver.setInterval(20);
-        QObject::connect(&driver, &QTimer::timeout, [&] {
-            auto *mw = w.findChild<gf::gui::MaterialWindow *>();
-            if (!mw || !mw->isVisible())
-                return;
-            driver.stop();
-            mw->findChild<QLineEdit *>("materialSearch")->setText("steel-generic");
-            auto *tree = mw->findChild<QTreeWidget *>("materialTree");
-            for (QTreeWidgetItemIterator it(tree); *it; ++it)
-                if ((*it)->text(0) == "Steel-Generic" && !(*it)->isHidden() && (*it)->parent()
-                    && (*it)->parent()->text(0) == "Steel") {
-                    tree->setCurrentItem(*it);
-                    break;
-                }
-            chose = mw->chosen() && mw->chosen()->card.name == "Steel-Generic";
-            if (!screenshot.isEmpty())
-                QCoreApplication::processEvents(), mw->grab().save(screenshot.chopped(4) + "-material-window.png");
-            mw->findChild<QDialogButtonBox *>("materialButtons")->button(QDialogButtonBox::Ok)->click();
-        });
-        driver.start();
-        QTest::mouseClick(props->findChild<QPushButton *>("chooseCard"), Qt::LeftButton);
+        inMaterialWindow([&](gf::gui::MaterialWindow *mw) { chose = chooseCard(mw, "Steel-Generic", "Steel"); });
+        w.findChild<QAction *>("addMaterial")->trigger();
         QVERIFY(chose);
-        QVERIFY(props->findChild<QLineEdit *>("materialCard")->text().endsWith(
-            "/materials/freecad/Standard/Metal/Steel/Steel-Generic.FCMat"));
-        QCOMPARE(props->findChild<QLineEdit *>("materialName")->text(), QString("Steel-Generic"));
-        QCOMPARE(props->findChild<QLineEdit *>("materialE")->placeholderText(),
-                 QString("200000 MPa from the card; type to override"));
-        props->findChild<QComboBox *>("materialAssign")->setCurrentText("Steel part");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        QVERIFY2(messages->toPlainText().contains("Material Steel-Generic added: give it a group of solids in Properties"),
+                 qPrintable(messages->toPlainText()));
         QString error;
         gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        QVERIFY2(gf::core::fillFromCards(s.setup, study, &error), qPrintable(error));  // as a solve does
         const gf::core::Material *m = s.setup.material("Steel-Generic");
         QVERIFY(m && m->card == "inputs/Steel-Generic.FCMat");
-        QVERIFY(m && m->values.count("YoungsModulus") && m->values.at("YoungsModulus") == 200000.0);
+        QCOMPARE(s.setup.assign.at("Steel part"), QString("Steel"));
+        // Its row in Properties: the card in full, where it is used.
+        auto *props = w.findChild<QWidget *>("properties");
+        QCOMPARE(props->findChild<QLabel *>("materialCardPath")->text(),
+                 QDir(study).filePath("inputs/Steel-Generic.FCMat"));
+        QCOMPARE(props->findChild<QLabel *>("materialUsedBy")->text(), QString("no solid yet"));
+        auto *giveTo = props->findChild<QComboBox *>("materialGiveTo");
+        QVERIFY(giveTo && giveTo->findText("Steel part") >= 0);
+        giveTo->setCurrentText("Steel part");
+        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
+        QVERIFY2(messages->toPlainText().contains("Steel-Generic given to Steel part, moved from Steel (group Steel part)"),
+                 qPrintable(messages->toPlainText()));
+        s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.setup.assign.at("Steel part"), QString("Steel-Generic"));
+        props = w.findChild<QWidget *>("properties");
+        QCOMPARE(props->findChild<QLabel *>("materialUsedBy")->text(), QString("Steel part"));
+        // A value typed over the card's, then back to the card's.
+        QVERIFY(!props->findChild<QPushButton *>("useCard:YoungsModulus"));
+        auto *e = props->findChild<QLineEdit *>("edit:YoungsModulus");
+        QVERIFY(e && e->placeholderText().contains("200000"));
+        QTest::keyClicks(e, "190000");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.setup.material("Steel-Generic")->values.at("YoungsModulus"), 190000.0);
+        props = w.findChild<QWidget *>("properties");
+        auto *useCard = props->findChild<QPushButton *>("useCard:YoungsModulus");
+        QVERIFY(useCard);
+        QTest::mouseClick(useCard, Qt::LeftButton);
+        s = gf::core::readStudy(study, &error);
+        QVERIFY(!s.setup.material("Steel-Generic")->values.count("YoungsModulus"));
+        // Change card...: typed over again, then the card replaced.
+        props = w.findChild<QWidget *>("properties");
+        QTest::keyClicks(props->findChild<QLineEdit *>("edit:YoungsModulus"), "185000");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        props = w.findChild<QWidget *>("properties");
+        inMaterialWindow([&](gf::gui::MaterialWindow *mw) {
+            chose = !mw->findChild<QPushButton *>("blankMaterial") && chooseCard(mw, "S235JR", "Steel");
+        });
+        QTest::mouseClick(props->findChild<QPushButton *>("changeCard"), Qt::LeftButton);
+        QVERIFY(chose);
+        QVERIFY2(messages->toPlainText().contains("Steel-Generic now from Steel-S235JR.FCMat; dropped the value typed "
+                                                  "over the old card: YoungsModulus"),
+                 qPrintable(messages->toPlainText()));
+        s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.setup.material("Steel-Generic")->card, QString("inputs/Steel-S235JR.FCMat"));
+        QVERIFY(s.setup.material("Steel-Generic")->values.empty());
+        // Recent, newest first, kept with the layout.
         QSettings kept(dir.filePath("gridforge.ini"), QSettings::IniFormat);
         w.saveLayout(kept);
         QCOMPARE(kept.value("materials/recent").toStringList(),
-                 QStringList({"GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-Generic.FCMat"}));
+                 QStringList({"GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-S235JR.FCMat",
+                              "GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-Generic.FCMat"}));
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()
@@ -1662,7 +1728,7 @@ private slots:
         const QString study = boxStudy(dir);
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
-        w.findChild<QAction *>("addMaterial")->trigger();
+        addBlankMaterial(w);
         auto *props = w.findChild<QWidget *>("properties");
         auto *model = props->findChild<QComboBox *>("materialModel");
         QVERIFY(model && model->currentText() == "Elastic");
@@ -1670,17 +1736,20 @@ private slots:
         auto *mu1 = props->findChild<QLineEdit *>("foam:mu1");
         QVERIFY(e && mu1);
         QVERIFY(e->isVisible() && !mu1->isVisible());
-        // Hyperfoam: the terms in place of the card, E and nu.
+        // Hyperfoam: the terms in place of E, nu and density.
         model->setCurrentText("Hyperfoam");
-        QVERIFY(!e->isVisible() && !props->findChild<QLineEdit *>("materialCard")->isVisible() && mu1->isVisible());
+        QVERIFY(!e->isVisible() && !props->findChild<QLineEdit *>("materialDensity")->isVisible() && mu1->isVisible());
         QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Foam");
         QTest::keyClicks(mu1, "0.164");
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:alpha1"), "8.88");
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:nu1"), "0.1");
-        props->findChild<QComboBox *>("materialAssign")->setCurrentText("Steel part");
         if (!screenshot.isEmpty())
             w.grab().save(screenshot.chopped(4) + "-foam-form.png");
         QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        // A second material: given its group in Properties.
+        props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("materialGiveTo")->setCurrentText("Steel part");
+        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
         QString error;
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -1698,7 +1767,7 @@ private slots:
         QVERIFY(props->findChild<QLineEdit *>("edit:mu1") && !props->findChild<QLineEdit *>("edit:YoungsModulus"));
         QCOMPARE(props->findChild<QLineEdit *>("edit:nu1")->text(), QString("0.1"));
         // A term the study would refuse is said, and nothing written.
-        w.findChild<QAction *>("addMaterial")->trigger();
+        addBlankMaterial(w);
         props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("materialModel")->setCurrentText("Hyperfoam");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Bad");
@@ -2325,7 +2394,7 @@ private slots:
         QVERIFY(props->findChild<QPushButton *>("applyLoad")->isEnabled());
 
         duringARun([&] {
-            w.findChild<QAction *>("addMaterial")->trigger();
+            addBlankMaterial(w);
             QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Brass");
         });
         if (QTest::currentTestFailed())
@@ -2866,15 +2935,17 @@ private slots:
         QVERIFY2(said("Mesh ready. Add the 3 groups named in FreeCAD"), qPrintable(banner->text()));
         w.findChild<QAction *>("addFreecadGroups")->trigger();
         QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(banner->text()));
-        w.findChild<QAction *>("addMaterial")->trigger();
+        // The first material goes on every solid: here the group that
+        // holds the one solid.
+        addBlankMaterial(w);
         auto *props = w.findChild<QWidget *>("properties");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Steel");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialE"), "210000");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialNu"), "0.3");
-        auto *assignTo = props->findChild<QComboBox *>("materialAssign");
-        QVERIFY(assignTo && assignTo->findText("Steel part") >= 0);
-        assignTo->setCurrentText("Steel part");
         QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        QVERIFY2(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+                     "Material Steel added, on every solid (group Steel part)"),
+                 qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText()));
         QVERIFY2(said("Hold the part:"), qPrintable(banner->text()));
         // Held on its side x = 10 (face 2), in view from the start.
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");

@@ -1,4 +1,6 @@
 #include "core/StudyEdit.h"
+
+#include "core/MaterialCard.h"
 #include "core/FileWrite.h"
 
 #include <QDir>
@@ -237,7 +239,23 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         }
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
-            const QString card = m->card.isEmpty() ? QString("none given") : QString("from its card");
+            // Where a value is not typed: the card's, as the study's units
+            // give it ("199900 MPa in tensense-ro.FCMat"), or that it has none.
+            MaterialCard read;
+            if (!m->card.isEmpty())
+                read = readMaterialCard(QDir(study.folder).filePath(m->card), study.setup.units);
+            auto hintFor = [&](const QString &name, const QString &unit) {
+                if (m->card.isEmpty())
+                    return QString("none given");
+                const QString file = QFileInfo(m->card).fileName();
+                if (!read.ok())
+                    return QString("from its card");
+                const auto it = read.values.find(name);
+                if (it == read.values.end())
+                    return "not in " + file;
+                return QString("%1%2 in %3")
+                    .arg(QString::number(it->second.value, 'g', 6), unit.isEmpty() ? QString() : " " + unit, file);
+            };
             // A foam's stiffness is its terms (study spec 4.3): mu1, alpha1,
             // nu1, ... in place of Young's modulus and Poisson's ratio.
             for (size_t i = 0; i < m->hyperfoam.size(); ++i) {
@@ -255,7 +273,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     continue;
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
-                               card});
+                               hintFor(name, unit)});
             }
         }
     }
@@ -768,6 +786,34 @@ bool addGroup(const QString &folder, const Group &group, QString *error)
         error);
 }
 
+namespace {
+
+// A card copied into the study's inputs/ (the same file there already is
+// taken as it is), its path in the study in *kept.
+bool keepCard(const QString &folder, const QString &card, QString *kept, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (!QFileInfo(card).isFile())
+        return refuse("no card at " + card);
+    const QDir dir(folder);
+    *kept = "inputs/" + QFileInfo(card).fileName();
+    const QString target = dir.filePath(*kept);
+    if (QFile::exists(target)) {
+        QFile a(card), b(target);
+        if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly) || a.readAll() != b.readAll())
+            return refuse(QString("%1 holds another card already").arg(*kept));
+    } else if (!dir.mkpath("inputs") || !QFile::copy(card, target)) {
+        return refuse("cannot copy " + card + " into " + dir.filePath("inputs"));
+    }
+    return true;
+}
+
+} // namespace
+
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
                  const QString &card, QString *error)
 {
@@ -786,20 +832,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         return refuse(QString("there is a material named %1 already").arg(named));
     // The card copied into inputs/, so the study stays whole (spec 4.3).
     QString kept;
-    if (!card.isEmpty()) {
-        if (!QFileInfo(card).isFile())
-            return refuse("no card at " + card);
-        const QDir dir(folder);
-        kept = "inputs/" + QFileInfo(card).fileName();
-        const QString target = dir.filePath(kept);
-        if (QFile::exists(target)) {
-            QFile a(card), b(target);
-            if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly) || a.readAll() != b.readAll())
-                return refuse(QString("%1 holds another card already").arg(kept));
-        } else if (!dir.mkpath("inputs") || !QFile::copy(card, target)) {
-            return refuse("cannot copy " + card + " into " + dir.filePath("inputs"));
-        }
-    }
+    if (!card.isEmpty() && !keepCard(folder, card, &kept, error))
+        return false;
     return rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *) {
@@ -1937,6 +1971,127 @@ bool removeComparison(const QString &folder, const QString &id, QString *error)
             return root;
         },
         error);
+}
+
+} // namespace gf::core
+
+
+namespace gf::core {
+
+QString freeMaterialName(const Setup &setup, const QString &base)
+{
+    QString name = base.trimmed();
+    for (int n = 2; setup.material(name); ++n)
+        name = QString("%1 %2").arg(base.trimmed()).arg(n);
+    return name;
+}
+
+QString groupOfEverySolid(const Setup &setup, int solids)
+{
+    for (const Group &g : setup.groups) {
+        std::set<int> held(g.solids.begin(), g.solids.end());
+        bool every = solids > 0 && static_cast<int>(held.size()) == solids;
+        for (int k = 1; every && k <= solids; ++k)
+            every = held.count(k) > 0;
+        if (every)
+            return g.name;
+    }
+    return {};
+}
+
+bool giveMaterial(const QString &folder, const QString &group, const QString &material, QString *note,
+                  QString *error)
+{
+    QStringList moved;
+    const bool done = rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            auto fail = [&](const QString &why) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            };
+            QJsonObject root = study;
+            QJsonObject setup = root.value("setup").toObject();
+            const QJsonObject groups = setup.value("groups").toObject();
+            if (!groups.contains(group))
+                return fail(QString("there is no group named %1").arg(group));
+            auto solidsOf = [&](const QString &name) {
+                std::set<int> out;
+                for (const QJsonValue &v : groups.value(name).toObject()["solids"].toArray())
+                    out.insert(v.toInt());
+                return out;
+            };
+            const std::set<int> mine = solidsOf(group);
+            if (mine.empty())
+                return fail(QString("group %1 holds no solids").arg(group));
+            if (!setup.value("materials").toObject().contains(material))
+                return fail(QString("there is no material named %1").arg(material));
+            QJsonObject assign = setup.value("assign").toObject();
+            for (const QString &other : assign.keys()) {
+                if (other == group)
+                    continue;
+                const std::set<int> theirs = solidsOf(other);
+                bool shared = false, outside = false;
+                for (int k : theirs)
+                    (mine.count(k) ? shared : outside) = true;
+                if (!shared)
+                    continue;
+                const QString had = assign.value(other).toString();
+                if (outside)
+                    return fail(QString("group %1, given %2, holds solids that %3 does not: give them a group "
+                                        "of their own first")
+                                    .arg(other, had, group));
+                assign.remove(other);
+                moved << QString("%1 (group %2)").arg(had, other);
+            }
+            const QString before = assign.value(group).toString();
+            if (!before.isEmpty() && before != material)
+                moved << QString("%1 (group %2)").arg(before, group);
+            assign[group] = material;
+            setup["assign"] = assign;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+    if (note)
+        *note = done && !moved.isEmpty() ? "moved from " + moved.join(", ") : QString();
+    return done;
+}
+
+bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
+                     QString *error)
+{
+    QString readError;
+    const Study before = readStudy(folder, &readError);
+    if (!before.setup.material(name)) {
+        if (error)
+            *error = readError.isEmpty() ? QString("there is no material named %1").arg(name) : readError;
+        return false;
+    }
+    QString kept;
+    if (!keepCard(folder, card, &kept, error))
+        return false;
+    QStringList gone;
+    const bool done = rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study;
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject materials = setup.value("materials").toObject();
+            QJsonObject m = materials.value(name).toObject();
+            gone = m.value("values").toObject().keys();
+            m.remove("values");
+            m["card"] = kept;
+            materials[name] = m;
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+    if (dropped)
+        *dropped = done ? gone : QStringList();
+    return done;
 }
 
 } // namespace gf::core

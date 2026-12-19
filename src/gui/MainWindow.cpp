@@ -528,7 +528,7 @@ void MainWindow::buildActions()
     m_addMaterial = studyMenu->addAction(tr("Add Material..."));
     m_addMaterial->setObjectName(QStringLiteral("addMaterial"));
     m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, or a hyperfoam by its terms, for a group of solids"));
-    connect(m_addMaterial, &QAction::triggered, this, &MainWindow::showMaterialForm);
+    connect(m_addMaterial, &QAction::triggered, this, &MainWindow::addMaterialFromWindow);
     m_addStep = studyMenu->addAction(tr("Add Step..."));
     m_addStep->setObjectName(QStringLiteral("addStep"));
     m_addStep->setToolTip(tr("A static or buckling step after the last; what a step changes stays for the next, "
@@ -1132,6 +1132,8 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     connect(reset, &QPushButton::clicked, this, [this] { showProperties(m_tree->currentItem()); });
     if (m_editKey.startsWith("step:"))
         showStepEditing(m_editKey.mid(5).toInt());
+    if (m_editKey.startsWith("material:"))
+        showMaterialEditing(m_editKey.mid(9));
     if (m_editKey.startsWith("contact:")) {
         const int index = m_editKey.mid(8).toInt();
         auto *remove = new QPushButton(icon("pqDelete"), tr("Remove contact"), m_properties);
@@ -2611,6 +2613,203 @@ void MainWindow::showCompareForm(const QString &id)
     });
 }
 
+// The material window (gui/MaterialWindow) opened over the study: the
+// built-in cards and the user's, in the study's units, marked with what
+// the study needs. The chosen card (a copy: the window's list goes with
+// it), or none; *blank when "Blank material" closed it.
+std::optional<core::LibraryCard> MainWindow::chooseMaterialCard(bool offerBlank, bool *blank)
+{
+    MaterialWindow::Context context;
+    context.libraries = core::shippedMaterialFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_MATERIALS);
+    const core::LibraryFolder mine = core::userMaterialFolder();
+    context.libraries.push_back(mine);
+    context.userLibrary = mine.path;
+    context.units = m_study.setup.units;
+    context.needed = core::neededValues(m_study.setup);
+    context.favorites = m_materialFavorites;
+    context.recent = m_materialRecent;
+    context.offerBlank = offerBlank;
+    MaterialWindow window(context, this);
+    window.setObjectName(QStringLiteral("materialWindow"));
+    const int answer = window.exec();
+    m_materialFavorites = window.favorites();  // kept, OK or not
+    if (blank)
+        *blank = answer == QDialog::Accepted && window.blank();
+    if (answer != QDialog::Accepted || !window.chosen())
+        return std::nullopt;
+    m_materialRecent = window.recent();
+    return *window.chosen();
+}
+
+// Study, Add Material: the material window (docs/material-window.md);
+// the chosen card becomes a material named after it, or "Blank
+// material" opens the form for typed values.
+void MainWindow::addMaterialFromWindow()
+{
+    bool blank = false;
+    const std::optional<core::LibraryCard> chosen = chooseMaterialCard(true, &blank);
+    if (blank) {
+        showMaterialForm();
+        return;
+    }
+    if (!chosen)
+        return;
+    const QString name = core::freeMaterialName(m_study.setup, chosen->card.name);
+    QString error;
+    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error)) {
+        say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
+        return;
+    }
+    placeNewMaterial(name);
+}
+
+// A material just added: the first goes on every solid (COMSOL's rule,
+// docs/material-window.md answer 2), on the group that holds them all or
+// a new group, Part; a later one waits to be given a group in Properties.
+// Then the material is shown in Properties.
+void MainWindow::placeNewMaterial(const QString &material)
+{
+    QString error;
+    if (!m_study.setup.assign.empty()) {
+        say(tr("Material %1 added: give it a group of solids in Properties").arg(material), Tone::Done);
+        reopenAt("material:" + material);
+        return;
+    }
+    int solids = 0;
+    while (mesh::solidSignature(m_mesh, solids + 1))
+        ++solids;
+    QString group = core::groupOfEverySolid(m_study.setup, std::max(1, solids));
+    if (group.isEmpty()) {
+        group = QStringLiteral("Part");
+        std::vector<int> every;
+        for (int k = 1; k <= std::max(1, solids); ++k)  // no mesh yet: a part of one solid
+            every.push_back(k);
+        if (!core::addGroup(m_study.folder, core::Group{group, {}, every, {}}, &error)) {
+            say(tr("Cannot make the group of every solid: %1").arg(error), Tone::Problem);
+            reopenAt("material:" + material);
+            return;
+        }
+    }
+    QString note;
+    if (!core::giveMaterial(m_study.folder, group, material, &note, &error)) {
+        say(tr("Cannot give %1 the material: %2").arg(group, error), Tone::Problem);
+        reopenAt("material:" + material);
+        return;
+    }
+    say(tr("Material %1 added, on every solid (group %2)").arg(material, group), Tone::Done);
+    reopenAt("material:" + material);
+}
+
+// A material's row in Properties (docs/material-window.md, step 4), below
+// its values: the card in full, never cut short, and Change card...; the
+// groups it is on, and a group to give it; for each value typed over the
+// card's, a button back to the card's.
+void MainWindow::showMaterialEditing(const QString &material)
+{
+    const core::Material *m = m_study.setup.material(material);
+    if (!m)
+        return;
+    const QString key = m_editKey;
+    if (m->hyperfoam.empty()) {
+        auto *path = new QLabel(m->card.isEmpty() ? tr("none: values in the study")
+                                                  : QDir(m_study.folder).filePath(m->card),
+                                m_properties);
+        path->setObjectName(QStringLiteral("materialCardPath"));
+        path->setWordWrap(true);
+        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        m_propertyForm->addRow(tr("Card"), path);
+        auto *change = new QPushButton(m->card.isEmpty() ? tr("Choose a card...") : tr("Change card..."),
+                                       m_properties);
+        change->setObjectName(QStringLiteral("changeCard"));
+        change->setToolTip(tr("Another card in place of this one; values typed over the old card are dropped"));
+        m_propertyForm->addRow(QString(), change);
+        connect(change, &QPushButton::clicked, this, [this, material] {
+            const std::optional<core::LibraryCard> chosen = chooseMaterialCard(false, nullptr);
+            if (!chosen)
+                return;
+            QStringList dropped;
+            QString error;
+            if (!core::setMaterialCard(m_study.folder, material, chosen->path, &dropped, &error)) {
+                say(tr("Cannot change the card: %1").arg(error), Tone::Problem);
+                return;
+            }
+            QString said = tr("%1 now from %2").arg(material, QFileInfo(chosen->path).fileName());
+            if (dropped.size() == 1)
+                said += tr("; dropped the value typed over the old card: %1").arg(dropped.first());
+            else if (dropped.size() > 1)
+                said += tr("; dropped the values typed over the old card: %1").arg(dropped.join(", "));
+            say(said, Tone::Done);
+            reopenAt("material:" + material);
+        });
+    }
+    // Where it is used; every solid has one material, so giving it a group
+    // takes that group's solids from the material they had.
+    QStringList usedBy;
+    for (const auto &[group, given] : m_study.setup.assign)
+        if (given == material)
+            usedBy << group;
+    auto *used = new QLabel(usedBy.isEmpty() ? tr("no solid yet") : usedBy.join(", "), m_properties);
+    used->setObjectName(QStringLiteral("materialUsedBy"));
+    used->setWordWrap(true);
+    m_propertyForm->addRow(tr("Used by"), used);
+    auto *giveRow = new QWidget(m_properties);
+    auto *giveLayout = new QHBoxLayout(giveRow);
+    giveLayout->setContentsMargins(0, 0, 0, 0);
+    auto *giveTo = new QComboBox(giveRow);
+    giveTo->setObjectName(QStringLiteral("materialGiveTo"));
+    for (const core::Group &g : m_study.setup.groups)
+        if (!g.solids.empty() && !usedBy.contains(g.name))
+            giveTo->addItem(g.name);
+    auto *give = new QPushButton(tr("Give it"), giveRow);
+    give->setObjectName(QStringLiteral("materialGive"));
+    give->setEnabled(giveTo->count() > 0);
+    giveLayout->addWidget(giveTo, 1);
+    giveLayout->addWidget(give);
+    m_propertyForm->addRow(tr("Group of solids"), giveRow);
+    connect(give, &QPushButton::clicked, this, [this, material, giveTo] {
+        const QString group = giveTo->currentText();
+        QString note, error;
+        if (!core::giveMaterial(m_study.folder, group, material, &note, &error)) {
+            say(tr("Cannot give %1 the material: %2").arg(group, error), Tone::Problem);
+            return;
+        }
+        say(note.isEmpty() ? tr("%1 given to %2").arg(material, group)
+                           : tr("%1 given to %2, %3").arg(material, group, note),
+            Tone::Done);
+        reopenAt("material:" + material);
+    });
+    // Back to the card's value, for each value typed over one the card gives.
+    if (m->card.isEmpty() || m->values.empty())
+        return;
+    const core::MaterialCard card =
+        core::readMaterialCard(QDir(m_study.folder).filePath(m->card), m_study.setup.units);
+    for (const auto &[name, typed] : m->values) {
+        const auto it = card.values.find(name);
+        if (it == card.values.end())
+            continue;
+        const QString unit = core::valueUnit(name, m_study.setup.units);
+        auto *back = new QPushButton(tr("Use the card's %1 (%2%3)")
+                                         .arg(core::valueLabel(name), QString::number(it->second.value, 'g', 6),
+                                              unit.isEmpty() ? QString() : " " + unit),
+                                     m_properties);
+        back->setObjectName("useCard:" + name);
+        back->setToolTip(
+            tr("%1 is typed over the card's; this removes the typed value").arg(QString::number(typed, 'g', 6)));
+        m_propertyForm->addRow(QString(), back);
+        connect(back, &QPushButton::clicked, this, [this, key, name] {
+            QString error;
+            if (!core::editStudy(m_study.folder, key, {{name, std::nullopt}}, &error)) {
+                say(tr("Cannot apply: %1").arg(error), Tone::Problem);
+                return;
+            }
+            say(tr("Applied to study.json: %1 from the card again").arg(core::valueLabel(name)));
+            reopenAt(key);
+        });
+    }
+}
+
+// "Blank material": a material of values typed here, no card: elastic (E,
+// nu, density) or a hyperfoam by its terms (study spec 4.3).
 void MainWindow::showMaterialForm()
 {
     endEdgePick();
@@ -2624,70 +2823,21 @@ void MainWindow::showMaterialForm()
     name->setObjectName(QStringLiteral("materialName"));
     name->setPlaceholderText(tr("e.g. Steel"));
     m_propertyForm->addRow(tr("Name"), name);
-    // Elastic (a card or its values), or a hyperfoam by its terms (study
-    // spec 4.3); each shows only its own rows.
     auto *model = new QComboBox(m_properties);
     model->setObjectName(QStringLiteral("materialModel"));
     model->addItems({tr("Elastic"), tr("Hyperfoam")});
     model->setToolTip(tr("Hyperfoam: an elastomeric foam, 1 to 3 terms of mu, alpha and nu (ccx's *HYPERFOAM)"));
     m_propertyForm->addRow(tr("Model"), model);
-    // A FreeCAD card, or the values by hand; values typed override the card's.
-    auto *cardRow = new QWidget(m_properties);
-    auto *cardLayout = new QHBoxLayout(cardRow);
-    cardLayout->setContentsMargins(0, 0, 0, 0);
-    auto *card = new QLineEdit(cardRow);
-    card->setObjectName(QStringLiteral("materialCard"));
-    card->setPlaceholderText(tr("a FreeCAD .FCMat, or leave empty"));
-    auto *choose = new QPushButton(tr("Choose..."), cardRow);
-    choose->setObjectName(QStringLiteral("chooseCard"));
-    cardLayout->addWidget(card);
-    cardLayout->addWidget(choose);
-    m_propertyForm->addRow(tr("FreeCAD card"), cardRow);
     auto *e = new QLineEdit(m_properties);
     e->setObjectName(QStringLiteral("materialE"));
-    e->setPlaceholderText(tr("from the card"));
     m_propertyForm->addRow(tr("Young's modulus (%1)").arg(metres ? "Pa" : "MPa"), e);
     auto *nu = new QLineEdit(m_properties);
     nu->setObjectName(QStringLiteral("materialNu"));
-    nu->setPlaceholderText(tr("from the card"));
     m_propertyForm->addRow(tr("Poisson's ratio"), nu);
-    // The material window (gui/MaterialWindow): GridForge's cards and the
-    // user's, searched, shown with their values; the chosen card fills the
-    // name, if none is given yet, and the card, and its values show where
-    // the overrides are typed (faults 1, 2, 3 and 6 of the old form,
-    // docs/material-window.md).
-    connect(choose, &QPushButton::clicked, this, [this, name, card, e, nu, metres] {
-        MaterialWindow::Context context;
-        context.libraries = core::shippedMaterialFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_MATERIALS);
-        const core::LibraryFolder mine = core::userMaterialFolder();
-        context.libraries.push_back(mine);
-        context.userLibrary = mine.path;
-        context.units = m_study.setup.units;
-        context.needed = core::neededValues(m_study.setup);
-        context.favorites = m_materialFavorites;
-        context.recent = m_materialRecent;
-        MaterialWindow window(context, this);
-        const int answer = window.exec();
-        m_materialFavorites = window.favorites();  // kept, OK or not
-        if (answer != QDialog::Accepted || !window.chosen())
-            return;
-        m_materialRecent = window.recent();
-        const core::LibraryCard &chosen = *window.chosen();
-        card->setText(chosen.path);
-        if (name->text().trimmed().isEmpty())
-            name->setText(chosen.card.name);
-        // The card's values where they would be typed over, so it is plain
-        // which wins: a value typed here.
-        const auto given = [&](const char *key, const QString &unit) {
-            const auto it = chosen.card.values.find(key);
-            return it == chosen.card.values.end()
-                       ? tr("not in the card: give it here")
-                       : tr("%1%2 from the card; type to override")
-                             .arg(QString::number(it->second.value, 'g', 6), unit.isEmpty() ? QString() : " " + unit);
-        };
-        e->setPlaceholderText(given("YoungsModulus", metres ? "Pa" : "MPa"));
-        nu->setPlaceholderText(given("PoissonRatio", QString()));
-    });
+    auto *density = new QLineEdit(m_properties);
+    density->setObjectName(QStringLiteral("materialDensity"));
+    density->setPlaceholderText(tr("needed for gravity and flow"));
+    m_propertyForm->addRow(tr("Density (%1)").arg(metres ? "kg/m^3" : "t/mm^3"), density);
     // A foam's terms, one row each: mu, alpha, nu; the second and third
     // left empty for a foam of one term.
     std::vector<std::array<QLineEdit *, 3>> terms;
@@ -2721,29 +2871,19 @@ void MainWindow::showMaterialForm()
         termRows.push_back(row);
         m_propertyForm->addRow(tr("Term %1").arg(t), row);
     }
-    auto showModel = [this, cardRow, e, nu, termRows](int foam) {
-        m_propertyForm->setRowVisible(cardRow, !foam);
+    auto showModel = [this, e, nu, density, termRows](int foam) {
         m_propertyForm->setRowVisible(e, !foam);
         m_propertyForm->setRowVisible(nu, !foam);
+        m_propertyForm->setRowVisible(density, !foam);
         for (QWidget *r : termRows)
             m_propertyForm->setRowVisible(r, foam);
     };
     showModel(0);
     connect(model, &QComboBox::currentIndexChanged, this, showModel);
-    // For a group of solids; with none, a group of every solid is made.
-    auto *assign = new QComboBox(m_properties);
-    assign->setObjectName(QStringLiteral("materialAssign"));
-    for (const core::Group &g : m_study.setup.groups)
-        if (!g.solids.empty())
-            assign->addItem(g.name);
-    const QString everySolid = tr("Every solid (a new group, Part)");
-    if (assign->count() == 0)
-        assign->addItem(everySolid);
-    m_propertyForm->addRow(tr("For"), assign);
     auto *apply = new QPushButton(icon("pqApply"), tr("Add material"), m_properties);
     apply->setObjectName(QStringLiteral("applyMaterial"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, name, model, card, e, nu, terms, assign, everySolid] {
+    connect(apply, &QPushButton::clicked, this, [this, name, model, e, nu, density, terms] {
         const QString material = name->text().trimmed();
         QString error;
         if (model->currentIndex() == 1) {
@@ -2783,37 +2923,21 @@ void MainWindow::showMaterialForm()
             bool ok = true;
             if (!e->text().trimmed().isEmpty())
                 values["YoungsModulus"] = e->text().trimmed().toDouble(&ok);
-            bool okNu = true;
+            bool okNu = true, okRho = true;
             if (!nu->text().trimmed().isEmpty())
                 values["PoissonRatio"] = nu->text().trimmed().toDouble(&okNu);
-            if (!ok || !okNu) {
+            if (!density->text().trimmed().isEmpty())
+                values["Density"] = density->text().trimmed().toDouble(&okRho);
+            if (!ok || !okNu || !okRho) {
                 say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
                 return;
             }
-            if (!core::addMaterial(m_study.folder, material, values, card->text().trimmed(), &error)) {
+            if (!core::addMaterial(m_study.folder, material, values, QString(), &error)) {
                 say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
                 return;
             }
         }
-        QString group = assign->currentText();
-        if (group == everySolid) {
-            group = QStringLiteral("Part");
-            std::vector<int> solids;
-            while (mesh::solidSignature(m_mesh, static_cast<int>(solids.size()) + 1))
-                solids.push_back(static_cast<int>(solids.size()) + 1);
-            if (solids.empty())
-                solids.push_back(1);  // no mesh yet: a part of one solid
-            if (!core::addGroup(m_study.folder, core::Group{group, {}, solids, {}}, &error)) {
-                say(tr("Cannot make the group of every solid: %1").arg(error), Tone::Problem);
-                return;
-            }
-        }
-        if (!core::assignMaterial(m_study.folder, group, material, &error)) {
-            say(tr("Cannot assign the material: %1").arg(error), Tone::Problem);
-            return;
-        }
-        say(tr("Material %1 added, for %2").arg(material, group), Tone::Done);
-        openStudy(m_study.folder);
+        placeNewMaterial(material);
     });
     name->setFocus();
 }

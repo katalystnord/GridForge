@@ -152,6 +152,17 @@ MaterialWindow::MaterialWindow(const Context &context, QWidget *parent)
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_buttons->setObjectName(QStringLiteral("materialButtons"));
     m_buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+    // COMSOL's Blank Material: a material of typed values, no card.
+    if (context.offerBlank) {
+        auto *blank = m_buttons->addButton(tr("Blank material"), QDialogButtonBox::ActionRole);
+        blank->setObjectName(QStringLiteral("blankMaterial"));
+        blank->setToolTip(tr("A material with no card: its values typed in Properties"));
+        connect(blank, &QPushButton::clicked, this, [this] {
+            m_blank = true;
+            m_shown = -1;
+            QDialog::accept();
+        });
+    }
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(split, 1);
     layout->addWidget(m_buttons);

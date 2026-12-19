@@ -122,6 +122,32 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
 // no solids.
 bool assignMaterial(const QString &folder, const QString &group, const QString &material, QString *error);
 
+// A material's name from `base` (a chosen card's name), not yet taken:
+// "base", else "base 2", "base 3", ...
+QString freeMaterialName(const Setup &setup, const QString &base);
+
+// The first group whose solids are exactly solids 1 to `solids` (every
+// solid of the mesh), or empty: the first material goes on every solid
+// (docs/material-window.md, answer 2).
+QString groupOfEverySolid(const Setup &setup, int solids);
+
+// Gives a group of solids a material, as assignMaterial, keeping every
+// solid to one material: a group given a material before whose solids
+// all lie in this one is taken from it, and *note says so ("moved from
+// Steel (group Part)"; empty when nothing moved). False with *error, the
+// file kept, as assignMaterial, or when a group given a material holds
+// solids this one does not, which would leave them split.
+bool giveMaterial(const QString &folder, const QString &group, const QString &material, QString *note,
+                  QString *error);
+
+// The material's card replaced by `card`, copied into inputs/ as
+// addMaterial copies; the values typed over the old card are dropped and
+// named in *dropped (a material is replaced whole, as COMSOL and ANSYS
+// replace it). False with *error, the file kept, for no such material, no
+// card there, or inputs/ holding another card of that file name.
+bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
+                     QString *error);
+
 // Signs a group's faces again (study spec 4.2): `signatures` for its own
 // faces replace those it had, as the faces are now. False with *error if
 // there is no such group.

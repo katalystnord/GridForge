@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/MaterialLibrary.h"
+
 // The application window: layout A of docs/survey/gui-layouts.md (David,
 // 2026-11-17), ParaView's layout with one study tree. It binds widgets to
 // gf_core and gf_mesh and holds no logic of its own (headless core, thin
@@ -251,9 +253,15 @@ private:
     void addFreecadGroups();
     // How many of the FreeCAD group file's groups the study lacks.
     int freecadGroupsMissing() const;
-    // Study, Add Material: its form in Properties (a FreeCAD card or values,
-    // assigned to a group of solids).
+    // "Blank material": the form for a material of typed values, no card.
     void showMaterialForm();
+    // Study, Add Material: the material window, then the material placed.
+    void addMaterialFromWindow();
+    std::optional<core::LibraryCard> chooseMaterialCard(bool offerBlank, bool *blank);
+    void placeNewMaterial(const QString &material);
+    // A material's row in Properties: its card, the groups it is on, the
+    // values typed over the card's.
+    void showMaterialEditing(const QString &material);
     void showStepForm();
     void showStepEditing(int index);
     void showContactForm();

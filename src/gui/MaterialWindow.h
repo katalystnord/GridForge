@@ -41,6 +41,7 @@ public:
         core::Units units = core::Units::MillimetreNewtonSecond;
         QStringList needed;  // core::neededValues of the study
         QStringList favorites, recent;  // core::cardKey's
+        bool offerBlank = false;        // "Blank material": no card, values typed
     };
 
     explicit MaterialWindow(const Context &context, QWidget *parent = nullptr);
@@ -49,6 +50,8 @@ public:
     const core::LibraryCard *chosen() const;
     QStringList favorites() const { return m_favorites; }
     QStringList recent() const { return m_recent; }
+    // True when closed by "Blank material" (chosen() is then null).
+    bool blank() const { return m_blank; }
 
 public slots:
     // Copies cards and folders of cards into the user's library, shows
@@ -66,7 +69,8 @@ private:
     Context m_context;
     std::vector<core::LibraryCard> m_cards;
     QStringList m_favorites, m_recent;
-    int m_shown = -1;  // the card in the right pane, an index in m_cards
+    int m_shown = -1;
+    bool m_blank = false;  // the card in the right pane, an index in m_cards
 
     QLineEdit *m_search = nullptr;
     QComboBox *m_rangeKey = nullptr;

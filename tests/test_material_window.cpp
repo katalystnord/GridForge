@@ -247,6 +247,24 @@ CASE(a_card_is_made_a_favorite_and_unmade)
     CHECK(w.favorites().isEmpty());
 }
 
+// COMSOL's Blank Material: a material with no card, its values typed.
+// Offered when adding a material, not when changing a material's card.
+CASE(a_blank_material_is_offered_when_adding_one)
+{
+    auto c = context();
+    {
+        MaterialWindow w(c);
+        CHECK(!field<QPushButton>(w, "blankMaterial") || !field<QPushButton>(w, "blankMaterial")->isVisibleTo(&w));
+    }
+    c.offerBlank = true;
+    MaterialWindow w(c);
+    auto *blank = field<QPushButton>(w, "blankMaterial");
+    CHECK(blank && blank->isVisibleTo(&w));
+    if (blank)
+        blank->click();
+    CHECK(w.result() == QDialog::Accepted && w.blank() && !w.chosen());
+}
+
 CASE(imported_cards_appear_in_the_users_library_and_it_says_so)
 {
     QTemporaryDir mine;

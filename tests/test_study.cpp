@@ -7,6 +7,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -508,6 +509,103 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!assignMaterial(folder, "Top", "Steel", &error) && error == "group Top holds no solids");
 }
 
+// The material window's choice made a material (docs/material-window.md,
+// step 4): named after its card, numbered when the name is taken.
+CASE(a_chosen_card_names_its_material_numbered_when_taken)
+{
+    Setup s;
+    CHECK(freeMaterialName(s, "Steel-Generic") == "Steel-Generic");
+    s.materials.push_back(Material{"Steel-Generic", {}, {}, {}, {}, {}});
+    CHECK(freeMaterialName(s, "Steel-Generic") == "Steel-Generic 2");
+    s.materials.push_back(Material{"Steel-Generic 2", {}, {}, {}, {}, {}});
+    CHECK(freeMaterialName(s, "Steel-Generic") == "Steel-Generic 3");
+}
+
+// The first material goes on every solid (David, 2026-12-19, as COMSOL):
+// on a group that holds every solid, if there is one.
+CASE(the_group_of_every_solid_is_found_when_there_is_one)
+{
+    Setup s;
+    s.groups.push_back(Group{"Top", {6}, {}, {}});
+    s.groups.push_back(Group{"Lid", {}, {2}, {}});
+    CHECK(groupOfEverySolid(s, 2).isEmpty());
+    s.groups.push_back(Group{"Whole", {}, {2, 1}, {}});
+    CHECK(groupOfEverySolid(s, 2) == "Whole");
+    CHECK(groupOfEverySolid(s, 3).isEmpty());
+}
+
+// Every solid has exactly one material (David, 2026-12-19, as SolidWorks,
+// Fusion, Inspire, Onshape): giving a group a material takes its solids
+// from the material they had, saying so; a group given another material
+// that holds solids outside this one is refused, as it cannot be split.
+CASE(giving_a_group_a_material_moves_its_solids_and_says_from_where)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("box");
+    QString error, note;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    CHECK(addGroup(folder, Group{"Part", {}, {1}, {}}, &error));
+    CHECK(addGroup(folder, Group{"Same", {}, {1}, {}}, &error));
+    CHECK(addMaterial(folder, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}, {}, &error));
+    CHECK(addMaterial(folder, "Brass", {{"YoungsModulus", 100000}, {"PoissonRatio", 0.34}}, {}, &error));
+    CHECK(giveMaterial(folder, "Part", "Steel", &note, &error) && note.isEmpty());
+    CHECK(giveMaterial(folder, "Same", "Brass", &note, &error));
+    CHECK(note == "moved from Steel (group Part)");
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.assign.size() == 1 && s.setup.assign.count("Same")
+          && s.setup.assign.at("Same") == "Brass");
+    CHECK(!giveMaterial(folder, "Ghost", "Brass", &note, &error) && error == "there is no group named Ghost");
+}
+
+CASE(a_material_given_a_group_that_would_split_another_is_refused)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("box");
+    QString error, note;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    // A group of two solids as a study of two parts would have it.
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonObject setup = root["setup"].toObject();
+    QJsonObject groups = setup["groups"].toObject();
+    groups["Both"] = QJsonObject{{"solids", QJsonArray{1, 2}}};
+    groups["One"] = QJsonObject{{"solids", QJsonArray{1}}};
+    setup["groups"] = groups;
+    setup["materials"] = QJsonObject{{"Steel", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}}}}}};
+    setup["assign"] = QJsonObject{{"Both", "Steel"}};
+    root["setup"] = setup;
+    CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(root).toJson());
+    f.close();
+    CHECK(!giveMaterial(folder, "One", "Steel", &note, &error));
+    CHECK(error == "group Both, given Steel, holds solids that One does not: give them a group of their own first");
+}
+
+// Change card...: the new card in place of the old, copied into inputs/;
+// values typed over the old card are dropped, as COMSOL and ANSYS replace
+// a material whole, and said.
+CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("box");
+    QString error;
+    QStringList dropped;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    CHECK(addMaterial(folder, "Generic", {{"YoungsModulus", 190000}},
+                      QString(GF_FIXTURES) + "/materials/Steel-Generic.FCMat", &error));
+    CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error)
+          && error.isEmpty());
+    CHECK(dropped == QStringList({"YoungsModulus"}));
+    CHECK(QFile::exists(folder + "/inputs/Steel-S235JR.FCMat"));
+    const Study s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Generic");
+    CHECK(m && m->card == "inputs/Steel-S235JR.FCMat" && m->values.empty());
+    CHECK(!setMaterialCard(folder, "Brass", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error)
+          && error == "there is no material named Brass");
+}
+
 // Two meshes in one study (the plate solved by two toolkits): each row
 // named by its step, so they are told apart (docs/window-redesign.md,
 // step 8). One mesh keeps the plain "Mesh".
@@ -785,8 +883,11 @@ CASE(what_can_be_edited_is_offered_with_its_value_and_unit)
     CHECK(fields.size() == 3 && fields[2].name == "z" && fields[2].value == 0.0);
     fields = editableFields(s, "material:Measured steel");
     CHECK(fields.size() == 3 && fields[0].name == "YoungsModulus" && !fields[0].value
-          && fields[0].hint == "from its card" && fields[0].unit == "MPa");
+          && fields[0].hint == "199900 MPa in tensense-ro.FCMat" && fields[0].unit == "MPa");
     CHECK(fields.size() == 3 && fields[1].name == "PoissonRatio" && fields[1].value == 0.3);
+    // The card's value where it would be typed over, or that it has none
+    // (docs/material-window.md, fault 1 of the old form).
+    CHECK(fields.size() == 3 && fields[2].name == "Density" && fields[2].hint == "not in tensense-ro.FCMat");
     CHECK(editableFields(s, "group:Dogbone").empty());  // not editable here (yet)
 }
 

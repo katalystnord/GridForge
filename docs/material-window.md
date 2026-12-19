@@ -262,6 +262,29 @@ left uncommitted.
 - **Double-click chooses**, as in a file dialog (convention; not
   checked in each program surveyed).
 
+## Choices made in step 4 (2026-12-20, for David to overturn)
+
+- **A chosen card becomes a material at once**, named after the card
+  ("Steel-Generic", then "Steel-Generic 2"); renaming waits for a need.
+- **"Blank material"** in the window gives the form for typed values
+  (elastic with density, or a hyperfoam), as COMSOL's Blank Material.
+- **The first material goes on every solid**: the group holding every
+  solid, or a new group Part; a later one shows "no solid yet" and is
+  given a group in Properties ("Give it"), which takes the solids from
+  the material they had and says so (answer 2). A group given a
+  material that holds solids outside the new group is refused with the
+  reason, as the study cannot split it.
+- **Change card... replaces the material whole**: values typed over the
+  old card are dropped and named, as COMSOL and ANSYS replace a
+  material.
+- **"Use the card's ..."** beside each typed value takes it back, as the
+  plan's override mark; each field's hint names the card's value
+  ("199900 MPa in tensense-ro.FCMat") or "not in" the card.
+- **Not done: the plastic curve.** A material's plastic block comes
+  from TenSense as a file (the dogbone study); attaching one in the
+  window needs a file pick and a check of the block, and neither 1.0
+  path needs it. Left for David to call.
+
 ## Status
 
 | # | Step | Status |
@@ -271,6 +294,6 @@ left uncommitted.
 | 1b | Importing cards | Done 2026-12-19: core/MaterialImport, into <data>/GridForge/materials |
 | 2 | Search | Done 2026-12-19: core/MaterialSearch (words over name, file, group, standard numbers; value ranges, bounds included) |
 | 3 | The window | Done 2026-12-19 (overnight): core/MaterialChoice (what a study needs, a card's values in the study's units with their sources, why a card cannot be used, compare, Recent) and gui/MaterialWindow; the old form's Choose... opens it, step 4 replaces the form. Choices below. |
-| 4 | Properties | |
+| 4 | Properties | Done 2026-12-20: Add Material opens the window (Blank material for typed values and foams); the first material goes on every solid; the material's row shows its card in full, Change card..., Used by and Give it (moving solids, said), Use the card's for each typed value, and the card's value in each field's hint. The old form's card row is gone. The plastic curve is not done (see below). |
 | 5 | The card's state | |
 | 6 | The walkthrough | |
