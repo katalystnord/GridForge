@@ -2666,7 +2666,10 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(w.openStudy(study));
-        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        // The banner speaks of the results once the mesh is in too: on a
+        // slow machine (CI's, 2026-12-16 and 2026-12-19; here, on one busy
+        // CPU) the results were read while the mesh still loaded.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults() && !w.meshing(), 60000);
         QVERIFY(w.findChild<QAction *>("lastIncrement")->isEnabled());  // shown all the same
         const QString banner = w.findChild<QLabel *>("nextStep")->text();
         QVERIFY2(banner.startsWith("Results of run 1 are shown, but the run has no record"), qPrintable(banner));
