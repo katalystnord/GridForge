@@ -417,6 +417,9 @@ private:
     QAction *m_autoDeform = nullptr;
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr;
+    // The material window's Favorites and Recent (core::cardKey's), kept
+    // in the settings with the layout.
+    QStringList m_materialFavorites, m_materialRecent;
     QAction *m_addStep = nullptr;
     QAction *m_addContact = nullptr;
     QAction *m_replaceGeometry = nullptr;

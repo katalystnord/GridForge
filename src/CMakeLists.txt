@@ -17,6 +17,7 @@ add_library(gf_core STATIC
     core/MaterialLibrary.cpp
     core/MaterialImport.cpp
     core/MaterialSearch.cpp
+    core/MaterialChoice.cpp
     core/Job.cpp
     core/Study.cpp
     core/StudyRun.cpp
@@ -133,6 +134,7 @@ add_library(gf_gui STATIC
     gui/ResultsView.cpp
     gui/GroupForm.cpp
     gui/ContactForm.cpp
+    gui/MaterialWindow.cpp
     gui/CompareForm.cpp
     gui/StepForms.cpp
     gui/StudyProcess.cpp
@@ -149,6 +151,7 @@ target_link_libraries(gf_gui PUBLIC gf_core gf_mesh Qt6::Widgets Qt6::OpenGLWidg
     VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2 VTK::InteractionStyle VTK::GUISupportQt)
 vtk_module_autoinit(TARGETS gf_gui MODULES ${VTK_LIBRARIES})
 target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
+    GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials"
     GF_BUILT_STUDY="$<TARGET_FILE:gf-study>")
 # The window meshes by running gf-study (core/MeshRun).
 add_dependencies(gf_gui gf-study)

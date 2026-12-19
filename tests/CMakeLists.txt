@@ -139,6 +139,15 @@ target_compile_definitions(test_material_library PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
 add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
+# The material window's logic, apart from its widgets (fixtures/material-library).
+add_executable(test_material_choice test_material_choice.cpp)
+target_link_libraries(test_material_choice PRIVATE gf_core)
+target_compile_definitions(test_material_choice PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_materials_values_needs_and_comparison_are_shown COMMAND test_material_choice)
+# NEGATIVE CHECK, 2026-12-19: all 11 cases red against a stub returning
+# nothing; Recent not moving a card chosen again to the front: recent_
+# keeps_the_last_five_newest_first red.
 # Searching the library by words and value ranges (resources/materials).
 add_executable(test_material_search test_material_search.cpp)
 target_link_libraries(test_material_search PRIVATE gf_core)
@@ -1407,6 +1416,17 @@ target_link_libraries(test_contact_form PRIVATE gf_gui)
 target_compile_definitions(test_contact_form PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_contacts_form_checks_and_adds_it COMMAND test_contact_form)
 
+# The material window, apart from the main window (offscreen).
+add_executable(test_material_window test_material_window.cpp)
+target_link_libraries(test_material_window PRIVATE gf_gui)
+target_compile_definitions(test_material_window PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME the_material_window_finds_shows_compares_and_imports_cards COMMAND test_material_window)
+# NEGATIVE CHECK, 2026-12-19: a stub dialog crashed the test (no widgets);
+# no card hidden by the search: search_shows_only_the_cards_that_match and
+# a_range_shows_only_the_cards_within_it red; Recent not kept on OK:
+# ok_gives_the_card_and_puts_it_first_in_recent red; appearance cards
+# offered: a_card_with_only_an_appearance_is_not_offered red.
+
 # A comparison's Properties form, apart from the window (offscreen).
 add_executable(test_compare_form test_compare_form.cpp)
 target_link_libraries(test_compare_form PRIVATE gf_gui)
@@ -1461,6 +1481,8 @@ vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES
 # any other way, it puts itself there (ensureHeadless in the test).
 find_program(GF_XVFB_RUN xvfb-run)
 if(GF_XVFB_RUN)
+    # NEGATIVE CHECK, 2026-12-19: the chosen card not put in the form:
+    # a_card_chosen_in_the_material_window_fills_the_form red.
     add_test(NAME the_window_is_walked_through
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran

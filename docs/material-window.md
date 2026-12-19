@@ -110,7 +110,7 @@ over values, apart from its widgets.
    card that cannot be read refused with the reason.
 2. Search: name, standard number and property range, as a pure
    function over that list.
-3. The window: tree, search, values pane, compare, Favourites and
+3. The window: tree, search, values pane, compare, Favorites and
    Recent (kept in the settings).
 4. Properties: the material row as a form of its own (the homework's
    pattern: a Context of values, edits through core::StudyEdit), with
@@ -208,6 +208,60 @@ over values, apart from its widgets.
 - The window's "Import cards..." starts at the user's home; it does not
   look for FreeCAD.
 
+## Morning report (2026-12-20)
+
+Step 3 is done and committed on main, not pushed: six commits now wait
+for you on main (c18360b to the step 3 commit), none of them on GitHub.
+The window opens from the material form's "Choose...": search, a value
+range, the libraries as a tree with Favorites and Recent, the chosen
+card in full (its whole path, author, license, standard) with each
+value in the study's units, where it came from, and whether the study
+needs it, ticked cards side by side, and import. Choosing a card fills
+the form's name and card, and E and nu say "200000 MPa from the card;
+type to override" until typed over. A picture of it is made by the
+walkthrough with --screenshot (FILE-material-window.png).
+
+Choices made overnight are under their own heading below, each with
+where it stands in the field; overturn any of them. Not started: step 4,
+which removes the old form, as it changes how a material is edited in
+Properties and is better seen by you first.
+
+Still yours: the Argon card's viscosity bug is worth an issue to FreeCAD
+(their AI policy makes it yours to raise); docs/survey/surrogates.md and
+docs/survey/scatter-standin/ were changed before this session and are
+left uncommitted.
+
+## Choices made overnight (2026-12-19, for David to overturn)
+
+- **Ranges are typed, from and to, not sliders.** ANSYS is the only one
+  surveyed that searches property ranges, with sliders (docs/survey/
+  materials.md). Typed numbers say exactly where the bound is, which a
+  slider over six orders of magnitude cannot; not checked against
+  any program that types them.
+- **Values shown in the study's units** (MPa and t/mm^3 in a millimetre
+  study), with the card's own value and unit in "From". PrePoMax
+  converts to the model's units this way; FreeCAD and COMSOL show the
+  card's units.
+- **Recent keeps the last five, Favorites as many as are starred**, both
+  branches at the top of the tree, kept in the settings with the window
+  layout (materials/recent, materials/favorites). ANSYS Engineering Data
+  keeps Favorites; ANSYS and FreeCAD keep five recent.
+- **Ticking cards compares them** in a Compare tab, values in rows,
+  cards in columns, "-" where a card gives none, as ANSYS Engineering
+  Data compares.
+- **Each value marked "needed" or "missing" for this study**, as COMSOL
+  marks required and used properties. A card missing a needed value can
+  still be chosen (the value is then typed in), and the window says so;
+  a card that cannot be read cannot be chosen and says why, as Fusion
+  flags a material it cannot use.
+- **Appearance cards are not offered** (colors only, nothing a solver
+  reads), as the plan said.
+- **Two import buttons**, "Import cards..." and "Import a folder...",
+  because one file dialog cannot pick both files and folders on every
+  platform. Both start at the user's home.
+- **Double-click chooses**, as in a file dialog (convention; not
+  checked in each program surveyed).
+
 ## Status
 
 | # | Step | Status |
@@ -216,7 +270,7 @@ over values, apart from its widgets.
 | 1 | Reading the library | Done 2026-12-19: core/MaterialLibrary (any list of folders), FreeCAD 26.3's 146 cards shipped in resources/materials/freecad |
 | 1b | Importing cards | Done 2026-12-19: core/MaterialImport, into <data>/GridForge/materials |
 | 2 | Search | Done 2026-12-19: core/MaterialSearch (words over name, file, group, standard numbers; value ranges, bounds included) |
-| 3 | The window | |
+| 3 | The window | Done 2026-12-19 (overnight): core/MaterialChoice (what a study needs, a card's values in the study's units with their sources, why a card cannot be used, compare, Recent) and gui/MaterialWindow; the old form's Choose... opens it, step 4 replaces the form. Choices below. |
 | 4 | Properties | |
 | 5 | The card's state | |
 | 6 | The walkthrough | |

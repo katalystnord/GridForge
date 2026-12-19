@@ -11,7 +11,9 @@
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 #include "gui/CurvePlot.h"
+#include "core/MaterialCard.h"
 #include "gui/MainWindow.h"
+#include "gui/MaterialWindow.h"
 #include "gui/Style.h"
 #include "gui/Tone.h"
 
@@ -39,6 +41,8 @@
 #include <QScrollArea>
 #include <QMouseEvent>
 #include <QSettings>
+#include <QTreeWidgetItemIterator>
+#include <QDialogButtonBox>
 #include <QPlainTextEdit>
 #include <QStatusBar>
 #include <QTabBar>
@@ -1589,6 +1593,65 @@ private slots:
         tree->setCurrentItem(findItem(tree, "Bottom"));
         props = w.findChild<QWidget *>("properties");
         QVERIFY(!props->findChild<QPushButton *>("followFaces") && props->findChild<QPushButton *>("keepFaces"));
+    }
+
+    // The material window (docs/material-window.md, step 3) from the
+    // form's Choose...: a card searched for and chosen fills the name and
+    // the card, says its values where they would be typed over, goes into
+    // the study, and is kept in Recent with the layout.
+    void a_card_chosen_in_the_material_window_fills_the_form()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addMaterial")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        bool chose = false;
+        // The window is modal: it is worked from a timer once it is open.
+        QTimer driver;
+        driver.setInterval(20);
+        QObject::connect(&driver, &QTimer::timeout, [&] {
+            auto *mw = w.findChild<gf::gui::MaterialWindow *>();
+            if (!mw || !mw->isVisible())
+                return;
+            driver.stop();
+            mw->findChild<QLineEdit *>("materialSearch")->setText("steel-generic");
+            auto *tree = mw->findChild<QTreeWidget *>("materialTree");
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->text(0) == "Steel-Generic" && !(*it)->isHidden() && (*it)->parent()
+                    && (*it)->parent()->text(0) == "Steel") {
+                    tree->setCurrentItem(*it);
+                    break;
+                }
+            chose = mw->chosen() && mw->chosen()->card.name == "Steel-Generic";
+            if (!screenshot.isEmpty())
+                QCoreApplication::processEvents(), mw->grab().save(screenshot.chopped(4) + "-material-window.png");
+            mw->findChild<QDialogButtonBox *>("materialButtons")->button(QDialogButtonBox::Ok)->click();
+        });
+        driver.start();
+        QTest::mouseClick(props->findChild<QPushButton *>("chooseCard"), Qt::LeftButton);
+        QVERIFY(chose);
+        QVERIFY(props->findChild<QLineEdit *>("materialCard")->text().endsWith(
+            "/materials/freecad/Standard/Metal/Steel/Steel-Generic.FCMat"));
+        QCOMPARE(props->findChild<QLineEdit *>("materialName")->text(), QString("Steel-Generic"));
+        QCOMPARE(props->findChild<QLineEdit *>("materialE")->placeholderText(),
+                 QString("200000 MPa from the card; type to override"));
+        props->findChild<QComboBox *>("materialAssign")->setCurrentText("Steel part");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        QString error;
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY2(gf::core::fillFromCards(s.setup, study, &error), qPrintable(error));  // as a solve does
+        const gf::core::Material *m = s.setup.material("Steel-Generic");
+        QVERIFY(m && m->card == "inputs/Steel-Generic.FCMat");
+        QVERIFY(m && m->values.count("YoungsModulus") && m->values.at("YoungsModulus") == 200000.0);
+        QSettings kept(dir.filePath("gridforge.ini"), QSettings::IniFormat);
+        w.saveLayout(kept);
+        QCOMPARE(kept.value("materials/recent").toStringList(),
+                 QStringList({"GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-Generic.FCMat"}));
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()

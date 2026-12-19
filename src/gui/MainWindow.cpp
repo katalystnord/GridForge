@@ -13,12 +13,15 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
+#include "gui/MaterialWindow.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
 
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
 #include "core/LoadChoice.h"
+#include "core/MaterialChoice.h"
+#include "core/MaterialImport.h"
 #include "core/MaterialCard.h"
 #include "core/StudyEdit.h"
 #include "mesh/Surface.h"
@@ -1945,10 +1948,14 @@ void MainWindow::saveLayout(QSettings &settings) const
 {
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("window/state"), saveState(layoutVersion));
+    settings.setValue(QStringLiteral("materials/favorites"), m_materialFavorites);
+    settings.setValue(QStringLiteral("materials/recent"), m_materialRecent);
 }
 
 bool MainWindow::restoreLayout(const QSettings &settings)
 {
+    m_materialFavorites = settings.value(QStringLiteral("materials/favorites")).toStringList();
+    m_materialRecent = settings.value(QStringLiteral("materials/recent")).toStringList();
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
     const QByteArray state = settings.value(QStringLiteral("window/state")).toByteArray();
     if (geometry.isEmpty() || state.isEmpty())
@@ -2632,14 +2639,9 @@ void MainWindow::showMaterialForm()
     card->setObjectName(QStringLiteral("materialCard"));
     card->setPlaceholderText(tr("a FreeCAD .FCMat, or leave empty"));
     auto *choose = new QPushButton(tr("Choose..."), cardRow);
+    choose->setObjectName(QStringLiteral("chooseCard"));
     cardLayout->addWidget(card);
     cardLayout->addWidget(choose);
-    connect(choose, &QPushButton::clicked, this, [this, card] {
-        const QString f = QFileDialog::getOpenFileName(this, tr("A FreeCAD material card"), {},
-                                                       tr("FreeCAD materials (*.FCMat)"));
-        if (!f.isEmpty())
-            card->setText(f);
-    });
     m_propertyForm->addRow(tr("FreeCAD card"), cardRow);
     auto *e = new QLineEdit(m_properties);
     e->setObjectName(QStringLiteral("materialE"));
@@ -2649,6 +2651,43 @@ void MainWindow::showMaterialForm()
     nu->setObjectName(QStringLiteral("materialNu"));
     nu->setPlaceholderText(tr("from the card"));
     m_propertyForm->addRow(tr("Poisson's ratio"), nu);
+    // The material window (gui/MaterialWindow): GridForge's cards and the
+    // user's, searched, shown with their values; the chosen card fills the
+    // name, if none is given yet, and the card, and its values show where
+    // the overrides are typed (faults 1, 2, 3 and 6 of the old form,
+    // docs/material-window.md).
+    connect(choose, &QPushButton::clicked, this, [this, name, card, e, nu, metres] {
+        MaterialWindow::Context context;
+        context.libraries = core::shippedMaterialFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_MATERIALS);
+        const core::LibraryFolder mine = core::userMaterialFolder();
+        context.libraries.push_back(mine);
+        context.userLibrary = mine.path;
+        context.units = m_study.setup.units;
+        context.needed = core::neededValues(m_study.setup);
+        context.favorites = m_materialFavorites;
+        context.recent = m_materialRecent;
+        MaterialWindow window(context, this);
+        const int answer = window.exec();
+        m_materialFavorites = window.favorites();  // kept, OK or not
+        if (answer != QDialog::Accepted || !window.chosen())
+            return;
+        m_materialRecent = window.recent();
+        const core::LibraryCard &chosen = *window.chosen();
+        card->setText(chosen.path);
+        if (name->text().trimmed().isEmpty())
+            name->setText(chosen.card.name);
+        // The card's values where they would be typed over, so it is plain
+        // which wins: a value typed here.
+        const auto given = [&](const char *key, const QString &unit) {
+            const auto it = chosen.card.values.find(key);
+            return it == chosen.card.values.end()
+                       ? tr("not in the card: give it here")
+                       : tr("%1%2 from the card; type to override")
+                             .arg(QString::number(it->second.value, 'g', 6), unit.isEmpty() ? QString() : " " + unit);
+        };
+        e->setPlaceholderText(given("YoungsModulus", metres ? "Pa" : "MPa"));
+        nu->setPlaceholderText(given("PoissonRatio", QString()));
+    });
     // A foam's terms, one row each: mu, alpha, nu; the second and third
     // left empty for a foam of one term.
     std::vector<std::array<QLineEdit *, 3>> terms;
