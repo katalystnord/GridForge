@@ -208,28 +208,20 @@ over values, apart from its widgets.
 - The window's "Import cards..." starts at the user's home; it does not
   look for FreeCAD.
 
-## Morning report (2026-12-20)
+## Report (2026-12-20)
 
-Step 3 is done and committed on main, not pushed: six commits now wait
-for you on main (c18360b to the step 3 commit), none of them on GitHub.
-The window opens from the material form's "Choose...": search, a value
-range, the libraries as a tree with Favorites and Recent, the chosen
-card in full (its whole path, author, license, standard) with each
-value in the study's units, where it came from, and whether the study
-needs it, ticked cards side by side, and import. Choosing a card fills
-the form's name and card, and E and nu say "200000 MPa from the card;
-type to override" until typed over. A picture of it is made by the
-walkthrough with --screenshot (FILE-material-window.png).
+All six steps are done. Add Material opens the material window; the
+chosen card becomes a material, the first on every solid; its row in
+Properties shows the card in full, its link to the library card,
+where it is used, and the values typed over the card's, each with a
+way back. A walkthrough case takes a card from the window to the deck.
 
-Choices made overnight are under their own heading below, each with
-where it stands in the field; overturn any of them. Not started: step 4,
-which removes the old form, as it changes how a material is edited in
-Properties and is better seen by you first.
-
-Still yours: the Argon card's viscosity bug is worth an issue to FreeCAD
-(their AI policy makes it yours to raise); docs/survey/surrogates.md and
-docs/survey/scatter-standin/ were changed before this session and are
-left uncommitted.
+The choices made along the way are under the three headings below,
+each with where it stands in the field; overturn any. Left open: the
+plastic curve (step 4's heading says why). The deck names each value's
+source but not the library card the study's copy came from: the job's
+resolved set-up carries values, not cards, so that would change the
+job format, and it waits for a word.
 
 ## Choices made overnight (2026-12-19, for David to overturn)
 
@@ -285,6 +277,21 @@ left uncommitted.
   window needs a file pick and a check of the block, and neither 1.0
   path needs it. Left for David to call.
 
+## Choices made in step 5 (2026-12-20, for David to overturn)
+
+- **The study's copy is the fingerprint.** The answer said a
+  fingerprint of the card's values; the copy in inputs/ is already the
+  whole card as chosen, so the link stores only the key and compares
+  the copy with the library's card byte for byte. Any change counts,
+  a comment as much as a value.
+- **Update keeps the old copy** (tenet 10) and the typed values, as
+  COMSOL's Reload keeps the material's place; Unlink is COMSOL's Break
+  Link.
+- **Libraries are keyed by an id** (`gridforge`, `user`), not their
+  shown name, so a study made with FreeCAD 26.3's cards still finds its
+  card when GridForge ships newer ones, and then says whether it
+  changed. Recent and Favorites use the same keys.
+
 ## Status
 
 | # | Step | Status |
@@ -295,5 +302,5 @@ left uncommitted.
 | 2 | Search | Done 2026-12-19: core/MaterialSearch (words over name, file, group, standard numbers; value ranges, bounds included) |
 | 3 | The window | Done 2026-12-19 (overnight): core/MaterialChoice (what a study needs, a card's values in the study's units with their sources, why a card cannot be used, compare, Recent) and gui/MaterialWindow; the old form's Choose... opens it, step 4 replaces the form. Choices below. |
 | 4 | Properties | Done 2026-12-20: Add Material opens the window (Blank material for typed values and foams); the first material goes on every solid; the material's row shows its card in full, Change card..., Used by and Give it (moving solids, said), Use the card's for each typed value, and the card's value in each field's hint. The old form's card row is gone. The plastic curve is not done (see below). |
-| 5 | The card's state | |
-| 6 | The walkthrough | |
+| 5 | The card's state | Done 2026-12-20: a material keeps `"library"`, its card's key (study spec 4.3); Properties says matches, differs or not on this computer, with Update from the library (the old copy kept, the new one numbered) and Unlink; opening a study says which cards differ or are missing. |
+| 6 | The walkthrough | Done 2026-12-20: a_card_picked_and_overridden_reaches_the_deck picks Steel-Generic, gives it the box's solid, types E 190000 over the card's, runs the box (the stand-in ccx) and reads the deck: E as entered in the study, nu and density from the card, the solid section on Steel-Generic. |

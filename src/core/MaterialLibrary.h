@@ -23,13 +23,17 @@
 namespace gf::core {
 
 struct LibraryFolder {
-    QString name;  // "GridForge (FreeCAD 26.3)", "FreeCAD (Flatpak)", "My cards"
+    QString name;  // "GridForge (FreeCAD 26.3)", "My cards"
     QString path;
+    // What keys its cards (core::cardKey), kept when the name changes with
+    // a new version: "gridforge", "user"; empty: the name.
+    QString id;
 };
 
 struct LibraryCard {
     MaterialCard card;     // a card that cannot be used has card.error, the reason
     QString library;       // LibraryFolder::name
+    QString libraryId;     // LibraryFolder::id, or its name when it has none
     QString path;          // the card's file
     QString group;         // its folder below the library's, "Standard/Metal/Steel"; "" at the top
     QString parentMissing; // the parent's UUID, when the card names one no folder holds

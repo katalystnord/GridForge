@@ -76,6 +76,7 @@ std::vector<LibraryCard> readLibrary(const std::vector<LibraryFolder> &folders, 
             const QString path = it.next();
             LibraryCard c;
             c.library = folder.name;
+            c.libraryId = folder.id.isEmpty() ? folder.name : folder.id;
             c.path = path;
             c.group = top.relativeFilePath(QFileInfo(path).path());
             if (c.group == ".")
@@ -120,10 +121,10 @@ std::vector<LibraryFolder> shippedMaterialFolders(const QString &programDir, con
     const QString name = "GridForge (FreeCAD 26.3)";  // resources/materials/freecad/README.md
     const QString installed = QDir::cleanPath(programDir + "/../share/gridforge/materials/freecad");
     if (QFileInfo(installed).isDir())
-        return {{name, installed}};
+        return {{name, installed, "gridforge"}};
     const QString sources = QDir::cleanPath(compiled + "/freecad");
     if (QFileInfo(sources).isDir())
-        return {{name, sources}};
+        return {{name, sources, "gridforge"}};
     return {};
 }
 

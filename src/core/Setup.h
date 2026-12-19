@@ -56,6 +56,9 @@ struct Material {
     // Where each value came from, for the deck's comments: "entered in the
     // study", or the card and the value as written there.
     std::map<QString, QString> source;
+    // The library card `card` is a copy of, as core::cardKey names it
+    // ("gridforge:Standard/Metal/Steel/Steel-Generic.FCMat"), or empty.
+    QString library;
 };
 
 // A given movement of some directions (the others free), or none.

@@ -6,6 +6,10 @@
 
 #include "core/MaterialChoice.h"
 
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -178,6 +182,58 @@ CASE(a_cards_key_is_its_library_and_place_not_its_path_on_disk)
 {
     CHECK(cardKey(card("S235JR")) == "Built-in:Standard/Metal/Steel/Steel-S235JR.FCMat");
     CHECK(cardKey(card("Orphan")) == "Mine:Orphan.FCMat");
+}
+
+// A library's id, when it has one, keys its cards in place of its name:
+// GridForge's own library keeps its key when its name says a newer
+// FreeCAD, so a study's link to a card still finds it (step 5).
+CASE(a_librarys_id_keys_its_cards_so_a_new_version_keeps_them)
+{
+    const std::vector<LibraryCard> read =
+        readLibrary({{"GridForge (FreeCAD 26.3)", root + "/builtin", "gridforge"}}, Units::MillimetreNewtonSecond);
+    const LibraryCard *s235 = nullptr;
+    for (const LibraryCard &c : read)
+        if (c.card.name == "S235JR")
+            s235 = &c;
+    CHECK(s235 && cardKey(*s235) == "gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat");
+    CHECK(s235 && s235->library == "GridForge (FreeCAD 26.3)");
+}
+
+// A key found again on this computer, by the library's id or name.
+CASE(a_key_leads_back_to_its_card_on_this_computer)
+{
+    const std::vector<LibraryFolder> folders = {{"GridForge (FreeCAD 27.1)", root + "/builtin", "gridforge"},
+                                                {"Mine", root + "/user"}};
+    CHECK(libraryCardPath("gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat", folders)
+          == root + "/builtin/Standard/Metal/Steel/Steel-S235JR.FCMat");
+    CHECK(libraryCardPath("Mine:Orphan.FCMat", folders) == root + "/user/Orphan.FCMat");
+    CHECK(libraryCardPath("gridforge:Standard/Gone.FCMat", folders).isEmpty());
+    CHECK(libraryCardPath("elsewhere:Orphan.FCMat", folders).isEmpty());
+    CHECK(libraryCardPath("gridforge:../user/Orphan.FCMat", folders).isEmpty());  // never outside its library
+}
+
+// The study's copy of a card against the library's (David, 2026-12-19:
+// keep a link; matches, differs, missing, as ANSYS and COMSOL say).
+CASE(a_linked_cards_copy_matches_differs_or_misses_the_library)
+{
+    QTemporaryDir dir;
+    QDir(dir.path()).mkpath("inputs");
+    const QString library = root + "/builtin/Standard/Metal/Steel/Steel-S235JR.FCMat";
+    QFile::copy(library, dir.filePath("inputs/Steel-S235JR.FCMat"));
+    const std::vector<LibraryFolder> folders = {{"GridForge", root + "/builtin", "gridforge"}};
+    Material m{"S235", "inputs/Steel-S235JR.FCMat", {}, {}, {}, {}};
+    QString found;
+    CHECK(cardLink(m, dir.path(), folders, &found) == CardLink::None);  // no link kept
+    m.library = "gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat";
+    CHECK(cardLink(m, dir.path(), folders, &found) == CardLink::Matches && found == library);
+    {
+        QFile copy(dir.filePath("inputs/Steel-S235JR.FCMat"));
+        CHECK(copy.open(QIODevice::Append));
+        copy.write("# changed\n");
+    }
+    CHECK(cardLink(m, dir.path(), folders, &found) == CardLink::Differs && found == library);
+    m.library = "gridforge:Standard/Gone.FCMat";
+    CHECK(cardLink(m, dir.path(), folders, &found) == CardLink::Missing && found.isEmpty());
 }
 
 int main()

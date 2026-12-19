@@ -515,6 +515,22 @@ where it came from. A value the analysis needs and the card lacks is
 refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.
+**A link to the library card** (added 2026-12-20, David choosing to
+keep one): a card chosen in the material window names, in `"library"`,
+the card it was copied from, as `<library>:<card>`, the library by its
+id (`gridforge` for GridForge's own cards, `user` for the user's) and
+the card by its place in it:
+
+```json
+"Steel-Generic": {"card": "inputs/Steel-Generic.FCMat",
+                  "library": "gridforge:Standard/Metal/Steel/Steel-Generic.FCMat"}
+```
+
+The study's copy is what is solved; the link only lets GridForge say
+whether the copy still matches the library's card, differs from it, or
+the card is not on this computer. Refused: a link without a `"card"`,
+and one not of the form `<library>:<card>`.
+
 Values entered in the study (`"values"`) are YoungsModulus,
 PoissonRatio and Density, each a number; another key is refused by name
 (2026-12-08), as a misspelt one would otherwise leave the card's value in

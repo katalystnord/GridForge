@@ -606,6 +606,47 @@ CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
           && error == "there is no material named Brass");
 }
 
+// A card chosen from a library keeps its link (study spec 4.3, David
+// 2026-12-19): the library's key beside the study's copy. Update from the
+// library puts the library's card in beside the old copy, which stays
+// (tenet 10), the typed values kept; Unlink drops the link only.
+CASE(a_materials_link_to_its_library_card_is_kept_updated_and_dropped)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("box");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    const QString key = "gridforge:Standard/Metal/Steel/Steel-Generic.FCMat";
+    CHECK(addMaterial(folder, "Generic", {{"PoissonRatio", 0.29}},
+                      QString(GF_FIXTURES) + "/materials/Steel-Generic.FCMat", &error, key)
+          && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.material("Generic") && s.setup.material("Generic")->library == key);
+    // The library's card, changed since: in beside the old copy.
+    QTemporaryDir lib;
+    const QString newer = lib.filePath("Steel-Generic.FCMat");
+    CHECK(QFile::copy(QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", newer));
+    QString kept;
+    CHECK(updateMaterialCard(folder, "Generic", newer, &kept, &error) && error.isEmpty());
+    CHECK(kept == "inputs/Steel-Generic-2.FCMat");
+    CHECK(QFile::exists(folder + "/inputs/Steel-Generic.FCMat") && QFile::exists(folder + "/inputs/Steel-Generic-2.FCMat"));
+    s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Generic");
+    CHECK(m && m->card == "inputs/Steel-Generic-2.FCMat" && m->library == key && m->values.count("PoissonRatio"));
+    // Unlinked: the card stays, the link goes.
+    CHECK(unlinkMaterial(folder, "Generic", &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    m = s.setup.material("Generic");
+    CHECK(m && m->card == "inputs/Steel-Generic-2.FCMat" && m->library.isEmpty());
+    // Changing the card sets the link to the new card's.
+    QStringList dropped;
+    CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error,
+                          "gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat"));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.material("Generic")->library == "gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat");
+    CHECK(!unlinkMaterial(folder, "Brass", &error) && error == "there is no material named Brass");
+}
+
 // Two meshes in one study (the plate solved by two toolkits): each row
 // named by its step, so they are told apart (docs/window-redesign.md,
 // step 8). One mesh keeps the plain "Mesh".

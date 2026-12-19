@@ -1672,6 +1672,36 @@ private slots:
         QCOMPARE(props->findChild<QLabel *>("materialCardPath")->text(),
                  QDir(study).filePath("inputs/Steel-Generic.FCMat"));
         QCOMPARE(props->findChild<QLabel *>("materialUsedBy")->text(), QString("no solid yet"));
+        // Its link to the library's card (step 5): the copy matches it.
+        QVERIFY(props->findChild<QLabel *>("materialCardLink")->text().startsWith("matches the library's card: "));
+        QVERIFY(props->findChild<QLabel *>("materialCardLink")->text().endsWith(
+            "/materials/freecad/Standard/Metal/Steel/Steel-Generic.FCMat"));
+        QVERIFY(!props->findChild<QPushButton *>("updateCard"));
+        // The study's copy changed: it differs, said on opening; Update from
+        // the library puts the library's card in beside it.
+        {
+            QFile copy(QDir(study).filePath("inputs/Steel-Generic.FCMat"));
+            QVERIFY(copy.open(QIODevice::Append));
+            copy.write("# changed by hand\n");
+        }
+        {
+            MainWindow other;
+            QVERIFY(other.openStudy(study));
+            QVERIFY2(other.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+                         "Material Steel-Generic: its card differs from the library's card"),
+                     qPrintable(other.findChild<QPlainTextEdit *>("messages")->toPlainText()));
+        }
+        w.openStudy(study);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Steel-Generic"));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QLabel *>("materialCardLink")->text().startsWith("differs from the library's card"));
+        QTest::mouseClick(props->findChild<QPushButton *>("updateCard"), Qt::LeftButton);
+        QVERIFY2(messages->toPlainText().contains("Steel-Generic now from the library's card, kept as "
+                                                  "inputs/Steel-Generic-2.FCMat; the old copy stays"),
+                 qPrintable(messages->toPlainText()));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QLabel *>("materialCardLink")->text().startsWith("matches"));
         auto *giveTo = props->findChild<QComboBox *>("materialGiveTo");
         QVERIFY(giveTo && giveTo->findText("Steel part") >= 0);
         giveTo->setCurrentText("Steel part");
@@ -1716,8 +1746,44 @@ private slots:
         QSettings kept(dir.filePath("gridforge.ini"), QSettings::IniFormat);
         w.saveLayout(kept);
         QCOMPARE(kept.value("materials/recent").toStringList(),
-                 QStringList({"GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-S235JR.FCMat",
-                              "GridForge (FreeCAD 26.3):Standard/Metal/Steel/Steel-Generic.FCMat"}));
+                 QStringList({"gridforge:Standard/Metal/Steel/Steel-S235JR.FCMat",
+                              "gridforge:Standard/Metal/Steel/Steel-Generic.FCMat"}));
+    }
+
+    // The material window end to end (docs/material-window.md, step 6):
+    // Steel-Generic picked, given the box's solid, its Young's modulus
+    // typed over the card's, the box run; the deck says each value and
+    // where it came from, the typed one as entered in the study.
+    void a_card_picked_and_overridden_reaches_the_deck()
+    {
+        stand_in_ccx(false);
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        bool chose = false;
+        inMaterialWindow([&](gf::gui::MaterialWindow *mw) { chose = chooseCard(mw, "Steel-Generic", "Steel"); });
+        w.findChild<QAction *>("addMaterial")->trigger();
+        QVERIFY(chose);
+        auto *props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("materialGiveTo")->setCurrentText("Steel part");
+        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
+        props = w.findChild<QWidget *>("properties");
+        QTest::keyClicks(props->findChild<QLineEdit *>("edit:YoungsModulus"), "190000");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        auto *deck = w.findChild<QPlainTextEdit *>("deck");
+        const QString text = deck->toPlainText();
+        QVERIFY2(text.contains("** material Steel-Generic: YoungsModulus 190000 (entered in the study), "
+                               "PoissonRatio 0.3 (0.3 in Steel-Generic.FCMat)"),
+                 qPrintable(text.left(1500)));
+        QVERIFY2(text.contains("*MATERIAL, NAME=Steel-Generic\n*ELASTIC\n190000, 0.3\n"), qPrintable(text.left(1500)));
+        QVERIFY2(text.contains("*SOLID SECTION, ELSET=Steel_part, MATERIAL=Steel-Generic"), qPrintable(text.left(1500)));
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()

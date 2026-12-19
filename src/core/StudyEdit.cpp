@@ -789,8 +789,10 @@ bool addGroup(const QString &folder, const Group &group, QString *error)
 namespace {
 
 // A card copied into the study's inputs/ (the same file there already is
-// taken as it is), its path in the study in *kept.
-bool keepCard(const QString &folder, const QString &card, QString *kept, QString *error)
+// taken as it is), its path in the study in *kept. Another card of that
+// name there is refused, or with `numbered` kept, the copy numbered
+// beside it ("Steel-Generic-2.FCMat").
+bool keepCard(const QString &folder, const QString &card, QString *kept, QString *error, bool numbered = false)
 {
     auto refuse = [&](const QString &why) {
         if (error)
@@ -801,7 +803,18 @@ bool keepCard(const QString &folder, const QString &card, QString *kept, QString
         return refuse("no card at " + card);
     const QDir dir(folder);
     *kept = "inputs/" + QFileInfo(card).fileName();
-    const QString target = dir.filePath(*kept);
+    QString target = dir.filePath(*kept);
+    auto same = [&](const QString &there) {
+        QFile a(card), b(there);
+        return a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll();
+    };
+    for (int n = 2; numbered && QFile::exists(target) && !same(target); ++n) {
+        *kept = QString("inputs/%1-%2.%3")
+                    .arg(QFileInfo(card).completeBaseName())
+                    .arg(n)
+                    .arg(QFileInfo(card).suffix());
+        target = dir.filePath(*kept);
+    }
     if (QFile::exists(target)) {
         QFile a(card), b(target);
         if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly) || a.readAll() != b.readAll())
@@ -815,7 +828,7 @@ bool keepCard(const QString &folder, const QString &card, QString *kept, QString
 } // namespace
 
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error)
+                 const QString &card, QString *error, const QString &library)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -843,6 +856,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
             QJsonObject m;
             if (!kept.isEmpty())
                 m["card"] = kept;
+            if (!kept.isEmpty() && !library.isEmpty())
+                m["library"] = library;
             QJsonObject v;
             for (const auto &[k, x] : values)
                 v[k] = x;
@@ -2060,7 +2075,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 }
 
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error)
+                     QString *error, const QString &library)
 {
     QString readError;
     const Study before = readStudy(folder, &readError);
@@ -2083,6 +2098,10 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
             gone = m.value("values").toObject().keys();
             m.remove("values");
             m["card"] = kept;
+            if (library.isEmpty())
+                m.remove("library");
+            else
+                m["library"] = library;
             materials[name] = m;
             setup["materials"] = materials;
             root["setup"] = setup;
@@ -2092,6 +2111,63 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
     if (dropped)
         *dropped = done ? gone : QStringList();
     return done;
+}
+
+} // namespace gf::core
+
+namespace gf::core {
+
+namespace {
+
+// The material `name`'s object in study.json changed by `change`; false
+// with *error, the file kept, for no such material.
+bool changeMaterial(const QString &folder, const QString &name, const std::function<void(QJsonObject &)> &change,
+                    QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonObject setup = root.value("setup").toObject();
+            QJsonObject materials = setup.value("materials").toObject();
+            if (!materials.contains(name)) {
+                if (e)
+                    *e = QString("there is no material named %1").arg(name);
+                return QJsonObject();
+            }
+            QJsonObject m = materials.value(name).toObject();
+            change(m);
+            materials[name] = m;
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+} // namespace
+
+bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
+                        QString *error)
+{
+    QString readError;
+    if (!readStudy(folder, &readError).setup.material(name)) {
+        if (error)
+            *error = readError.isEmpty() ? QString("there is no material named %1").arg(name) : readError;
+        return false;
+    }
+    QString copy;
+    if (!keepCard(folder, libraryCard, &copy, error, true))
+        return false;
+    const bool done = changeMaterial(folder, name, [&](QJsonObject &m) { m["card"] = copy; }, error);
+    if (kept)
+        *kept = done ? copy : QString();
+    return done;
+}
+
+bool unlinkMaterial(const QString &folder, const QString &name, QString *error)
+{
+    return changeMaterial(folder, name, [](QJsonObject &m) { m.remove("library"); }, error);
 }
 
 } // namespace gf::core

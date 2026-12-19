@@ -108,7 +108,8 @@ std::vector<ImportedCard> importCards(const QStringList &sources, const QString 
 LibraryFolder userMaterialFolder()
 {
     return {"My cards",
-            QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("GridForge/materials")};
+            QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("GridForge/materials"),
+            "user"};
 }
 
 } // namespace gf::core

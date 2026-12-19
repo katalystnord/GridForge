@@ -79,8 +79,10 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 // and, if `card` names a FreeCAD .FCMat, that card copied into inputs/
 // (values given override the card's). False with *error, the file kept,
 // for a name taken or a material with neither a card nor Young's modulus.
+// `library` is the card's key in its library (core::cardKey), kept as
+// the material's link to it, or empty.
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error);
+                 const QString &card, QString *error, const QString &library = {});
 
 // Adds an analysis step after the last (study spec 4.5), static or
 // "buckle", with no loads and the last step's outputs. False with *error,
@@ -145,8 +147,20 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 // named in *dropped (a material is replaced whole, as COMSOL and ANSYS
 // replace it). False with *error, the file kept, for no such material, no
 // card there, or inputs/ holding another card of that file name.
+// The link becomes `library`, the new card's key, or none.
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error);
+                     QString *error, const QString &library = {});
+
+// The library's card, changed since it was chosen, in place of the
+// study's copy: copied into inputs/ beside the old copy, which stays
+// (tenet 10), numbered when the name is taken ("Steel-Generic-2.FCMat",
+// in *kept); the typed values and the link kept. False with *error for
+// no such material or no card there.
+bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
+                        QString *error);
+
+// The material's link to its library card dropped; its card stays.
+bool unlinkMaterial(const QString &folder, const QString &name, QString *error);
 
 // Signs a group's faces again (study spec 4.2): `signatures` for its own
 // faces replace those it had, as the faces are now. False with *error if

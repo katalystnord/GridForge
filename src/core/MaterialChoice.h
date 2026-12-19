@@ -59,4 +59,16 @@ QStringList remembered(const QStringList &recent, const QString &key);
 // install: "<library>:<group>/<file>".
 QString cardKey(const LibraryCard &card);
 
+// The card a key names, in the folders given (by id, or by name for a
+// folder with none); empty when no folder holds it. Never a file outside
+// its library's folder.
+QString libraryCardPath(const QString &key, const std::vector<LibraryFolder> &folders);
+
+// A material's copy of its card against the library's card it was
+// chosen from: none kept, the same bytes, different, or not on this
+// computer. *libraryPath the library's card when found.
+enum class CardLink { None, Matches, Differs, Missing };
+CardLink cardLink(const Material &material, const QString &studyFolder, const std::vector<LibraryFolder> &folders,
+                  QString *libraryPath);
+
 } // namespace gf::core

@@ -367,6 +367,14 @@ Setup read(const QJsonObject &o)
             material.source[v.key()] = v.value().toString();
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
+        // The library card the study's copy came from (spec 4.3).
+        if (m.contains("library")) {
+            material.library = m["library"].toString();
+            if (material.card.isEmpty())
+                fault(where + ".library", "a link to a library card needs the study's copy of it (\"card\")");
+            else if (material.library.section(':', 0, 0).isEmpty() || material.library.section(':', 1).isEmpty())
+                fault(where + ".library", QString("\"%1\" is not <library>:<card>").arg(material.library));
+        }
         s.materials.push_back(material);
     }
     {

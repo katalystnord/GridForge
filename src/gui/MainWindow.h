@@ -258,6 +258,7 @@ private:
     // Study, Add Material: the material window, then the material placed.
     void addMaterialFromWindow();
     std::optional<core::LibraryCard> chooseMaterialCard(bool offerBlank, bool *blank);
+    std::vector<core::LibraryFolder> materialLibraries() const;
     void placeNewMaterial(const QString &material);
     // A material's row in Properties: its card, the groups it is on, the
     // values typed over the card's.

@@ -148,6 +148,8 @@ add_test(NAME a_materials_values_needs_and_comparison_are_shown COMMAND test_mat
 # NEGATIVE CHECK, 2026-12-19: all 11 cases red against a stub returning
 # nothing; Recent not moving a card chosen again to the front: recent_
 # keeps_the_last_five_newest_first red.
+# Step 5 (2026-12-20): the link cases red against stubs (keys by name,
+# no path found, every link missing).
 # Searching the library by words and value ranges (resources/materials).
 add_executable(test_material_search test_material_search.cpp)
 target_link_libraries(test_material_search PRIVATE gf_core)
@@ -197,7 +199,9 @@ add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # NEGATIVE CHECK, 2026-12-19, the material window's placing: giving_a_group_a_
 # material_moves_its_solids_and_says_from_where red with the old
 # material kept on the moved group; the card's value left out of the
-# hint: what_can_be_edited_is_offered_with_its_value_and_unit red.
+# hint: what_can_be_edited_is_offered_with_its_value_and_unit red; an
+# update from the library refused for a name taken, not numbered:
+# a_materials_link_to_its_library_card_is_kept_updated_and_dropped red.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28): a study of version 2.0,
 # or of none, red (read as 1.0) before the version was read; green after.
 # NEGATIVE CHECK, 2026-11-28, a study's folder: nothing_of_a_study_lies_
@@ -1489,7 +1493,11 @@ if(GF_XVFB_RUN)
     # a_card_chosen_in_the_material_window_fills_the_form red (since
     # replaced by ..._becomes_a_material); the first material left waiting
     # for a group: the_release_walkthrough_from_a_freecad_export_to_a_
-    # paraview_file red.
+    # paraview_file red. No word on opening a study whose card differs
+    # from the library's: a_card_chosen_in_the_material_window_becomes_a_
+    # material red.
+    # "Give it" doing nothing: a_card_picked_and_overridden_reaches_the_
+    # deck red (the box's solid section kept Steel).
     add_test(NAME the_window_is_walked_through
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran

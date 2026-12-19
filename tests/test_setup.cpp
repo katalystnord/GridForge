@@ -472,6 +472,12 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
           == "groups.Back: face 3e+09; faces are numbered from 1 to 2147483647");
     CHECK(errorWith("groups.Back", "{\"faces\": [2.5]}") == "groups.Back: a face number is not a whole number");
+    // A link to a library card (study spec 4.3): beside the study's copy
+    // of the card, as <library>:<card>.
+    CHECK(errorWith("materials.Steel", "{\"library\": \"gridforge:A.FCMat\", \"values\": {\"YoungsModulus\": 1}}")
+          == "materials.Steel.library: a link to a library card needs the study's copy of it (\"card\")");
+    CHECK(errorWith("materials.Steel.library", "\"A.FCMat\"")
+          == "materials.Steel.library: \"A.FCMat\" is not <library>:<card>");
 }
 
 CASE(a_groups_face_signatures_are_read_and_checked)

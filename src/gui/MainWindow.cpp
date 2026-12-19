@@ -939,6 +939,22 @@ bool MainWindow::openStudy(const QString &path)
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
     say(tr("Opened %1").arg(m_study.folder));
+    // A material whose card no longer matches the library's it was chosen
+    // from, said once when the study is opened (step 5).
+    if (!sameStudy) {
+        const std::vector<core::LibraryFolder> libraries = materialLibraries();
+        for (const core::Material &m : m_study.setup.materials) {
+            const core::CardLink link = core::cardLink(m, m_study.folder, libraries, nullptr);
+            if (link == core::CardLink::Differs)
+                say(tr("Material %1: its card differs from the library's card it was chosen from; see its "
+                       "Properties").arg(m.name),
+                    Tone::Warning);
+            else if (link == core::CardLink::Missing)
+                say(tr("Material %1: the library's card it was chosen from is not on this computer (%2); the "
+                       "study's copy is used").arg(m.name, m.library),
+                    Tone::Warning);
+        }
+    }
     refreshRuns();
     // The same study opened again (every Apply does) with the same latest
     // results: they stay as shown, field, increment and shape, not read and
@@ -2617,13 +2633,20 @@ void MainWindow::showCompareForm(const QString &id)
 // built-in cards and the user's, in the study's units, marked with what
 // the study needs. The chosen card (a copy: the window's list goes with
 // it), or none; *blank when "Blank material" closed it.
+// The material libraries: GridForge's own, then the user's.
+std::vector<core::LibraryFolder> MainWindow::materialLibraries() const
+{
+    std::vector<core::LibraryFolder> out =
+        core::shippedMaterialFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_MATERIALS);
+    out.push_back(core::userMaterialFolder());
+    return out;
+}
+
 std::optional<core::LibraryCard> MainWindow::chooseMaterialCard(bool offerBlank, bool *blank)
 {
     MaterialWindow::Context context;
-    context.libraries = core::shippedMaterialFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_MATERIALS);
-    const core::LibraryFolder mine = core::userMaterialFolder();
-    context.libraries.push_back(mine);
-    context.userLibrary = mine.path;
+    context.libraries = materialLibraries();
+    context.userLibrary = core::userMaterialFolder().path;
     context.units = m_study.setup.units;
     context.needed = core::neededValues(m_study.setup);
     context.favorites = m_materialFavorites;
@@ -2656,7 +2679,7 @@ void MainWindow::addMaterialFromWindow()
         return;
     const QString name = core::freeMaterialName(m_study.setup, chosen->card.name);
     QString error;
-    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error)) {
+    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen))) {
         say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
         return;
     }
@@ -2723,13 +2746,75 @@ void MainWindow::showMaterialEditing(const QString &material)
         change->setObjectName(QStringLiteral("changeCard"));
         change->setToolTip(tr("Another card in place of this one; values typed over the old card are dropped"));
         m_propertyForm->addRow(QString(), change);
+        // The link to the library's card it was chosen from (step 5): the
+        // study's copy against it, as ANSYS and COMSOL say.
+        QString libraryPath;
+        const core::CardLink link = core::cardLink(*m, m_study.folder, materialLibraries(), &libraryPath);
+        if (link != core::CardLink::None) {
+            QString text;
+            Tone tone = Tone::Detail;
+            if (link == core::CardLink::Matches) {
+                text = tr("matches the library's card: %1").arg(libraryPath);
+            } else if (link == core::CardLink::Differs) {
+                text = tr("differs from the library's card (one of them changed since it was chosen): %1")
+                           .arg(libraryPath);
+                tone = Tone::Warning;
+            } else {
+                text = tr("the library's card is not on this computer: %1").arg(m->library);
+                tone = Tone::Warning;
+            }
+            auto *state = new QLabel(text, m_properties);
+            state->setObjectName(QStringLiteral("materialCardLink"));
+            state->setWordWrap(true);
+            state->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            QPalette p = state->palette();
+            p.setColor(QPalette::WindowText, toneColour(tone));
+            state->setPalette(p);
+            m_propertyForm->addRow(tr("Library"), state);
+            auto *linkRow = new QWidget(m_properties);
+            auto *linkLayout = new QHBoxLayout(linkRow);
+            linkLayout->setContentsMargins(0, 0, 0, 0);
+            if (link == core::CardLink::Differs) {
+                auto *update = new QPushButton(tr("Update from the library"), linkRow);
+                update->setObjectName(QStringLiteral("updateCard"));
+                update->setToolTip(tr("The library's card in place of the study's copy, which stays in inputs/; "
+                                      "typed values kept"));
+                linkLayout->addWidget(update);
+                connect(update, &QPushButton::clicked, this, [this, material, libraryPath] {
+                    QString kept, error;
+                    if (!core::updateMaterialCard(m_study.folder, material, libraryPath, &kept, &error)) {
+                        say(tr("Cannot update the card: %1").arg(error), Tone::Problem);
+                        return;
+                    }
+                    say(tr("%1 now from the library's card, kept as %2; the old copy stays").arg(material, kept),
+                        Tone::Done);
+                    reopenAt("material:" + material);
+                });
+            }
+            auto *unlink = new QPushButton(tr("Unlink"), linkRow);
+            unlink->setObjectName(QStringLiteral("unlinkCard"));
+            unlink->setToolTip(tr("Keep the study's copy of the card and stop comparing it with the library's"));
+            linkLayout->addWidget(unlink);
+            linkLayout->addStretch(1);
+            m_propertyForm->addRow(QString(), linkRow);
+            connect(unlink, &QPushButton::clicked, this, [this, material] {
+                QString error;
+                if (!core::unlinkMaterial(m_study.folder, material, &error)) {
+                    say(tr("Cannot unlink the card: %1").arg(error), Tone::Problem);
+                    return;
+                }
+                say(tr("%1 unlinked from its library card; its copy in the study stays").arg(material), Tone::Done);
+                reopenAt("material:" + material);
+            });
+        }
         connect(change, &QPushButton::clicked, this, [this, material] {
             const std::optional<core::LibraryCard> chosen = chooseMaterialCard(false, nullptr);
             if (!chosen)
                 return;
             QStringList dropped;
             QString error;
-            if (!core::setMaterialCard(m_study.folder, material, chosen->path, &dropped, &error)) {
+            if (!core::setMaterialCard(m_study.folder, material, chosen->path, &dropped, &error,
+                                       core::cardKey(*chosen))) {
                 say(tr("Cannot change the card: %1").arg(error), Tone::Problem);
                 return;
             }

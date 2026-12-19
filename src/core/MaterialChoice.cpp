@@ -1,6 +1,7 @@
 #include "core/MaterialChoice.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 
 namespace gf::core {
@@ -128,7 +129,42 @@ QStringList remembered(const QStringList &recent, const QString &key)
 QString cardKey(const LibraryCard &card)
 {
     const QString file = QFileInfo(card.path).fileName();
-    return card.library + ":" + (card.group.isEmpty() ? file : card.group + "/" + file);
+    const QString library = card.libraryId.isEmpty() ? card.library : card.libraryId;
+    return library + ":" + (card.group.isEmpty() ? file : card.group + "/" + file);
+}
+
+QString libraryCardPath(const QString &key, const std::vector<LibraryFolder> &folders)
+{
+    const QString library = key.section(':', 0, 0), within = key.section(':', 1);
+    if (within.isEmpty())
+        return {};
+    for (const LibraryFolder &f : folders) {
+        if ((f.id.isEmpty() ? f.name : f.id) != library)
+            continue;
+        const QString root = QDir::cleanPath(f.path);
+        const QString path = QDir::cleanPath(root + "/" + within);
+        if (path.startsWith(root + "/") && QFileInfo(path).isFile())
+            return path;
+    }
+    return {};
+}
+
+CardLink cardLink(const Material &material, const QString &studyFolder, const std::vector<LibraryFolder> &folders,
+                  QString *libraryPath)
+{
+    if (libraryPath)
+        libraryPath->clear();
+    if (material.library.isEmpty() || material.card.isEmpty())
+        return CardLink::None;
+    const QString found = libraryCardPath(material.library, folders);
+    if (found.isEmpty())
+        return CardLink::Missing;
+    if (libraryPath)
+        *libraryPath = found;
+    QFile a(found), b(QDir(studyFolder).filePath(material.card));
+    if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly))
+        return CardLink::Differs;
+    return a.readAll() == b.readAll() ? CardLink::Matches : CardLink::Differs;
 }
 
 } // namespace gf::core
