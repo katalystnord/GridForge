@@ -143,6 +143,31 @@ over values, apart from its widgets.
    the old one, saying so ("moved from Steel-Generic"). The study model
    already holds this (Setup::assign, one material per group, checked).
 3. No stopgap: straight to the window; the old form goes in step 4.
+4. GridForge ships its own copy of FreeCAD's cards as its built-in
+   library (David, 2026-12-19), as every program with a library ships
+   its own (ANSYS, COMSOL, SolidWorks, PrePoMax, ElmerGUI, FreeCAD; only
+   Mecway ships none). FreeCAD's installed folders and the user's own
+   are further sources beside it, each marked with where it came from.
+
+## FreeCAD's cards (checked 2026-12-19)
+
+- Pinned to FreeCAD 26.3 (tag, commit bdfd04f951df, 2026-12-03), its
+  latest release; FreeCAD now numbers releases by year. Its
+  `Resources/Materials/Standard` and `Fluid` hold 146 cards, the same
+  files as the 26.3 Flatpak.
+- Licenses, each card's `General.License`: 121 LGPL (2.0 or 2.1, or
+  later), 21 CC-BY (3.0 and 4.0), 4 CC-BY-SA-4.0. All may be shipped;
+  the CC ones need attribution (README and NOTICE, by the attribution
+  policy).
+- 121 cards name a parent under `Inherits`, but no parent exists in the
+  library; FreeCAD then only logs "parent not found", so inheritance
+  adds no values to any shipped card. A user's card may inherit from a
+  shipped one: follow it when the parent exists, say so when not.
+- 133 cards keep their density inside the LinearElastic model, which
+  inherits FreeCAD's Density model; GridForge's reader missed it there
+  (fixed 2026-12-19, test first). Units used: MPa, GPa, kg/m^3, m^2/s.
+- Standard numbers: `MaterialStandard.StandardCode` (112 cards, such as
+  "EN 10025") and `MaterialNumber` (97, such as "1.0037"); no UNS.
 
 ## Status
 

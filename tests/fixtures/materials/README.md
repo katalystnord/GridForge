@@ -3,6 +3,7 @@
 | file | from | known answer |
 |---|---|---|
 | `Steel-Generic.FCMat` | FreeCAD 1.1.4's own card (its Flatpak, `Mod/Material/Resources/Materials/Standard/Metal/Steel/`), by Juergen Riegel, CC-BY-3.0, copied unchanged | IsotropicLinearElastic: E 200000 MPa, nu 0.3; Density 7900 kg/m^3 |
+| `Steel-S235JR.FCMat` | FreeCAD 26.3's own card (`src/Mod/Material/Resources/Materials/Standard/Metal/Steel/` at commit bdfd04f951df, 2026-12-03), by M. Münch, LGPL-2.0-or-later, copied unchanged | LinearElastic: E 210000 MPa, nu 0.3, Density 7800 kg/m^3 (density inside the elastic model) |
 | `tensense-ro.FCMat` | written by TenSense 0.3.0 (its FreeCAD check, `build-ninja/freecad-check/ro.FCMat`), copied unchanged | LinearElastic: E 199.9 GPa; no Poisson's ratio, no density (a tensile test measures neither) |
 | `tensense-ro-plastic.inp` | written by TenSense 0.3.0 with `tensense-ro.FCMat`, from the same curve, copied unchanged | a `*PLASTIC` block, true stress against true plastic strain, MPa: Rp0.2 301.05504 MPa at 0, hardening to 666.63175 MPa at 0.28429565 |
 | `Water.FCMat` | FreeCAD's own card (`src/Mod/Material/Resources/Materials/Fluid/Water.FCMat` at commit c38cf7e637b6, 2026-12-13), by Qingfeng Xia, LGPL-2.1-or-later, copied unchanged | Fluid: Density 998 kg/m^3, KinematicViscosity 1.005e-6 m^2/s (1.005 mm^2/s) |
@@ -13,6 +14,10 @@
 
 Steel-Generic.FCMat is Juergen Riegel's work for FreeCAD, licensed
 CC-BY-3.0 (its `General.License`); it is here to test reading, unchanged.
+
+Steel-S235JR.FCMat is M. Münch's work for FreeCAD, licensed
+LGPL-2.0-or-later (its `General.License`); it is here to test reading,
+unchanged.
 
 Water.FCMat is Qingfeng Xia's work for FreeCAD, licensed LGPL-2.1-or-later
 (its `General.License`); it is here to test reading, unchanged.

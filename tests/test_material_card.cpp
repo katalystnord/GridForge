@@ -1,6 +1,6 @@
 // FreeCAD material cards read into a study's units (study spec, 4.3),
 // against cards with known values (fixtures/materials/README.md): one of
-// FreeCAD 1.1.4's own, one TenSense wrote, two by hand.
+// FreeCAD's own (1.1.4 and 26.3), one TenSense wrote, the rest by hand.
 
 #include "core/MaterialCard.h"
 
@@ -70,6 +70,18 @@ CASE(freecads_own_card_is_read_in_si)
     const MaterialCard c = readMaterialCard(card("Steel-Generic.FCMat"), Units::MetreNewtonSecond);
     CHECK(near(value(c, "YoungsModulus"), 2e11));
     CHECK(near(value(c, "Density"), 7900));
+}
+
+// FreeCAD's LinearElastic model inherits its Density model, and 133 of
+// FreeCAD 26.3's 146 cards keep their density there (2026-12-19).
+CASE(a_density_written_in_the_linear_elastic_model_is_read)
+{
+    const MaterialCard c = readMaterialCard(card("Steel-S235JR.FCMat"), Units::MetreNewtonSecond);
+    CHECK(c.ok());
+    CHECK(near(value(c, "YoungsModulus"), 2.1e11));
+    CHECK(near(value(c, "PoissonRatio"), 0.3));
+    CHECK(near(value(c, "Density"), 7800));
+    CHECK(c.values.count("Density") && c.values.at("Density").asWritten == "7800 kg/m^3");
 }
 
 // A fluid's card (FreeCAD's Fluid model, added 2026-12-13): its density

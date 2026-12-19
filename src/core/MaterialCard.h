@@ -4,11 +4,13 @@
 // study's units (study spec, section 4.3). Read by the models' UUIDs:
 //
 //   IsotropicLinearElastic  f6f9e48c-b116-4e82-ad7f-3659a9219c50  E, nu
-//   LinearElastic           7b561d1d-fb9b-44f6-9da9-56a4f74d7536  E, nu
+//   LinearElastic           7b561d1d-fb9b-44f6-9da9-56a4f74d7536  E, nu, density
 //   Density                 454661e5-265b-4320-8e6f-fcf6223ac3af  density
 //
 // (FreeCAD 1.1's own cards use the first, TenSense writes the second;
-// both checked in FreeCAD 1.1.4's model files.) Values carry their unit
+// both checked in FreeCAD 1.1.4's model files. LinearElastic inherits
+// the Density model, and most of FreeCAD 26.3's cards keep their density
+// there.) Values carry their unit
 // ("200000 MPa", "7900 kg/m^3"); a unit not known here is refused by name,
 // never guessed. A card's Inherits are not followed in version 1.
 

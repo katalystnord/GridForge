@@ -5,16 +5,16 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include <set>
-
 namespace gf::core {
 
 namespace {
 
-const std::set<std::string> elasticModels = {
-    "f6f9e48c-b116-4e82-ad7f-3659a9219c50",  // IsotropicLinearElastic
-    "7b561d1d-fb9b-44f6-9da9-56a4f74d7536",  // LinearElastic
-};
+const std::string isotropicLinearElastic = "f6f9e48c-b116-4e82-ad7f-3659a9219c50";
+// LinearElastic inherits the Density model in FreeCAD
+// (Resources/Models/Mechanical/LinearElastic.yml), and 133 of FreeCAD
+// 26.3's 146 cards keep their density there; IsotropicLinearElastic does
+// not inherit it.
+const std::string linearElastic = "7b561d1d-fb9b-44f6-9da9-56a4f74d7536";
 const std::string densityModel = "454661e5-265b-4320-8e6f-fcf6223ac3af";
 // FreeCAD's Fluid model (Resources/Models/Fluid/Fluid.yml): it inherits
 // the density and adds the viscosities.
@@ -93,8 +93,10 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 continue;
             const std::string uuid = model["UUID"].as<std::string>();
             QStringList properties;
-            if (elasticModels.count(uuid))
+            if (uuid == isotropicLinearElastic)
                 properties = {"YoungsModulus", "PoissonRatio"};
+            else if (uuid == linearElastic)
+                properties = {"YoungsModulus", "PoissonRatio", "Density"};
             else if (uuid == densityModel)
                 properties = {"Density"};
             else if (uuid == fluidModel)

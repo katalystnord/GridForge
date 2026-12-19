@@ -138,6 +138,8 @@ add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_
 # study's own value; the LinearElastic model (TenSense's) not read: each
 # red; a Poisson's ratio with a unit passed: survived at first (no card
 # had one); poisson-unit.FCMat added, now red.
+# NEGATIVE CHECK, 2026-12-19: a_density_written_in_the_linear_elastic_
+# model_is_read, written first, red (no density read from LinearElastic).
 
 # A study read from study.json and checked (study spec, sections 1, 2).
 # NEGATIVE CHECK (2026-12-10): a mesh step sized by a solve's error; each
