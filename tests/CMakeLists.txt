@@ -139,16 +139,14 @@ target_compile_definitions(test_material_library PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
 add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
-# FreeCAD's material folders by FreeCAD's rules, every platform's rules
-# over a pretend file system (fixtures/freecad/user-material.cfg).
-add_executable(test_freecad_folders test_freecad_folders.cpp)
-target_link_libraries(test_freecad_folders PRIVATE gf_core)
-target_compile_definitions(test_freecad_folders PRIVATE
+# Importing cards into the user's library (fixtures/materials, material-library).
+add_executable(test_material_import test_material_import.cpp)
+target_link_libraries(test_material_import PRIVATE gf_core)
+target_compile_definitions(test_material_import PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-add_test(NAME freecads_material_folders_are_found_on_every_platform COMMAND test_freecad_folders)
-# NEGATIVE CHECKS, 2026-12-19, FreeCAD's folders: the 11 cases written
-# first, 8 red against a stub (the 3 others hold for an empty answer).
-# Then the version folders compared as text (v9-2 over v26-3): red.
+add_test(NAME material_cards_are_imported_into_the_users_library COMMAND test_material_import)
+# NEGATIVE CHECKS, 2026-12-19, importing cards: the 7 cases written first,
+# all red against a stub. Then an identical card copied again: red.
 # NEGATIVE CHECKS, 2026-12-19, the material library: the 10 cases written
 # first, 9 red against a stub (an empty library has no cards in a missing
 # folder either). Then a parent's value let overwrite the card's own: red.

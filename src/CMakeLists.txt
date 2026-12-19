@@ -15,7 +15,7 @@ add_library(gf_core STATIC
     core/Setup.cpp
     core/MaterialCard.cpp
     core/MaterialLibrary.cpp
-    core/FreeCadFolders.cpp
+    core/MaterialImport.cpp
     core/Job.cpp
     core/Study.cpp
     core/StudyRun.cpp

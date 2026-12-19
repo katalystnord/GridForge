@@ -2,8 +2,9 @@
 
 // The material library: every card in a list of folders (docs/material-
 // window.md, step 1). The reader knows no platform and no install: which
-// folders to read is the caller's (shippedMaterialFolders for GridForge's
-// own, FreeCadFolders for FreeCAD's, the user's from the settings).
+// folders to read is the caller's: shippedMaterialFolders and
+// userMaterialFolder (cards from elsewhere are imported into it,
+// MaterialImport).
 //
 // A card that names a parent (`Inherits`) is filled from it as FreeCAD
 // 26.3 does (MaterialLoader::dereference): each value the card does not

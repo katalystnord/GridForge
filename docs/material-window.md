@@ -66,12 +66,11 @@ by Add Material):
 
 - Left: the libraries as a tree, grouped as FreeCAD groups them (Metal,
   Steel, ...), plus the user's own cards, Favourites and Recent.
-  The window depends on no one install and no one platform's folders
-  (David, 2026-12-19): the reader takes a list of folders, whatever
-  holds them; FreeCAD's folders, wherever FreeCAD is installed on
-  Linux, Windows or macOS, are only some of the entries, and GridForge
-  works with no FreeCAD at all. Which folders it finds, and the user's
-  own, are in the settings.
+  Two libraries: GridForge's own (shipped) and the user's
+  (<data>/GridForge/materials). GridForge looks in no other program's
+  folders (David, 2026-12-19); cards from elsewhere, FreeCAD's
+  included, come in by "Import cards...", which copies them into the
+  user's library.
 - Above the tree: one search box, by name, by standard number where the
   card gives one, and by a property range ("E 190 to 210 GPa").
 - Right: the chosen card's values, each with its unit and where it came
@@ -101,11 +100,14 @@ Each step test first, as always; the window's logic in pure functions
 over values, apart from its widgets.
 
 1. Reading the library: read every card in a given list of folders
-   (the reader knows no platform and no install), then, apart from it,
-   find FreeCAD's card folders by FreeCAD's own rules on all three
-   platforms, tested on all three; read every card (both elastic models, units) into a list with groups,
+   (the reader knows no platform and no install), both elastic models,
+   units, into a list with groups,
    standard numbers where given, and each value's source. Fixtures: a
    few cards copied into tests/fixtures with known values.
+1b. Importing cards: copy chosen cards or folders, unchanged, into the
+   user's library; each import recorded (where from, checksum, when);
+   a name already taken renamed, an identical card not copied twice; a
+   card that cannot be read refused with the reason.
 2. Search: name, standard number and property range, as a pure
    function over that list.
 3. The window: tree, search, values pane, compare, Favourites and
@@ -146,8 +148,15 @@ over values, apart from its widgets.
 4. GridForge ships its own copy of FreeCAD's cards as its built-in
    library (David, 2026-12-19), as every program with a library ships
    its own (ANSYS, COMSOL, SolidWorks, PrePoMax, ElmerGUI, FreeCAD; only
-   Mecway ships none). FreeCAD's installed folders and the user's own
-   are further sources beside it, each marked with where it came from.
+   Mecway ships none).
+5. No looking in FreeCAD's folders: an import instead (David,
+   2026-12-19: finding other programs' folders "is just going to grow
+   into a problem"). It is how the surveyed programs take in another's
+   materials: PrePoMax copies into the model, renamed on a clash;
+   SolidWorks and Fusion copy into a custom library. A copy cannot
+   change or vanish under a study when FreeCAD is updated (tenet 10).
+   A finder by FreeCAD's rules was written and taken out the same day
+   (commit 43c90d1 has it).
 
 ## FreeCAD's cards (checked 2026-12-19)
 
@@ -189,25 +198,23 @@ over values, apart from its widgets.
 
 ## Left for the window (found in step 1)
 
-- On this machine (2026-12-19) FreeCAD's folders found: the Flatpak's
-  System library (208 cards: its 146 plus appearance and hatch pattern
-  cards with no values), the native and the Flatpak User folders, and
-  the Woods workbench's library (247 cards, all read).
-- GridForge's own copy and FreeCAD 26.3's System library hold the same
-  146 cards: the window shows a card once when two libraries hold the
-  same file, or says plainly that they are the same.
+- Read on this machine (2026-12-19): FreeCAD's Flatpak System library
+  (208 cards: its 146 plus appearance and hatch pattern cards with no
+  values) and the Woods workbench's library (247 cards, all read), so
+  importing either works.
 - Cards with no value a solver reads (FreeCAD's appearance and pattern
   cards) are not offered for a study; refused cards (Argon) are shown
   with the reason.
-- The user's own folders, kept in GridForge's settings, are added in the
-  window's step: the reader takes any folder already.
+- The window's "Import cards..." starts at the user's home; it does not
+  look for FreeCAD.
 
 ## Status
 
 | # | Step | Status |
 |---|------|--------|
 | 0 | Survey of how others pick a material | Done: docs/survey/materials.md section 4 |
-| 1 | Reading the library | Done 2026-12-19: core/MaterialLibrary (any list of folders), core/FreeCadFolders (FreeCAD's rules, all three platforms), FreeCAD 26.3's 146 cards shipped in resources/materials/freecad |
+| 1 | Reading the library | Done 2026-12-19: core/MaterialLibrary (any list of folders), FreeCAD 26.3's 146 cards shipped in resources/materials/freecad |
+| 1b | Importing cards | Done 2026-12-19: core/MaterialImport, into <data>/GridForge/materials |
 | 2 | Search | |
 | 3 | The window | |
 | 4 | Properties | |
