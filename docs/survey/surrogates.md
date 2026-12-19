@@ -227,8 +227,8 @@ one call: summing or averaging edge values onto nodes. It has no wheels
 for Windows or macOS for this PyTorch (built from source here for the
 CPU), and it does not build for ROCm 10.2: its GPU code calls warp
 functions newer HIP has dropped. A ten-line stand-in on PyTorch's own
-scatter_reduce gave the same sums and means bit for bit and let
-MeshGraphNet run on the AMD card. For GridForge that one call is the
+scatter_reduce (kept in `scatter-standin/torch_scatter.py`) gave the
+same sums and means bit for bit and let MeshGraphNet run on the AMD card. For GridForge that one call is the
 only obstacle to every platform; the way through is a small patch to
 PhysicsNeMo or such a stand-in, offered upstream. Transolver needs
 neither.
