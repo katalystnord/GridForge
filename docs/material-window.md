@@ -5,7 +5,7 @@ The next step after the homework (docs/homework.md), set by David on
 material window comes first, then the Windows installer with CalculiX
 inside (unsigned).
 
-A DRAFT until David has answered the questions at the end. Resume from
+Questions answered by David on 2026-12-19 (see the end). Resume from
 the first open step in the status table.
 
 ## Why
@@ -47,9 +47,10 @@ programs, 2026-12-15). In short:
 - Not done anywhere:
   - the source of each value, rather than of the material as a whole;
   - which values the chosen solver will actually read.
-- Choosing the material and its bodies: one step in COMSOL and
-  Onshape; a table with one row per part, several rows set at once, in
-  Fusion; separate steps in ANSYS, Abaqus and PrePoMax.
+- Choosing the material and its bodies: one step in Onshape; a table
+  with one row per part, several rows set at once, in Fusion; separate
+  steps in ANSYS, Abaqus, PrePoMax and COMSOL. COMSOL puts the first
+  material on every domain and settles overlaps by tree order.
 - FreeCAD's own picker faults (issues 19996, 25802, 25804): editing
   values is hard, saving over a custom card hides the original, small
   values become 0. Its cards are our main library, so read them with
@@ -65,8 +66,12 @@ by Add Material):
 
 - Left: the libraries as a tree, grouped as FreeCAD groups them (Metal,
   Steel, ...), plus the user's own cards, Favourites and Recent.
-  FreeCAD's library is found where FreeCAD is installed (system, Flatpak,
-  AppImage, Windows, macOS), and the user's own folder.
+  The window depends on no one install and no one platform's folders
+  (David, 2026-12-19): the reader takes a list of folders, whatever
+  holds them; FreeCAD's folders, wherever FreeCAD is installed on
+  Linux, Windows or macOS, are only some of the entries, and GridForge
+  works with no FreeCAD at all. Which folders it finds, and the user's
+  own, are in the settings.
 - Above the tree: one search box, by name, by standard number where the
   card gives one, and by a property range ("E 190 to 210 GPa").
 - Right: the chosen card's values, each with its unit and where it came
@@ -95,8 +100,10 @@ source) and 10 (traceable: which card, which version, what was typed).
 Each step test first, as always; the window's logic in pure functions
 over values, apart from its widgets.
 
-1. Reading the library: find FreeCAD's card folders on each platform,
-   read every card (both elastic models, units) into a list with groups,
+1. Reading the library: read every card in a given list of folders
+   (the reader knows no platform and no install), then, apart from it,
+   find FreeCAD's card folders by FreeCAD's own rules on all three
+   platforms, tested on all three; read every card (both elastic models, units) into a list with groups,
    standard numbers where given, and each value's source. Fixtures: a
    few cards copied into tests/fixtures with known values.
 2. Search: name, standard number and property range, as a pure
@@ -117,18 +124,32 @@ over values, apart from its widgets.
 1. Should a study keep a link to its library card, so GridForge can say
    "matches, differs, missing" as ANSYS does, or only copy the values
    with their source written beside them?
-2. Assigning: pick the material and its groups in one step (COMSOL), a
+2. Assigning: pick the material and its groups in one step (Onshape), a
    table with one row per part (Fusion), or pick here and assign in
-   Properties?
+   Properties (COMSOL, ANSYS)?
 3. Fix the old form's faults 1, 2, 4 and 6 now, as a stopgap, or go
    straight to the window?
+
+## Answers (David, 2026-12-19)
+
+1. Keep a link: the study stores a reference to its card and a
+   fingerprint of the card's values, and says "matches, differs,
+   missing" when it opens (ANSYS, COMSOL).
+2. Pick in the window, assign in Properties, as COMSOL, ANSYS, Abaqus
+   and FreeCAD do. The first material goes on every solid, as in
+   COMSOL. Overlaps are not ranked by order (COMSOL, Abaqus): every
+   solid has exactly one material, as in SolidWorks, Fusion, Inspire
+   and Onshape, and giving a solid to another material takes it from
+   the old one, saying so ("moved from Steel-Generic"). The study model
+   already holds this (Setup::assign, one material per group, checked).
+3. No stopgap: straight to the window; the old form goes in step 4.
 
 ## Status
 
 | # | Step | Status |
 |---|------|--------|
 | 0 | Survey of how others pick a material | Done: docs/survey/materials.md section 4 |
-| 1 | Reading the library | Waiting on the questions |
+| 1 | Reading the library | Next |
 | 2 | Search | |
 | 3 | The window | |
 | 4 | Properties | |

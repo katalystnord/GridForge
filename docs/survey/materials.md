@@ -126,9 +126,13 @@ What the survey shows:
   forgets, FreeCAD marking an edit only by renaming it "Custom".
 - Every program with a shipped library keeps it read only and makes you
   copy to change it.
-- Assignment: COMSOL and Onshape choose bodies and material in one step;
-  Fusion picks per row, with several rows at once [f1]; ANSYS, Abaqus and
-  PrePoMax pick first and assign elsewhere.
+- Assignment: Onshape chooses bodies and material in one step; Fusion
+  picks per row, with several rows at once [f1]; ANSYS, Abaqus, PrePoMax
+  and COMSOL pick first and assign elsewhere. (Corrected 2026-12-19:
+  COMSOL's browser only picks; the domains are set in the material's
+  Settings window, the first material is on every domain by default,
+  later ones on none, and where two overlap the lower one in the tree
+  wins, marked "(overridden)" [c2].)
 - No picker shows the source of each value, only of each material.
   ANSYS (hover) and COMSOL (reference text) come closest.
 - Faults reported in FreeCAD's picker: editing values "almost
