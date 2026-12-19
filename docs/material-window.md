@@ -215,7 +215,7 @@ over values, apart from its widgets.
 | 0 | Survey of how others pick a material | Done: docs/survey/materials.md section 4 |
 | 1 | Reading the library | Done 2026-12-19: core/MaterialLibrary (any list of folders), FreeCAD 26.3's 146 cards shipped in resources/materials/freecad |
 | 1b | Importing cards | Done 2026-12-19: core/MaterialImport, into <data>/GridForge/materials |
-| 2 | Search | |
+| 2 | Search | Done 2026-12-19: core/MaterialSearch (words over name, file, group, standard numbers; value ranges, bounds included) |
 | 3 | The window | |
 | 4 | Properties | |
 | 5 | The card's state | |

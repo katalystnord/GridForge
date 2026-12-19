@@ -139,6 +139,16 @@ target_compile_definitions(test_material_library PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
 add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
+# Searching the library by words and value ranges (resources/materials).
+add_executable(test_material_search test_material_search.cpp)
+target_link_libraries(test_material_search PRIVATE gf_core)
+target_compile_definitions(test_material_search PRIVATE
+    GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
+add_test(NAME material_library_is_searched_by_words_and_ranges COMMAND test_material_search)
+# NEGATIVE CHECKS, 2026-12-19, search: the 11 cases written first, 10 red
+# against a stub (an empty answer holds Water in no range). Then spaces
+# kept in the comparison ("en10025" not finding "EN 10025"): red; an upper
+# bound excluded: red.
 # Importing cards into the user's library (fixtures/materials, material-library).
 add_executable(test_material_import test_material_import.cpp)
 target_link_libraries(test_material_import PRIVATE gf_core)
