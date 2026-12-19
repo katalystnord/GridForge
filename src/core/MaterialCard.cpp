@@ -11,11 +11,12 @@ namespace {
 
 const std::string isotropicLinearElastic = "f6f9e48c-b116-4e82-ad7f-3659a9219c50";
 // LinearElastic inherits the Density model in FreeCAD
-// (Resources/Models/Mechanical/LinearElastic.yml), and 133 of FreeCAD
+// (Resources/Models/Mechanical/LinearElastic.yml), and 135 of FreeCAD
 // 26.3's 146 cards keep their density there; IsotropicLinearElastic does
 // not inherit it.
 const std::string linearElastic = "7b561d1d-fb9b-44f6-9da9-56a4f74d7536";
 const std::string densityModel = "454661e5-265b-4320-8e6f-fcf6223ac3af";
+const std::string standardModel = "1e2c0088-904a-4537-925f-64064c07d700";  // MaterialStandard
 // FreeCAD's Fluid model (Resources/Models/Fluid/Fluid.yml): it inherits
 // the density and adds the viscosities.
 const std::string fluidModel = "1ae66d8c-1ba1-4211-ad12-b9917573b202";
@@ -32,12 +33,22 @@ struct Fault {
     QString text;
 };
 
+QString text(const YAML::Node &node, const char *key)
+{
+    const YAML::Node v = node[key];
+    return v && v.IsScalar() ? QString::fromStdString(v.as<std::string>()) : QString();
+}
+
 // "200000 MPa" in the study's units; `kind` is the property's name.
 double convert(const QString &text, const QString &property, Units units)
 {
     const QString trimmed = text.trimmed();
     const int space = trimmed.indexOf(' ');
-    const QString number = space < 0 ? trimmed : trimmed.left(space);
+    QString number = space < 0 ? trimmed : trimmed.left(space);
+    // One comma and no point: a decimal comma, as FreeCAD's quantity lexer
+    // reads it (src/Base/Quantity.l, 26.3); its own PC-Molded card has one.
+    if (number.count(',') == 1 && !number.contains('.'))
+        number.replace(',', '.');
     const QString unit = space < 0 ? QString() : trimmed.mid(space + 1).trimmed();
     bool ok = false;
     const double value = number.toDouble(&ok);
@@ -77,21 +88,38 @@ MaterialCard readMaterialCard(const QString &path, Units units)
 {
     MaterialCard card;
     const QString file = QFileInfo(path).fileName();
+    card.name = QFileInfo(path).completeBaseName();
     if (!QFileInfo(path).isFile()) {
         card.error = "cannot read " + path;
         return card;
     }
     try {
         const YAML::Node root = YAML::LoadFile(path.toStdString());
-        if (!root.IsMap() || !root["Models"].IsMap())
-            throw Fault{"no Models"};
-        if (root["General"] && root["General"]["Name"])
-            card.name = QString::fromStdString(root["General"]["Name"].as<std::string>());
-        for (const auto &entry : root["Models"]) {
+        if (!root.IsMap())
+            throw Fault{"not a material card"};
+        if (const YAML::Node general = root["General"]; general && general.IsMap()) {
+            if (!text(general, "Name").isEmpty())
+                card.name = text(general, "Name");
+            card.uuid = text(general, "UUID");
+            card.author = text(general, "Author");
+            card.license = text(general, "License");
+        }
+        if (const YAML::Node inherits = root["Inherits"]; inherits && inherits.IsMap())
+            for (const auto &parent : inherits)  // FreeCAD keeps one; so do we
+                if (parent.second.IsMap())
+                    card.parentUuid = text(parent.second, "UUID");
+        // FreeCAD's appearance cards have no Models: nothing a solver reads.
+        const YAML::Node models = root["Models"];
+        for (const auto &entry : models && models.IsMap() ? models : YAML::Node(YAML::NodeType::Map)) {
             const YAML::Node model = entry.second;
             if (!model.IsMap() || !model["UUID"])
                 continue;
             const std::string uuid = model["UUID"].as<std::string>();
+            if (uuid == standardModel) {
+                card.standardCode = text(model, "StandardCode");
+                card.materialNumber = text(model, "MaterialNumber");
+                continue;
+            }
             QStringList properties;
             if (uuid == isotropicLinearElastic)
                 properties = {"YoungsModulus", "PoissonRatio"};
@@ -105,8 +133,8 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 const YAML::Node v = model[property.toStdString()];
                 if (!v)
                     continue;
-                const QString text = QString::fromStdString(v.as<std::string>());
-                card.values[property] = {convert(text, property, units), text};
+                const QString written = QString::fromStdString(v.as<std::string>());
+                card.values[property] = {convert(written, property, units), written, v.Mark().line + 1, {}};
             }
         }
     } catch (const Fault &f) {

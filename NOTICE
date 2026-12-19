@@ -77,6 +77,18 @@ src/Mod/Fem/Gui/Resources/icons, commit ec74f4616e633f65cd1aca72fa13bd2869fe0ce5
 resources/icons/freecad: FreeCAD, LGPL-2.1-or-later ("FreeCAD LGPL2+" in
 each file), by Przemo Firszt and others as named in each file.
 
+Material cards from FreeCAD (https://github.com/FreeCAD/FreeCAD, release
+26.3, commit bdfd04f951df2520c80ef7229a83e37b1d89d4a2,
+src/Mod/Material/Resources/Materials/Standard and Fluid), 146 cards copied
+unchanged, in resources/materials/freecad (installed to
+share/gridforge/materials/freecad): each card's author and license are in
+the card (General.Author, General.License). 121 are LGPL-2.0-or-later or
+LGPL-2.1-or-later (LICENSE beside them); 21 are CC-BY-3.0 or CC-BY-4.0
+and 4 CC-BY-SA-4.0, by Bernd Hahnebach, Yorik van Havre, David Carter,
+DaviKaur, Przemo Firszt, Juergen Riegel, Uwe Stöhr, Michael Schloh von
+Bennewitz and FreeCAD, each card listed with its creator and license in
+resources/materials/freecad/README.md.
+
 Test data
 ---------
 

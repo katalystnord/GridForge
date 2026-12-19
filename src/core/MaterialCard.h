@@ -26,10 +26,16 @@ namespace gf::core {
 struct CardValue {
     double value = 0;  // in the study's units
     QString asWritten; // "200000 MPa"
+    int line = 0;      // in the card that gave it, from 1
+    QString from;      // that card's file, when a parent card gave it (MaterialLibrary)
 };
 
 struct MaterialCard {
-    QString name;  // General.Name
+    QString name;  // General.Name; the file's base name when the card cannot be read
+    QString uuid;  // General.UUID
+    QString parentUuid;  // Inherits' UUID, if any
+    QString author, license;  // General.Author, General.License
+    QString standardCode, materialNumber;  // MaterialStandard's StandardCode, MaterialNumber
     std::map<QString, CardValue> values;  // "YoungsModulus", "PoissonRatio", "Density"
     QString error;
     bool ok() const { return error.isEmpty(); }

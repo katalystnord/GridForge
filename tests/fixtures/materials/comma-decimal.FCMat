@@ -1,0 +1,12 @@
+---
+# By hand (GridForge's tests): a decimal comma, as FreeCAD's own
+# PC-Molded card writes "2200,00 MPa"; FreeCAD's quantity lexer reads a
+# comma as the decimal point (src/Base/Quantity.l, 26.3).
+General:
+  UUID: "6f1c1b7e-0d1a-4c55-9a8e-1f00c0ffee03"
+  Name: "Comma"
+Models:
+  LinearElastic:
+    UUID: '7b561d1d-fb9b-44f6-9da9-56a4f74d7536'
+    YoungsModulus: "2200,50 MPa"
+    PoissonRatio: "0,37"

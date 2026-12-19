@@ -131,6 +131,32 @@ target_link_libraries(test_material_card PRIVATE gf_core)
 target_compile_definitions(test_material_card PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_card)
+# The material library: every card in a list of folders, inheritance,
+# each value's source (fixtures/material-library; resources/materials).
+add_executable(test_material_library test_material_library.cpp)
+target_link_libraries(test_material_library PRIVATE gf_core)
+target_compile_definitions(test_material_library PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
+add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
+# FreeCAD's material folders by FreeCAD's rules, every platform's rules
+# over a pretend file system (fixtures/freecad/user-material.cfg).
+add_executable(test_freecad_folders test_freecad_folders.cpp)
+target_link_libraries(test_freecad_folders PRIVATE gf_core)
+target_compile_definitions(test_freecad_folders PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME freecads_material_folders_are_found_on_every_platform COMMAND test_freecad_folders)
+# NEGATIVE CHECKS, 2026-12-19, FreeCAD's folders: the 11 cases written
+# first, 8 red against a stub (the 3 others hold for an empty answer).
+# Then the version folders compared as text (v9-2 over v26-3): red.
+# NEGATIVE CHECKS, 2026-12-19, the material library: the 10 cases written
+# first, 9 red against a stub (an empty library has no cards in a missing
+# folder either). Then a parent's value let overwrite the card's own: red.
+# The decimal comma: a_decimal_comma_is_read_as_freecad_reads_it and the
+# shipped-cards case red before the rule. A card with no Models (FreeCAD's
+# appearance cards): a_card_with_only_an_appearance_is_read_with_no_values
+# and a_parent_with_only_an_appearance_is_found_and_adds_no_values red
+# before the fix.
 # NEGATIVE CHECKS, 2026-11-17, material cards: the 8 cases written first,
 # red against a stub (the fill case crashed on the missing values). Then
 # each rule broken, the tests run, restored: density in mm off by 1000;

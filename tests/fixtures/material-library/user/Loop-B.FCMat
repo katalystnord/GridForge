@@ -1,0 +1,12 @@
+---
+# By hand (GridForge's tests): B inherits A, A inherits B.
+General:
+  UUID: "6f1c1b7e-0d1a-4c55-9a8e-1f00c0ffee0b"
+  Name: "Loop-B"
+Inherits:
+  Loop-A:
+    UUID: "6f1c1b7e-0d1a-4c55-9a8e-1f00c0ffee0a"
+Models:
+  IsotropicLinearElastic:
+    UUID: 'f6f9e48c-b116-4e82-ad7f-3659a9219c50'
+    PoissonRatio: "0.25"

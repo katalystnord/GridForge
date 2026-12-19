@@ -1,0 +1,50 @@
+#pragma once
+
+// The material library: every card in a list of folders (docs/material-
+// window.md, step 1). The reader knows no platform and no install: which
+// folders to read is the caller's (shippedMaterialFolders for GridForge's
+// own, FreeCadFolders for FreeCAD's, the user's from the settings).
+//
+// A card that names a parent (`Inherits`) is filled from it as FreeCAD
+// 26.3 does (MaterialLoader::dereference): each value the card does not
+// give comes from the parent, the parent's own parent first. A parent in
+// no folder read is noted, not an error, as FreeCAD only logs it. In
+// FreeCAD 26.3 every parent named is one of its appearance cards (colors
+// only, no value a solver reads), which GridForge does not ship: so 121
+// of GridForge's own cards note a missing parent, and lose nothing.
+
+#include "core/MaterialCard.h"
+
+#include <QString>
+
+#include <vector>
+
+namespace gf::core {
+
+struct LibraryFolder {
+    QString name;  // "GridForge (FreeCAD 26.3)", "FreeCAD (Flatpak)", "My cards"
+    QString path;
+};
+
+struct LibraryCard {
+    MaterialCard card;     // a card that cannot be used has card.error, the reason
+    QString library;       // LibraryFolder::name
+    QString path;          // the card's file
+    QString group;         // its folder below the library's, "Standard/Metal/Steel"; "" at the top
+    QString parentMissing; // the parent's UUID, when the card names one no folder holds
+};
+
+// Folder by folder as given, then by group and file name. A folder that
+// does not exist gives no cards.
+std::vector<LibraryCard> readLibrary(const std::vector<LibraryFolder> &folders, Units units);
+
+// Where a value came from: "210000 MPa, Steel-S235JR.FCMat line 28", with
+// ", inherited" when the parent gave it. Empty for a value not read.
+QString valueSource(const LibraryCard &card, const QString &key);
+
+// GridForge's own cards: <program>/../share/gridforge/materials/freecad
+// when installed, else `compiled` (the sources' resources/materials)
+// + "/freecad", when it exists.
+std::vector<LibraryFolder> shippedMaterialFolders(const QString &programDir, const QString &compiled);
+
+} // namespace gf::core

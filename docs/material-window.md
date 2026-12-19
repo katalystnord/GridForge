@@ -159,22 +159,55 @@ over values, apart from its widgets.
   later), 21 CC-BY (3.0 and 4.0), 4 CC-BY-SA-4.0. All may be shipped;
   the CC ones need attribution (README and NOTICE, by the attribution
   policy).
-- 121 cards name a parent under `Inherits`, but no parent exists in the
-  library; FreeCAD then only logs "parent not found", so inheritance
-  adds no values to any shipped card. A user's card may inherit from a
-  shipped one: follow it when the parent exists, say so when not.
-- 133 cards keep their density inside the LinearElastic model, which
-  inherits FreeCAD's Density model; GridForge's reader missed it there
-  (fixed 2026-12-19, test first). Units used: MPa, GPa, kg/m^3, m^2/s.
+- 121 cards name a parent under `Inherits`. Every parent is one of
+  FreeCAD's appearance cards (`Materials/Appearance`: Steel, Aluminum,
+  Copper and seven more), which hold colors only and no `Models`: so
+  inheritance gives no value a solver reads. (First written here as "no
+  parent exists", from a search of Standard and Fluid only; corrected
+  the same day, after reading FreeCAD's whole library.) GridForge does
+  not ship the appearance cards; a missing parent is noted, and FreeCAD
+  itself only logs one. A user's card may inherit from a shipped one:
+  followed when the parent is found.
+- FreeCAD's whole System library also holds appearance and hatch
+  pattern cards with no `Models`: read as cards with no values, not
+  refused (fixed 2026-12-19, test first).
+- Every card gives a density: 135 inside the LinearElastic model (which
+  inherits FreeCAD's Density model), 5 in the Density model, 6 in the
+  Fluid model. GridForge's reader missed it in LinearElastic (fixed
+  2026-12-19, test first; that commit says 133, a regex count that
+  missed the cards whose key is "Linear Elastic", with a space; read by
+  a YAML parser, 135). Units used: MPa, GPa, kg/m^3, m^2/s.
+- Two cards write a value that is not a plain number. PC-Molded's
+  "2200,00 MPa": FreeCAD's quantity lexer reads a lone comma as the
+  decimal point, and so does GridForge. Argon's kinematic viscosity
+  "13.59-6 m^2/s": FreeCAD's grammar reads 13.59 minus 6, 7.59 m^2/s,
+  half a million times argon's (about 1.3e-5 m^2/s), without a word;
+  GridForge refuses the card and says why. Worth an issue to FreeCAD
+  (David's to raise, by FreeCAD's AI policy).
 - Standard numbers: `MaterialStandard.StandardCode` (112 cards, such as
   "EN 10025") and `MaterialNumber` (97, such as "1.0037"); no UNS.
+
+## Left for the window (found in step 1)
+
+- On this machine (2026-12-19) FreeCAD's folders found: the Flatpak's
+  System library (208 cards: its 146 plus appearance and hatch pattern
+  cards with no values), the native and the Flatpak User folders, and
+  the Woods workbench's library (247 cards, all read).
+- GridForge's own copy and FreeCAD 26.3's System library hold the same
+  146 cards: the window shows a card once when two libraries hold the
+  same file, or says plainly that they are the same.
+- Cards with no value a solver reads (FreeCAD's appearance and pattern
+  cards) are not offered for a study; refused cards (Argon) are shown
+  with the reason.
+- The user's own folders, kept in GridForge's settings, are added in the
+  window's step: the reader takes any folder already.
 
 ## Status
 
 | # | Step | Status |
 |---|------|--------|
 | 0 | Survey of how others pick a material | Done: docs/survey/materials.md section 4 |
-| 1 | Reading the library | Next |
+| 1 | Reading the library | Done 2026-12-19: core/MaterialLibrary (any list of folders), core/FreeCadFolders (FreeCAD's rules, all three platforms), FreeCAD 26.3's 146 cards shipped in resources/materials/freecad |
 | 2 | Search | |
 | 3 | The window | |
 | 4 | Properties | |

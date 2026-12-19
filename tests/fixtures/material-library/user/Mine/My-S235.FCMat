@@ -1,0 +1,14 @@
+---
+# By hand (GridForge's tests): inherits S235JR, gives its own E.
+General:
+  UUID: "6f1c1b7e-0d1a-4c55-9a8e-1f00c0ffee01"
+  Author: "GridForge tests"
+  License: "LGPL-2.1-or-later"
+  Name: "My-S235"
+Inherits:
+  S235JR:
+    UUID: "4a96627d-6518-458c-8ccf-846f69fd8a50"
+Models:
+  LinearElastic:
+    UUID: '7b561d1d-fb9b-44f6-9da9-56a4f74d7536'
+    YoungsModulus: "205 GPa"
