@@ -5,7 +5,8 @@ window, then the Windows installer with CalculiX inside, unsigned. The
 homework and the material window are done; this is next.
 
 **Answered (David, 2026-12-20): A for ccx, our recipe built on Windows;
-and the .msi.**
+and B for the installer, the NSIS .exe (first the .msi, changed the
+same day: "It is better with .exe").**
 
 ## Where it stands (checked 2026-12-20)
 
@@ -94,12 +95,38 @@ installs for an organization.
    (windeployqt), the DLLs of VTK, OpenCASCADE, TBB, yaml-cpp and
    Netgen, the MSVC runtime, and ccx with its own DLLs; the licenses
    and NOTICE beside them, ccx's source offered as on Linux
-   (GPL-2.0-only).
-3. The installer and the .zip, by CPack, in release.yml on a version
-   tag, kept as the run's artifacts (publishing stays David's).
+   (GPL-2.0-only). **Done, 2026-12-20** (green from eca64eb; the
+   licenses from the commit after it). Built instead of windeployqt:
+   CMake's own install rules, with GF_INSTALL_RUNTIME (Windows only).
+   They follow each program's imports through GF_RUNTIME_DIRS and put
+   every DLL in bin (140 on the ports runner: VTK, OpenCASCADE, Qt,
+   Netgen, TBB and the small libraries they use), Qt's Windows platform
+   and SVG plugins beside them, and the MSVC runtime from Visual Studio.
+   The adapters, in lib/gridforge/toolkits, find the DLLs in bin
+   because GridForge and gf-study put their own folder first on PATH
+   before starting one. tools/windows/collect-licenses.py, the last
+   install rule, copies each DLL's conda-forge package license into
+   share/doc/third-party, with a README of package, version, license
+   and DLLs, and fails on any DLL it cannot account for; build-ccx.sh
+   does the same for ccx's MSYS2 DLLs and ARPACK. The tree is 257 MB.
+   tools/windows/smoke-test.ps1 runs it on the ports runner with nothing
+   on PATH but Windows's own folders: --version, the box solved by the
+   ccx it carries (CalculiX 2.23), the window open and kept open for
+   20 s, the licenses and plugins in place.
+3. The installer (the NSIS .exe) and the .zip, by CPack, in
+   release.yml on a version tag, kept as the run's artifacts (publishing stays David's).
 4. A smoke test on the Windows runner: install silently into a
    temporary folder, run gf-study on the box example, compare with
    Linux's results, uninstall.
+
+## The .exe (for step 3)
+
+CPack's NSIS generator makes it, as FreeCAD's installer is NSIS too.
+NSIS is not on GitHub's Windows runner image (its readme, checked
+2026-12-20), so step 3 installs a pinned NSIS in CI. With the .msi
+went the question of which WiX would build it (WiX 3.14 out of
+service since 2025-02-06; WiX 6 and later under the Open Source
+Maintenance Fee): it does not arise.
 
 macOS follows the same steps after (a disk image, ROADMAP release 1.0
 item 10).
