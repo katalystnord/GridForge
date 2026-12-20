@@ -126,11 +126,13 @@ jobs:
         run: |
           dirs="$(cygpath -m "$CONDA_PREFIX/Library/bin");$(cygpath -m "$GITHUB_WORKSPACE/build-netgen/install/bin")"
           cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_RUNTIME_DIRS=$dirs" \
+            "-DGF_RUNTIME_PACKAGES=$(cygpath -m "$CONDA_PREFIX")" \
             "-DGF_BUNDLE_CCX=$(cygpath -m "$GITHUB_WORKSPACE/build-ccx/install")"
           cmake --build build
           cmake --install build --prefix dist/GridForge
           find dist/GridForge -type f | sort
           du -sh dist/GridForge
+          cat dist/GridForge/share/doc/third-party/README.txt dist/GridForge/share/doc/ccx/licenses/packages.txt
 
       - name: The install tree runs on its own (Windows)
         if: runner.os == 'Windows'

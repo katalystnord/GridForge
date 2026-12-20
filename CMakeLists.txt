@@ -126,7 +126,12 @@ endif()
 # Visual Studio itself (InstallRequiredSystemLibraries).
 option(GF_INSTALL_RUNTIME "Windows: install every DLL and Qt plugin the programs need" OFF)
 set(GF_RUNTIME_DIRS "" CACHE STRING "Windows: folders the programs' DLLs are found in, for GF_INSTALL_RUNTIME")
+set(GF_RUNTIME_PACKAGES "" CACHE PATH "Windows: the conda prefix those DLLs were installed by, whose packages' licenses ship with them")
 if(WIN32 AND GF_INSTALL_RUNTIME)
+    if(NOT GF_RUNTIME_PACKAGES)
+        message(FATAL_ERROR "GF_INSTALL_RUNTIME needs GF_RUNTIME_PACKAGES, for the DLLs' licenses")
+    endif()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
     foreach(plugin QWindowsIntegrationPlugin QSvgIconPlugin QSvgPlugin)
         if(NOT TARGET Qt6::${plugin})
@@ -156,3 +161,15 @@ enable_testing()
 
 add_subdirectory(src)
 add_subdirectory(tests)
+
+# Windows: once every DLL is installed (src's rules come first, CMP0082),
+# each one's package license beside them (tools/windows/collect-licenses.py).
+if(WIN32 AND GF_INSTALL_RUNTIME)
+    install(CODE "
+        execute_process(COMMAND \"${Python3_EXECUTABLE}\" \"${PROJECT_SOURCE_DIR}/tools/windows/collect-licenses.py\"
+                                \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" \"${GF_RUNTIME_PACKAGES}\"
+                        RESULT_VARIABLE gf_licenses)
+        if(gf_licenses)
+            message(FATAL_ERROR \"The DLLs' licenses were not all found\")
+        endif()")
+endif()
