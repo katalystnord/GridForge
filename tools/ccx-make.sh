@@ -16,7 +16,7 @@
 #
 # On Windows the same recipe runs in MSYS2's UCRT64 shell, with its gcc,
 # gfortran, ARPACK, LAPACK and BLAS (docs/windows-installer.md, step 1):
-# the program is OUT.exe there, and MinGW has no libc to name. One edit
+# the program is copied to OUT.exe there, and MinGW has no libc to name. One edit
 # there, as MSYS2's own package makes it (ccx_mingw.patch): ccx_2.23.c and
 # ccx_2.23step.c open with "#ifdef __WIN32 _set_output_format(...)", a
 # call outside any function, which gcc 15 refuses. It asked the old msvcrt
@@ -66,7 +66,7 @@ make -C "$src" -j"$jobs" "$@" CC=gcc FC=gfortran \
 }
 out=${out%.exe}$exe
 mkdir -p "$(dirname -- "$out")"
-cp "$src/ccx_2.23$exe" "$out"
+cp "$src/ccx_2.23" "$out"   # MinGW's gcc adds no .exe: ".23" reads as one
 "$out" -v 2>&1 | grep -q "Version 2.23" || {
     echo "ccx-make.sh: the ccx built does not say Version 2.23" >&2
     exit 1
