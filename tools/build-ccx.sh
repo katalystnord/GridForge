@@ -93,24 +93,6 @@ done
     echo "build-ccx.sh: ccx's licence (gpl-2.0.txt) was not found to ship with it" >&2
     exit 1
 }
-# Windows (MSYS2): the license files of each MSYS2 package ccx.exe takes
-# a DLL from, and of ARPACK, linked into it (tools/ccx-make.sh), each from
-# the package's own files.
-if [ -f "$prefix/bin/ccx.exe" ]; then
-    lic="$prefix/share/doc/ccx/licenses"
-    rm -rf "$lic"
-    { for dll in "$prefix"/bin/*.dll; do pacman -Qoq "${MINGW_PREFIX:-/ucrt64}/bin/$(basename "$dll")"; done
-      echo "${MINGW_PACKAGE_PREFIX:-mingw-w64-ucrt-x86_64}-arpack"; } | sort -u |
-        while read -r pkg; do
-            name=${pkg#"${MINGW_PACKAGE_PREFIX:-mingw-w64-ucrt-x86_64}-"}
-            files=$(pacman -Qlq "$pkg" | grep '/share/licenses/' | grep -v '/$' || true)
-            [ -n "$files" ] || { echo "build-ccx.sh: $pkg has no license files" >&2; exit 1; }
-            mkdir -p "$lic/$name"
-            for f in $files; do cp "$f" "$lic/$name/"; done
-            echo "$name $(pacman -Q "$pkg" | cut -d' ' -f2)" >>"$lic/packages.txt"
-        done
-fi
-
 "$prefix/bin/ccx" -v 2>&1 | grep -q "Version 2.23" || {
     echo "build-ccx.sh: the ccx built does not say Version 2.23" >&2
     exit 1

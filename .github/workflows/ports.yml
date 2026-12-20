@@ -124,21 +124,13 @@ jobs:
       - name: Install tree (Windows)
         if: runner.os == 'Windows'
         run: |
-          # The packages' unpacked copies, for their licenses: an environment
-          # restored from the cache has none (tools/windows/collect-licenses.py)
-          [ -n "${MAMBA_ROOT_PREFIX:-}" ] || { echo "MAMBA_ROOT_PREFIX is not set: the package cache is not known"; exit 1; }
-          echo "package cache: $MAMBA_ROOT_PREFIX/pkgs"
-          micromamba env export -p "$CONDA_PREFIX" --explicit > "$RUNNER_TEMP/explicit.txt"
-          micromamba create -y -q -p "$RUNNER_TEMP/licenses-env" --download-only --file "$RUNNER_TEMP/explicit.txt"
           dirs="$(cygpath -m "$CONDA_PREFIX/Library/bin");$(cygpath -m "$GITHUB_WORKSPACE/build-netgen/install/bin")"
           cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_RUNTIME_DIRS=$dirs" \
-            "-DGF_RUNTIME_PACKAGES=$(cygpath -m "$CONDA_PREFIX")" \
             "-DGF_BUNDLE_CCX=$(cygpath -m "$GITHUB_WORKSPACE/build-ccx/install")"
           cmake --build build
           cmake --install build --prefix dist/GridForge
           find dist/GridForge -type f | sort
           du -sh dist/GridForge
-          cat dist/GridForge/share/doc/third-party/README.txt dist/GridForge/share/doc/ccx/licenses/packages.txt
 
       - name: The install tree runs on its own (Windows)
         if: runner.os == 'Windows'

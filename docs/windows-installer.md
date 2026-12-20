@@ -104,11 +104,15 @@ installs for an organization.
    and SVG plugins beside them, and the MSVC runtime from Visual Studio.
    The adapters, in lib/gridforge/toolkits, find the DLLs in bin
    because GridForge and gf-study put their own folder first on PATH
-   before starting one. tools/windows/collect-licenses.py, the last
-   install rule, copies each DLL's conda-forge package license into
-   share/doc/third-party, with a README of package, version, license
-   and DLLs, and fails on any DLL it cannot account for; build-ccx.sh
-   does the same for ccx's MSYS2 DLLs and ARPACK. The tree is 257 MB.
+   before starting one. Licenses (David, 2026-12-20): NOTICE lists
+   every third-party part once, with its copyright line, its license
+   and its files on Windows, and each license text is kept once, in
+   licenses/ (installed to share/doc/gridforge/licenses). The last
+   install rule, tools/windows/check-notice.py, fails if a DLL in the
+   install is named by no part in NOTICE. (A first version copied each
+   conda package's license folder, as ParaView's superbuild does; David
+   chose the one list instead, as FreeCAD keeps one table and Android
+   one NOTICE.) The tree is 257 MB.
    tools/windows/smoke-test.ps1 runs it on the ports runner with nothing
    on PATH but Windows's own folders: --version, the box solved by the
    ccx it carries (CalculiX 2.23), the window open and kept open for

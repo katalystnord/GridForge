@@ -34,8 +34,7 @@ Write-Host "ok: $version"
 
 foreach ($file in @("$kit\ccx.exe", "$kit\gf-calculix.exe", "$kit\toolkit.json",
                     "$root\share\doc\ccx\gpl-2.0.txt", "$root\share\doc\gridforge\NOTICE",
-                    "$root\share\doc\gridforge\LICENSE", "$root\share\doc\third-party\README.txt",
-                    "$root\share\doc\ccx\licenses\packages.txt",
+                    "$root\share\doc\gridforge\LICENSE", "$root\share\doc\gridforge\licenses\MIT.txt",
                     "$bin\platforms\qwindows.dll", "$bin\iconengines\qsvgicon.dll")) {
     if (-not (Test-Path $file)) { Fail "not installed: $file" }
 }
