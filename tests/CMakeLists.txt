@@ -1652,8 +1652,16 @@ endif()
 # On Linux on the private X server; on Windows and macOS (CI's runners
 # only, no one's desktop) on the platform's own window system, as xcb is
 # Linux's alone.
+# Under the sanitizers it runs two to three times slower: 223 to 291 s of
+# the 300 in CI's sanitized job, then over it (2026-12-20, 0458c76, with
+# the material window's cases added), so 900 there.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300
+    if(GF_SANITIZE)
+        set(gf_walkthrough_timeout 900)
+    else()
+        set(gf_walkthrough_timeout 300)
+    endif()
+    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
