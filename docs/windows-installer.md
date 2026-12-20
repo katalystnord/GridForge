@@ -67,7 +67,28 @@ installs for an organization.
    value by value with the .frd ccx 2.23 wrote for them
    (tools/ccx-check-fixtures.py): a wider check than the dogbone alone.
    On Linux our ccx gives every fixture's results to the last digit
-   printed (2026-12-20).
+   printed (2026-12-20). **Done, 2026-12-20** (green from 66f35a0):
+   on Windows 37 of the 40 decks give every value to the last digit
+   printed, and the other three agree to within 6e-6: the buckling
+   factors (10813.513 against 10813.537), the mixes of a repeated
+   buckling mode, and box-foam's error estimate, which is zero written
+   as rounding noise around 1e-13. What it took, as found:
+   - ccx_2.23.c and ccx_2.23step.c open with a Windows-only call
+     outside any function, which gcc 15 refuses; it is taken out on
+     Windows, as MSYS2's own package does (ccx_mingw.patch). On Linux
+     the source stays as released.
+   - ARPACK linked from MSYS2's static library, so its BLAS is the
+     reference BLAS, as on Linux: MSYS2's ARPACK DLL calls OpenBLAS.
+     The 2e-6 left in the buckling factors comes from MinGW's math
+     library and compiler, within the accuracy ccx's eigenvalue solver
+     stops at.
+   - The column decks ask for 3 buckling modes, and the third is one of
+     a pair (asked for 4, ccx gives 95786.14 and 95791.25): its shape is
+     any mix of the two, so the check compares its factor and not its
+     shape.
+   ccx.exe (16.8 MB, ARPACK inside) needs six MSYS2 DLLs beside it:
+   libblas, liblapack, libgfortran-5, libgcc_s_seh-1, libquadmath-0
+   and libwinpthread-1.
 2. The install tree: GridForge, gf-study, the CalculiX toolkit's
    adapter and manifest, the materials and icons, Qt's plugins
    (windeployqt), the DLLs of VTK, OpenCASCADE, TBB, yaml-cpp and
