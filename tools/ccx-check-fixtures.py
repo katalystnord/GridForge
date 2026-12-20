@@ -75,15 +75,17 @@ def compare(ours, theirs, tolerance):
         return f"text differs in length: {len(t_ours)} != {len(t_theirs)} lines", 0.0
     if [b[0] for b in b_ours] != [b[0] for b in b_theirs]:
         return "results blocks differ: %s != %s" % ([b[0] for b in b_ours], [b[0] for b in b_theirs]), 0.0
-    worst = 0.0
-    for (name, a), (_, b) in zip(b_ours, b_theirs):
+    worst, where = 0.0, ""
+    for n, ((name, a), (_, b)) in enumerate(zip(b_ours, b_theirs)):
         if len(a) != len(b):
             return f"block {name}: {len(a)} values != {len(b)}", 0.0
         scale = max((abs(v) for v in b), default=0.0) or 1.0
-        for x, y in zip(a, b):
-            worst = max(worst, abs(x - y) / scale)
+        for i, (x, y) in enumerate(zip(a, b)):
+            if abs(x - y) / scale > worst:
+                worst = abs(x - y) / scale
+                where = f"block {n + 1} ({name}, largest {scale:.5e}), value {i + 1}: {x:.5e} != {y:.5e}"
     if worst > tolerance:
-        return f"values differ by {worst:.2e} of their block's largest", worst
+        return f"values differ by {worst:.2e} of their block's largest, most at {where}", worst
     return None, worst
 
 
