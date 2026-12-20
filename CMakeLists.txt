@@ -172,3 +172,30 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
             message(FATAL_ERROR \"A DLL in the install is named by no part in NOTICE\")
         endif()")
 endif()
+
+# Windows: the installer (NSIS, as FreeCAD's) and a .zip of the same
+# files, by CPack (`cpack -G "NSIS;ZIP"` in the build folder), set as
+# ParaView's superbuild sets its NSIS (projects/win32/paraview.bundle.cmake).
+# Unsigned (David, 2026-12-14). makensis comes from conda-forge, as
+# FreeCAD's release takes it; CPACK_NSIS_EXECUTABLE names it if not on PATH.
+if(WIN32 AND GF_INSTALL_RUNTIME)
+    set(CPACK_PACKAGE_NAME "GridForge")
+    set(CPACK_PACKAGE_VENDOR "Katalyst Nord")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Meshing and simulation workbench, between CAD and visualization")
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY "GridForge ${PROJECT_VERSION}")
+    set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "GridForge ${PROJECT_VERSION}")
+    set(CPACK_PACKAGE_FILE_NAME "GridForge-${PROJECT_VERSION}-Windows-x86_64")
+    set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
+    set(CPACK_GENERATOR "NSIS;ZIP")
+    set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
+    set(CPACK_NSIS_DISPLAY_NAME "GridForge ${PROJECT_VERSION}")
+    set(CPACK_NSIS_PACKAGE_NAME "GridForge ${PROJECT_VERSION}")
+    set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_MANIFEST_DPI_AWARE ON)
+    set(CPACK_NSIS_EXECUTABLES_DIRECTORY "bin")
+    set(CPACK_NSIS_MENU_LINKS "bin/GridForge.exe" "GridForge ${PROJECT_VERSION}")
+    set(CPACK_NSIS_MUI_FINISHPAGE_RUN "GridForge.exe")
+    set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/katalystnord/GridForge")
+    include(CPack)
+endif()

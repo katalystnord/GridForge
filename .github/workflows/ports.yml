@@ -8,6 +8,8 @@ on:
   push:
     branches: [main, ports]
   workflow_dispatch:
+  # release.yml, on a version tag: the same builds, kept as its artifacts
+  workflow_call:
 
 concurrency:
   group: ports-${{ github.ref }}
@@ -45,7 +47,9 @@ jobs:
           # VTK's FFmpeg module, which VTK's CMake files name on macOS:
           # conda-forge ships it apart there, and on Windows only from
           # VTK 9.6.1, so not at 9.5.2.
-          create-args: ${{ runner.os == 'macOS' && 'vtk-io-ffmpeg=9.5.2' || '' }}
+          # NSIS on Windows, for the installer: not on the runner image,
+          # and FreeCAD's release takes it from conda-forge too.
+          create-args: ${{ runner.os == 'macOS' && 'vtk-io-ffmpeg=9.5.2' || 'nsis=3.12' }}
           cache-environment: true
 
       - name: Where the dependencies are
@@ -137,12 +141,41 @@ jobs:
         shell: pwsh
         run: pwsh tools/windows/smoke-test.ps1 dist/GridForge build/tests
 
+      # The installer and the .zip (docs/windows-installer.md, step 3), on
+      # every run, as ParaView's CI packages on every run: release.yml
+      # calls this workflow on a version tag and keeps them. cpack is taken
+      # from beside cmake: Chocolatey's own cpack is on the runner's PATH.
+      - name: The installer and the .zip (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          makensis="$(find "$CONDA_PREFIX" -iname makensis.exe | head -1)"
+          test -n "$makensis" || { echo "no makensis.exe in the environment"; exit 1; }
+          "$makensis" -VERSION; echo
+          cpack="$(dirname "$(command -v cmake)")/cpack"
+          (cd build && "$cpack" -G "NSIS;ZIP" -B "$GITHUB_WORKSPACE/dist/packages" \
+             -D "CPACK_NSIS_EXECUTABLE=$(cygpath -m "$makensis")")
+          rm -rf dist/packages/_CPack_Packages
+          ls -l dist/packages
+
+      # Step 4: installed silently, run, then uninstalled.
+      - name: The installer installs, runs and uninstalls (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh tools/windows/installer-test.ps1 dist/packages dist/GridForge build/tests
+
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows' && always()
         with:
           name: gridforge-windows-tree
           path: dist/GridForge
           if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: gridforge-windows-packages
+          path: dist/packages/GridForge-*
+          if-no-files-found: error
 
   # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
   # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run

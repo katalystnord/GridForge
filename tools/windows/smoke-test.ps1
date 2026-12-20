@@ -71,7 +71,9 @@ try {
     Start-Sleep -Seconds 20
     if ($window.HasExited) { Fail "the window ended by itself (exit $($window.ExitCode))" }
     Stop-Process -Id $window.Id -Force
+    # Ended, so its DLLs are let go before they are taken away below.
+    $window.WaitForExit()
     Write-Host "ok: the window opened and stayed open for 20 s"
 } finally {
-    foreach ($dll in $placed) { Remove-Item -Force $dll -ErrorAction SilentlyContinue }
+    foreach ($dll in $placed) { Remove-Item -Force $dll }
 }

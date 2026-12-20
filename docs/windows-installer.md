@@ -119,15 +119,37 @@ installs for an organization.
    20 s, the licenses and plugins in place.
 3. The installer (the NSIS .exe) and the .zip, by CPack, in
    release.yml on a version tag, kept as the run's artifacts (publishing stays David's).
+   **Written, 2026-12-20; waiting for its first Windows run.** Looked
+   at first: FreeCAD writes its own NSIS script
+   (package/WindowsInstaller) and its release takes makensis from
+   conda-forge; ParaView's superbuild sets CPack's NSIS variables
+   (projects/win32/paraview.bundle.cmake) and its CI packages on every
+   run (.gitlab/ci/ctest_package.cmake). So: CPack's NSIS generator
+   with ParaView's settings (Program Files, a Start menu entry for the
+   window, the license page from LICENSE, an earlier copy of the same
+   version uninstalled first; FreeCAD's /SOLID lzma), and NSIS 3.12
+   from conda-forge, pinned, in the environment the build already
+   uses. The ports workflow makes both on every run, so each push
+   checks them, and release.yml calls it on a version tag; its
+   artifact gridforge-windows-packages holds
+   GridForge-0.1.0-Windows-x86_64.exe and .zip. No icon of its own yet
+   (NSIS's default), and the installer asks for administrator rights,
+   as CPack's always does (FreeCAD's offers a per-user install too).
 4. A smoke test on the Windows runner: install silently into a
    temporary folder, run gf-study on the box example, compare with
-   Linux's results, uninstall.
+   Linux's results, uninstall. **Written, 2026-12-20, with step 3**:
+   tools/windows/installer-test.ps1 checks that the .zip holds the
+   tree's files, installs the .exe silently, runs smoke-test.ps1 on
+   the installed copy (the box solved by the ccx it carries, the
+   window, the licenses), uninstalls it and checks that no file and
+   no entry in Windows's installed programs is left.
 
 ## The .exe (for step 3)
 
 CPack's NSIS generator makes it, as FreeCAD's installer is NSIS too.
 NSIS is not on GitHub's Windows runner image (its readme, checked
-2026-12-20), so step 3 installs a pinned NSIS in CI. With the .msi
+2026-12-20), so step 3 takes a pinned NSIS from conda-forge, as
+FreeCAD's release does. With the .msi
 went the question of which WiX would build it (WiX 3.14 out of
 service since 2025-02-06; WiX 6 and later under the Open Source
 Maintenance Fee): it does not arise.
