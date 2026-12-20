@@ -16,6 +16,8 @@ concurrency:
 jobs:
   port:
     name: GridForge on ${{ matrix.os }}
+    # Windows's install tree takes the ccx built below (macOS waits too)
+    needs: ccx-windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -109,6 +111,39 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
 
+      # The install tree (docs/windows-installer.md, step 2): GridForge
+      # with every DLL and Qt plugin it uses, and the ccx the job above
+      # built, run with nothing on PATH but Windows's own folders.
+      - name: ccx for the install tree (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: ccx-windows
+          path: build-ccx/install
+
+      - name: Install tree (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          dirs="$(cygpath -m "$CONDA_PREFIX/Library/bin");$(cygpath -m "$GITHUB_WORKSPACE/build-netgen/install/bin")"
+          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_RUNTIME_DIRS=$dirs" \
+            "-DGF_BUNDLE_CCX=$(cygpath -m "$GITHUB_WORKSPACE/build-ccx/install")"
+          cmake --build build
+          cmake --install build --prefix dist/GridForge
+          find dist/GridForge -type f | sort
+          du -sh dist/GridForge
+
+      - name: The install tree runs on its own (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh tools/windows/smoke-test.ps1 dist/GridForge build/tests
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && always()
+        with:
+          name: gridforge-windows-tree
+          path: dist/GridForge
+          if-no-files-found: ignore
+
   # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
   # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run
   # in MSYS2's UCRT64 shell with its gcc, gfortran, ARPACK, LAPACK and
@@ -145,12 +180,7 @@ jobs:
         shell: msys2 {0}
         run: |
           tools/build-ccx.sh -f
-          bin=build-ccx/install/bin
-          # Its DLLs from MSYS2 beside it, as the installer ships them
-          ldd "$bin/ccx.exe" | awk '$3 ~ /^\/ucrt64\// { print $3 }' | sort -u | while read -r dll; do
-            cp "$dll" "$bin/"
-          done
-          ls -l "$bin"
+          ls -l build-ccx/install/bin
 
       - name: ccx solves the fixtures as on Linux
         shell: pwsh

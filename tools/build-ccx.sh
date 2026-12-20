@@ -73,6 +73,18 @@ tar xzf "$downloads/spooles.2.2.tgz" -C "$obj/SPOOLES.2.2"
 
 "$here/tools/ccx-make.sh" "$obj/SPOOLES.2.2" "$obj/CalculiX/ccx_2.23/src" "$prefix/bin/ccx"
 
+# Windows (MSYS2): the DLLs ccx.exe takes from MSYS2, beside it, where
+# Windows looks first; the installer ships them so (CMakeLists.txt).
+if [ -f "$prefix/bin/ccx.exe" ]; then
+    rm -f "$prefix"/bin/*.dll
+    ldd "$prefix/bin/ccx.exe" | awk '$3 ~ /^\/(ucrt64|mingw64|clang64)\// { print $3 }' | sort -u |
+        while read -r dll; do cp "$dll" "$prefix/bin/"; done
+    ls "$prefix"/bin/*.dll >/dev/null 2>&1 || {
+        echo "build-ccx.sh: no MSYS2 DLLs found for ccx.exe" >&2
+        exit 1
+    }
+fi
+
 mkdir -p "$prefix/share/doc/ccx"
 for f in "$obj"/CalculiX/ccx_2.23/src/gpl-2.0.txt "$obj"/CalculiX/ccx_2.23/src/LOGBOOK "$obj"/CalculiX/ccx_2.23/src/README.INSTALL; do
     [ -f "$f" ] && cp "$f" "$prefix/share/doc/ccx/"

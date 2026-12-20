@@ -102,8 +102,45 @@ install(FILES toolkits/openfoam/toolkit.json DESTINATION lib/gridforge/toolkits/
 # found there first (core::shippedMaterialFolders), else in the sources.
 install(DIRECTORY resources/materials/freecad DESTINATION share/gridforge/materials)
 if(GF_BUNDLE_CCX)
-    install(PROGRAMS ${GF_BUNDLE_CCX}/bin/ccx DESTINATION lib/gridforge/toolkits/calculix)
+    install(PROGRAMS ${GF_BUNDLE_CCX}/bin/ccx${CMAKE_EXECUTABLE_SUFFIX} DESTINATION lib/gridforge/toolkits/calculix)
     install(DIRECTORY ${GF_BUNDLE_CCX}/share/doc/ccx DESTINATION share/doc)
+    # Windows: the MinGW DLLs tools/build-ccx.sh put beside ccx.exe, where
+    # Windows looks for them first (docs/windows-installer.md, step 1).
+    if(WIN32)
+        file(GLOB gf_ccx_dlls ${GF_BUNDLE_CCX}/bin/*.dll)
+        if(NOT gf_ccx_dlls)
+            message(FATAL_ERROR "GF_BUNDLE_CCX: no DLLs beside ${GF_BUNDLE_CCX}/bin/ccx.exe")
+        endif()
+        install(FILES ${gf_ccx_dlls} DESTINATION lib/gridforge/toolkits/calculix)
+    endif()
+endif()
+
+# Windows: the install tree runs on its own (docs/windows-installer.md,
+# step 2). Every DLL the programs use, found by following their imports
+# in GF_RUNTIME_DIRS (conda's Library/bin and Netgen's bin on the ports
+# runner), goes into bin, beside GridForge.exe. The toolkits' adapters
+# find them there too: GridForge and gf-study put their own folder first
+# on PATH before starting one. Qt's plugins go into bin's plugin folders,
+# where Qt looks beside the program: the Windows platform, and the SVG
+# icon engine and image format (the icons are SVG). The MSVC runtime from
+# Visual Studio itself (InstallRequiredSystemLibraries).
+option(GF_INSTALL_RUNTIME "Windows: install every DLL and Qt plugin the programs need" OFF)
+set(GF_RUNTIME_DIRS "" CACHE STRING "Windows: folders the programs' DLLs are found in, for GF_INSTALL_RUNTIME")
+if(WIN32 AND GF_INSTALL_RUNTIME)
+    find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
+    foreach(plugin QWindowsIntegrationPlugin QSvgIconPlugin QSvgPlugin)
+        if(NOT TARGET Qt6::${plugin})
+            message(FATAL_ERROR "GF_INSTALL_RUNTIME: Qt's ${plugin} is not found")
+        endif()
+    endforeach()
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QWindowsIntegrationPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION bin/platforms)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QSvgIconPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION bin/iconengines)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QSvgPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION bin/imageformats)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
+    include(InstallRequiredSystemLibraries)
 endif()
 
 # Installed programs keep the paths they were linked with (Netgen's

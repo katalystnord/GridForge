@@ -197,7 +197,21 @@ if(WIN32)
     endforeach()
 endif()
 
-install(TARGETS GridForge gf-study RUNTIME DESTINATION bin)
-install(TARGETS gf-calculix RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
-install(TARGETS gf-gmsh RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
-install(TARGETS gf-openfoam RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)
+# On Windows with GF_INSTALL_RUNTIME, each program's DLLs join one set,
+# installed into bin (the top CMakeLists.txt says why there).
+set(gf_runtime_set)
+if(WIN32 AND GF_INSTALL_RUNTIME)
+    set(gf_runtime_set RUNTIME_DEPENDENCY_SET gf_runtime)
+endif()
+install(TARGETS GridForge gf-study ${gf_runtime_set} RUNTIME DESTINATION bin)
+install(TARGETS gf-calculix ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
+install(TARGETS gf-gmsh ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
+install(TARGETS gf-openfoam ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)
+if(WIN32 AND GF_INSTALL_RUNTIME)
+    # Windows's own DLLs stay Windows's: the API sets, and System32's.
+    install(RUNTIME_DEPENDENCY_SET gf_runtime
+            DESTINATION bin
+            DIRECTORIES ${GF_RUNTIME_DIRS}
+            PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-.*" "^[Ee][Xx][Tt]-[Mm][Ss]-.*"
+            POST_EXCLUDE_REGEXES ".*[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\].*")
+endif()
