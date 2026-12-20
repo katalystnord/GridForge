@@ -16,7 +16,13 @@
 #
 # On Windows the same recipe runs in MSYS2's UCRT64 shell, with its gcc,
 # gfortran, ARPACK, LAPACK and BLAS (docs/windows-installer.md, step 1):
-# the program is OUT.exe there, and MinGW has no libc to name.
+# the program is OUT.exe there, and MinGW has no libc to name. One edit
+# there, as MSYS2's own package makes it (ccx_mingw.patch): ccx_2.23.c and
+# ccx_2.23step.c open with "#ifdef __WIN32 _set_output_format(...)", a
+# call outside any function, which gcc 15 refuses. It asked the old msvcrt
+# for two-digit exponents; UCRT writes two digits already, so taking it out
+# changes no output (tools/ccx-check-fixtures.py compares the text too).
+# On Linux the source is built as released.
 set -eu
 spooles=$(CDPATH= cd -- "$1" && pwd)
 src=$(CDPATH= cd -- "$2" && pwd)
@@ -26,6 +32,16 @@ case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*) exe=.exe; libc= ;;
     *) exe=; libc=-lc ;;
 esac
+
+if [ -n "$exe" ]; then
+    for f in ccx_2.23.c ccx_2.23step.c; do
+        grep -q '^_set_output_format(_TWO_DIGIT_EXPONENT);' "$src/$f" || {
+            echo "ccx-make.sh: $f does not open with the call to take out" >&2
+            exit 1
+        }
+        sed -i '/^_set_output_format(_TWO_DIGIT_EXPONENT);$/d' "$src/$f"
+    done
+fi
 
 make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/build.log" 2>&1 || {
     tail -20 "$spooles/build.log" >&2
