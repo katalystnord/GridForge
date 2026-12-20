@@ -21,6 +21,12 @@
 # lie in the span of the committed ones, and each committed one in the
 # span of ours, to TOLERANCE of its length.
 #
+# The one shape not compared: the column decks' third mode (CUT_PAIRS).
+# It is one of the pair of second bending modes, about x and about y; the
+# decks ask for 3 modes, so its partner is not computed (asked for 4,
+# ccx gives 95786.14 and 95791.25, checked 2026-12-20) and its shape is
+# any mix of the two. Its factor is still compared.
+#
 # Not to the last digit everywhere, on purpose: on Windows (MinGW's math
 # library and compiler) the buckling factors move in the 6th digit, within
 # the accuracy ccx's eigenvalue solver stops at; on Linux, ours matches
@@ -43,6 +49,10 @@ FIXTURES = os.path.join(HERE, "..", "tests", "fixtures", "calculix")
 VARYING = ("    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
 ZERO = 1e-9
 REPEATED = 1e-3  # eigenvalues this close, relatively, are one repeated value
+# Results blocks (counted from 1) that are one mode of a pair whose partner
+# the deck does not ask for (see above): their factor is compared, not
+# their shape.
+CUT_PAIRS = {"column-buckle/buckle": {4}, "column-preload/preload": {5}}
 
 
 def repeated(names, steps):
@@ -118,7 +128,7 @@ def read_frd(path):
     return texts, blocks, steps
 
 
-def compare(ours, theirs, tolerance):
+def compare(ours, theirs, tolerance, cut=frozenset()):
     """None when they agree, else why not; and the largest relative difference."""
     t_ours, b_ours, s_ours = read_frd(ours)
     t_theirs, b_theirs, s_theirs = read_frd(theirs)
@@ -138,6 +148,8 @@ def compare(ours, theirs, tolerance):
     for n, ((name, a), (_, b)) in enumerate(zip(b_ours, b_theirs)):
         if len(a) != len(b):
             return f"block {name}: {len(a)} values != {len(b)}", 0.0
+        if n + 1 in cut:
+            continue
         if n in mixed:
             group = mixed[n]
             off = max(outside_span(a, [b_theirs[k][1] for k in group]),
@@ -193,7 +205,7 @@ def main():
                     print(run.stdout[-2000:])
                     failed.append(name)
                     continue
-                why, worst = compare(ours, committed, tolerance)
+                why, worst = compare(ours, committed, tolerance, CUT_PAIRS.get(f"{name}/{job}", frozenset()))
             compared += 1
             if why:
                 print(f"FAIL {name}/{job}: {why}")
