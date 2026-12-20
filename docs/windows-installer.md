@@ -2,8 +2,10 @@
 
 DRAFT, 2026-12-20. David's order (2026-12-14): the homework, the material
 window, then the Windows installer with CalculiX inside, unsigned. The
-homework and the material window are done; this is next. Two questions
-for David below; nothing is built until they are answered.
+homework and the material window are done; this is next.
+
+**Answered (David, 2026-12-20): A for ccx, our recipe built on Windows;
+and the .msi.**
 
 ## Where it stands (checked 2026-12-20)
 
@@ -58,7 +60,14 @@ installs for an organization.
 
 1. ccx for Windows, by the answer to question 1, in CI, its version
    checked ("Version 2.23") and the bent dogbone solved to the same
-   tip deflection and reaction as on Linux.
+   tip deflection and reaction as on Linux. Built instead: the ports
+   workflow's "ccx on Windows" job runs tools/build-ccx.sh in MSYS2's
+   UCRT64 shell, puts its MSYS2 DLLs beside ccx.exe, and with nothing
+   of MSYS2 on PATH solves all 40 committed fixture decks, compared
+   value by value with the .frd ccx 2.23 wrote for them
+   (tools/ccx-check-fixtures.py): a wider check than the dogbone alone.
+   On Linux our ccx gives every fixture's results to the last digit
+   printed (2026-12-20).
 2. The install tree: GridForge, gf-study, the CalculiX toolkit's
    adapter and manifest, the materials and icons, Qt's plugins
    (windeployqt), the DLLs of VTK, OpenCASCADE, TBB, yaml-cpp and

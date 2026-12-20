@@ -108,3 +108,62 @@ jobs:
           # Mesa's software renderer, where the step above put it (Windows)
           GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
+
+  # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
+  # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run
+  # in MSYS2's UCRT64 shell with its gcc, gfortran, ARPACK, LAPACK and
+  # BLAS; the same unpatched 2.23 source as Linux. Then, with only its own
+  # DLLs beside it and nothing of MSYS2 on PATH, as the installer will
+  # ship it, it solves every committed fixture deck to the results
+  # committed from ccx 2.23 (tools/ccx-check-fixtures.py).
+  ccx-windows:
+    name: ccx on Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            make perl bzip2 tar curl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gcc-fortran
+            mingw-w64-ucrt-x86_64-arpack
+            mingw-w64-ucrt-x86_64-lapack
+
+      - name: ccx's and SPOOLES's source, kept
+        uses: actions/cache@v4
+        with:
+          path: build-ccx/downloads
+          key: ccx-sources-${{ hashFiles('tools/build-ccx.sh') }}
+
+      - name: Build ccx
+        shell: msys2 {0}
+        run: |
+          tools/build-ccx.sh -f
+          bin=build-ccx/install/bin
+          # Its DLLs from MSYS2 beside it, as the installer ships them
+          ldd "$bin/ccx.exe" | awk '$3 ~ /^\/ucrt64\// { print $3 }' | sort -u | while read -r dll; do
+            cp "$dll" "$bin/"
+          done
+          ls -l "$bin"
+
+      - name: ccx solves the fixtures as on Linux
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;" + (Split-Path $python)
+          & build-ccx/install/bin/ccx.exe -v
+          & $python tools/ccx-check-fixtures.py build-ccx/install/bin/ccx.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ccx-windows
+          path: build-ccx/install
+          if-no-files-found: ignore
