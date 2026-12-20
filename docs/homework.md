@@ -63,7 +63,8 @@ below) replaces it.
 ## Then: the installers
 
 The Windows installer with CalculiX inside, unsigned (David,
-2026-12-14).
+2026-12-14). The plan, and two questions for David:
+docs/windows-installer.md.
 
 ## Waiting on David
 

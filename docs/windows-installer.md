@@ -1,0 +1,75 @@
+# The Windows installer: the plan
+
+DRAFT, 2026-12-20. David's order (2026-12-14): the homework, the material
+window, then the Windows installer with CalculiX inside, unsigned. The
+homework and the material window are done; this is next. Two questions
+for David below; nothing is built until they are answered.
+
+## Where it stands (checked 2026-12-20)
+
+- GridForge builds on Windows and its whole suite passes there: the
+  ports workflow (.github/workflows/ports.yml) builds it with MSVC
+  against conda-forge's Qt 6, VTK 9.5.2, OpenCASCADE 7.9.2, TBB and
+  yaml-cpp (.github/ports/environment.yml), with our Netgen fork built
+  by tools/build-netgen.sh, on every push to main. Green since
+  2026-12-14.
+- Nothing packs it yet: release.yml makes the AppImage and the .deb only.
+- On Linux, GridForge ships its own ccx: CalculiX 2.23 built from the
+  released source (pinned by SHA-256) with SPOOLES 2.2 and the system's
+  ARPACK, LAPACK and BLAS, by one recipe (tools/ccx-make.sh), unpatched
+  and single-threaded, checked against FreeCAD's ccx 2.23 on the bent
+  dogbone to the last digit printed.
+
+## Question 1: where Windows's ccx comes from
+
+| | What | Where it stands in the field |
+|---|---|---|
+| A | **Our recipe, built on Windows**: tools/ccx-make.sh under MSYS2's MinGW gcc and gfortran, with MSYS2's ARPACK and OpenBLAS; the same unpatched 2.23 source as Linux, its MinGW runtime DLLs beside ccx.exe | Not checked which programs build ccx this way; MSYS2 itself packages ccx 2.23 this way (mingw-w64-calculix-ccx, ucrt64 and clang64) |
+| B | **conda-forge's ccx 2.23** (calculix 2.23, win-64 build 8, 2026-09-28) from the environment the Windows build already uses | What FreeCAD does: its Windows bundle copies ccx.exe out of its conda-forge environment (package/bundle/windows/create_bundle.sh) |
+
+What differs. A is the program the tests and examples were solved with
+on Linux, so a study gives the same numbers on both. B is less to build
+and keep, and the same source would serve macOS (conda-forge has osx-64
+and osx-arm64 builds), but it is not the same program: conda-forge
+builds ccx threaded (Makefile_MT) and with its own patches (18 in the
+current 2.24 recipe: crash and fuzzing fixes, and two its notes say
+"change results for valid models", in fluid networks). conda-forge has
+had 2.24 since 2026-11-23; GridForge pins 2.23 everywhere for now.
+
+Recommendation: **A**, so every platform solves with the same ccx, the
+one the suite checks (tenets 9 and 10); B would be the right way if
+Linux moved to it as well, and that is a choice of its own.
+
+## Question 2: what the installer is
+
+| | What | Where it stands in the field |
+|---|---|---|
+| A | **An .msi** (CMake's CPack, WiX generator) and a .zip beside it | ParaView 6.2.1: .msi and .zip |
+| B | **An NSIS .exe** (CPack's NSIS generator) and a .zip beside it | FreeCAD: NSIS .exe and a .7z |
+
+Both are made by CPack from the same install rules the .deb and the
+AppImage use; both ship unsigned (David, 2026-12-14); how Windows
+warns about an unsigned one of either kind is not checked here.
+Recommendation: **A, the .msi**, as ParaView's (the window is built to
+be recognized by ParaView's users), and the kind Windows's Group Policy
+installs for an organization.
+
+## Steps (once answered)
+
+1. ccx for Windows, by the answer to question 1, in CI, its version
+   checked ("Version 2.23") and the bent dogbone solved to the same
+   tip deflection and reaction as on Linux.
+2. The install tree: GridForge, gf-study, the CalculiX toolkit's
+   adapter and manifest, the materials and icons, Qt's plugins
+   (windeployqt), the DLLs of VTK, OpenCASCADE, TBB, yaml-cpp and
+   Netgen, the MSVC runtime, and ccx with its own DLLs; the licenses
+   and NOTICE beside them, ccx's source offered as on Linux
+   (GPL-2.0-only).
+3. The installer and the .zip, by CPack, in release.yml on a version
+   tag, kept as the run's artifacts (publishing stays David's).
+4. A smoke test on the Windows runner: install silently into a
+   temporary folder, run gf-study on the box example, compare with
+   Linux's results, uninstall.
+
+macOS follows the same steps after (a disk image, ROADMAP release 1.0
+item 10).
