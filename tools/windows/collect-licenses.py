@@ -15,6 +15,12 @@
 # conda-forge states it, and its DLLs. Fails when a DLL's package, or a
 # package's license files, are not found: nothing ships unaccounted for.
 #
+# A package's unpacked copy is where conda-meta says, or else found by its
+# name-version-build in the package cache under MAMBA_ROOT_PREFIX (or
+# CONDA_PKGS_DIRS): an environment restored from a CI cache has no unpacked
+# copies, and the ports workflow fetches them again first (micromamba
+# create --download-only from the environment's explicit list).
+#
 # ccx's own DLLs, beside it in the CalculiX toolkit's folder, are MSYS2's:
 # tools/build-ccx.sh carries their licenses (share/doc/ccx/licenses).
 
@@ -43,6 +49,13 @@ def main():
             if name.lower().endswith(".dll"):
                 owners.setdefault(os.path.basename(name).lower(), meta)
 
+    cached = {}
+    roots = [os.path.join(os.environ["MAMBA_ROOT_PREFIX"], "pkgs")] if os.environ.get("MAMBA_ROOT_PREFIX") else []
+    roots += [d for d in os.environ.get("CONDA_PKGS_DIRS", "").split(os.pathsep) if d]
+    for root in roots:
+        for found in glob.glob(os.path.join(root, "**", "info", "licenses"), recursive=True):
+            cached.setdefault(os.path.basename(os.path.dirname(os.path.dirname(found))), found)
+
     out = os.path.join(tree, "share", "doc", "third-party")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -70,6 +83,8 @@ def main():
         meta, dlls = packages[name]
         found = os.path.join(meta.get("extracted_package_dir", ""), "info", "licenses")
         if not meta.get("extracted_package_dir") or not os.path.isdir(found):
+            found = cached.get(f"{meta['name']}-{meta['version']}-{meta['build']}", "")
+        if not found:
             unlicensed.append(name)
             continue
         shutil.copytree(found, os.path.join(out, name))
