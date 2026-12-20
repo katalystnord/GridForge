@@ -15,6 +15,12 @@
 # blocks and the rest of the headers must match as text, the date, time,
 # host and compile time aside.
 #
+# Modes of one repeated eigenvalue (column-buckle's first two: the square
+# column bends the same about either axis) are any mix of each other, and
+# a rounding difference mixes them differently: there each of ours must
+# lie in the span of the committed ones, and each committed one in the
+# span of ours, to TOLERANCE of its length.
+#
 # Not to the last digit everywhere, on purpose: on Windows (MinGW's math
 # library and compiler) the buckling factors move in the 6th digit, within
 # the accuracy ccx's eigenvalue solver stops at; on Linux, ours matches
@@ -36,6 +42,40 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "tests", "fixtures", "calculix")
 VARYING = ("    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
 ZERO = 1e-9
+REPEATED = 1e-3  # eigenvalues this close, relatively, are one repeated value
+
+
+def repeated(names, steps):
+    """Each block index whose block is one of several of one repeated
+    eigenvalue, to the indices of all of them."""
+    groups = {}
+    for i, (name, s) in enumerate(zip(names, steps)):
+        if s == 0:
+            continue
+        same = [j for j, (m, r) in enumerate(zip(names, steps))
+                if m == name and r != 0 and abs(r - s) <= REPEATED * abs(s)]
+        if len(same) > 1:
+            groups[i] = same
+    return groups
+
+
+def outside_span(vector, basis):
+    """How much of vector lies outside the span of basis, relative to its length."""
+    ortho = []
+    for b in basis:
+        w = list(b)
+        for q in ortho:
+            d = sum(x * y for x, y in zip(w, q))
+            w = [x - d * y for x, y in zip(w, q)]
+        n = sum(x * x for x in w) ** 0.5
+        if n > 0:
+            ortho.append([x / n for x in w])
+    r = list(vector)
+    for q in ortho:
+        d = sum(x * y for x, y in zip(r, q))
+        r = [x - d * y for x, y in zip(r, q)]
+    length = sum(x * x for x in vector) ** 0.5 or 1.0
+    return sum(x * x for x in r) ** 0.5 / length
 
 
 def is_text(path):
@@ -94,9 +134,18 @@ def compare(ours, theirs, tolerance):
         if abs(x - y) / (abs(y) or 1.0) > worst:
             worst = abs(x - y) / (abs(y) or 1.0)
             where = f"the step value of block {n + 1}: {x!r} != {y!r}"
+    mixed = repeated([b[0] for b in b_theirs], s_theirs)
     for n, ((name, a), (_, b)) in enumerate(zip(b_ours, b_theirs)):
         if len(a) != len(b):
             return f"block {name}: {len(a)} values != {len(b)}", 0.0
+        if n in mixed:
+            group = mixed[n]
+            off = max(outside_span(a, [b_theirs[k][1] for k in group]),
+                      outside_span(b, [b_ours[k][1] for k in group]))
+            if off > worst:
+                worst = off
+                where = f"block {n + 1} ({name}), a mode of a repeated eigenvalue, outside the span of its pair"
+            continue
         scale = max((abs(v) for v in b), default=0.0)
         if scale < ZERO:
             if any(abs(v) >= ZERO for v in a):
