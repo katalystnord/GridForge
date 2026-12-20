@@ -7,9 +7,18 @@
 #
 # Every value of every results block is compared against the largest value
 # of its block: |ours - committed| <= TOLERANCE x that largest value
-# (default 1e-4; the .frd prints six digits). The mesh blocks and the
-# headers that name the program must match as text, the date, time, host
-# and compile time aside. Each deck is solved in a copy of its folder; the
+# (default 1e-4; the .frd prints six digits). A block whose committed
+# values are all below 1e-9 is a zero field written as rounding noise
+# (box-foam's ERROR, of a uniform compression): ours must be below 1e-9
+# too. Each results block's step value (time, or a buckling factor or
+# frequency) is compared as a number, to TOLERANCE of itself. The mesh
+# blocks and the rest of the headers must match as text, the date, time,
+# host and compile time aside.
+#
+# Not to the last digit everywhere, on purpose: on Windows (MinGW's math
+# library and compiler) the buckling factors move in the 6th digit, within
+# the accuracy ccx's eigenvalue solver stops at; on Linux, ours matches
+# every committed value to the last digit printed (2026-12-20). Each deck is solved in a copy of its folder; the
 # fixtures are not touched. Says the largest difference found per deck, and
 # fails if any deck fails, or if no deck was compared.
 #
@@ -26,6 +35,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "tests", "fixtures", "calculix")
 VARYING = ("    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
+ZERO = 1e-9
 
 
 def is_text(path):
@@ -35,14 +45,18 @@ def is_text(path):
 
 
 def read_frd(path):
-    """Text lines (mesh, headers) and results blocks [(name, [values])]."""
-    texts, blocks = [], []
+    """Text lines (mesh, headers), results blocks [(name, [values])] and
+    each results block's step value."""
+    texts, blocks, steps = [], [], []
     in_results = False
     with open(path, encoding="latin-1") as f:  # text mode: "\r\n" on Windows
         for raw in f:
             line = raw.rstrip("\n").rstrip("\r")
             if line.startswith(VARYING):
                 continue
+            if line.startswith("  100C"):
+                steps.append(float(line[12:24]))
+                line = line[:12] + "#" + line[24:]
             if line.startswith(" -4"):
                 in_results = True
                 blocks.append((line[3:].split()[0], []))
@@ -61,13 +75,13 @@ def read_frd(path):
             if in_results:
                 continue  # " -5" component names: their text is compared below
             texts.append(line.rstrip())
-    return texts, blocks
+    return texts, blocks, steps
 
 
 def compare(ours, theirs, tolerance):
     """None when they agree, else why not; and the largest relative difference."""
-    t_ours, b_ours = read_frd(ours)
-    t_theirs, b_theirs = read_frd(theirs)
+    t_ours, b_ours, s_ours = read_frd(ours)
+    t_theirs, b_theirs, s_theirs = read_frd(theirs)
     if t_ours != t_theirs:
         for i, (a, b) in enumerate(zip(t_ours, t_theirs)):
             if a != b:
@@ -76,16 +90,24 @@ def compare(ours, theirs, tolerance):
     if [b[0] for b in b_ours] != [b[0] for b in b_theirs]:
         return "results blocks differ: %s != %s" % ([b[0] for b in b_ours], [b[0] for b in b_theirs]), 0.0
     worst, where = 0.0, ""
+    for n, (x, y) in enumerate(zip(s_ours, s_theirs)):
+        if abs(x - y) / (abs(y) or 1.0) > worst:
+            worst = abs(x - y) / (abs(y) or 1.0)
+            where = f"the step value of block {n + 1}: {x!r} != {y!r}"
     for n, ((name, a), (_, b)) in enumerate(zip(b_ours, b_theirs)):
         if len(a) != len(b):
             return f"block {name}: {len(a)} values != {len(b)}", 0.0
-        scale = max((abs(v) for v in b), default=0.0) or 1.0
+        scale = max((abs(v) for v in b), default=0.0)
+        if scale < ZERO:
+            if any(abs(v) >= ZERO for v in a):
+                return f"block {n + 1} ({name}) is zero, below {ZERO}, but not ours", 0.0
+            continue
         for i, (x, y) in enumerate(zip(a, b)):
             if abs(x - y) / scale > worst:
                 worst = abs(x - y) / scale
                 where = f"block {n + 1} ({name}, largest {scale:.5e}), value {i + 1}: {x:.5e} != {y:.5e}"
     if worst > tolerance:
-        return f"values differ by {worst:.2e} of their block's largest, most at {where}", worst
+        return f"values differ by {worst:.2e} (relative), most at {where}", worst
     return None, worst
 
 
