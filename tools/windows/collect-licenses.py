@@ -33,6 +33,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.normpath(os.path.join(HERE, "..", ".."))
 NETGEN = {"ngcore.dll", "nglib.dll"}
+# A package whose build carries no license files, to the package of the
+# same recipe and version that does: libfreetype6 2.15.0 h4182333_0 has
+# none, freetype 2.15.0 has FreeType's (FTL, GPL-2.0), as libfreetype6's
+# later builds do too (checked 2026-12-20).
+SIBLING = {"libfreetype6": "freetype"}
 MSVC = ("vcruntime140", "msvcp140", "concrt140", "vcomp140")
 
 
@@ -42,9 +47,11 @@ def main():
         return 2
     tree, prefix = sys.argv[1], sys.argv[2]
     owners = {}
+    installed = {}
     for path in glob.glob(os.path.join(prefix, "conda-meta", "*.json")):
         with open(path, encoding="utf-8") as f:
             meta = json.load(f)
+        installed[meta["name"]] = meta
         for name in meta.get("files", []):
             if name.lower().endswith(".dll"):
                 owners.setdefault(os.path.basename(name).lower(), meta)
@@ -78,17 +85,25 @@ def main():
     lines = ["The DLLs in this folder's program, and where each came from.",
              "Each package's license files are in the folder of its name here.",
              ""]
+    def licenses_of(meta):
+        found = os.path.join(meta.get("extracted_package_dir", ""), "info", "licenses")
+        if meta.get("extracted_package_dir") and os.path.isdir(found):
+            return found
+        return cached.get(f"{meta['name']}-{meta['version']}-{meta['build']}", "")
+
     unlicensed = []
     for name in sorted(packages):
         meta, dlls = packages[name]
-        found = os.path.join(meta.get("extracted_package_dir", ""), "info", "licenses")
-        if not meta.get("extracted_package_dir") or not os.path.isdir(found):
-            found = cached.get(f"{meta['name']}-{meta['version']}-{meta['build']}", "")
+        found, note = licenses_of(meta), ""
+        sibling = installed.get(SIBLING.get(name, ""))
+        if not found and sibling and sibling["version"] == meta["version"]:
+            found = licenses_of(sibling)
+            note = f", its license files from {sibling['name']} {sibling['version']}, of the same recipe"
         if not found:
             unlicensed.append(name)
             continue
         shutil.copytree(found, os.path.join(out, name))
-        lines.append(f"{name} {meta.get('version', '?')} (conda-forge), {meta.get('license', 'license not stated')}:")
+        lines.append(f"{name} {meta.get('version', '?')} (conda-forge), {meta.get('license', 'license not stated')}{note}:")
         lines += ["  " + d for d in dlls]
     if unlicensed:
         print("collect-licenses.py: no license files found for: " + ", ".join(unlicensed), file=sys.stderr)
