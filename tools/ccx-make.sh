@@ -52,7 +52,9 @@ make -C "$src" -j"$jobs" CC=gcc FC=gfortran \
     FFLAGS='-Wall -O2 -g -cpp -fallow-argument-mismatch -w' \
     LIBS="$spooles/spooles.a -larpack -llapack -lblas -lpthread -lm $libc" \
     >"$src/build.log" 2>&1 || {
-    grep -i -m20 'error' "$src/build.log" >&2
+    # the compiler's errors and make's own, not the -Wno-error flags
+    grep -E -m20 ' error: |Error: |undefined reference|\*\*\*' "$src/build.log" >&2
+    tail -15 "$src/build.log" >&2
     exit 1
 }
 out=${out%.exe}$exe
