@@ -32,6 +32,13 @@ case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*) exe=.exe; libc= ;;
     *) exe=; libc=-lc ;;
 esac
+# ccx's Makefile names the -l libraries as prerequisites, which make looks
+# for itself: on MSYS2 they are MinGW's import libraries (libarpack.dll.a)
+# in $MINGW_PREFIX/lib, where make does not look unless told.
+set --
+if [ -n "$exe" ]; then
+    set -- VPATH="${MINGW_PREFIX:-/ucrt64}/lib" .LIBPATTERNS="lib%.dll.a lib%.a"
+fi
 
 if [ -n "$exe" ]; then
     for f in ccx_2.23.c ccx_2.23step.c; do
@@ -47,7 +54,7 @@ make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/b
     tail -20 "$spooles/build.log" >&2
     exit 1
 }
-make -C "$src" -j"$jobs" CC=gcc FC=gfortran \
+make -C "$src" -j"$jobs" "$@" CC=gcc FC=gfortran \
     CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -w" \
     FFLAGS='-Wall -O2 -g -cpp -fallow-argument-mismatch -w' \
     LIBS="$spooles/spooles.a -larpack -llapack -lblas -lpthread -lm $libc" \
