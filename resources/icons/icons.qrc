@@ -1,6 +1,7 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
 <qresource prefix="/icons">
+  <file alias="gridforge.svg">../../packaging/gridforge.svg</file>
   <file alias="pqActiveViewFullscreen.svg">paraview/pqActiveViewFullscreen.svg</file>
   <file alias="pqAdvanced.svg">paraview/pqAdvanced.svg</file>
   <file alias="pqApply.svg">paraview/pqApply.svg</file>

@@ -34,6 +34,7 @@
 #include "mesh/Quality.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QAbstractButton>
 #include <QAbstractSpinBox>
@@ -225,6 +226,9 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle(core::applicationName());  // the name alone, as FreeCAD and ParaView
+    // GridForge's mark (packaging/gridforge.svg) as the application's icon,
+    // so the window, its taskbar button and every dialog carry it.
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/gridforge.svg")));
     QPalette accent = palette();
     accent.setColor(QPalette::Highlight, emberTint);
     accent.setColor(QPalette::HighlightedText, accent.color(QPalette::WindowText));

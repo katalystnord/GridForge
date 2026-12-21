@@ -36,6 +36,10 @@ for f in Info.plist Resources/qt.conf PlugIns/platforms/libqcocoa.dylib \
 done
 codesign --verify --strict "$app" || fail "the signature does not hold"
 echo "ok: the plugins, the CalculiX adapter and the licenses are in place; the ad hoc signature holds"
+icon="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$contents/Info.plist")"
+[ -s "$contents/Resources/$icon" ] || fail "no icon: Info.plist names '$icon'"
+[ "$(head -c 4 "$contents/Resources/$icon")" = icns ] || fail "Resources/$icon is not an icon"
+echo "ok: the app's icon, Resources/$icon"
 
 work="$(mktemp -d)"
 "$contents/MacOS/gf-study" mesh "$here/tests/fixtures/step/box.step" --size 5 -o "$work" > "$work/mesh.log" 2>&1 \

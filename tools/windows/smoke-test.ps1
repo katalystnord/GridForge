@@ -2,7 +2,7 @@
 # machine would run it (docs/windows-installer.md, steps 2 and 4): nothing
 # on PATH but Windows's own folders, no GF_CCX. It says its version, it
 # solves the box study with the ccx it carries, the window opens and stays
-# open, and it carries the licenses.
+# open, and it carries the licenses and its icon.
 #
 #   pwsh tools/windows/smoke-test.ps1 INSTALLED [OPENGL_DIR]
 #
@@ -39,6 +39,14 @@ foreach ($file in @("$kit\ccx.exe", "$kit\gf-calculix.exe", "$kit\toolkit.json",
     if (-not (Test-Path $file)) { Fail "not installed: $file" }
 }
 Write-Host "ok: ccx, the CalculiX adapter, the licenses and Qt's plugins are in place"
+
+# GridForge.exe carries GridForge's icon: Windows draws it, not the blank
+# one it gives a program without one (gf-study.exe, a console program,
+# has none).
+. (Join-Path $PSScriptRoot "icon.ps1")
+$icon = IconPicture (Join-Path $bin "GridForge.exe")
+if (SamePicture $icon (IconPicture (Join-Path $bin "gf-study.exe"))) { Fail "GridForge.exe has no icon of its own" }
+Write-Host "ok: GridForge.exe carries its icon"
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("gf-smoke-" + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null

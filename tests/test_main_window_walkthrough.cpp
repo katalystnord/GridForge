@@ -932,6 +932,17 @@ private slots:
         QVERIFY(pixel(other.center().x(), other.bottom() - 1) != gf::gui::ember);
     }
 
+    void the_window_and_its_dialogs_carry_gridforges_mark()
+    {
+        // GridForge's mark (packaging/gridforge.svg), as its installers
+        // carry it: on the window, its taskbar button and every dialog.
+        MainWindow w;
+        const QImage mark = QIcon(":/icons/gridforge.svg").pixmap(64, 64).toImage();
+        QVERIFY(!mark.isNull());
+        QCOMPARE(w.windowIcon().pixmap(64, 64).toImage(), mark);
+        QCOMPARE(QApplication::windowIcon().pixmap(64, 64).toImage(), mark);
+    }
+
     void opening_the_dogbone_fills_the_tree_and_the_units()
     {
         MainWindow w;

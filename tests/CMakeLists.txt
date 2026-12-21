@@ -1489,6 +1489,10 @@ vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES
 # any other way, it puts itself there (ensureHeadless in the test).
 find_program(GF_XVFB_RUN xvfb-run)
 if(GF_XVFB_RUN)
+    # NEGATIVE CHECK, 2026-12-21: the_window_and_its_dialogs_carry_
+    # gridforges_mark red with the mark not in the resources (no picture),
+    # then red with it there but not set as the application's icon (the
+    # window's empty); green once set.
     # NEGATIVE CHECK, 2026-12-19: the chosen card not put in the form:
     # a_card_chosen_in_the_material_window_fills_the_form red (since
     # replaced by ..._becomes_a_material); the first material left waiting

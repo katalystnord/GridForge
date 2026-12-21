@@ -6,6 +6,8 @@
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>GridForge</string>
+  <key>CFBundleIconFile</key>
+  <string>GridForge.icns</string>
   <key>CFBundleIdentifier</key>
   <string>com.katalystnord.GridForge</string>
   <key>CFBundleInfoDictionaryVersion</key>

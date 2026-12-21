@@ -132,12 +132,21 @@ installs for an organization.
    uses. The ports workflow makes both on every run, so each push
    checks them, and release.yml calls it on a version tag; its
    artifact gridforge-windows-packages holds
-   GridForge-0.1.0-Windows-x86_64.exe and .zip. No icon of its own yet
-   (NSIS's default), and the installer asks for administrator rights,
-   as CPack's always does (FreeCAD's offers a per-user install too).
+   GridForge-0.1.0-Windows-x86_64.exe and .zip. Since 2026-12-21:
+   GridForge's icon (made from
+   packaging/gridforge.svg by tools/make-icons.py) on the installer,
+   the uninstaller, GridForge.exe and its entry in installed programs;
+   and the choice FreeCAD's installer gives, all users or the user
+   alone (NSIS's MultiUser.nsh, in our copy of CPack's template,
+   cmake/nsis/NSIS.template.in; /AllUsers or /CurrentUser when
+   silent). For the user alone it needs no administrator rights and
+   goes to %LOCALAPPDATA%\Programs, listed under HKCU.
 4. A smoke test on the Windows runner: install silently into a
    temporary folder, run gf-study on the box example, compare with
-   Linux's results, uninstall. **Done, 2026-12-21** (green from 36a5c22):
+   Linux's results, uninstall. Since 2026-12-21 both ways, all users and the
+   user alone, each with its entry and Start menu shortcut checked and
+   gone after uninstalling; and the icon checked on the installer and on
+   GridForge.exe. **Done, 2026-12-21** (green from 36a5c22):
    tools/windows/installer-test.ps1 checks that the .zip holds the
    tree's files, installs the .exe silently, runs smoke-test.ps1 on
    the installed copy (the box solved by the ccx it carries, the

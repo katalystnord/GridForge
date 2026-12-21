@@ -1,7 +1,8 @@
 #!/bin/bash
 # dmg-test.sh -- GridForge's disk image as a user gets it
 # (docs/macos-installer.md, step 4): mounted, it holds GridForge.app and a
-# link to Applications; the app is copied out of it, as a user drags it,
+# link to Applications, in a window laid out by Finder over its
+# background (resources/macos/dmg-setup.scpt); the app is copied out of it, as a user drags it,
 # and that copy passes smoke-test.sh; the image is then let go.
 #
 #   tools/macos/dmg-test.sh PACKAGES [HIDE_DIR]
@@ -21,6 +22,11 @@ trap 'hdiutil detach "$mnt" > /dev/null || true' EXIT
 [ -d "$mnt/GridForge.app" ] || { ls -la "$mnt"; echo "FAIL: no GridForge.app in the image"; exit 1; }
 [ "$(readlink "$mnt/Applications")" = "/Applications" ] || { ls -la "$mnt"; echo "FAIL: no link to Applications"; exit 1; }
 echo "ok: the image holds GridForge.app and a link to Applications"
+# The window as dmg-setup.scpt laid it out: Finder's record of it, and
+# the background.
+[ -s "$mnt/.DS_Store" ] || { ls -la "$mnt"; echo "FAIL: no .DS_Store: the window was not laid out"; exit 1; }
+[ -s "$mnt/.background/background.tiff" ] || { ls -la "$mnt" "$mnt/.background" || true; echo "FAIL: no background"; exit 1; }
+echo "ok: the window is laid out: .DS_Store and .background/background.tiff"
 
 copy="$(mktemp -d)"
 ditto "$mnt/GridForge.app" "$copy/GridForge.app"

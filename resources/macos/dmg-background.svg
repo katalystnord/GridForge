@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="365" viewBox="0 0 500 365">
+  <!-- The disk image's window, laid out as ParaView's (500 by 365, the
+       app at 133, 200 and Applications at 378, 200; see
+       resources/macos/dmg-setup.scpt.in): GridForge's mark and name on a
+       band of the view's graphite, then an arrow from the app to
+       Applications on a light ground, as ParaView's and most disk images,
+       because Finder writes the icons' names in black.
+       tools/make-icons.py renders it to dmg-background.tiff. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#55585c"/>
+      <stop offset="1" stop-color="#2e3033"/>
+    </linearGradient>
+  </defs>
+  <rect width="500" height="365" fill="#f4f4f4"/>
+  <rect width="500" height="70" fill="url(#g)"/>
+  <g transform="translate(20 18) scale(0.1875)">
+    <g fill="none" stroke="#e25c1d" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M128 40 L216 196 L40 196 Z"/>
+      <path d="M128 40 L128 150 M40 196 L128 150 L216 196"/>
+    </g>
+  </g>
+  <text x="70" y="51" font-family="Noto Sans" font-size="26" fill="#e6e6e6">GridForge</text>
+  <path d="M215 192 L255 192 L255 178 L287 200 L255 222 L255 208 L215 208 Z" fill="#e25c1d" opacity="0.85"/>
+</svg>

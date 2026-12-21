@@ -170,6 +170,8 @@ if(APPLE AND GF_INSTALL_RUNTIME)
     install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QSvgPlugin
             RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION PlugIns/imageformats)
     install(FILES resources/macos/qt.conf DESTINATION Resources)
+    # The app's icon, made from packaging/gridforge.svg (tools/make-icons.py)
+    install(FILES resources/macos/GridForge.icns DESTINATION Resources)
     # Unless the build names one: 11.0, the first macOS on Apple silicon
     set(GF_MACOS_MINIMUM "${CMAKE_OSX_DEPLOYMENT_TARGET}")
     if(NOT GF_MACOS_MINIMUM)
@@ -221,7 +223,12 @@ endif()
 # ParaView's superbuild sets its NSIS (projects/win32/paraview.bundle.cmake).
 # Unsigned (David, 2026-12-14). makensis comes from conda-forge, as
 # FreeCAD's release takes it; CPACK_NSIS_EXECUTABLE names it if not on PATH.
+# CPack's own script with one change, from cmake/nsis/NSIS.template.in:
+# it installs for all users or for the user alone, as FreeCAD's asks
+# (NSIS's MultiUser.nsh; /AllUsers or /CurrentUser when silent), in
+# Program Files or the user's own Programs folder.
 if(WIN32 AND GF_INSTALL_RUNTIME)
+    list(PREPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake/nsis")
     set(CPACK_PACKAGE_NAME "GridForge")
     set(CPACK_PACKAGE_VENDOR "Katalyst Nord")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Meshing and simulation workbench, between CAD and visualization")
@@ -230,7 +237,6 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
     set(CPACK_PACKAGE_FILE_NAME "GridForge-${PROJECT_VERSION}-Windows-x86_64")
     set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
     set(CPACK_GENERATOR "NSIS;ZIP")
-    set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
     set(CPACK_NSIS_DISPLAY_NAME "GridForge ${PROJECT_VERSION}")
     set(CPACK_NSIS_PACKAGE_NAME "GridForge ${PROJECT_VERSION}")
     set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
@@ -239,6 +245,12 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
     set(CPACK_NSIS_EXECUTABLES_DIRECTORY "bin")
     set(CPACK_NSIS_MENU_LINKS "bin/GridForge.exe" "GridForge ${PROJECT_VERSION}")
     set(CPACK_NSIS_MUI_FINISHPAGE_RUN "GridForge.exe")
+    # GridForge's icon on the installer and the uninstaller, and in
+    # installed programs (the program's own, src/CMakeLists.txt)
+    set(CPACK_NSIS_MUI_ICON "${PROJECT_SOURCE_DIR}/resources/windows/gridforge.ico")
+    set(CPACK_NSIS_MUI_UNIICON "${PROJECT_SOURCE_DIR}/resources/windows/gridforge.ico")
+    # Four backslashes: CPack writes the value into its own config, read again.
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\GridForge.exe")
     set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/katalystnord/GridForge")
     include(CPack)
 endif()
@@ -248,7 +260,9 @@ endif()
 # (`cpack -G DragNDrop` in the build folder): GridForge.app at the top of
 # the image, beside a link to Applications. No license agreement on
 # mounting (CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE stays off): LICENSE
-# and NOTICE are in the app. Unsigned (David, 2026-12-14).
+# and NOTICE are in the app. Unsigned (David, 2026-12-14). Its window as
+# ParaView's: a background (tools/make-icons.py) and the two icons placed
+# by Finder, run by resources/macos/dmg-setup.scpt.
 if(APPLE AND GF_INSTALL_RUNTIME)
     set(CPACK_PACKAGE_NAME "GridForge")
     set(CPACK_PACKAGE_VENDOR "Katalyst Nord")
@@ -256,5 +270,7 @@ if(APPLE AND GF_INSTALL_RUNTIME)
     set(CPACK_GENERATOR "DragNDrop")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/GridForge.app/Contents")
     set(CPACK_DMG_VOLUME_NAME "GridForge ${PROJECT_VERSION}")
+    set(CPACK_DMG_BACKGROUND_IMAGE "${PROJECT_SOURCE_DIR}/resources/macos/dmg-background.tiff")
+    set(CPACK_DMG_DS_STORE_SETUP_SCRIPT "${PROJECT_SOURCE_DIR}/resources/macos/dmg-setup.scpt")
     include(CPack)
 endif()

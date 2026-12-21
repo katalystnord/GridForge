@@ -90,8 +90,11 @@ Apple Silicon first; Intel joins the matrix once that is green.
    Made on every ports run, kept by release.yml on a version tag.
    **Green on Apple silicon, 2026-12-21 (aa4ecd3)**: 90 MB. No
    license agreement on mounting (CPack's default since CMake 3.23):
-   LICENSE and NOTICE are in the app. No background picture or Finder
-   layout yet (ParaView has both).
+   LICENSE and NOTICE are in the app. Since 2026-12-21 its window as
+   ParaView's: a background (resources/macos/dmg-background.svg, made a
+   1x and 2x TIFF by tools/make-icons.py) and the app and Applications
+   placed by Finder (resources/macos/dmg-setup.scpt, ParaView's script);
+   the app carries GridForge's icon (Resources/GridForge.icns).
 4. A test as a user gets it: the .dmg mounted (hdiutil), the app copied
    out, run, the box solved, the window opened. Written as
    tools/macos/dmg-test.sh: mounted, GridForge.app and the Applications

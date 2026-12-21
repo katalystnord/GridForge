@@ -159,6 +159,11 @@ add_dependencies(gf_gui gf-calculix gf-gmsh gf-openfoam)
 
 add_executable(GridForge gui/main.cpp)
 target_link_libraries(GridForge PRIVATE gf_gui)
+# Windows: GridForge's icon on the program, its shortcuts and its taskbar
+# button, made from packaging/gridforge.svg (tools/make-icons.py)
+if(WIN32)
+    target_sources(GridForge PRIVATE ${PROJECT_SOURCE_DIR}/resources/windows/gridforge.rc)
+endif()
 
 # --- gf-calculix: the CalculiX toolkit's adapter -------------------------------
 # A separate program behind the toolkit door (toolkits spec): a job folder

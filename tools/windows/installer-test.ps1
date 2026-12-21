@@ -1,9 +1,12 @@
 # installer-test.ps1 -- GridForge's Windows installer and .zip, as a user
-# gets them (docs/windows-installer.md, step 4). The .exe installs
-# silently into a new folder; that copy passes smoke-test.ps1 (version,
-# the box solved by the ccx it carries, the window, the licenses); the
-# .zip holds the same files; the uninstaller then leaves nothing behind,
-# neither files nor its entry in Windows's installed programs.
+# gets them (docs/windows-installer.md, step 4). The .zip holds the
+# tree's files. The .exe carries GridForge's icon and installs silently
+# both ways it offers, as FreeCAD's: for all users (/AllUsers: listed in
+# the machine's installed programs, the Start menu's shortcut for
+# everyone) and for the user alone (/CurrentUser: the user's own entry
+# and shortcut). The first copy passes smoke-test.ps1 (version, the box
+# solved by the ccx it carries, the window, the licenses); each time the
+# uninstaller then leaves nothing behind: no files, no entry, no shortcut.
 #
 #   pwsh tools/windows/installer-test.ps1 PACKAGES TREE [OPENGL_DIR]
 #
@@ -57,29 +60,54 @@ $diff = Compare-Object $treeFiles $inZip
 if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the .zip's files are not the tree's" }
 Write-Host "ok: the .zip holds the tree's $($treeFiles.Count) files, in $($top[0].Name)"
 
-# The installer, silently, into a folder of the test's own (/D comes last,
-# unquoted, as NSIS takes it).
-$dir = Join-Path $env:RUNNER_TEMP "GridForge installed"
-$p = Start-Process -FilePath $exe[0].FullName -ArgumentList "/S", "/D=$dir" -Wait -PassThru
-if ($p.ExitCode -ne 0) { Fail "the installer ended with $($p.ExitCode)" }
-$installed = FileList $dir
-$extra = @($installed | Where-Object { $_ -ne "Uninstall.exe" })
-$diff = Compare-Object $treeFiles $extra
-if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the installed files are not the tree's" }
-if ($installed -notcontains "Uninstall.exe") { Fail "no Uninstall.exe" }
-$key = InstalledEntries
-if (@($key).Count -ne 1) { Fail "the installer left $(@($key).Count) entries in installed programs, not one" }
-Write-Host "ok: installed into '$dir' (the tree's files and Uninstall.exe), listed as '$(@($key)[0].Name)'"
+# The installer carries GridForge's icon, as GridForge.exe does.
+. (Join-Path $PSScriptRoot "icon.ps1")
+if (-not (SamePicture (IconPicture $exe[0].FullName) (IconPicture (Join-Path $Tree "bin\GridForge.exe")))) {
+    Fail "the installer's icon is not GridForge's"
+}
+Write-Host "ok: the installer carries GridForge's icon"
 
-& pwsh (Join-Path $PSScriptRoot "smoke-test.ps1") $dir $OpenGL
-if ($LASTEXITCODE -ne 0) { Fail "the installed copy failed the smoke test" }
+# The Start menu's folders: everyone's, and the user's own.
+$menus = @{ AllUsers = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs";
+            CurrentUser = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs" }
+function Shortcuts([string]$menu) {
+    @(Get-ChildItem -Recurse -File -Filter "GridForge*.lnk" $menu -ErrorAction SilentlyContinue)
+}
 
-# The uninstaller, silently; _?= keeps it in place, so it is waited for,
-# and leaves only itself (NSIS cannot delete the running file).
-$p = Start-Process -FilePath (Join-Path $dir "Uninstall.exe") -ArgumentList "/S", "_?=$dir" -Wait -PassThru
-if ($p.ExitCode -ne 0) { Fail "the uninstaller ended with $($p.ExitCode)" }
-$left = @(FileList $dir | Where-Object { $_ -ne "Uninstall.exe" })
-if ($left.Count -ne 0) { $left | Write-Host; Fail "the uninstaller left $($left.Count) files" }
-$key = InstalledEntries
-if (@($key).Count -ne 0) { Fail "the entry in installed programs is still there" }
-Write-Host "ok: uninstalled: no files left but the uninstaller itself, no entry in installed programs"
+$smoked = $false
+foreach ($mode in @("AllUsers", "CurrentUser")) {
+    # Silently, into a folder of the test's own (/D comes last, unquoted,
+    # as NSIS takes it).
+    $dir = Join-Path $env:RUNNER_TEMP "GridForge installed $mode"
+    $p = Start-Process -FilePath $exe[0].FullName -ArgumentList "/S", "/$mode", "/D=$dir" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Fail "the installer ($mode) ended with $($p.ExitCode)" }
+    $installed = FileList $dir
+    $extra = @($installed | Where-Object { $_ -ne "Uninstall.exe" })
+    $diff = Compare-Object $treeFiles $extra
+    if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the installed files are not the tree's ($mode)" }
+    if ($installed -notcontains "Uninstall.exe") { Fail "no Uninstall.exe ($mode)" }
+    $key = @(InstalledEntries)
+    if ($key.Count -ne 1) { Fail "the installer ($mode) left $($key.Count) entries in installed programs, not one" }
+    $where = if ($mode -eq "AllUsers") { "HKEY_LOCAL_MACHINE" } else { "HKEY_CURRENT_USER" }
+    if (-not $key[0].Name.StartsWith($where)) { Fail "listed as '$($key[0].Name)', not under $where ($mode)" }
+    $other = if ($mode -eq "AllUsers") { "CurrentUser" } else { "AllUsers" }
+    if ((Shortcuts $menus[$mode]).Count -ne 1) { Fail "no shortcut in $($menus[$mode]) ($mode)" }
+    if ((Shortcuts $menus[$other]).Count -ne 0) { Fail "a shortcut in $($menus[$other]) ($mode)" }
+    Write-Host "ok: installed for $mode into '$dir' (the tree's files and Uninstall.exe), listed as '$($key[0].Name)', its shortcut in $($menus[$mode])"
+
+    if (-not $smoked) {
+        & pwsh (Join-Path $PSScriptRoot "smoke-test.ps1") $dir $OpenGL
+        if ($LASTEXITCODE -ne 0) { Fail "the installed copy failed the smoke test" }
+        $smoked = $true
+    }
+
+    # The uninstaller, silently; _?= keeps it in place, so it is waited
+    # for, and leaves only itself (NSIS cannot delete the running file).
+    $p = Start-Process -FilePath (Join-Path $dir "Uninstall.exe") -ArgumentList "/S", "_?=$dir" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Fail "the uninstaller ($mode) ended with $($p.ExitCode)" }
+    $left = @(FileList $dir | Where-Object { $_ -ne "Uninstall.exe" })
+    if ($left.Count -ne 0) { $left | Write-Host; Fail "the uninstaller ($mode) left $($left.Count) files" }
+    if (@(InstalledEntries).Count -ne 0) { Fail "the entry in installed programs is still there ($mode)" }
+    if ((Shortcuts $menus[$mode]).Count -ne 0) { Fail "the shortcut is still there ($mode)" }
+    Write-Host "ok: uninstalled ($mode): no files left but the uninstaller itself, no entry, no shortcut"
+}

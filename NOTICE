@@ -217,6 +217,20 @@ libquadmath: Copyright (C) Free Software Foundation, Inc.; LGPL-2.1
 winpthreads: Copyright (c) 2011 mingw-w64 project; MIT.
   Windows: libwinpthread-*.dll
 
+The Windows installer (GridForge-*-Windows-x86_64.exe), in it but not
+installed by it
+
+NSIS 3.12, https://nsis.sourceforge.io/
+  Copyright (C) 1999-2026 NSIS Contributors; zlib license
+  (licenses/Zlib.txt). Its MultiUser page: Copyright 2008-2026 Joost
+  Verburg, zlib license. Its LZMA decompressor: Igor Pavlov and Amir
+  Szekely; Common Public License 1.0 with NSIS's exception
+  (licenses/CPL-1.0.txt); its source is NSIS's, at
+  https://sourceforge.net/projects/nsis/files/NSIS%203/3.12/
+CMake's NSIS template for CPack, as cmake/nsis/NSIS.template.in carries
+  it with GridForge's changes: Copyright 2000-2026 Kitware, Inc. and
+  Contributors; BSD-3-Clause (licenses/BSD-3-Clause.txt).
+
 Icons from ParaView (https://gitlab.kitware.com/paraview/paraview,
 Qt/Components/Resources/Icons and Qt/Widgets/Resources/Icons, commit
 134c57f96c8bc6da32becbbb217001e3df7e8c61), in resources/icons/paraview:
