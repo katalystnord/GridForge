@@ -135,7 +135,7 @@ libwebp: Copyright (c) 2010 Google Inc.; BSD-3-Clause.
   macOS: libwebp*.dylib libsharpyuv*.dylib
 zlib: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler; Zlib
   (licenses/Zlib.txt). Windows: zlib.dll
-  macOS: libz.*dylib
+  macOS: libz.*.dylib
 LZ4: Copyright (c) 2011-2020 Yann Collet; BSD-2-Clause. Windows: lz4.dll
   macOS: liblz4*.dylib
 OpenJPEG: Copyright (c) 2002-2014 Universite catholique de Louvain (UCL)
@@ -146,7 +146,7 @@ OpenJPH: Copyright (c) 2019 Aous Naman, Kakadu Software Pty Ltd, The
   macOS: libopenjph*.dylib
 OpenSSL: Copyright (c) 1998-2025 The OpenSSL Project Authors; Apache-2.0.
   Windows: libcrypto-*.dll
-  macOS: libcrypto*.dylib
+  macOS: libcrypto*.dylib libssl*.dylib
 PCRE2: Copyright (c) 1997-2007 University of Cambridge; Copyright (c)
   2007-2024 Philip Hazel; Copyright (c) 2009-2024 Zoltan Herczeg;
   BSD-3-Clause. Windows: pcre2-*.dll
@@ -157,6 +157,31 @@ pugixml: Copyright (c) 2006-2025 Arseny Kapoulkine; MIT.
 Zstandard: Copyright (c) Meta Platforms, Inc. and affiliates;
   BSD-3-Clause. Windows: zstd.dll
   macOS: libzstd*.dylib
+
+Libraries on macOS only (from conda-forge; their copyright lines read from
+the Apple silicon packages, 2026-12-21)
+
+libc++, the LLVM project's C++ standard library: the LLVM Project;
+  Apache-2.0 WITH LLVM-exception (licenses/Apache-2.0.txt,
+  licenses/LLVM-exception.txt); its older parts Copyright (c) 2009-2019 by
+  the contributors listed in its CREDITS.TXT, University of
+  Illinois/NCSA license. macOS: libc++*.dylib
+GLib: Copyright (C) 1995-1997 Peter Mattis, Spencer Kimball and Josh
+  MacDonald, and others; LGPL-2.1-or-later (licenses/LGPL-2.1-only.txt
+  holds the text). macOS: libglib-*.dylib
+GNU libiconv: Copyright (C) 1999-2024 Free Software Foundation, Inc.;
+  LGPL-2.1 (licenses/LGPL-2.1-only.txt). macOS: libiconv*.dylib
+GNU libintl (gettext): Copyright (C) 1995-2026 Free Software Foundation,
+  Inc.; LGPL-2.1-or-later (licenses/LGPL-2.1-only.txt holds the text).
+  macOS: libintl*.dylib
+jxrlib (JPEG XR): Copyright (c) Microsoft Corp.; BSD-2-Clause.
+  macOS: libjxrglue*.dylib libjpegxr*.dylib
+MIT Kerberos: Copyright (C) 1985-2026 by the Massachusetts Institute of
+  Technology, and the others its notice names; its notice
+  (licenses/krb5-notice.txt).
+  macOS: libkrb5*.dylib libk5crypto*.dylib libgssapi_krb5*.dylib libcom_err*.dylib
+nghttp2: Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa and
+  nghttp2 contributors; MIT. macOS: libnghttp2*.dylib
 The Microsoft Visual C++ runtime, from Visual Studio, redistributed under
   Microsoft's terms (licenses/Microsoft-Visual-Cpp-Runtime.txt).
   Windows: vcruntime140*.dll msvcp140*.dll concrt140.dll vcomp140.dll

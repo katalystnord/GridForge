@@ -3,7 +3,9 @@ name: release
 # The AppImage and the .deb packages, built on GitHub from a version tag
 # (or by hand, from Actions), checked, and kept as this run's artifacts;
 # and Windows's installer and .zip, by ports.yml, called below, which
-# builds, installs, runs and uninstalls them (gridforge-windows-packages).
+# builds, installs, runs and uninstalls them (gridforge-windows-packages),
+# and macOS's disk image, mounted and run the same way
+# (gridforge-macos-packages).
 # It makes no GitHub release: publishing is David's (tools/appimage and
 # tools/deb have the steps, and what goes beside them on the page).
 

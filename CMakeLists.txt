@@ -242,3 +242,19 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
     set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/katalystnord/GridForge")
     include(CPack)
 endif()
+
+# macOS: the disk image (docs/macos-installer.md, step 3), by CPack's
+# DragNDrop generator, as ParaView's superbuild makes its own
+# (`cpack -G DragNDrop` in the build folder): GridForge.app at the top of
+# the image, beside a link to Applications. No license agreement on
+# mounting (CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE stays off): LICENSE
+# and NOTICE are in the app. Unsigned (David, 2026-12-14).
+if(APPLE AND GF_INSTALL_RUNTIME)
+    set(CPACK_PACKAGE_NAME "GridForge")
+    set(CPACK_PACKAGE_VENDOR "Katalyst Nord")
+    set(CPACK_PACKAGE_FILE_NAME "GridForge-${PROJECT_VERSION}-macOS-${CMAKE_SYSTEM_PROCESSOR}")
+    set(CPACK_GENERATOR "DragNDrop")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/GridForge.app/Contents")
+    set(CPACK_DMG_VOLUME_NAME "GridForge ${PROJECT_VERSION}")
+    include(CPack)
+endif()

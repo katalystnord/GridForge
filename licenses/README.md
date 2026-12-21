@@ -10,5 +10,7 @@ Fetched 2026-12-20. The standard licenses are SPDX's texts
 the projects' own: ICU.txt (icu 78.3), HDF5.txt (hdf5 1.14.6),
 libjpeg-turbo.md (libjpeg-turbo 3.2.1), Microsoft-Visual-Cpp-Runtime.txt
 (conda-forge's vc14_runtime 14.52), loguru-public-domain.txt (as VTK 9.5.2
-carries it), and OCCT-LGPL-exception.txt (Open CASCADE Technology
-7.9.2, OCCT_LGPL_EXCEPTION.txt).
+carries it), OCCT-LGPL-exception.txt (Open CASCADE Technology
+7.9.2, OCCT_LGPL_EXCEPTION.txt), and krb5-notice.txt (MIT Kerberos's
+doc/notice.rst, from conda-forge's krb5 1.22.5 for Apple silicon,
+2026-12-21). LLVM-exception.txt is SPDX's, fetched 2026-12-21.

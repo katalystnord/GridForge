@@ -194,12 +194,33 @@ jobs:
         if: runner.os == 'macOS'
         run: tools/macos/smoke-test.sh dist/GridForge.app "$CONDA_PREFIX/lib"
 
+      # The disk image (step 3) by CPack, as ParaView's, and as a user gets
+      # it (step 4): mounted, the app dragged out, run.
+      - name: The disk image (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cpack="$(dirname "$(command -v cmake)")/cpack"
+          (cd build && "$cpack" -G DragNDrop -B "$GITHUB_WORKSPACE/dist/packages")
+          rm -rf dist/packages/_CPack_Packages
+          ls -l dist/packages
+
+      - name: The disk image mounts and its app runs (macOS)
+        if: runner.os == 'macOS'
+        run: tools/macos/dmg-test.sh dist/packages "$CONDA_PREFIX/lib"
+
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS' && always()
         with:
           name: gridforge-macos-app
           path: dist/GridForge.app
           if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: gridforge-macos-packages
+          path: dist/packages/GridForge-*
+          if-no-files-found: error
 
   # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
   # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run

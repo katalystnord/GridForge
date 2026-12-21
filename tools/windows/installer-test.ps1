@@ -32,7 +32,7 @@ $zip = @(Get-ChildItem (Join-Path $Packages "GridForge-*-Windows-x86_64.zip"))
 if ($exe.Count -ne 1 -or $zip.Count -ne 1) { Fail "expected one .exe and one .zip in $Packages" }
 Write-Host ("the installer: {0} ({1:N0} MB)" -f $exe[0].Name, ($exe[0].Length / 1MB))
 Write-Host ("the .zip: {0} ({1:N0} MB)" -f $zip[0].Name, ($zip[0].Length / 1MB))
-$tree = FileList $Tree
+$treeFiles = FileList $Tree
 
 # The .zip: one top folder, holding the tree's files and no others.
 $unzipped = Join-Path $env:RUNNER_TEMP "gridforge-zip"
@@ -40,9 +40,9 @@ Expand-Archive -Path $zip[0].FullName -DestinationPath $unzipped -Force
 $top = @(Get-ChildItem -Directory $unzipped)
 if ($top.Count -ne 1) { Fail "the .zip has $($top.Count) top folders, not one" }
 $inZip = FileList $top[0].FullName
-$diff = Compare-Object $tree $inZip
-if ($diff) { $diff | Format-Table | Out-String | Write-Host; Fail "the .zip's files are not the tree's" }
-Write-Host "ok: the .zip holds the tree's $($tree.Count) files, in $($top[0].Name)"
+$diff = Compare-Object $treeFiles $inZip
+if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the .zip's files are not the tree's" }
+Write-Host "ok: the .zip holds the tree's $($treeFiles.Count) files, in $($top[0].Name)"
 
 # The installer, silently, into a folder of the test's own (/D comes last,
 # unquoted, as NSIS takes it).
@@ -51,8 +51,8 @@ $p = Start-Process -FilePath $exe[0].FullName -ArgumentList "/S", "/D=$dir" -Wai
 if ($p.ExitCode -ne 0) { Fail "the installer ended with $($p.ExitCode)" }
 $installed = FileList $dir
 $extra = @($installed | Where-Object { $_ -ne "Uninstall.exe" })
-$diff = Compare-Object $tree $extra
-if ($diff) { $diff | Format-Table | Out-String | Write-Host; Fail "the installed files are not the tree's" }
+$diff = Compare-Object $treeFiles $extra
+if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the installed files are not the tree's" }
 if ($installed -notcontains "Uninstall.exe") { Fail "no Uninstall.exe" }
 $key = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall" |
     Where-Object { $_.PSChildName -like "GridForge *" }
