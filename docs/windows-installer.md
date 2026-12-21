@@ -119,7 +119,7 @@ installs for an organization.
    20 s, the licenses and plugins in place.
 3. The installer (the NSIS .exe) and the .zip, by CPack, in
    release.yml on a version tag, kept as the run's artifacts (publishing stays David's).
-   **Written, 2026-12-20; waiting for its first Windows run.** Looked
+   **Done, 2026-12-21** (green from 36a5c22): GridForge-0.1.0-Windows-x86_64.exe, 62 MB, and the .zip, 91 MB, 340 files. Looked
    at first: FreeCAD writes its own NSIS script
    (package/WindowsInstaller) and its release takes makensis from
    conda-forge; ParaView's superbuild sets CPack's NSIS variables
@@ -137,12 +137,14 @@ installs for an organization.
    as CPack's always does (FreeCAD's offers a per-user install too).
 4. A smoke test on the Windows runner: install silently into a
    temporary folder, run gf-study on the box example, compare with
-   Linux's results, uninstall. **Written, 2026-12-20, with step 3**:
+   Linux's results, uninstall. **Done, 2026-12-21** (green from 36a5c22):
    tools/windows/installer-test.ps1 checks that the .zip holds the
    tree's files, installs the .exe silently, runs smoke-test.ps1 on
    the installed copy (the box solved by the ccx it carries, the
    window, the licenses), uninstalls it and checks that no file and
-   no entry in Windows's installed programs is left.
+   no entry in Windows's installed programs is left. The installer is
+   32-bit, as NSIS's are, so its entry is under WOW6432Node; Windows's
+   list shows it all the same.
 
 ## The .exe (for step 3)
 
