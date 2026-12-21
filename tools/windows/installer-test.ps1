@@ -27,6 +27,19 @@ function FileList([string]$root) {
         ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object
 }
 
+# Windows's installed programs: the 64-bit and the 32-bit registry views
+# (NSIS installers are 32-bit, so theirs is WOW6432Node), and the user's own.
+function InstalledEntries {
+    $roots = @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+               "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+               "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall")
+    foreach ($root in $roots) {
+        if (Test-Path $root) {
+            Get-ChildItem $root | Where-Object { $_.PSChildName -like "GridForge *" }
+        }
+    }
+}
+
 $exe = @(Get-ChildItem (Join-Path $Packages "GridForge-*-Windows-x86_64.exe"))
 $zip = @(Get-ChildItem (Join-Path $Packages "GridForge-*-Windows-x86_64.zip"))
 if ($exe.Count -ne 1 -or $zip.Count -ne 1) { Fail "expected one .exe and one .zip in $Packages" }
@@ -54,10 +67,9 @@ $extra = @($installed | Where-Object { $_ -ne "Uninstall.exe" })
 $diff = Compare-Object $treeFiles $extra
 if ($diff) { $diff | ForEach-Object { Write-Host "$($_.SideIndicator) $($_.InputObject)" }; Fail "the installed files are not the tree's" }
 if ($installed -notcontains "Uninstall.exe") { Fail "no Uninstall.exe" }
-$key = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall" |
-    Where-Object { $_.PSChildName -like "GridForge *" }
+$key = InstalledEntries
 if (@($key).Count -ne 1) { Fail "the installer left $(@($key).Count) entries in installed programs, not one" }
-Write-Host "ok: installed into '$dir' (the tree's files and Uninstall.exe), listed as '$(@($key)[0].PSChildName)'"
+Write-Host "ok: installed into '$dir' (the tree's files and Uninstall.exe), listed as '$(@($key)[0].Name)'"
 
 & pwsh (Join-Path $PSScriptRoot "smoke-test.ps1") $dir $OpenGL
 if ($LASTEXITCODE -ne 0) { Fail "the installed copy failed the smoke test" }
@@ -68,7 +80,6 @@ $p = Start-Process -FilePath (Join-Path $dir "Uninstall.exe") -ArgumentList "/S"
 if ($p.ExitCode -ne 0) { Fail "the uninstaller ended with $($p.ExitCode)" }
 $left = @(FileList $dir | Where-Object { $_ -ne "Uninstall.exe" })
 if ($left.Count -ne 0) { $left | Write-Host; Fail "the uninstaller left $($left.Count) files" }
-$key = Get-ChildItem "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall" |
-    Where-Object { $_.PSChildName -like "GridForge *" }
+$key = InstalledEntries
 if (@($key).Count -ne 0) { Fail "the entry in installed programs is still there" }
 Write-Host "ok: uninstalled: no files left but the uninstaller itself, no entry in installed programs"

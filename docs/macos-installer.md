@@ -88,7 +88,7 @@ Apple Silicon first; Intel joins the matrix once that is green.
 3. The .dmg by CPack's DragNDrop generator (ParaView's), with a link to
    Applications beside the app; FreeCAD's dmgbuild is the other way.
    Made on every ports run, kept by release.yml on a version tag.
-   **Written, 2026-12-21, with step 4; waiting for its first run.** No
+   **Green on Apple silicon, 2026-12-21 (aa4ecd3)**: 90 MB. No
    license agreement on mounting (CPack's default since CMake 3.23):
    LICENSE and NOTICE are in the app. No background picture or Finder
    layout yet (ParaView has both).
@@ -96,9 +96,11 @@ Apple Silicon first; Intel joins the matrix once that is green.
    out, run, the box solved, the window opened. Written as
    tools/macos/dmg-test.sh: mounted, GridForge.app and the Applications
    link in it, the app copied out with ditto, smoke-test.sh on the copy
-   (the box meshed until ccx is in it).
+   (the box meshed until ccx is in it). **Green, 2026-12-21.**
 
-   **Written, 2026-12-21; waiting for its first macOS run.** The
+   **Green on Apple silicon, 2026-12-21 (aa4ecd3)**: 155 Mach-O files
+   load only the app's own libraries and macOS's, signed ad hoc; NOTICE
+   names all 272 dylibs; --version, the box meshed, the window. The
    install prefix is GridForge.app/Contents: GridForge and gf-study in
    MacOS, so the ../lib and ../share they already look in stay inside
    the app (licenses and NOTICE in share/doc/gridforge, as on Linux and
