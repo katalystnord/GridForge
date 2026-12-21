@@ -23,6 +23,7 @@ kit="$root/usr/lib/gridforge/toolkits/calculix"
 [ -x "$kit/ccx" ] || fail "no ccx beside the CalculiX adapter"
 [ -f "$root/usr/share/doc/ccx/gpl-2.0.txt" ] || fail "ccx's licence is not carried"
 [ -f "$root/usr/share/doc/gridforge/NOTICE" ] || fail "GridForge's NOTICE is not carried"
+[ -f "$root/usr/share/doc/gridforge/licenses/MIT.txt" ] || fail "the license texts NOTICE names are not carried"
 
 env -u GF_CCX PATH=/usr/bin:/bin "$root/usr/bin/gf-study" solve \
     "$here/tests/fixtures/calculix/box-setup/tension.json" "$here/tests/fixtures/step/box.step" \

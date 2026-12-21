@@ -92,6 +92,9 @@ find_package(yaml-cpp REQUIRED)
 # installed it into (David, 2026-11-18: the AppImage bundles ccx).
 set(GF_BUNDLE_CCX "" CACHE PATH "A ccx to ship with the CalculiX toolkit (tools/build-ccx.sh's build-ccx/install)")
 install(FILES LICENSE NOTICE README.md DESTINATION share/doc/gridforge)
+# The third-party parts' license texts, each kept once (NOTICE lists the
+# parts, their copyright lines and which text is theirs), on every platform.
+install(DIRECTORY licenses/ DESTINATION share/doc/gridforge/licenses)
 install(FILES packaging/gridforge.desktop DESTINATION share/applications)
 install(FILES packaging/gridforge.svg DESTINATION share/icons/hicolor/scalable/apps)
 install(FILES packaging/man/GridForge.1 packaging/man/gf-study.1 DESTINATION share/man/man1)
@@ -128,9 +131,6 @@ option(GF_INSTALL_RUNTIME "Windows and macOS: install every library and Qt plugi
 set(GF_RUNTIME_DIRS "" CACHE STRING "Windows: folders the programs' DLLs are found in, for GF_INSTALL_RUNTIME")
 if(WIN32 AND GF_INSTALL_RUNTIME)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    # The third-party parts' license texts, each kept once (NOTICE lists
-    # the parts, their copyright lines and which text is theirs).
-    install(DIRECTORY licenses/ DESTINATION share/doc/gridforge/licenses)
     find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
     foreach(plugin QWindowsIntegrationPlugin QSvgIconPlugin QSvgPlugin)
         if(NOT TARGET Qt6::${plugin})
@@ -156,7 +156,6 @@ endif()
 # app's own libraries and signs it ad hoc.
 if(APPLE AND GF_INSTALL_RUNTIME)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    install(DIRECTORY licenses/ DESTINATION share/doc/gridforge/licenses)
     find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
     foreach(plugin QCocoaIntegrationPlugin QSvgIconPlugin QSvgPlugin)
         if(NOT TARGET Qt6::${plugin})
