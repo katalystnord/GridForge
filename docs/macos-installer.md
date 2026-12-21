@@ -91,5 +91,21 @@ Apple Silicon first; Intel joins the matrix once that is green.
 4. A test as a user gets it: the .dmg mounted (hdiutil), the app copied
    out, run, the box solved, the window opened.
 
+   **Written, 2026-12-21; waiting for its first macOS run.** The
+   install prefix is GridForge.app/Contents: GridForge and gf-study in
+   MacOS, so the ../lib and ../share they already look in stay inside
+   the app (licenses and NOTICE in share/doc/gridforge, as on Linux and
+   Windows, not Resources). On macOS CMake finds a program's libraries
+   only through its own rpaths (CMake's file(GET_RUNTIME_DEPENDENCIES),
+   Apple platforms), so the install copies them through the build's
+   rpaths, and tools/macos/fix-bundle.py then removes those, adds one to
+   Frameworks, fails if any load is not found in the app, and signs
+   every file and the app ad hoc. qt.conf in Resources sends Qt to
+   PlugIns. NOTICE's "macOS:" lines are written from the Windows ones;
+   the first run says which dylibs they miss. tools/macos/smoke-test.sh
+   moves conda-forge's lib aside, then: --version, the box meshed with
+   Netgen, the window open for 20 s, the plugins and licenses in place,
+   the signature verified.
+
 Step 2 does not wait for the answers: GridForge.app without ccx on
 Apple Silicon first, ccx added by question 1, Intel by question 2.

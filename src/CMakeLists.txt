@@ -197,13 +197,20 @@ if(WIN32)
     endforeach()
 endif()
 
-# On Windows with GF_INSTALL_RUNTIME, each program's DLLs join one set,
-# installed into bin (the top CMakeLists.txt says why there).
+# On Windows and macOS with GF_INSTALL_RUNTIME, each program's libraries
+# join one set: Windows's DLLs into bin (the top CMakeLists.txt says why
+# there), macOS's dylibs into the app's Frameworks. On macOS the install
+# prefix is GridForge.app/Contents and the programs go in its MacOS
+# folder, so the ../lib and ../share they look in stay inside the app.
 set(gf_runtime_set)
-if(WIN32 AND GF_INSTALL_RUNTIME)
+set(gf_program_dir bin)
+if((WIN32 OR APPLE) AND GF_INSTALL_RUNTIME)
     set(gf_runtime_set RUNTIME_DEPENDENCY_SET gf_runtime)
 endif()
-install(TARGETS GridForge gf-study ${gf_runtime_set} RUNTIME DESTINATION bin)
+if(APPLE AND GF_INSTALL_RUNTIME)
+    set(gf_program_dir MacOS)
+endif()
+install(TARGETS GridForge gf-study ${gf_runtime_set} RUNTIME DESTINATION ${gf_program_dir})
 install(TARGETS gf-calculix ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
 install(TARGETS gf-gmsh ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
 install(TARGETS gf-openfoam ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)
@@ -214,4 +221,13 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
             DIRECTORIES ${GF_RUNTIME_DIRS}
             PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-.*" "^[Ee][Xx][Tt]-[Mm][Ss]-.*"
             POST_EXCLUDE_REGEXES ".*[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\].*")
+endif()
+if(APPLE AND GF_INSTALL_RUNTIME)
+    # macOS's own libraries stay macOS's. The rest are found through the
+    # programs' build rpaths here; tools/macos/fix-bundle.py then points
+    # every file at Frameworks instead (the top CMakeLists.txt runs it).
+    install(RUNTIME_DEPENDENCY_SET gf_runtime
+            DESTINATION Frameworks
+            PRE_EXCLUDE_REGEXES "^/usr/lib/" "^/System/"
+            POST_EXCLUDE_REGEXES "^/usr/lib/" "^/System/")
 endif()

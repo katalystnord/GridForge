@@ -124,7 +124,7 @@ endif()
 # where Qt looks beside the program: the Windows platform, and the SVG
 # icon engine and image format (the icons are SVG). The MSVC runtime from
 # Visual Studio itself (InstallRequiredSystemLibraries).
-option(GF_INSTALL_RUNTIME "Windows: install every DLL and Qt plugin the programs need" OFF)
+option(GF_INSTALL_RUNTIME "Windows and macOS: install every library and Qt plugin the programs need" OFF)
 set(GF_RUNTIME_DIRS "" CACHE STRING "Windows: folders the programs' DLLs are found in, for GF_INSTALL_RUNTIME")
 if(WIN32 AND GF_INSTALL_RUNTIME)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -147,6 +147,38 @@ if(WIN32 AND GF_INSTALL_RUNTIME)
     include(InstallRequiredSystemLibraries)
 endif()
 
+# macOS: GridForge.app (docs/macos-installer.md, step 2), installed with
+# the prefix GridForge.app/Contents. The programs in MacOS, every dylib
+# they load in Frameworks (src/CMakeLists.txt), Qt's cocoa platform and
+# SVG plugins in PlugIns, where qt.conf in Resources tells Qt to look,
+# and the rest in lib and share as on Linux. tools/macos/fix-bundle.py,
+# run after every other rule (below), then makes each file load only the
+# app's own libraries and signs it ad hoc.
+if(APPLE AND GF_INSTALL_RUNTIME)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    install(DIRECTORY licenses/ DESTINATION share/doc/gridforge/licenses)
+    find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
+    foreach(plugin QCocoaIntegrationPlugin QSvgIconPlugin QSvgPlugin)
+        if(NOT TARGET Qt6::${plugin})
+            message(FATAL_ERROR "GF_INSTALL_RUNTIME: Qt's ${plugin} is not found")
+        endif()
+    endforeach()
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QCocoaIntegrationPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION PlugIns/platforms)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QSvgIconPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION PlugIns/iconengines)
+    install(IMPORTED_RUNTIME_ARTIFACTS Qt6::QSvgPlugin
+            RUNTIME_DEPENDENCY_SET gf_runtime LIBRARY DESTINATION PlugIns/imageformats)
+    install(FILES resources/macos/qt.conf DESTINATION Resources)
+    # Unless the build names one: 11.0, the first macOS on Apple silicon
+    set(GF_MACOS_MINIMUM "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    if(NOT GF_MACOS_MINIMUM)
+        set(GF_MACOS_MINIMUM "11.0")
+    endif()
+    configure_file(resources/macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/Info.plist DESTINATION .)
+endif()
+
 # Installed programs keep the paths they were linked with (Netgen's
 # build-netgen/install/lib among them), so they run where installed and the
 # AppImage's packager finds every library; it rewrites them for the AppImage.
@@ -161,15 +193,26 @@ enable_testing()
 add_subdirectory(src)
 add_subdirectory(tests)
 
-# Windows: once every DLL is installed (src's rules come first, CMP0082),
-# each must be named by a part in NOTICE (tools/windows/check-notice.py).
-if(WIN32 AND GF_INSTALL_RUNTIME)
+# Windows and macOS: once every library is installed (src's rules come
+# first, CMP0082), each must be named by a part in NOTICE
+# (tools/check-notice.py). On macOS the app is made to load only its own
+# libraries and signed ad hoc first (tools/macos/fix-bundle.py).
+if(APPLE AND GF_INSTALL_RUNTIME)
     install(CODE "
-        execute_process(COMMAND \"${Python3_EXECUTABLE}\" \"${PROJECT_SOURCE_DIR}/tools/windows/check-notice.py\"
+        execute_process(COMMAND \"${Python3_EXECUTABLE}\" \"${PROJECT_SOURCE_DIR}/tools/macos/fix-bundle.py\"
+                                \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/..\"
+                        RESULT_VARIABLE gf_bundle)
+        if(gf_bundle)
+            message(FATAL_ERROR \"GridForge.app loads a library it does not carry, or did not sign\")
+        endif()")
+endif()
+if((WIN32 OR APPLE) AND GF_INSTALL_RUNTIME)
+    install(CODE "
+        execute_process(COMMAND \"${Python3_EXECUTABLE}\" \"${PROJECT_SOURCE_DIR}/tools/check-notice.py\"
                                 \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" \"${PROJECT_SOURCE_DIR}/NOTICE\"
                         RESULT_VARIABLE gf_notice)
         if(gf_notice)
-            message(FATAL_ERROR \"A DLL in the install is named by no part in NOTICE\")
+            message(FATAL_ERROR \"A library in the install is named by no part in NOTICE\")
         endif()")
 endif()
 

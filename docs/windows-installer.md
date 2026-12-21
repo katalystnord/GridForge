@@ -108,7 +108,7 @@ installs for an organization.
    every third-party part once, with its copyright line, its license
    and its files on Windows, and each license text is kept once, in
    licenses/ (installed to share/doc/gridforge/licenses). The last
-   install rule, tools/windows/check-notice.py, fails if a DLL in the
+   install rule, tools/check-notice.py, fails if a DLL in the
    install is named by no part in NOTICE. (A first version copied each
    conda package's license folder, as ParaView's superbuild does; David
    chose the one list instead, as FreeCAD keeps one table and Android

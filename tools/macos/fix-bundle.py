@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+# fix-bundle.py -- makes GridForge.app load only what it carries, then signs
+# it ad hoc (docs/macos-installer.md, step 2).
+#
+#   python3 tools/macos/fix-bundle.py GridForge.app
+#
+# CMake's install copies every library the programs load into
+# Contents/Frameworks, but on macOS it finds them through the programs' own
+# rpaths, which name the build machine's folders (conda-forge's lib,
+# build-netgen's). So, for every Mach-O file in the app, as FreeCAD's
+# package/bundle/osx/fix_macos_lib_paths.py and ParaView's bundle fixup do:
+# the build machine's rpaths go, one @loader_path rpath to Frameworks comes,
+# a library named by an absolute path outside the system is named @rpath/
+# instead, and each library's own name becomes @rpath/<file>. Then every
+# load must resolve inside the app or to macOS's own (/usr/lib, /System),
+# or it fails, naming them. Last, every file and then the app are signed ad
+# hoc: Apple silicon runs nothing unsigned, and changing a file's load
+# commands breaks the signature its linker gave it (macOS 11 release notes,
+# 63733266). Unsigned for distribution, as David decided (2026-12-14).
+
+import os
+import re
+import subprocess
+import sys
+
+MACHO = {bytes.fromhex(m) for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe")}
+SYSTEM = ("/usr/lib/", "/System/")
+RPATH = re.compile(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.+?) \(offset \d+\)")
+ID = re.compile(r"cmd LC_ID_DYLIB\n\s+cmdsize \d+\n\s+name (.+?) \(offset \d+\)")
+LOAD = re.compile(r"cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD)_DYLIB\n\s+cmdsize \d+\n\s+name (.+?) \(offset \d+\)")
+
+
+def is_macho(path):
+    with open(path, "rb") as f:
+        return f.read(4) in MACHO
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+
+
+def load_commands(path):
+    out = run("otool", "-l", path)
+    return RPATH.findall(out), ID.findall(out), LOAD.findall(out)
+
+
+def tool(path, *args):
+    # install_name_tool warns that it breaks the signature: it is signed after
+    subprocess.run(["install_name_tool", *args, path], capture_output=True, text=True, check=True)
+
+
+def resolve(dep, path, rpaths):
+    """Where dep, loaded by path, is found, or None."""
+    here = os.path.dirname(path)
+    if dep.startswith("@loader_path/"):
+        return os.path.normpath(os.path.join(here, dep[len("@loader_path/"):]))
+    if dep.startswith("@rpath/"):
+        for r in rpaths:
+            base = here + r[len("@loader_path"):] if r.startswith("@loader_path") else r
+            candidate = os.path.normpath(os.path.join(base, dep[len("@rpath/"):]))
+            if os.path.exists(candidate):
+                return candidate
+        return None
+    return dep if os.path.exists(dep) else None
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: fix-bundle.py GridForge.app", file=sys.stderr)
+        return 2
+    app = os.path.abspath(sys.argv[1])
+    frameworks = os.path.join(app, "Contents", "Frameworks")
+    carried = set(os.listdir(frameworks)) if os.path.isdir(frameworks) else set()
+    files = [os.path.join(root, f) for root, _, names in os.walk(app) for f in names]
+    files = [f for f in files if not os.path.islink(f) and is_macho(f)]
+
+    for path in files:
+        rpaths, ids, loads = load_commands(path)
+        wanted = "@loader_path/" + os.path.relpath(frameworks, os.path.dirname(path))
+        kept = set()
+        for r in rpaths:
+            key = r.rstrip("/")
+            if (os.path.isabs(r) and not r.startswith(SYSTEM)) or key in kept:
+                tool(path, "-delete_rpath", r)
+            else:
+                kept.add(key)
+        if wanted not in kept:
+            tool(path, "-add_rpath", wanted)
+        if ids and os.path.dirname(path) == frameworks:
+            tool(path, "-id", "@rpath/" + os.path.basename(path))
+        for dep in loads:
+            if os.path.isabs(dep) and not dep.startswith(SYSTEM) and os.path.basename(dep) in carried:
+                tool(path, "-change", dep, "@rpath/" + os.path.basename(dep))
+
+    outside = []
+    for path in files:
+        rpaths, ids, loads = load_commands(path)
+        for dep in loads:
+            if dep.startswith(SYSTEM) or (ids and dep == ids[0]):
+                continue
+            found = resolve(dep, path, rpaths)
+            if found is None or not found.startswith(app + os.sep):
+                outside.append(f"{os.path.relpath(path, app)} loads {dep}")
+    if outside:
+        print("fix-bundle.py: these loads are not found in the app:\n  " + "\n  ".join(outside), file=sys.stderr)
+        return 1
+
+    for path in files:
+        run("codesign", "--force", "--sign", "-", path)
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--strict", app)
+    print(f"fix-bundle.py: {len(files)} Mach-O files load only the app's own and macOS's, signed ad hoc")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

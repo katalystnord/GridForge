@@ -177,6 +177,30 @@ jobs:
           path: dist/packages/GridForge-*
           if-no-files-found: error
 
+      # GridForge.app (docs/macos-installer.md, step 2): installed with
+      # every library it loads, made to load only those and signed ad hoc
+      # (tools/macos/fix-bundle.py), then run with conda-forge's lib moved
+      # out of reach. No ccx in it yet: where it comes from is question 1.
+      - name: GridForge.app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON
+          cmake --build build
+          cmake --install build --prefix dist/GridForge.app/Contents
+          find dist/GridForge.app -type f | sort
+          du -sh dist/GridForge.app
+
+      - name: GridForge.app runs on its own (macOS)
+        if: runner.os == 'macOS'
+        run: tools/macos/smoke-test.sh dist/GridForge.app "$CONDA_PREFIX/lib"
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS' && always()
+        with:
+          name: gridforge-macos-app
+          path: dist/GridForge.app
+          if-no-files-found: ignore
+
   # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
   # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run
   # in MSYS2's UCRT64 shell with its gcc, gfortran, ARPACK, LAPACK and

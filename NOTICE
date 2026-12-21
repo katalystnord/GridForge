@@ -11,8 +11,8 @@ Each part below: who holds its copyright, its license, and the files it
 is in. Each license's text is kept once, in licenses/ (installed to
 share/doc/gridforge/licenses); with an MIT or BSD license the copyright
 line given here goes with that text. "Windows:" names the part's files
-in the Windows install; CI fails if the install holds a DLL that no part
-here names (tools/windows/check-notice.py).
+in the Windows install, "macOS:" in the macOS app; CI fails if an install
+holds a library that no part here names (tools/check-notice.py).
 
 Libraries GridForge is built on
 
@@ -20,10 +20,12 @@ Qt 6 (Core, Gui, Widgets, OpenGLWidgets, Svg), https://www.qt.io/
   Copyright (C) The Qt Company Ltd. and other contributors
   LGPL-3.0-only (licenses/LGPL-3.0-only.txt, licenses/GPL-3.0-only.txt)
   Windows: Qt6*.dll qwindows.dll qsvg.dll qsvgicon.dll
+  macOS: libQt6*.dylib libqcocoa.dylib libqsvg.dylib libqsvgicon.dylib
 VTK, https://vtk.org/
   Copyright (c) 1993-2015 Ken Martin, Will Schroeder, Bill Lorensen
   BSD-3-Clause (licenses/BSD-3-Clause.txt)
   Windows: vtk*.dll
+  macOS: libvtk*.dylib
   Within VTK: verdict, Copyright 2003,2006,2019 National Technology &
   Engineering Solutions of Sandia, LLC (NTESS), BSD-3-Clause; token,
   Copyright 2020-2023 Kitware, Inc., BSD-3-Clause; exprtk, Copyright (c)
@@ -36,6 +38,7 @@ Netgen, GridForge's fork https://github.com/katalystnord/netgen
   Joachim Schoeberl (its AUTHORS) and the NGSolve team
   LGPL-2.1-only (licenses/LGPL-2.1-only.txt)
   Windows: ngcore.dll nglib.dll
+  macOS: libngcore.dylib libnglib.dylib
   Within Netgen: moodycamel's ConcurrentQueue, Boost Software License
   1.0, which asks for no notice with a compiled program.
 Open CASCADE Technology, https://dev.opencascade.org/
@@ -43,82 +46,117 @@ Open CASCADE Technology, https://dev.opencascade.org/
   LGPL-2.1-only with the Open CASCADE exception
   (licenses/LGPL-2.1-only.txt, licenses/OCCT-LGPL-exception.txt)
   Windows: TK*.dll
+  macOS: libTK*.dylib
 yaml-cpp, https://github.com/jbeder/yaml-cpp
   Copyright (c) 2008-2015 Jesse Beder
   MIT (licenses/MIT.txt)
   Windows: yaml-cpp.dll
+  macOS: libyaml-cpp*.dylib
 oneTBB, https://github.com/uxlfoundation/oneTBB
   Copyright (c) 2005-2023 Intel Corporation
   Apache-2.0 (licenses/Apache-2.0.txt)
   Windows: tbb12.dll
+  macOS: libtbb*.dylib
 
 Libraries those use (Windows: from conda-forge)
 
+Brotli: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors; MIT.
+  Windows: brotli*.dll
+  macOS: libbrotli*.dylib
 FreeImage: the FreeImage Project; FreeImage Public License, chosen of its
   three (licenses/FreeImage.txt). Windows: FreeImage.dll
+  macOS: libfreeimage*.dylib
 FreeType: Copyright 1996-2002, 2006 David Turner, Robert Wilhelm and
   Werner Lemberg; FreeType License, chosen of its two (licenses/FTL.txt).
   Windows: freetype.dll
+  macOS: libfreetype*.dylib
 double-conversion: Copyright 2006-2011 the V8 project authors;
   BSD-3-Clause. Windows: double-conversion.dll
+  macOS: libdouble-conversion*.dylib
 fmt: Copyright (c) 2012-present Victor Zverovich and {fmt} contributors;
   MIT. Windows: fmt.dll
+  macOS: libfmt*.dylib
 HDF5: Copyright 2006 The HDF Group; Copyright 1998-2006 The Board of
   Trustees of the University of Illinois; its own BSD-style license
   (licenses/HDF5.txt). Windows: hdf5.dll
+  macOS: libhdf5*.dylib
 ICU: Copyright (c) 2016-2025 Unicode, Inc.; Copyright (c) 1995-2016
   International Business Machines Corporation and others; the Unicode
   License v3 and the third-party terms with it (licenses/ICU.txt).
   Windows: icu*.dll
+  macOS: libicu*.dylib
 Imath and OpenEXR: Copyright (c) Contributors to the OpenEXR Project;
   BSD-3-Clause. Windows: Imath.dll Iex.dll IlmThread.dll OpenEXR*.dll
+  macOS: libImath*.dylib libIex*.dylib libIlmThread*.dylib libOpenEXR*.dylib
 Little CMS: Copyright (c) 2023 Marti Maria Saguer; MIT. Windows: lcms2.dll
+  macOS: liblcms2*.dylib
 LERC: Copyright 2015-2026 Esri; Apache-2.0. Windows: Lerc.dll
+  macOS: libLerc*.dylib
 libaec: Copyright 2026 Mathis Rosenhauer, Moritz Hanke, Joerg Behrens,
   Luis Kornblueh; BSD-2-Clause. Windows: szip.dll
+  macOS: libsz*.dylib libaec*.dylib
 libcurl: Copyright (c) 1996-2026 Daniel Stenberg and many contributors;
   curl license (licenses/curl.txt). Windows: libcurl.dll
+  macOS: libcurl*.dylib
 libdeflate: Copyright 2016 Eric Biggers; Copyright 2024 Google LLC; MIT.
   Windows: deflate.dll
+  macOS: libdeflate*.dylib
 Expat: Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and
   Clark Cooper; Copyright (c) 2001-2025 Expat maintainers; MIT.
   Windows: libexpat.dll
+  macOS: libexpat*.dylib
 libjpeg-turbo: Copyright (C) 2009-2026 D. R. Commander and others; the
   IJG license, BSD-3-Clause and Zlib, as its own file says
   (licenses/libjpeg-turbo.md). Windows: jpeg*.dll
+  macOS: libjpeg*.dylib libturbojpeg*.dylib
 XZ Utils (liblzma): Copyright (C) The XZ Utils authors and contributors;
   0BSD (licenses/0BSD.txt). Windows: liblzma.dll
+  macOS: liblzma*.dylib
 libpng: Copyright (c) 1995-2026 The PNG Reference Library Authors;
   PNG Reference Library License v2 (licenses/libpng-2.0.txt).
   Windows: libpng*.dll
+  macOS: libpng*.dylib
 libpsl: Copyright (C) Tim Ruehsen and Libpsl Contributors; MIT.
   Windows: psl-*.dll
+  macOS: libpsl*.dylib
 LibRaw: Copyright (C) 2008-2025 LibRaw LLC; LGPL-2.1-only, chosen of its
   two (licenses/LGPL-2.1-only.txt).
   Windows: raw.dll
+  macOS: libraw*.dylib
 libssh2: Copyright (C) 2004-2007 Sara Golemon, 2009-2023 Daniel Stenberg
   and others; BSD-3-Clause. Windows: libssh2.dll
+  macOS: libssh2*.dylib
 LibTIFF: Copyright (c) 1988-1997 Sam Leffler; Copyright (c) 1991-1997
   Silicon Graphics, Inc.; libtiff license (licenses/libtiff.txt).
   Windows: tiff.dll
+  macOS: libtiff*.dylib
 libwebp: Copyright (c) 2010 Google Inc.; BSD-3-Clause.
   Windows: libwebp*.dll libsharpyuv.dll
+  macOS: libwebp*.dylib libsharpyuv*.dylib
 zlib: Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler; Zlib
   (licenses/Zlib.txt). Windows: zlib.dll
+  macOS: libz.*dylib
 LZ4: Copyright (c) 2011-2020 Yann Collet; BSD-2-Clause. Windows: lz4.dll
+  macOS: liblz4*.dylib
 OpenJPEG: Copyright (c) 2002-2014 Universite catholique de Louvain (UCL)
   and the others its license names; BSD-2-Clause. Windows: openjp2.dll
+  macOS: libopenjp2*.dylib
 OpenJPH: Copyright (c) 2019 Aous Naman, Kakadu Software Pty Ltd, The
   University of New South Wales; BSD-2-Clause. Windows: openjph.dll
+  macOS: libopenjph*.dylib
 OpenSSL: Copyright (c) 1998-2025 The OpenSSL Project Authors; Apache-2.0.
   Windows: libcrypto-*.dll
+  macOS: libcrypto*.dylib
 PCRE2: Copyright (c) 1997-2007 University of Cambridge; Copyright (c)
   2007-2024 Philip Hazel; Copyright (c) 2009-2024 Zoltan Herczeg;
   BSD-3-Clause. Windows: pcre2-*.dll
+  macOS: libpcre2-*.dylib
 pugixml: Copyright (c) 2006-2025 Arseny Kapoulkine; MIT.
   Windows: pugixml.dll
+  macOS: libpugixml*.dylib
 Zstandard: Copyright (c) Meta Platforms, Inc. and affiliates;
   BSD-3-Clause. Windows: zstd.dll
+  macOS: libzstd*.dylib
 The Microsoft Visual C++ runtime, from Visual Studio, redistributed under
   Microsoft's terms (licenses/Microsoft-Visual-Cpp-Runtime.txt).
   Windows: vcruntime140*.dll msvcp140*.dll concrt140.dll vcomp140.dll
