@@ -151,6 +151,9 @@ jobs:
           makensis="$(find "$CONDA_PREFIX" -iname makensis.exe | head -1)"
           test -n "$makensis" || { echo "no makensis.exe in the environment"; exit 1; }
           "$makensis" -VERSION; echo
+          # Our installer template follows one of CMake's: a warning
+          # (never a failure) when this CMake carries another.
+          python tools/check-nsis-template.py "$(cygpath -w "$(command -v cmake)")"
           cpack="$(dirname "$(command -v cmake)")/cpack"
           (cd build && "$cpack" -G "NSIS;ZIP" -B "$GITHUB_WORKSPACE/dist/packages" \
              -D "CPACK_NSIS_EXECUTABLE=$(cygpath -m "$makensis")")

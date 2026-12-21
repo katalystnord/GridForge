@@ -1,8 +1,13 @@
 ﻿; CPack install script designed for a nmake build
 ;
-; GridForge's copy of CMake 4.2.3's NSIS template for CPack
+; GridForge's copy of CMake's NSIS template for CPack
 ; (Modules/Internal/CPack/NSIS.template.in; Copyright 2000-2026 Kitware,
-; Inc. and Contributors; BSD-3-Clause, licenses/BSD-3-Clause.txt). CPack
+; Inc. and Contributors; BSD-3-Clause, licenses/BSD-3-Clause.txt).
+; It follows CMake 4.5.2's, whose sha256 (UTF-8 without the BOM, LF line
+; ends) is
+;   upstream-sha256: 0545c23dd4b1c9f3ec6f99ac13cc0eaf5084bae59f53b91b0cd638e1c274d83c
+; tools/check-nsis-template.py warns in CI when the CMake there carries
+; another: bring its changes here, then this line up to date. CPack
 ; takes it from CMAKE_MODULE_PATH in place of its own. GridForge's changes,
 ; each marked "GridForge:", let the user install for all users or for
 ; themselves alone, as FreeCAD's installer does, by NSIS's own MultiUser.nsh
@@ -764,7 +769,7 @@ Section "-Core installation"
 SectionEnd
 
 Section "-Add to path"
-  Push $INSTDIR\bin
+  Push $INSTDIR\@CPACK_NSIS_EXECUTABLES_DIRECTORY@
   StrCmp "@CPACK_NSIS_MODIFY_PATH@" "ON" 0 doNotAddToPath
   StrCmp $DO_NOT_ADD_TO_PATH "1" doNotAddToPath 0
     Call AddToPath
@@ -913,7 +918,7 @@ Section "Uninstall"
 
   DeleteRegKey /ifempty SHCTX "Software\@CPACK_PACKAGE_VENDOR@\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@"
 
-  Push $INSTDIR\bin
+  Push $INSTDIR\@CPACK_NSIS_EXECUTABLES_DIRECTORY@
   StrCmp $DO_NOT_ADD_TO_PATH_ "1" doNotRemoveFromPath 0
     Call un.RemoveFromPath
   doNotRemoveFromPath:

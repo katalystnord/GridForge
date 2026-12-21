@@ -140,7 +140,10 @@ installs for an organization.
    alone (NSIS's MultiUser.nsh, in our copy of CPack's template,
    cmake/nsis/NSIS.template.in; /AllUsers or /CurrentUser when
    silent). For the user alone it needs no administrator rights and
-   goes to %LOCALAPPDATA%\Programs, listed under HKCU.
+   goes to %LOCALAPPDATA%\Programs, listed under HKCU. Our copy follows
+   CMake 4.5.2's template (its header names that template's sha256);
+   tools/check-nsis-template.py warns in CI, without failing, when the
+   CMake there carries another, so CMake's fixes to it are brought in.
 4. A smoke test on the Windows runner: install silently into a
    temporary folder, run gf-study on the box example, compare with
    Linux's results, uninstall. Since 2026-12-21 both ways, all users and the
