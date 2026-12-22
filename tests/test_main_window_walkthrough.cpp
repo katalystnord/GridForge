@@ -14,6 +14,7 @@
 #include "core/MaterialCard.h"
 #include "gui/MainWindow.h"
 #include "gui/MaterialWindow.h"
+#include "gui/PlasticCurveView.h"
 #include "gui/Style.h"
 #include "gui/Tone.h"
 
@@ -47,6 +48,7 @@
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QClipboard>
 #include <QTextBlock>
 #include <QSurfaceFormat>
 #include <QStandardPaths>
@@ -1795,6 +1797,86 @@ private slots:
                  qPrintable(text.left(1500)));
         QVERIFY2(text.contains("*MATERIAL, NAME=Steel-Generic\n*ELASTIC\n190000, 0.3\n"), qPrintable(text.left(1500)));
         QVERIFY2(text.contains("*SOLID SECTION, ELSET=Steel_part, MATERIAL=Steel-Generic"), qPrintable(text.left(1500)));
+    }
+
+    // The plastic curve (docs/material-window.md), as the field takes one:
+    // a table on the material, read from a file (TenSense's block), typed
+    // and pasted into, plotted, checked, applied; TenSense's header kept.
+    void a_plastic_curve_is_read_pasted_checked_and_applied()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Steel"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *table = props->findChild<QTableWidget *>("plasticTable");
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), 0);
+        QCOMPARE(table->horizontalHeaderItem(0)->text(), QString("Yield stress (MPa)"));
+        QVERIFY(!props->findChild<QPushButton *>("plasticApply")->isEnabled());
+        QVERIFY(!props->findChild<QPushButton *>("plasticRemove"));
+
+        // Read from TenSense's file: its 20 rows, its header, the plot
+        QVERIFY(w.readPlasticCurveFile(QString(GF_FIXTURES) + "/studies/dogbone/materials/tensense-ro-plastic.inp"));
+        QCOMPARE(table->rowCount(), 20);
+        QCOMPARE(table->item(0, 0)->text(), QString("301.05504"));
+        QCOMPARE(table->item(0, 1)->text(), QString("0"));
+        const QString source = props->findChild<QLabel *>("plasticSource")->text();
+        QVERIFY2(source.contains("Derived by TenSense 0.3.0") && source.contains("Read by GridForge from "
+                                                                                  "tensense-ro-plastic.inp"),
+                 qPrintable(source));
+        QCOMPARE(props->findChild<gf::gui::PlasticPlot *>("plasticPlot")->points().size(), size_t(20));
+        auto *apply = props->findChild<QPushButton *>("plasticApply");
+        QVERIFY(apply->isEnabled());
+
+        // A strain typed that does not rise: said, and Apply is off
+        table->item(1, 1)->setText("0");
+        auto *check = props->findChild<QLabel *>("plasticCheck");
+        QVERIFY2(check->text().contains("row 2"), qPrintable(check->text()));
+        QVERIFY(!apply->isEnabled());
+        table->item(1, 1)->setText("0.0019886356");
+        QVERIFY(apply->isEnabled());
+
+        // Two rows pasted onto a row added at the end
+        QTest::mouseClick(props->findChild<QPushButton *>("plasticAddRow"), Qt::LeftButton);
+        QCOMPARE(table->rowCount(), 21);
+        table->setCurrentCell(20, 0);
+        QApplication::clipboard()->setText("700, 0.5\n710\t0.6\n");
+        QTest::keySequence(table, QKeySequence::Paste);
+        QCOMPARE(table->rowCount(), 22);
+        QCOMPARE(table->item(21, 0)->text(), QString("710"));
+        QCOMPARE(props->findChild<gf::gui::PlasticPlot *>("plasticPlot")->points().size(), size_t(22));
+        if (!screenshot.isEmpty())
+        {
+            QTest::qWait(100);  // widgets added to the shown panel show on the next pass of the loop
+            w.grab().save(screenshot.chopped(4) + "-plastic.png");
+            props->grab().save(screenshot.chopped(4) + "-plastic-properties.png");
+        }
+
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QString error;
+        const gf::core::Study after = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(after.setup.material("Steel")->plastic, QString("inputs/Steel-plastic.inp"));
+        QFile kept(QDir(study).filePath("inputs/Steel-plastic.inp"));
+        QVERIFY(kept.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString block = QString::fromUtf8(kept.readAll());
+        QVERIFY2(block.startsWith("** Derived by TenSense 0.3.0") && block.contains("** Read by GridForge from "
+                                                                                     "tensense-ro-plastic.inp") &&
+                     block.contains("** Rows changed by hand in GridForge") && block.contains("*PLASTIC\n301.05504, 0\n") &&
+                     block.endsWith("700, 0.5\n710, 0.6\n"),
+                 qPrintable(block));
+
+        // Shown again from the study, and taken off: elastic again
+        props = w.findChild<QWidget *>("properties");
+        QCOMPARE(props->findChild<QTableWidget *>("plasticTable")->rowCount(), 22);
+        QTest::mouseClick(props->findChild<QPushButton *>("plasticRemove"), Qt::LeftButton);
+        QVERIFY(gf::core::readStudy(study, &error).setup.material("Steel")->plastic.isEmpty());
+        QVERIFY(kept.exists());
     }
 
     void a_foam_is_added_by_its_terms_and_edited_in_properties()

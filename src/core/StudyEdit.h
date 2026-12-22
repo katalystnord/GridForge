@@ -162,6 +162,19 @@ bool updateMaterialCard(const QString &folder, const QString &name, const QStrin
 // The material's link to its library card dropped; its card stays.
 bool unlinkMaterial(const QString &folder, const QString &name, QString *error);
 
+// The material's plastic curve (core/PlasticCurve, study spec 4.3),
+// written as a *PLASTIC block into inputs/<name>-plastic.inp and named in
+// its "plastic". The same curve there already is taken as it is; another
+// in that file stays, and the new one is numbered beside it
+// ("Steel-plastic-2.inp"), as a card updated from the library is
+// (tenet 10). False with *error, nothing written, for no such material,
+// a hyperfoam, or rows checkPlasticCurve finds a problem in.
+struct PlasticCurve;
+bool setMaterialPlastic(const QString &folder, const QString &name, const PlasticCurve &curve, QString *error);
+
+// The material's plastic curve taken off: elastic again. Its file stays.
+bool removeMaterialPlastic(const QString &folder, const QString &name, QString *error);
+
 // Signs a group's faces again (study spec 4.2): `signatures` for its own
 // faces replace those it had, as the faces are now. False with *error if
 // there is no such group.

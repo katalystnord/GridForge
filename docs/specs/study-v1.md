@@ -511,7 +511,14 @@ mm, N, s (TenSense's exports spec, section 1), named in the material:
 ```
 
 It is passed to the deck as it is, by `*INCLUDE`; its comment lines say
-where it came from. A value the analysis needs and the card lacks is
+where it came from. The window writes the same block (added 2026-12-22,
+docs/material-window.md, the plastic curve): the material's table, typed,
+pasted or read from a file, kept as `inputs/<name>-plastic.inp` (another
+curve there before stays, the new one numbered beside it), true stress
+in the study's units against true plastic strain, isotropic hardening,
+its comment lines saying where it came from (TenSense's kept, then
+GridForge's: the file read and its SHA-256, typed, or changed by hand,
+and the units). A value the analysis needs and the card lacks is
 refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.

@@ -14,6 +14,7 @@
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
 #include "gui/MaterialWindow.h"
+#include "gui/PlasticCurveView.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
 
@@ -23,6 +24,7 @@
 #include "core/MaterialChoice.h"
 #include "core/MaterialImport.h"
 #include "core/MaterialCard.h"
+#include "core/PlasticCurve.h"
 #include "core/StudyEdit.h"
 #include "mesh/Surface.h"
 #include "core/StudyOutline.h"
@@ -44,6 +46,7 @@
 #include <QSaveFile>
 #include <QSpinBox>
 #include <QFileDialog>
+#include <QCryptographicHash>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -2867,6 +2870,8 @@ void MainWindow::showMaterialEditing(const QString &material)
             Tone::Done);
         reopenAt("material:" + material);
     });
+    if (m->hyperfoam.empty())
+        showPlasticCurve(material);
     // Back to the card's value, for each value typed over one the card gives.
     if (m->card.isEmpty() || m->values.empty())
         return;
@@ -2895,6 +2900,256 @@ void MainWindow::showMaterialEditing(const QString &material)
             reopenAt(key);
         });
     }
+}
+
+namespace {
+
+// The stress unit of the study's units: MPa for mm-N-s, Pa for m-N-s
+QString stressUnit(core::Units units) { return units == core::Units::MetreNewtonSecond ? "Pa" : "MPa"; }
+
+} // namespace
+
+// The plastic curve's rows in Properties, as every program surveyed shows
+// one (docs/material-window.md): a table of yield stress and plastic
+// strain on the material, typed or pasted into or read from a file, its
+// plot beside it and its check said as it is edited; Apply keeps it in
+// the study (core::setMaterialPlastic), where it is a *PLASTIC block.
+void MainWindow::showPlasticCurve(const QString &material)
+{
+    const core::Material *m = m_study.setup.material(material);
+    if (!m)
+        return;
+    m_plasticMaterial = material;
+    m_plasticNotes.clear();
+    m_plasticRead = m_plasticTyped = false;
+    std::vector<core::PlasticPoint> points;
+    QString fault;
+    if (!m->plastic.isEmpty()) {
+        QFile file(QDir(m_study.folder).filePath(m->plastic));
+        QString why;
+        std::optional<core::PlasticCurve> curve;
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+            curve = core::readPlasticText(QString::fromUtf8(file.readAll()), &why);
+        else
+            why = "cannot be read";
+        if (curve) {
+            points = curve->points;
+            m_plasticNotes = curve->notes;
+        } else {
+            fault = tr("%1: %2").arg(m->plastic, why);
+        }
+    }
+    const QString unit = stressUnit(m_study.setup.units);
+
+    m_plasticSource = new QLabel(m_properties);
+    m_plasticSource->setObjectName(QStringLiteral("plasticSource"));
+    m_plasticSource->setWordWrap(true);
+    m_plasticSource->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_propertyForm->addRow(tr("Plastic curve"), m_plasticSource);
+
+    m_plasticTable = new PlasticTable(m_properties);
+    m_plasticTable->setObjectName(QStringLiteral("plasticTable"));
+    m_plasticTable->setHorizontalHeaderLabels({tr("Yield stress (%1)").arg(unit), tr("Plastic strain")});
+    m_plasticTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_plasticTable->verticalHeader()->setDefaultSectionSize(m_plasticTable->fontMetrics().height() + 6);
+    m_plasticTable->setMinimumHeight(8 * (m_plasticTable->fontMetrics().height() + 6));
+    m_plasticTable->setToolTip(tr("True yield stress against true plastic strain, the first row at yield (plastic "
+                                  "strain 0); rows can be pasted (Ctrl+V) from a sheet or a text file"));
+    m_plasticTable->setRowCount(int(points.size()));
+    for (size_t i = 0; i < points.size(); ++i) {
+        m_plasticTable->setItem(int(i), 0, new QTableWidgetItem(core::plasticNumber(points[i].stress)));
+        m_plasticTable->setItem(int(i), 1, new QTableWidgetItem(core::plasticNumber(points[i].strain)));
+    }
+    m_propertyForm->addRow(m_plasticTable);
+
+    m_plasticPlot = new PlasticPlot(m_properties);
+    m_plasticPlot->setObjectName(QStringLiteral("plasticPlot"));
+    m_propertyForm->addRow(m_plasticPlot);
+
+    m_plasticCheck = new QLabel(m_properties);
+    m_plasticCheck->setObjectName(QStringLiteral("plasticCheck"));
+    m_plasticCheck->setWordWrap(true);
+    m_propertyForm->addRow(QString(), m_plasticCheck);
+
+    auto *rowButtons = new QWidget(m_properties);
+    auto *rowLayout = new QHBoxLayout(rowButtons);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    auto *read = new QPushButton(tr("Read from file..."), rowButtons);
+    read->setObjectName(QStringLiteral("plasticRead"));
+    read->setToolTip(tr("Rows from TenSense's plastic curve (a *PLASTIC block) or a text file of two columns, stress "
+                        "and plastic strain, separated by commas, semicolons, tabs or spaces"));
+    auto *addRow = new QPushButton(tr("Add row"), rowButtons);
+    addRow->setObjectName(QStringLiteral("plasticAddRow"));
+    auto *removeRow = new QPushButton(tr("Remove row"), rowButtons);
+    removeRow->setObjectName(QStringLiteral("plasticRemoveRow"));
+    rowLayout->addWidget(read);
+    rowLayout->addWidget(addRow);
+    rowLayout->addWidget(removeRow);
+    rowLayout->addStretch(1);
+    m_propertyForm->addRow(QString(), rowButtons);
+
+    auto *applyRow = new QWidget(m_properties);
+    auto *applyLayout = new QHBoxLayout(applyRow);
+    applyLayout->setContentsMargins(0, 0, 0, 0);
+    m_plasticApply = new QPushButton(tr("Apply curve"), applyRow);
+    m_plasticApply->setObjectName(QStringLiteral("plasticApply"));
+    m_plasticApply->setToolTip(tr("Keep these rows as the material's plastic curve, in the study's inputs/; a curve "
+                                  "it had before stays there"));
+    applyLayout->addWidget(m_plasticApply);
+    if (!m->plastic.isEmpty()) {
+        auto *remove = new QPushButton(tr("Take it off"), applyRow);
+        remove->setObjectName(QStringLiteral("plasticRemove"));
+        remove->setToolTip(tr("The material elastic again; the curve's file stays in the study"));
+        applyLayout->addWidget(remove);
+        connect(remove, &QPushButton::clicked, this, [this, material] {
+            QString error;
+            if (!core::removeMaterialPlastic(m_study.folder, material, &error)) {
+                say(tr("Cannot take the plastic curve off: %1").arg(error), Tone::Problem);
+                return;
+            }
+            say(tr("%1 is elastic again; its plastic curve's file stays in the study").arg(material), Tone::Done);
+            reopenAt("material:" + material);
+        });
+    }
+    applyLayout->addStretch(1);
+    m_propertyForm->addRow(QString(), applyRow);
+
+    connect(m_plasticTable, &QTableWidget::itemChanged, this, [this] {
+        m_plasticTyped = true;
+        plasticRowsChanged();
+    });
+    connect(m_plasticTable, &PlasticTable::pasteRefused, this,
+            [this](const QString &why) { say(tr("Cannot paste those rows: %1").arg(why), Tone::Problem); });
+    connect(addRow, &QPushButton::clicked, this, [this] {
+        m_plasticTable->setRowCount(m_plasticTable->rowCount() + 1);
+        m_plasticTyped = true;
+        plasticRowsChanged();
+    });
+    connect(removeRow, &QPushButton::clicked, this, [this] {
+        const int row = m_plasticTable->currentRow() < 0 ? m_plasticTable->rowCount() - 1 : m_plasticTable->currentRow();
+        if (row < 0)
+            return;
+        m_plasticTable->removeRow(row);
+        m_plasticTyped = true;
+        plasticRowsChanged();
+    });
+    connect(read, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("A plastic curve"), m_study.folder,
+                                                          tr("Plastic curves (*.inp *.csv *.txt);;All files (*)"));
+        if (!path.isEmpty())
+            readPlasticCurveFile(path);
+    });
+    connect(m_plasticApply, &QPushButton::clicked, this, [this, material] {
+        std::vector<core::PlasticPoint> rows;
+        for (int r = 0; r < m_plasticTable->rowCount(); ++r) {
+            const auto *a = m_plasticTable->item(r, 0), *b = m_plasticTable->item(r, 1);
+            rows.push_back({a ? a->text().toDouble() : 0, b ? b->text().toDouble() : 0});
+        }
+        core::PlasticCurve curve{rows, m_plasticNotes};
+        if (curve.notes.isEmpty())
+            curve.notes << QStringLiteral("Typed in GridForge");
+        else if (m_plasticTyped)
+            curve.notes << QStringLiteral("Rows changed by hand in GridForge after the above");
+        if (core::statedStressUnit(curve).isEmpty()) {
+            const bool si = m_study.setup.units == core::Units::MetreNewtonSecond;
+            curve.notes << QString("Units: %1 and true plastic strain, for a model in %2, N, s.")
+                               .arg(si ? "Pa (N/m2)" : "MPa (N/mm2)", si ? "m" : "mm");
+        }
+        QString error;
+        if (!core::setMaterialPlastic(m_study.folder, material, curve, &error)) {
+            say(tr("Cannot keep the plastic curve: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(tr("%1 is plastic: its curve of %2 rows kept in the study").arg(material).arg(rows.size()), Tone::Done);
+        reopenAt("material:" + material);
+    });
+    plasticRowsChanged();
+    if (!fault.isEmpty())
+        say(tr("The plastic curve of %1: %2").arg(material, fault), Tone::Problem);
+}
+
+// The rows as they stand: read, plotted, checked and said; Apply only for
+// rows that pass, changed since shown.
+void MainWindow::plasticRowsChanged()
+{
+    if (!m_plasticTable)
+        return;
+    std::vector<core::PlasticPoint> points;
+    QStringList unread;
+    for (int r = 0; r < m_plasticTable->rowCount(); ++r) {
+        const auto *a = m_plasticTable->item(r, 0), *b = m_plasticTable->item(r, 1);
+        bool okA = false, okB = false;
+        const double stress = a ? a->text().trimmed().toDouble(&okA) : 0;
+        const double strain = b ? b->text().trimmed().toDouble(&okB) : 0;
+        if (okA && okB)
+            points.push_back({stress, strain});
+        else
+            unread << tr("row %1 is not two numbers").arg(r + 1);
+    }
+    m_plasticPlot->setCurve(points, stressUnit(m_study.setup.units));
+    const core::PlasticCheck check = unread.isEmpty() ? core::checkPlasticCurve(points) : core::PlasticCheck{unread, {}};
+    const bool any = m_plasticTable->rowCount() > 0;
+    QString text;
+    Tone tone = Tone::Detail;
+    if (!any) {
+        text = tr("none: the material is elastic");
+    } else if (!check.problems.isEmpty()) {
+        text = tr("Problem: ") + check.problems.join("; ");
+        tone = Tone::Problem;
+    } else if (!check.warnings.isEmpty()) {
+        text = tr("Warning: ") + check.warnings.join("; ");
+        tone = Tone::Warning;
+    } else {
+        text = (points.size() == 1 ? tr("1 row") : tr("%1 rows").arg(points.size())) +
+               tr(", true stress against true plastic strain, isotropic hardening");
+    }
+    m_plasticCheck->setText(text);
+    QPalette p = m_plasticCheck->palette();
+    p.setColor(QPalette::WindowText, toneColour(tone));
+    m_plasticCheck->setPalette(p);
+    m_plasticSource->setText(m_plasticNotes.isEmpty() ? (any ? tr("typed here") : tr("none"))
+                                                      : m_plasticNotes.join("\n"));
+    m_plasticApply->setEnabled(any && check.problems.isEmpty() && (m_plasticRead || m_plasticTyped));
+}
+
+bool MainWindow::readPlasticCurveFile(const QString &path)
+{
+    if (!m_plasticTable) {
+        say(tr("Select a material first: its plastic curve is read into its Properties"), Tone::Problem);
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        say(tr("Cannot read %1").arg(path), Tone::Problem);
+        return false;
+    }
+    const QByteArray bytes = file.readAll();
+    QString why;
+    std::optional<core::PlasticCurve> curve = core::readPlasticText(QString::fromUtf8(bytes), &why);
+    if (!curve) {
+        say(tr("%1 is not a plastic curve: %2").arg(QFileInfo(path).fileName(), why), Tone::Problem);
+        return false;
+    }
+    curve->notes << QString("Read by GridForge from %1 (SHA-256 %2)")
+                        .arg(QFileInfo(path).fileName(),
+                             QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()));
+    *curve = core::inStudyUnits(*curve, m_study.setup.units);
+    {
+        const QSignalBlocker quiet(m_plasticTable);
+        m_plasticTable->setRowCount(int(curve->points.size()));
+        for (size_t i = 0; i < curve->points.size(); ++i) {
+            m_plasticTable->setItem(int(i), 0, new QTableWidgetItem(core::plasticNumber(curve->points[i].stress)));
+            m_plasticTable->setItem(int(i), 1, new QTableWidgetItem(core::plasticNumber(curve->points[i].strain)));
+        }
+    }
+    m_plasticNotes = curve->notes;
+    m_plasticRead = true;
+    m_plasticTyped = false;
+    plasticRowsChanged();
+    say(tr("%1 rows read from %2 into %3's plastic curve; Apply curve keeps them")
+            .arg(curve->points.size())
+            .arg(QFileInfo(path).fileName(), m_plasticMaterial));
+    return true;
 }
 
 // "Blank material": a material of values typed here, no card: elastic (E,

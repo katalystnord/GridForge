@@ -14,6 +14,7 @@ add_library(gf_core STATIC
     core/ResultsSeries.cpp
     core/Setup.cpp
     core/MaterialCard.cpp
+    core/PlasticCurve.cpp
     core/MaterialLibrary.cpp
     core/MaterialImport.cpp
     core/MaterialSearch.cpp
@@ -130,6 +131,7 @@ add_library(gf_gui STATIC
     gui/LoadForm.cpp
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
+    gui/PlasticCurveView.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp
     gui/GroupForm.cpp

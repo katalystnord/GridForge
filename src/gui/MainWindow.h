@@ -51,6 +51,7 @@ class QToolBar;
 class QDoubleSpinBox;
 class QDockWidget;
 class QLabel;
+class QPushButton;
 class QPlainTextEdit;
 class QProgressBar;
 class QAction;
@@ -69,6 +70,8 @@ namespace gf::gui {
 
 class FlowForm;
 class LoadForm;
+class PlasticPlot;
+class PlasticTable;
 
 // What meshing on another thread hands back: the mesh, or why not, and
 // which opening of a study it was for.
@@ -158,6 +161,12 @@ public:
     // Study, Replace Geometry: the new file in the study's place (the old
     // kept), meshed, and each group's faces checked on it.
     bool replaceGeometry(const QString &geometry);
+    // Properties of a material, "Read from file...": its plastic curve's
+    // table filled from a *PLASTIC block (TenSense's) or rows of stress and
+    // plastic strain, in the study's units, the file named in its notes;
+    // applied with Apply. False, and said, if the file cannot be read or no
+    // material's plastic curve is shown.
+    bool readPlasticCurveFile(const QString &path);
 
     // A view (the direction looked in, and up) turned to show a movement
     // along `moved`: tipped in the plane of the view and the movement until
@@ -263,6 +272,10 @@ private:
     // A material's row in Properties: its card, the groups it is on, the
     // values typed over the card's.
     void showMaterialEditing(const QString &material);
+    // Its plastic curve (docs/material-window.md): a table typed, pasted or
+    // read from a file into, its plot and check, Apply and Take it off.
+    void showPlasticCurve(const QString &material);
+    void plasticRowsChanged();
     void showStepForm();
     void showStepEditing(int index);
     void showContactForm();
@@ -407,6 +420,16 @@ private:
     QTreeWidget *m_tree = nullptr;
     QWidget *m_properties = nullptr;
     QFormLayout *m_propertyForm = nullptr;
+    // The plastic curve shown in Properties, while it is: the rows' notes
+    // (where they came from), whether they were read from a file or typed
+    // over since shown, and the material.
+    QPointer<PlasticTable> m_plasticTable;
+    QPointer<PlasticPlot> m_plasticPlot;
+    QPointer<QLabel> m_plasticCheck, m_plasticSource;
+    QPointer<QPushButton> m_plasticApply;
+    QString m_plasticMaterial;
+    QStringList m_plasticNotes;
+    bool m_plasticRead = false, m_plasticTyped = false;
     QString m_editKey;  // the item whose values the Properties fields edit
     QLabel *m_information = nullptr;
     QPlainTextEdit *m_messages = nullptr;

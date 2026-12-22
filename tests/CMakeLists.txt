@@ -131,6 +131,19 @@ target_link_libraries(test_material_card PRIVATE gf_core)
 target_compile_definitions(test_material_card PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_card)
+
+# A material's plastic curve (docs/material-window.md, the plastic curve)
+add_executable(test_plastic_curve test_plastic_curve.cpp)
+target_link_libraries(test_plastic_curve PRIVATE gf_core)
+target_compile_definitions(test_plastic_curve PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_EXAMPLES="${PROJECT_SOURCE_DIR}/examples")
+add_test(NAME plastic_curves_are_read_checked_and_kept_in_the_study COMMAND test_plastic_curve)
+# NEGATIVE CHECK, 2026-12-22: all 8 cases red against stubs (nothing
+# read, checked, written or kept). The walkthrough's a_plastic_curve_is_
+# read_pasted_checked_and_applied red three ways: no plastic section in
+# Properties; Apply curve on despite a problem; no note of rows changed by
+# hand.
 # The material library: every card in a list of folders, inheritance,
 # each value's source (fixtures/material-library; resources/materials).
 add_executable(test_material_library test_material_library.cpp)

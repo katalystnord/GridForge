@@ -217,8 +217,9 @@ where it is used, and the values typed over the card's, each with a
 way back. A walkthrough case takes a card from the window to the deck.
 
 The choices made along the way are under the three headings below,
-each with where it stands in the field; overturn any. Left open: the
-plastic curve (step 4's heading says why). The deck names each value's
+each with where it stands in the field; overturn any. The plastic
+curve was left open, then done on 2026-12-22 (its own heading below).
+The deck names each value's
 source but not the library card the study's copy came from. **David
 decided against naming it (2026-12-22):** the solver needs only the
 values; the deck is written from the study's own copy of the card and
@@ -275,10 +276,9 @@ for the card's state (step 5).
 - **"Use the card's ..."** beside each typed value takes it back, as the
   plan's override mark; each field's hint names the card's value
   ("199900 MPa in tensense-ro.FCMat") or "not in" the card.
-- **Not done: the plastic curve.** A material's plastic block comes
-  from TenSense as a file (the dogbone study); attaching one in the
-  window needs a file pick and a check of the block, and neither 1.0
-  path needs it. Left for David to call.
+- **The plastic curve was left for David** and is done since
+  2026-12-22: see "The plastic curve" below. (Saying neither 1.0 path
+  needs it was wrong: the strength path's plasticity is in release 1.0.)
 
 ## Choices made in step 5 (2026-12-20, for David to overturn)
 
@@ -295,6 +295,72 @@ for the card's state (step 5).
   card when GridForge ships newer ones, and then says whether it
   changed. Recent and Favorites use the same keys.
 
+## The plastic curve (David chose the full pattern, 2026-12-22)
+
+How programs take a plastic curve in, checked 2026-12-22 in their own
+documentation (David asked for the check before any proposal):
+
+- **A table on the material, everywhere**: true yield stress against
+  true plastic strain, the first row at yield with plastic strain 0
+  (ANSYS Engineering Data's multilinear isotropic hardening, Abaqus's
+  Plastic, SolidWorks's Tables & Curves, PrePoMax's Plasticity, Mecway's
+  plastic material, FreeCAD's MaterialMechanicalNonlinear yield points).
+  No program keeps a link to an outside file: a file only fills the table.
+- **Typed into**: all of them. **Pasted into**: PrePoMax documents it
+  (space, comma or tab separated). **Read from a file into the table**:
+  Abaqus/CAE (right-click, Read From File: spaces, tabs or commas),
+  SimScale (a CSV), Altair SimSolid (Import CSV), COMSOL (an
+  interpolation function from a file); ANSYS by scripting only.
+- **Plotted**: PrePoMax plots a table (Ctrl+P).
+- **True values expected**; the conversion from engineering values is
+  left to the user, except SimSolid, which converts on reading.
+
+Sources: ANSYS Workbench scripting, material tabular data (v25.2);
+Abaqus/CAE "Entering tabular data" and "Defining plasticity" (2017 to
+2024); COMSOL 6.4's elastoplastic plate; SolidWorks 2023's "Defining
+Stress-Strain Curves"; PrePoMax 2.5.0's manual; SimScale's plastic
+materials page; Altair SimSolid's stress versus strain curve; Mecway's
+product page; FreeCAD's wiki, FEM MaterialMechanicalNonlinear.
+
+What GridForge does (gui/MainWindow's showPlasticCurve,
+core/PlasticCurve, core/StudyEdit's setMaterialPlastic):
+
+- **A "Plastic curve" table in the material's Properties**, stress
+  first, then plastic strain (ccx's, Abaqus's, PrePoMax's and FreeCAD's
+  order; SimScale's and SimSolid's CSVs put strain first), the stress in
+  the study's unit. Typed into, rows added and removed, rows pasted
+  (Ctrl+V) from the current row down.
+- **Read from file...**: a *PLASTIC block (TenSense's, or one cut from
+  a ccx or Abaqus deck) or rows of two numbers separated by commas,
+  semicolons, tabs or spaces, a first row of words taken as headings.
+  Refused by name: a temperature column, hardening other than
+  isotropic, another keyword.
+- **The plot** of the rows beside the table, as they are edited.
+- **The check**, as they are edited: no rows, a first plastic strain not
+  0, a strain not rising, a stress not above 0 are problems, and Apply
+  curve stays off; a falling stress (softening) is a warning: ccx takes
+  it, ANSYS does not.
+- **Apply curve** keeps it in the study as a *PLASTIC block,
+  inputs/<name>-plastic.inp, which the deck includes as before. Another
+  curve there before stays, and the new one is numbered beside it (as an
+  updated card is). **Take it off** makes the material elastic again;
+  the file stays.
+- **Ours, for traceability (tenets 9 and 10)**: the block's comment
+  lines say where it came from. TenSense's header is kept as it is;
+  GridForge adds "Read by GridForge from <file> (SHA-256 ...)", "Typed in
+  GridForge", or "Rows changed by hand in GridForge after the above",
+  and the units. A curve stated in MPa read into an m-N-s study is
+  converted to Pa, and a line says so.
+- **Not converted**: engineering values. TenSense converts its test to
+  true stress and plastic strain already.
+- **Not yet**: kinematic and combined hardening (PrePoMax offers them;
+  ccx takes them), and a curve per temperature.
+
+Found on the way, not changed: a plastic file named in study.json by
+hand is passed to the deck as it is, so a TenSense block (in MPa) named
+in an m-N-s study would be read by ccx as Pa. The window converts what
+it reads; a check at run time is not written yet.
+
 ## Status
 
 | # | Step | Status |
@@ -304,6 +370,7 @@ for the card's state (step 5).
 | 1b | Importing cards | Done 2026-12-19: core/MaterialImport, into <data>/GridForge/materials |
 | 2 | Search | Done 2026-12-19: core/MaterialSearch (words over name, file, group, standard numbers; value ranges, bounds included) |
 | 3 | The window | Done 2026-12-19 (overnight): core/MaterialChoice (what a study needs, a card's values in the study's units with their sources, why a card cannot be used, compare, Recent) and gui/MaterialWindow; the old form's Choose... opens it, step 4 replaces the form. Choices below. |
-| 4 | Properties | Done 2026-12-20: Add Material opens the window (Blank material for typed values and foams); the first material goes on every solid; the material's row shows its card in full, Change card..., Used by and Give it (moving solids, said), Use the card's for each typed value, and the card's value in each field's hint. The old form's card row is gone. The plastic curve is not done (see below). |
+| 4 | Properties | Done 2026-12-20: Add Material opens the window (Blank material for typed values and foams); the first material goes on every solid; the material's row shows its card in full, Change card..., Used by and Give it (moving solids, said), Use the card's for each typed value, and the card's value in each field's hint. The old form's card row is gone. The plastic curve: done 2026-12-22 (below). |
 | 5 | The card's state | Done 2026-12-20: a material keeps `"library"`, its card's key (study spec 4.3); Properties says matches, differs or not on this computer, with Update from the library (the old copy kept, the new one numbered) and Unlink; opening a study says which cards differ or are missing. |
 | 6 | The walkthrough | Done 2026-12-20: a_card_picked_and_overridden_reaches_the_deck picks Steel-Generic, gives it the box's solid, types E 190000 over the card's, runs the box (the stand-in ccx) and reads the deck: E as entered in the study, nu and density from the card, the solid section on Steel-Generic. |
+| 7 | The plastic curve | Done 2026-12-22: the table, Read from file..., paste, the plot, the check, Apply curve and Take it off (above); tests/test_plastic_curve.cpp and the walkthrough's a_plastic_curve_is_read_pasted_checked_and_applied. |

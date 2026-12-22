@@ -1,6 +1,7 @@
 #include "core/StudyEdit.h"
 
 #include "core/MaterialCard.h"
+#include "core/PlasticCurve.h"
 #include "core/FileWrite.h"
 
 #include <QDir>
@@ -2168,6 +2169,53 @@ bool updateMaterialCard(const QString &folder, const QString &name, const QStrin
 bool unlinkMaterial(const QString &folder, const QString &name, QString *error)
 {
     return changeMaterial(folder, name, [](QJsonObject &m) { m.remove("library"); }, error);
+}
+
+bool setMaterialPlastic(const QString &folder, const QString &name, const PlasticCurve &curve, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    QString readError;
+    const Study study = readStudy(folder, &readError);
+    const Material *m = study.setup.material(name);
+    if (!m)
+        return refuse(readError.isEmpty() ? QString("there is no material named %1").arg(name) : readError);
+    if (!m->hyperfoam.empty())
+        return refuse(QString("%1 is a hyperfoam; a hyperfoam takes no plastic curve").arg(name));
+    const PlasticCheck check = checkPlasticCurve(curve.points);
+    if (!check.problems.isEmpty())
+        return refuse("the plastic curve: " + check.problems.join("; "));
+
+    // As Job names the copy in a job: what a deck could take too
+    QString base = name;
+    for (QChar &c : base)
+        if (!c.isLetterOrNumber() && c != '-' && c != '.')
+            c = '_';
+    const QByteArray bytes = writePlasticBlock(curve).toUtf8();
+    const QDir dir(folder);
+    QString kept;
+    for (int n = 1;; ++n) {
+        kept = n == 1 ? QString("inputs/%1-plastic.inp").arg(base) : QString("inputs/%1-plastic-%2.inp").arg(base).arg(n);
+        QFile there(dir.filePath(kept));
+        if (!there.exists())
+            break;
+        if (there.open(QIODevice::ReadOnly) && there.readAll() == bytes)
+            return changeMaterial(folder, name, [&](QJsonObject &entry) { entry["plastic"] = kept; }, error);
+    }
+    if (!dir.mkpath("inputs") || !replaceFile(dir.filePath(kept), bytes, error))
+        return false;
+    if (changeMaterial(folder, name, [&](QJsonObject &entry) { entry["plastic"] = kept; }, error))
+        return true;
+    QFile::remove(dir.filePath(kept));  // nothing left of an edit refused
+    return false;
+}
+
+bool removeMaterialPlastic(const QString &folder, const QString &name, QString *error)
+{
+    return changeMaterial(folder, name, [](QJsonObject &m) { m.remove("plastic"); }, error);
 }
 
 } // namespace gf::core
