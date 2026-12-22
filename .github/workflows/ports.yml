@@ -307,12 +307,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: gfortran, ARPACK, BLAS and LAPACK (conda-forge)
+      # GNU make too: macOS's own (3.81) does not hand the compiler named
+      # on its command line down to SPOOLES's inner makes, which then ask
+      # for SPOOLES's own /usr/lang-4.0/bin/cc (ports run, 2026-12-22).
+      - name: gfortran, ARPACK, BLAS, LAPACK and make (conda-forge)
         uses: mamba-org/setup-micromamba@v2
         with:
           environment-name: ccx
           create-args: >-
-            gfortran arpack libblas=*=*netlib liblapack=*=*netlib
+            make gfortran arpack libblas=*=*netlib liblapack=*=*netlib
           cache-environment: true
 
       - name: ccx's and SPOOLES's source, kept
@@ -323,6 +326,7 @@ jobs:
 
       - name: Build ccx
         run: |
+          make --version | head -1
           gfortran --version | head -1
           tools/build-ccx.sh -f
           ls -l build-ccx/install/bin build-ccx/install/lib
