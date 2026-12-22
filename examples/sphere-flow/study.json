@@ -1,0 +1,124 @@
+{
+    "format": "gridforge-study",
+    "version": "1.0",
+    "setup": {
+        "units": "mm-N-s",
+        "groups": {
+            "Water": {
+                "solids": [
+                    1
+                ]
+            },
+            "Sphere": {
+                "faces": [
+                    1
+                ]
+            },
+            "Inlet": {
+                "faces": [
+                    2
+                ]
+            },
+            "Outlet": {
+                "faces": [
+                    3
+                ]
+            },
+            "Sides": {
+                "faces": [
+                    4,
+                    5,
+                    6,
+                    7
+                ]
+            }
+        },
+        "materials": {
+            "Water": {
+                "card": "Water.FCMat"
+            }
+        },
+        "assign": {
+            "Water": "Water"
+        },
+        "steps": [
+            {
+                "name": "Flow",
+                "kind": "flow",
+                "inlets": [
+                    {
+                        "group": "Inlet",
+                        "speed": 5.025
+                    }
+                ],
+                "outlets": [
+                    {
+                        "group": "Outlet",
+                        "pressure": 0
+                    }
+                ],
+                "symmetry": [
+                    {
+                        "group": "Sides"
+                    }
+                ]
+            }
+        ]
+    },
+    "steps": [
+        {
+            "id": "ball",
+            "kind": "input",
+            "file": "ball.step"
+        },
+        {
+            "id": "mesh",
+            "kind": "mesh",
+            "by": "gridforge",
+            "inputs": {
+                "geometry": "ball.file"
+            },
+            "parameters": {
+                "maxSize": 24,
+                "order": 1,
+                "around": [
+                    -100,
+                    -120,
+                    -120,
+                    300,
+                    120,
+                    120
+                ],
+                "refine": {
+                    "Sphere": 1.5
+                },
+                "regions": [
+                    {
+                        "box": [
+                            -15,
+                            -14,
+                            -14,
+                            60,
+                            14,
+                            14
+                        ],
+                        "size": 3
+                    }
+                ]
+            }
+        },
+        {
+            "id": "solve",
+            "kind": "solve",
+            "by": {
+                "toolkit": "openfoam"
+            },
+            "inputs": {
+                "mesh": "mesh.mesh"
+            },
+            "parameters": {
+                "kind": "fluid.incompressible.steady"
+            }
+        }
+    ]
+}

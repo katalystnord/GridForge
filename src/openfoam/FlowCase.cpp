@@ -27,6 +27,18 @@ QString surfaceValue(const QString &name, const QStringList &patches, const QStr
         .arg(name, patches.join(' '), operation, field);
 }
 
+// The force on `patches`, every iteration, in newtons: `forces`, as
+// caseDicts/functions/forces/forcesIncompressible sets it up.
+QString forceOn(const QString &name, const QStringList &patches, double density)
+{
+    return QString("    %1\n    {\n        type            forces;\n"
+                   "        libs            (\"libforces.so\");\n"
+                   "        writeControl    timeStep;\n        writeInterval   1;\n"
+                   "        patches         (%2);\n        rho             rhoInf;\n"
+                   "        rhoInf          %3;\n        CofR            (0 0 0);\n    }\n")
+        .arg(name, patches.join(' '), foamNumber(density));
+}
+
 } // namespace
 
 FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error)
@@ -140,6 +152,19 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (!out.walls.isEmpty())
         out.said << QString("every other face a wall, the fluid still on it (%1)").arg(out.walls.join(", "));
 
+    // The force on each group whose faces are all walls.
+    QString forces;
+    for (const gf::core::Group &g : setup.groups) {
+        QStringList patches;
+        for (int f : g.faces)
+            if (out.walls.contains(patchOf(f)))
+                patches << patchOf(f);
+        if (patches.isEmpty() || size_t(patches.size()) != g.faces.size())
+            continue;
+        out.forces.push_back({g.name, QString("force%1").arg(out.forces.size() + 1)});
+        forces += forceOn(out.forces.back().function, patches, out.density);
+    }
+
     out.files["0/U"] = foamHeader("volVectorField", "0", "U")
                        + "dimensions      [0 1 -1 0 0 0 0];\n\ninternalField   uniform (0 0 0);\n\nboundaryField\n{\n" + u
                        + "}\n";
@@ -161,12 +186,12 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                   "writeControl    timeStep;\nwriteInterval   %1;\npurgeWrite      0;\n"
                   "writeFormat     ascii;\nwritePrecision  17;\nwriteCompression off;\n"
                   "timeFormat      general;\ntimePrecision   6;\nrunTimeModifiable false;\n\n"
-                  "functions\n{\n%2%3%4%5}\n")
+                  "functions\n{\n%2%3%4%5%6}\n")
               .arg(step.iterations)
               .arg(surfaceValue("inletPressure", out.inlets, "areaAverage", "p"),
                    surfaceValue("outletPressure", out.outlets, "areaAverage", "p"),
                    surfaceValue("inletFlowRate", out.inlets, "sum", "phi"),
-                   surfaceValue("outletFlowRate", out.outlets, "sum", "phi"));
+                   surfaceValue("outletFlowRate", out.outlets, "sum", "phi"), forces);
     out.files["system/fvSchemes"] = foamHeader("dictionary", "system", "fvSchemes")
                                     + "ddtSchemes\n{\n    default         steadyState;\n}\n\n"
                                       // linearUpwind's gradient by least squares: on the
@@ -208,6 +233,30 @@ std::vector<std::pair<double, double>> surfaceValues(const QByteArray &text)
         const double time = words.value(0).toDouble(&a), value = words.value(1).toDouble(&b);
         if (a && b)
             out.emplace_back(time, value);
+    }
+    return out;
+}
+
+std::vector<ForceValue> forceValues(const QByteArray &text)
+{
+    std::vector<ForceValue> out;
+    for (QByteArray line : text.split('\n')) {
+        if (line.trimmed().startsWith('#'))
+            continue;
+        // "138 ((px py pz) (vx vy vz)) ((...) (...))": the numbers in order.
+        line.replace('(', ' ').replace(')', ' ');
+        const QList<QByteArray> words = line.simplified().split(' ');
+        if (words.size() != 13)  // the time, two forces and two moments
+            continue;
+        ForceValue v;
+        bool ok = false, all = true;
+        v.time = words[0].toDouble(&ok), all = all && ok;
+        for (int k = 0; k < 3; ++k) {
+            v.pressure[k] = words[1 + k].toDouble(&ok), all = all && ok;
+            v.friction[k] = words[4 + k].toDouble(&ok), all = all && ok;
+        }
+        if (all)
+            out.push_back(v);
     }
     return out;
 }

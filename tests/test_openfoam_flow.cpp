@@ -251,6 +251,38 @@ CASE(the_flow_comes_back_at_the_nodes_still_on_the_walls)
     CHECK(r.sets.size() == pipeTets().sets.size());
 }
 
+// The force of the fluid on each group of walls (OpenFOAM's own `forces`,
+// caseDicts/functions/forces/forcesIncompressible): asked for by the
+// group's patches, the density the fluid's. An inlet's group has none.
+CASE(the_force_on_each_group_of_walls_is_asked_for)
+{
+    QString error;
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(pipeSetup(flowStep), pipeDual(), &error);
+    CHECK(error.isEmpty() && c.forces.size() == 1);
+    CHECK(c.forces.size() == 1 && c.forces[0].group == "Wall" && c.forces[0].function == "force1");
+    const QString asked = entry(file(c, "system/controlDict"), "force1");
+    CHECK(asked.contains("type forces;") && asked.contains("patches (Face1);") && asked.contains("rho rhoInf;")
+          && std::abs(asked.section("rhoInf ", 1).section(";", 0, 0).toDouble() / 998 - 1) < 1e-12);
+}
+
+// Its forces.dat as OpenFOAM 14 wrote it for the sphere: the pressure's
+// part and the friction's, in newtons.
+CASE(a_forces_file_is_read_iteration_by_iteration)
+{
+    const QByteArray text =
+        "# Forces                 \n# CofR                   : (0 0 0)\n"
+        "# Time                   forces(pressure viscous)\tmoments(pressure viscous)\n"
+        "137                      \t((1e-06 2e-09 3e-09) (4e-06 5e-09 6e-09)) ((0 0 0) (0 0 0))\n"
+        "138                      \t((2.05130802073267591e-06 -9.76152636721809736e-09 -2.38082821157305436e-09) "
+        "(2.27216568742980418e-06 -1.64262439145483221e-09 -5.45260381164514828e-09)) ((-1.2e-13 -5.8e-12 4.7e-12) "
+        "(4.7e-12 -1.3e-10 1.3e-10))\n";
+    const std::vector<gf::openfoam::ForceValue> v = gf::openfoam::forceValues(text);
+    CHECK(v.size() == 2);
+    CHECK(v.size() == 2 && v[0].time == 137 && v[0].pressure[0] == 1e-06 && v[0].friction[2] == 6e-09);
+    CHECK(v.size() == 2 && v[1].pressure[1] == -9.76152636721809736e-09 && v[1].friction[0] == 2.27216568742980418e-06);
+    CHECK(gf::openfoam::forceValues("# Time\n12 ((1 2\n").empty());
+}
+
 // OpenFOAM's per-iteration averages (surfaceFieldValue.dat, as OpenFOAM
 // 14 wrote it for the pipe): its comments skipped, each iteration's value.
 CASE(a_surface_averages_file_is_read_iteration_by_iteration)
@@ -290,6 +322,14 @@ CASE(the_flow_solvers_log_is_followed_iteration_by_iteration)
     CHECK(p.converged && p.convergedAt == 126);
 }
 
+bool openFoamHere()
+{
+    bool here = !QStandardPaths::findExecutable("foamRun").isEmpty() || qEnvironmentVariableIsSet("GF_FOAMRUN");
+    for (const QString &d : QDir("/opt").entryList({"openfoam*"}, QDir::Dirs))
+        here = here || QFileInfo("/opt/" + d + "/etc/bashrc").isFile();
+    return here;
+}
+
 // The pipe flow example (examples/pipe-flow) run end to end by gf-study
 // through the OpenFOAM toolkit, its results file read back and held to
 // Hagen-Poiseuille where the flow is developed: water at 10 mm/s in a
@@ -299,10 +339,7 @@ CASE(the_flow_solvers_log_is_followed_iteration_by_iteration)
 // out. 77 (skipped) where OpenFOAM is not installed.
 int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out)
 {
-    bool here = !QStandardPaths::findExecutable("foamRun").isEmpty() || qEnvironmentVariableIsSet("GF_FOAMRUN");
-    for (const QString &d : QDir("/opt").entryList({"openfoam*"}, QDir::Dirs))
-        here = here || QFileInfo("/opt/" + d + "/etc/bashrc").isFile();
-    if (!here) {
+    if (!openFoamHere()) {
         std::printf("no OpenFOAM here: skipped\n");
         return 77;
     }
@@ -376,8 +413,53 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
     return failures == 0 ? 0 : 1;
 }
 
+// The sphere example (examples/sphere-flow) run the same way: water at
+// 5.025 mm/s past a sphere of 20 mm, Re = U D / nu = 100. Its drag is held
+// to Schiller and Naumann's correlation, Cd = 24 / Re (1 + 0.15 Re^0.687)
+// = 1.0917; across the stream the force is nothing, by symmetry.
+int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "ball.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/sphere-flow/" + f, out + "/" + f));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    const QString said = QString::fromUtf8(run.readAll());
+    std::printf("%s", qPrintable(said));
+    CHECK(run.exitCode() == 0);
+    CHECK(said.contains("the force on Sphere: "));
+    QFile reportFile(out + "/steps/solve/runs/1/results/results.json");
+    CHECK(reportFile.open(QIODevice::ReadOnly));
+    const QJsonObject flow = QJsonDocument::fromJson(reportFile.readAll()).object()["flow"].toObject();
+    const QJsonArray forces = flow["forces"].toArray();
+    CHECK(flow["converged"].toBool() && flow["force unit"] == "N" && forces.size() == 1);
+    const QJsonObject onSphere = forces.at(0).toObject();
+    CHECK(onSphere["on"] == "Sphere" && onSphere["moved over the last tenth"].toDouble() < 1e-3);
+    const QJsonArray f = onSphere["force"].toArray(), p = onSphere["pressure"].toArray(),
+                     v = onSphere["friction"].toArray();
+    const double pi = 3.14159265358979323846, rho = 998, u = 5.025e-3, d = 0.02, re = 100;
+    const double cd = f.at(0).toDouble() / (0.5 * rho * u * u * pi * d * d / 4);
+    const double want = 24 / re * (1 + 0.15 * std::pow(re, 0.687));
+    std::printf("  (the sphere: Cd %.4f, Schiller and Naumann %.4f (%+.2f%%); friction %.1f%% of it)\n", cd, want,
+                (cd / want - 1) * 100, 100 * v.at(0).toDouble() / f.at(0).toDouble());
+    CHECK(std::abs(cd / want - 1) < 0.02);
+    CHECK(std::abs(p.at(0).toDouble() + v.at(0).toDouble() - f.at(0).toDouble()) < 1e-12);
+    CHECK(std::abs(f.at(1).toDouble()) < 0.01 * f.at(0).toDouble() && std::abs(f.at(2).toDouble()) < 0.01 * f.at(0).toDouble());
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
+    if (argc == 5 && QString(argv[1]) == "--solve-sphere")
+        return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve")
         return solveThePipeThroughTheToolkit(argv[2], argv[3], argv[4]);
     for (const auto &[name, f] : cases()) {

@@ -58,6 +58,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <array>
 #include <set>
 
 #include <cmath>
@@ -111,7 +112,7 @@ std::optional<Runner> findOpenFoam(QString *looked)
 {
     const QString onPath = QStandardPaths::findExecutable("foamRun");
     if (!onPath.isEmpty() && qEnvironmentVariableIsSet("WM_PROJECT_DIR"))
-        return Runner{onPath, {}, onPath + " (its environment already read)"};
+        return Runner{onPath, {"-case"}, onPath + " (its environment already read)"};
     auto through = [](const QString &bashrc) {
         // bash reads the environment, then becomes foamRun ("exec"), so a
         // SIGTERM reaches foamRun itself.
@@ -235,6 +236,42 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                       .arg(flowUnit)
                       .arg(outflow, 0, 'g', 6)}});
 
+    // The force on each named group of walls, in newtons in both of the
+    // study's unit systems.
+    QJsonArray forces;
+    for (const gf::openfoam::FlowCase::WallForce &w : fluid.forces) {
+        const auto v = gf::openfoam::forceValues(
+            readAll(caseDir.filePath(QString("postProcessing/%1/0/forces.dat").arg(w.function))));
+        if (v.empty())
+            return refuse(QString("foamRun wrote no force on %1 (work/case/postProcessing/%2)").arg(w.group, w.function), 1);
+        auto whole = [&](size_t k) {
+            std::array<double, 3> f{};
+            for (int d = 0; d < 3; ++d)
+                f[d] = v[k].pressure[d] + v[k].friction[d];
+            return f;
+        };
+        auto size = [](double x, double y, double z) { return std::sqrt(x * x + y * y + z * z); };
+        const std::array<double, 3> f = whole(v.size() - 1),
+                                    before = whole(v.size() - 1 - std::min(v.size() - 1, std::max<size_t>(1, v.size() / 10)));
+        const double all = size(f[0], f[1], f[2]);
+        const double moved = all > 0 ? size(f[0] - before[0], f[1] - before[1], f[2] - before[2]) / all : 0;
+        const std::array<double, 3> &p3 = v.back().pressure, &v3 = v.back().friction;
+        forces.append(QJsonObject{{"on", w.group},
+                                  {"force", QJsonArray{f[0], f[1], f[2]}},
+                                  {"pressure", QJsonArray{p3[0], p3[1], p3[2]}},
+                                  {"friction", QJsonArray{v3[0], v3[1], v3[2]}},
+                                  {"moved over the last tenth", moved}});
+        auto xyz = [](const std::array<double, 3> &a) {
+            return QString("(%1, %2, %3)").arg(a[0], 0, 'g', 4).arg(a[1], 0, 'g', 4).arg(a[2], 0, 'g', 4);
+        };
+        say({{"type", "log"},
+             {"level", "info"},
+             {"text", QString("the force on %1: %2 N in x, y, z; the pressure's part %3, the friction's %4 (it moved "
+                              "%5% over the last tenth of the iterations)")
+                          .arg(w.group, xyz(f), xyz(p3), xyz(v3))
+                          .arg(moved * 100, 0, 'g', 2)}});
+    }
+
     QStringList notes{
         "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
         "centre to the node by the cell's least-squares gradient (derived); on the walls the velocity is 0, as their "
@@ -273,6 +310,8 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               {"outflow", outflow},
                               {"pressure unit", pressureUnit},
                               {"flow unit", flowUnit},
+                              {"forces", forces},
+                              {"force unit", "N"},
                               {"density", fluid.density}};
     const QJsonObject report{{"format", "gridforge-results"},
                              {"version", "1.0"},

@@ -804,7 +804,10 @@ inlets to the outlets (each the area-weighted average over all their
 faces, OpenFOAM's own), the inlet and outlet pressures, the flow in and
 out (the study's volume per second), whether it converged and in how
 many iterations, and how much the drop moved over the last tenth of
-them.
+them; and `"forces"` (added 2026-12-22), the force of the fluid on each
+group whose faces are all walls, in newtons along x, y and z, with the
+pressure's and the friction's parts and how much it moved likewise
+(OpenFOAM's `forces`, at the fluid's density).
 
 Converged means: OpenFOAM's SIMPLE loop stopped on its residual control
 (the initial residuals of the pressure under 1e-5 and of each velocity
@@ -823,7 +826,9 @@ Hagen-Poiseuille; least squares 0.3 % under: `examples/pipe-flow`).
 The first test (`examples/pipe-flow`): water at 10 mm/s in a 10 mm
 bore, Re 99.5; where the flow is developed, its pressure gradient within
 0.3 % of Hagen-Poiseuille's and its centre speed within 0.5 % of 2U, at
-1, 0.7 and 0.5 mm.
+1, 0.7 and 0.5 mm. The second (`examples/sphere-flow`, added 2026-12-22):
+water past a sphere at Re 100, its drag within 0.2 % of Schiller and
+Naumann's correlation.
 
 ## 5. Settled with the approval (2026-11-17)
 

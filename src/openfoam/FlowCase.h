@@ -27,6 +27,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <map>
 #include <utility>
 #include <vector>
@@ -50,6 +51,12 @@ struct FlowCase {
     // The fluid's density, kg/m^3: the solver's pressure times it is the
     // pressure in pascals.
     double density = 0;
+    // The force on each named group of walls: OpenFOAM's `forces` function
+    // of this name in the case.
+    struct WallForce {
+        QString group, function;
+    };
+    std::vector<WallForce> forces;
     // What each group was given, in words, for the job's log.
     QStringList said;
 };
@@ -62,6 +69,15 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
 // A surfaceFieldValue.dat as OpenFOAM writes it: each line's time (the
 // iteration, in a steady solve) and value, comments skipped.
 std::vector<std::pair<double, double>> surfaceValues(const QByteArray &text);
+
+// A forces.dat as OpenFOAM writes it: each line's time and the force on
+// its patches, in newtons, the pressure's part and the friction's (its
+// moments not read); comments, and lines cut short, skipped.
+struct ForceValue {
+    double time = 0;
+    std::array<double, 3> pressure{}, friction{};
+};
+std::vector<ForceValue> forceValues(const QByteArray &text);
 
 // How far a steady solve has come, from foamRun's log: the iterations
 // begun, the latest iteration's first initial residuals (the largest of

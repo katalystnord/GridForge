@@ -1970,6 +1970,15 @@ add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
 set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# The sphere's drag (examples/sphere-flow) the same way. NEGATIVE CHECKS,
+# 2026-12-22: the force's cases and the sphere red before the code; the run
+# with OpenFOAM's environment read red as first found (the case given
+# without -case: "Wrong number of arguments").
+add_test(NAME openfoam_solves_the_sphere_flow_example_to_its_published_drag
+    COMMAND test_openfoam_flow --solve-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere)
+set_tests_properties(openfoam_solves_the_sphere_flow_example_to_its_published_drag PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The box solved end to end by gf-study run through the OpenFOAM toolkit,
 # where OpenFOAM is installed (skipped elsewhere, as in CI): GF_FOAMRUN
 # names an installed foamRun when it is not on PATH.
@@ -1982,8 +1991,18 @@ set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_ans
     SKIP_RETURN_CODE 77 TIMEOUT 600)
 if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
-        openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
+        openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
+        openfoam_solves_the_sphere_flow_example_to_its_published_drag PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
+    # And from a shell that has read OpenFOAM's environment already, as its
+    # users' do: foamRun then runs as it is, not through its bashrc.
+    get_filename_component(GF_FOAM_INSTALL "${GF_FOAMRUN_LAST}/../../../.." ABSOLUTE)
+    add_test(NAME openfoam_runs_where_its_environment_is_already_read
+        COMMAND bash -c "source \"$0\" ParaView_TYPE=none >/dev/null 2>&1; unset GF_FOAMRUN; exec \"$@\""
+                ${GF_FOAM_INSTALL}/etc/bashrc $<TARGET_FILE:test_openfoam_solid> --solve $<TARGET_FILE:gf-study>
+                ${CMAKE_CURRENT_BINARY_DIR}/openfoam-box-environment)
+    set_tests_properties(openfoam_runs_where_its_environment_is_already_read PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 600)
 endif()
 
 # NEGATIVE CHECKS, 2026-12-12, OpenFOAM's solid solver: the test cases
