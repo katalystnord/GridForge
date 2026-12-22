@@ -18,7 +18,8 @@ concurrency:
 jobs:
   port:
     name: GridForge on ${{ matrix.os }}
-    # Windows's install tree takes the ccx built below (macOS waits too)
+    # Windows's install tree takes the ccx built below; macOS's is
+    # conda-forge's, taken in the macOS job itself (docs/macos-installer.md)
     needs: ccx-windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -49,7 +50,15 @@ jobs:
           # VTK 9.6.1, so not at 9.5.2.
           # NSIS on Windows, for the installer: not on the runner image,
           # and FreeCAD's release takes it from conda-forge too.
-          create-args: ${{ runner.os == 'macOS' && 'vtk-io-ffmpeg=9.5.2' || 'nsis=3.12' }}
+          # macOS's ccx: conda-forge's 2.23, build 8 (recipe commit
+          # 48e18e0, 2026-09-28), as FreeCAD's Mac download carries it
+          # (docs/macos-installer.md, question 1: David, 2026-12-22), with
+          # the reference BLAS and LAPACK (netlib): OpenBLAS moved the
+          # buckling factors in the 6th digit on Windows (2026-12-20).
+          create-args: >-
+            ${{ runner.os == 'macOS'
+                && 'vtk-io-ffmpeg=9.5.2 calculix=2.23=*_8 libblas=*=*netlib liblapack=*=*netlib'
+                || 'nsis=3.12' }}
           cache-environment: true
 
       - name: Where the dependencies are
@@ -181,14 +190,31 @@ jobs:
           path: dist/packages/GridForge-*
           if-no-files-found: error
 
+      # macOS's ccx (docs/macos-installer.md, step 1): conda-forge's,
+      # taken with the libraries it loads (tools/macos/ccx-from-conda.sh);
+      # then, with the conda-forge environment moved out of reach, it
+      # solves every committed fixture deck to the results committed from
+      # ccx 2.23 on Linux (tools/ccx-check-fixtures.py), as Windows's does.
+      - name: ccx for the app (macOS)
+        if: runner.os == 'macOS'
+        run: tools/macos/ccx-from-conda.sh
+
+      - name: ccx solves the fixtures as on Linux (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mv "$CONDA_PREFIX" "$CONDA_PREFIX.away"
+          trap 'mv "$CONDA_PREFIX.away" "$CONDA_PREFIX"' EXIT
+          build-ccx/install/bin/ccx -v
+          /usr/bin/python3 tools/ccx-check-fixtures.py build-ccx/install/bin/ccx
+
       # GridForge.app (docs/macos-installer.md, step 2): installed with
-      # every library it loads, made to load only those and signed ad hoc
-      # (tools/macos/fix-bundle.py), then run with conda-forge's lib moved
-      # out of reach. No ccx in it yet: where it comes from is question 1.
+      # every library it loads and the ccx above, made to load only those
+      # and signed ad hoc (tools/macos/fix-bundle.py), then run with
+      # conda-forge's lib moved out of reach.
       - name: GridForge.app (macOS)
         if: runner.os == 'macOS'
         run: |
-          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON
+          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_BUNDLE_CCX=$GITHUB_WORKSPACE/build-ccx/install"
           cmake --build build
           cmake --install build --prefix dist/GridForge.app/Contents
           find dist/GridForge.app -type f | sort

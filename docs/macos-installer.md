@@ -59,7 +59,22 @@ What "unsigned" means on a Mac, from Apple's own pages:
   fixtures just the same, and it is built by a recipe we do not keep.
 
 Recommended: A, for the reason David gave for Windows: one recipe, so
-one ccx, everywhere. **David chose A (2026-12-22).**
+one ccx, everywhere. **David chose A (2026-12-22), then B the same
+day.** A built as far as the link on the macos-15 runner (GNU make from
+conda-forge, as SPOOLES's inner makes need; conda-forge's gcc as the C
+compiler; pthread and libm from libSystem), but its job then waited in
+vain for an Apple silicon runner five times running ("not acquired",
+capacity), and David switched: "one more attempt, then we switch".
+
+What B is, read from conda-forge's recipe (calculix-feedstock): 2.23
+build 8 comes from recipe commit 48e18e0 (2026-09-28); it patches the
+released source (crashes on malformed input, and for 2.24 two fixes
+that change fluid-network results), builds the multithreaded makefile,
+and takes SPOOLES and LLVM's OpenMP from conda-forge. So the Mac's ccx is
+not built from the same source as Linux's and Windows's: the 40 fixture
+decks are its check, as for A, and the source offered for it is
+conda-forge's recipe with its patches beside ccx_2.23.src.tar.bz2
+(NOTICE). The pieces of A stay on the ports branch (674af80).
 
 ## Question 2: which Macs
 
@@ -76,7 +91,14 @@ Apple Silicon first; Intel joins the matrix once that is green.
 ## Steps
 
 1. ccx for macOS, by the answer to question 1, solving the 40 fixture
-   decks to ccx 2.23's results, as on Windows.
+   decks to ccx 2.23's results, as on Windows. Since 2026-12-22:
+   conda-forge's (calculix=2.23=*_8, netlib BLAS and LAPACK) in the
+   macOS job's own environment, taken with its libraries by
+   tools/macos/ccx-from-conda.sh, checked against the fixtures with the
+   environment moved away, carried in the app (its libraries in
+   Frameworks); the smoke test solves the box with it. To do: the
+   release page carries conda-forge's recipe and patches beside the
+   source.
 2. GridForge.app: the programs in Contents/MacOS; every library they
    load in Contents/Frameworks, found by rpath; Qt's cocoa and SVG
    plugins in Contents/PlugIns; the CalculiX toolkit with ccx; NOTICE,

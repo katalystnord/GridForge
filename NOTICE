@@ -196,24 +196,35 @@ CalculiX CrunchiX (ccx) 2.23, http://www.calculix.de/
   offered on each release page beside the packages
   (tools/appimage/README.md).
   Windows: ccx.exe
+  macOS: ccx, conda-forge's build of 2.23 (package calculix), which
+  patches the released source: its recipe and patches,
+  https://github.com/conda-forge/calculix-feedstock, are offered beside
+  the source on each release page.
 Built into that ccx or carried with it:
 SPOOLES 2.2, Cleve Ashcraft, Roger Grimes, Jim Pierce and others; public
-  domain. https://www.netlib.org/linalg/spooles/
+  domain. https://www.netlib.org/linalg/spooles/  macOS: libspooles*.dylib
+LLVM's OpenMP runtime (macOS, with conda-forge's ccx): Copyright (c) LLVM
+  Project contributors; Apache-2.0 with the LLVM exception
+  (licenses/Apache-2.0.txt, licenses/LLVM-exception.txt).
+  https://openmp.llvm.org/  macOS: libomp*.dylib
 ARPACK (arpack-ng): Copyright (c) 1996-2008 Rice University; Copyright
   (c) 2001-2011 Scilab Enterprises; BSD-3-Clause.
-  https://github.com/opencollab/arpack-ng
+  https://github.com/opencollab/arpack-ng  macOS: libarpack*.dylib
 LAPACK and the reference BLAS: Copyright (c) 1992-2023 The University of
   Tennessee and The University of Tennessee Research Foundation; Copyright
   (c) 2000-2023 The University of California Berkeley; Copyright (c)
   2006-2023 The University of Colorado Denver; BSD-3-Clause.
   https://www.netlib.org/lapack/  Windows: libblas.dll liblapack.dll
+  macOS: libblas*.dylib liblapack*.dylib
 OpenBLAS (Linux packages): BSD-3-Clause. https://www.openblas.net/
 GCC's runtime (libgfortran, libgcc, libgomp): Copyright (C) Free Software
   Foundation, Inc.; GPL-3.0 with the GCC Runtime Library Exception
   (licenses/GPL-3.0-only.txt, licenses/GCC-exception-3.1.txt).
   Windows: libgfortran-*.dll libgcc_s_*.dll
+  macOS: libgfortran*.dylib libgcc_s*.dylib
 libquadmath: Copyright (C) Free Software Foundation, Inc.; LGPL-2.1
   (licenses/LGPL-2.1-only.txt). Windows: libquadmath-*.dll
+  macOS: libquadmath*.dylib
 winpthreads: Copyright (c) 2011 mingw-w64 project; MIT.
   Windows: libwinpthread-*.dll
 

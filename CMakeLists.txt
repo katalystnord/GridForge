@@ -116,6 +116,15 @@ if(GF_BUNDLE_CCX)
         endif()
         install(FILES ${gf_ccx_dlls} DESTINATION lib/gridforge/toolkits/calculix)
     endif()
+    # macOS: the libraries tools/macos/ccx-from-conda.sh copied beside it go into the
+    # app's Frameworks, where tools/macos/fix-bundle.py points ccx.
+    if(APPLE)
+        file(GLOB gf_ccx_dylibs ${GF_BUNDLE_CCX}/lib/*.dylib)
+        if(NOT gf_ccx_dylibs)
+            message(FATAL_ERROR "GF_BUNDLE_CCX: no libraries in ${GF_BUNDLE_CCX}/lib")
+        endif()
+        install(FILES ${gf_ccx_dylibs} DESTINATION Frameworks)
+    endif()
 endif()
 
 # Windows: the install tree runs on its own (docs/windows-installer.md,

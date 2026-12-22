@@ -3,6 +3,11 @@
 # it ad hoc (docs/macos-installer.md, step 2).
 #
 #   python3 tools/macos/fix-bundle.py GridForge.app
+#   python3 tools/macos/fix-bundle.py FOLDER LIBDIR
+#
+# The second form for a folder that is not an app (tools/build-ccx.sh's
+# install: ccx in bin, its libraries in lib): LIBDIR stands for
+# Frameworks, and only the files are signed.
 #
 # CMake's install copies every library the programs load into
 # Contents/Frameworks, but on macOS it finds them through the programs' own
@@ -65,11 +70,14 @@ def resolve(dep, path, rpaths):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("usage: fix-bundle.py GridForge.app", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print("usage: fix-bundle.py GridForge.app | fix-bundle.py FOLDER LIBDIR", file=sys.stderr)
         return 2
     app = os.path.abspath(sys.argv[1])
-    frameworks = os.path.join(app, "Contents", "Frameworks")
+    if len(sys.argv) == 3:
+        frameworks = os.path.abspath(sys.argv[2])
+    else:
+        frameworks = os.path.join(app, "Contents", "Frameworks")
     carried = set(os.listdir(frameworks)) if os.path.isdir(frameworks) else set()
     files = [os.path.join(root, f) for root, _, names in os.walk(app) for f in names]
     files = [f for f in files if not os.path.islink(f) and is_macho(f)]
@@ -107,9 +115,10 @@ def main():
 
     for path in files:
         run("codesign", "--force", "--sign", "-", path)
-    run("codesign", "--force", "--sign", "-", app)
-    run("codesign", "--verify", "--strict", app)
-    print(f"fix-bundle.py: {len(files)} Mach-O files load only the app's own and macOS's, signed ad hoc")
+    if len(sys.argv) == 2:
+        run("codesign", "--force", "--sign", "-", app)
+        run("codesign", "--verify", "--strict", app)
+    print(f"fix-bundle.py: {len(files)} Mach-O files load only the folder's own and macOS's, signed ad hoc")
     return 0
 
 
