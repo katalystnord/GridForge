@@ -132,6 +132,7 @@ add_library(gf_gui STATIC
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
     gui/PlasticCurveView.cpp
+    gui/MetricPlot.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp
     gui/GroupForm.cpp

@@ -52,6 +52,7 @@ class QDoubleSpinBox;
 class QDockWidget;
 class QLabel;
 class QPushButton;
+class QSlider;
 class QPlainTextEdit;
 class QProgressBar;
 class QAction;
@@ -70,6 +71,7 @@ namespace gf::gui {
 
 class FlowForm;
 class LoadForm;
+class MetricPlot;
 class PlasticPlot;
 class PlasticTable;
 
@@ -434,6 +436,7 @@ private:
     QLabel *m_information = nullptr;
     QPlainTextEdit *m_messages = nullptr;
     QPlainTextEdit *m_job = nullptr;
+    MetricPlot *m_metricPlot = nullptr;
     QPlainTextEdit *m_deck = nullptr;
     QTableWidget *m_steps = nullptr;
     QComboBox *m_step = nullptr;
@@ -447,6 +450,13 @@ private:
     QComboBox *m_colourBy = nullptr;
     QDoubleSpinBox *m_deform = nullptr;
     QAction *m_autoDeform = nullptr;
+    // A flow's quick look (docs/flow-quick-look.md): one slice, its axis
+    // and place along it, and the velocity's arrows on it.
+    QAction *m_slice = nullptr, *m_arrows = nullptr;
+    QComboBox *m_sliceAxis = nullptr;
+    QSlider *m_slicePosition = nullptr;
+    QList<QAction *> m_sliceShown, m_deformShown;  // shown in a flow's results, and in the others'
+    SliceAsk sliceAsk() const;
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr;
     // The material window's Favorites and Recent (core::cardKey's), kept

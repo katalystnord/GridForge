@@ -1428,6 +1428,14 @@ add_executable(test_legend test_legend.cpp)
 target_link_libraries(test_legend PRIVATE gf_gui)
 add_test(NAME the_legend_says_what_the_colours_are COMMAND test_legend)
 
+# The Job dock's residual plot, apart from the window (offscreen).
+add_executable(test_metric_plot test_metric_plot.cpp)
+target_link_libraries(test_metric_plot PRIVATE gf_gui)
+add_test(NAME the_residuals_are_kept_and_drawn_on_a_log_scale COMMAND test_metric_plot)
+# NEGATIVE CHECK, 2026-12-22, the residual plot: test_metric_plot red
+# against a stub (6 checks), test_toolkits' metric case red against stubs
+# (4 checks), the walkthrough's residuals case red with no plot in the window.
+
 # A group's Properties form, apart from the window (offscreen).
 add_executable(test_group_form test_group_form.cpp)
 target_link_libraries(test_group_form PRIVATE gf_gui)
@@ -1482,6 +1490,14 @@ add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
+# NEGATIVE CHECK, 2026-12-22, a flow's slice and arrows: test_results_file's
+# two flow cases red against stubs (12 checks), then the outline round a
+# sliced part red before it was made; test_results_view's two slice cases
+# red against a stub; the walkthrough's flow case red with no slice
+# controls in the window. The suite's the_view_gets_most_of_the_window red
+# (the step bar squeezed at 1400x900) with Deform's and Slice's controls
+# both in the row; the flow case red with Deform's shown beside Slice's
+# (at its visibility check, before its 1280x720 width check).
 # NEGATIVE CHECK, 2026-12-13, a results file closed once read: VTK 9.5's
 # reader leaves its groups open, so the file stayed open (Windows: "cannot
 # write"). With core::closeLeftOpen returning at once the case red after

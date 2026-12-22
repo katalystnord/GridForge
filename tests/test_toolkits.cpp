@@ -250,6 +250,38 @@ CASE(the_protocol_lines_are_read_by_type)
     CHECK(p.type == ProtocolLine::Type::Other && p.text == R"({"type": "something new"})");
 }
 
+CASE(a_metric_says_its_target_and_is_kept_by_name_in_order)
+{
+    // A metric may name the value its solver works down to (a residual's
+    // control): drawn as the plot's dashed line, said in the log.
+    ProtocolLine p = readProtocolLine(
+        R"({"type": "metric", "name": "pressure residual", "value": 0.02, "target": 1e-5, "text": "iteration 1"})");
+    CHECK(p.type == ProtocolLine::Type::Metric && p.target && *p.target == 1e-5);
+    CHECK(metricLogText(p) == "pressure residual: 0.02 (iteration 1), to 1e-05");
+    ProtocolLine q = readProtocolLine(R"({"type": "metric", "name": "force residual", "value": 0.6952, "text": "x"})");
+    CHECK(!q.target);
+    CHECK(metricLogText(q) == "force residual: 0.6952 (x)");
+    // Kept as series, each name in the order it first came, its values in
+    // the order they came.
+    std::vector<MetricSeries> series;
+    ProtocolLine u = p;
+    u.name = "velocity residual";
+    u.value = 0.5;
+    u.target = 1e-6;
+    addMetric(series, u);
+    addMetric(series, p);
+    u.value = 0.25;
+    addMetric(series, u);
+    addMetric(series, readProtocolLine(R"({"type": "log", "level": "info", "text": "not a metric"})"));
+    CHECK(series.size() == 2);
+    if (series.size() == 2) {
+        CHECK(series[0].name == "velocity residual" && series[0].values == (std::vector<double>{0.5, 0.25})
+              && series[0].target == 1e-6);
+        CHECK(series[1].name == "pressure residual" && series[1].values == (std::vector<double>{0.02})
+              && series[1].target == 1e-5);
+    }
+}
+
 CASE(the_command_names_the_job_folder)
 {
     const ToolkitSet set = findToolkits({fixture("needs-missing/..")});

@@ -838,7 +838,7 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
         if (l.type == Type::Progress)
             std::printf("  %3.0f%%  %s\n", 100 * l.fraction, qPrintable(l.text));
         else if (l.type == Type::Metric && verbose)
-            std::printf("        %s: %g (%s)\n", qPrintable(l.name), l.value, qPrintable(l.text));
+            std::printf("        %s\n", qPrintable(gf::core::metricLogText(l)));
         else if (l.type == Type::Log)
             std::printf("  %s: %s\n", qPrintable(l.level), qPrintable(l.text));
         else if (l.type == Type::Other)

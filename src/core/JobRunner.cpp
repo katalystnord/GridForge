@@ -2,6 +2,7 @@
 #include "core/JobRunner.h"
 
 #include <QDir>
+#include <algorithm>
 #include <QJsonDocument>
 
 namespace gf::core {
@@ -23,6 +24,8 @@ ProtocolLine readProtocolLine(const QByteArray &bytes)
         p.type = ProtocolLine::Type::Metric;
         p.name = o["name"].toString();
         p.value = o["value"].toDouble();
+        if (o["target"].isDouble())
+            p.target = o["target"].toDouble();
         p.text = o["text"].toString();
     } else if (type == "log") {
         p.type = ProtocolLine::Type::Log;
@@ -35,6 +38,26 @@ ProtocolLine readProtocolLine(const QByteArray &bytes)
         p.text.clear();
     }
     return p;
+}
+
+QString metricLogText(const ProtocolLine &l)
+{
+    QString text = QString("%1: %2 (%3)").arg(l.name).arg(l.value).arg(l.text);
+    if (l.target)
+        text += QString(", to %1").arg(*l.target);
+    return text;
+}
+
+void addMetric(std::vector<MetricSeries> &series, const ProtocolLine &l)
+{
+    if (l.type != ProtocolLine::Type::Metric)
+        return;
+    auto it = std::find_if(series.begin(), series.end(), [&](const MetricSeries &s) { return s.name == l.name; });
+    if (it == series.end())
+        it = series.insert(series.end(), MetricSeries{l.name, {}, {}});
+    it->values.push_back(l.value);
+    if (l.target)
+        it->target = l.target;
 }
 
 JobRunner::JobRunner(QObject *parent)

@@ -14,6 +14,7 @@
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
 #include "gui/MaterialWindow.h"
+#include "gui/MetricPlot.h"
 #include "gui/PlasticCurveView.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
@@ -68,6 +69,8 @@
 #include <QDoubleSpinBox>
 #include <QFontDatabase>
 #include <QScrollArea>
+#include <QSlider>
+#include <QSplitter>
 #include <QSettings>
 #include <QTimer>
 #include <QTableWidget>
@@ -423,6 +426,16 @@ void MainWindow::buildDocks()
     m_job = new QPlainTextEdit(this);
     m_job->setObjectName(QStringLiteral("job"));
     m_job->setReadOnly(true);
+    // The run's residuals drawn beside its lines, shown from the first.
+    m_metricPlot = new MetricPlot(this);
+    m_metricPlot->setObjectName(QStringLiteral("jobPlot"));
+    m_metricPlot->hide();
+    auto *jobSplit = new QSplitter(Qt::Horizontal, this);
+    jobSplit->setObjectName(QStringLiteral("jobSplit"));
+    jobSplit->addWidget(m_job);
+    jobSplit->addWidget(m_metricPlot);
+    jobSplit->setStretchFactor(0, 1);
+    jobSplit->setStretchFactor(1, 1);
     m_deck = new QPlainTextEdit(this);
     m_deck->setObjectName(QStringLiteral("deck"));
     m_deck->setReadOnly(true);
@@ -461,7 +474,7 @@ void MainWindow::buildDocks()
     properties->raise();
 
     QDockWidget *messages = dock(this, tr("Messages"), "messagesDock", m_messages);
-    QDockWidget *job = dock(this, tr("Job"), "jobDock", m_job);
+    QDockWidget *job = dock(this, tr("Job"), "jobDock", jobSplit);
     QDockWidget *stepsDock = dock(this, tr("Steps"), "stepsDock", steps);
     QDockWidget *deck = dock(this, tr("Deck"), "deckDock", m_deck);
     m_curvePlot = new CurvePlot(this);
@@ -694,7 +707,7 @@ void MainWindow::buildActions()
     m_rescale->setObjectName(QStringLiteral("rescale"));
     connect(m_rescale, &QAction::triggered, this, [this] { showIncrement(m_increment); });
     // The deformed shape, as ParaView's Warp By Vector: true scale first.
-    results->addWidget(new QLabel(tr(" Deform \u00d7 "), this));
+    m_deformShown << results->addWidget(new QLabel(tr(" Deform \u00d7 "), this));
     m_deform = new QDoubleSpinBox(this);
     m_deform->setObjectName(QStringLiteral("deformFactor"));
     m_deform->setRange(0, 1e7);
@@ -703,9 +716,10 @@ void MainWindow::buildActions()
     m_deform->setToolTip(tr("The displacements times this: 1 is true scale, 0 the undeformed shape"));
     m_deform->setEnabled(false);
     connect(m_deform, &QDoubleSpinBox::valueChanged, this, [this] { showIncrement(m_increment); });
-    results->addWidget(m_deform);
+    m_deformShown << results->addWidget(m_deform);
     m_autoDeform = results->addAction(icon("pqWarp"), tr("Exaggerate the deformation to see it"));
     m_autoDeform->setObjectName(QStringLiteral("autoDeform"));
+    m_deformShown << m_autoDeform;
     m_autoDeform->setToolTip(tr("Exaggerate the deformation so the largest displacement is about a tenth of the "
                                 "model, and look across it; again: true scale"));
     // Lit while the shape is not at true scale, however the factor was set.
@@ -723,6 +737,35 @@ void MainWindow::buildActions()
         else
             m_autoWanted = true;
     });
+    // A flow's quick look (docs/flow-quick-look.md): a slice through the
+    // fluid, as ParaView's Slice, across x first; the velocity's arrows on
+    // it, as its Glyph. Offered when the results hold a velocity.
+    m_slice = results->addAction(icon("pqSlice"), tr("Slice"));
+    m_slice->setObjectName(QStringLiteral("slice"));
+    m_slice->setCheckable(true);
+    m_slice->setToolTip(tr("A slice through the fluid, colored as the model, the part made faint around it"));
+    m_sliceAxis = new QComboBox(this);
+    m_sliceAxis->setObjectName(QStringLiteral("sliceAxis"));
+    m_sliceAxis->addItems({tr("across x"), tr("across y"), tr("across z")});
+    m_sliceAxis->setToolTip(tr("The axis the slice lies across"));
+    m_sliceShown << m_slice << results->addWidget(m_sliceAxis);
+    m_slicePosition = new QSlider(Qt::Horizontal, this);
+    m_slicePosition->setObjectName(QStringLiteral("slicePosition"));
+    m_slicePosition->setRange(0, 100);
+    m_slicePosition->setValue(50);
+    m_slicePosition->setFixedWidth(110);
+    m_slicePosition->setToolTip(tr("Where the slice lies along its axis, from one end of the model to the other"));
+    m_sliceShown << results->addWidget(m_slicePosition);
+    m_arrows = results->addAction(icon("pqGlyph"), tr("Arrows"));
+    m_arrows->setObjectName(QStringLiteral("arrows"));
+    m_arrows->setCheckable(true);
+    m_arrows->setChecked(true);
+    m_arrows->setToolTip(tr("The velocity as arrows on the slice, each as long as its speed"));
+    m_sliceShown << m_arrows;
+    for (QAction *a : {m_slice, m_arrows})
+        connect(a, &QAction::toggled, this, [this] { showIncrement(m_increment); });
+    connect(m_sliceAxis, &QComboBox::currentIndexChanged, this, [this] { showIncrement(m_increment); });
+    connect(m_slicePosition, &QSlider::valueChanged, this, [this] { showIncrement(m_increment); });
     m_openParaView = results->addAction(icon("pqOpen"), tr("Open in ParaView"));
     m_openParaView->setObjectName(QStringLiteral("openInParaView"));
     m_openParaView->setToolTip(tr("Hand the results file to ParaView, for everything beyond a quick look"));
@@ -1591,6 +1634,19 @@ void MainWindow::updateActions()
     m_rescale->setEnabled(results);
     m_deform->setEnabled(results && m_results->canDeform());
     m_autoDeform->setEnabled(results && m_results->canDeform());
+    // A flow's controls in a flow's results, the shape's in the others':
+    // one row, never squeezed (the view keeps its room). Decided from the
+    // results: a hidden action says it is disabled.
+    const bool flow = results && m_results->hasVelocity();
+    for (QAction *a : m_sliceShown)
+        a->setVisible(flow);
+    for (QAction *a : m_deformShown)
+        a->setVisible(!flow || m_results->canDeform());
+    m_slice->setEnabled(flow);
+    const bool sliced = flow && m_slice->isChecked();
+    m_sliceAxis->setEnabled(sliced);
+    m_slicePosition->setEnabled(sliced);
+    m_arrows->setEnabled(sliced);
     m_openParaView->setEnabled(results);
     updateBanner();
 }
@@ -1658,6 +1714,8 @@ void MainWindow::run()
     m_runNumber = QDir(folder).dirName().toInt();
     m_runFolder = folder;
     m_job->clear();
+    m_metricPlot->clear();
+    m_metricPlot->hide();
     appendLine(m_job, tr("Run %1 with %2, in %3").arg(m_runNumber).arg(toolkit->name, folder), Tone::Detail);
     if (auto *d = findChild<QDockWidget *>("jobDock")) {
         d->raise();
@@ -1838,7 +1896,7 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
     if (l.type == Type::Progress)
         m_solveLog << QString("  %1%  %2").arg(100 * l.fraction, 3, 'f', 0).arg(l.text);
     else if (l.type == Type::Metric)
-        m_solveLog << QString("        %1: %2 (%3)").arg(l.name).arg(l.value).arg(l.text);
+        m_solveLog << "        " + core::metricLogText(l);
     else if (l.type == Type::Log)
         m_solveLog << QString("  %1: %2").arg(l.level, l.text);
     else if (l.type == Type::Other)
@@ -1853,7 +1911,9 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
         statusBar()->showMessage(tr("%1: %2").arg(m_toolkitName, l.text));
         break;
     case Type::Metric:
-        appendLine(m_job, QString("        %1: %2 (%3)").arg(l.name).arg(l.value).arg(l.text), toneOf(l));
+        appendLine(m_job, "        " + core::metricLogText(l), toneOf(l));
+        m_metricPlot->add(l);
+        m_metricPlot->show();
         break;
     case Type::Log:
         appendLine(m_job, QString("  %1: %2").arg(l.level, l.text), toneOf(l));
@@ -3455,11 +3515,12 @@ void MainWindow::readNextResults()
         m_openWanted.clear();
         m_frameWanted = false;  // the opened file's first time point comes with it
         const double deform = m_deform->value();
+        const SliceAsk slice = sliceAsk();
         m_resultsBusy = true;
-        m_resultsWatch.setFuture(QtConcurrent::run([ask, deform]() mutable {
+        m_resultsWatch.setFuture(QtConcurrent::run([ask, deform, slice]() mutable {
             if (!ask.file->open(ask.path, &ask.error))
                 return ask;
-            ask.frame = ask.file->frame(ask.file->firstShown(), ask.file->preferredField(), deform);
+            ask.frame = ask.file->frame(ask.file->firstShown(), ask.file->preferredField(), deform, slice);
             return ask;
         }));
     } else if (m_frameWanted && m_results->timeCount() > 0) {
@@ -3469,9 +3530,10 @@ void MainWindow::readNextResults()
         const int k = m_increment;
         const QString field = m_colourBy->currentText();
         const double deform = m_deform->value();
+        const SliceAsk slice = sliceAsk();
         m_resultsBusy = true;
-        m_resultsWatch.setFuture(QtConcurrent::run([ask, k, field, deform]() mutable {
-            ask.frame = ask.file->frame(k, field, deform);
+        m_resultsWatch.setFuture(QtConcurrent::run([ask, k, field, deform, slice]() mutable {
+            ask.frame = ask.file->frame(k, field, deform, slice);
             return ask;
         }));
     } else {
@@ -3579,6 +3641,11 @@ void MainWindow::onCompared()
     compareNext();
 }
 
+SliceAsk MainWindow::sliceAsk() const
+{
+    return {m_slice->isChecked(), m_sliceAxis->currentIndex(), m_slicePosition->value() / 100.0, m_arrows->isChecked()};
+}
+
 void MainWindow::showIncrement(int k)
 {
     if (m_results->timeCount() == 0)
@@ -3623,7 +3690,10 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.
     const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
+    // A flow's slice: where it lies and the arrows' scale.
+    const QString sliced = sliceWords(frame, m_study.setup.units);
     const QString caption = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed()
+                            + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
     m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption);
     showLayer(m_layouts->currentIndex());

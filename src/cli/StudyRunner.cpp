@@ -332,7 +332,7 @@ bool StudyRunner::startJob(Run &r, const Toolkit &toolkit, QString *why)
         if (l.type == Type::Progress)
             say(r, id, QString("  %1%  %2").arg(100 * l.fraction, 3, 'f', 0).arg(l.text));
         else if (l.type == Type::Metric) {
-            const QString text = QString("        %1: %2 (%3)").arg(l.name).arg(l.value).arg(l.text);
+            const QString text = "        " + metricLogText(l);
             if (m_options.verbose)
                 say(r, id, text);
             else if (r)

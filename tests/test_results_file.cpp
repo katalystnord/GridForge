@@ -7,6 +7,7 @@
 #include "gui/ResultsFile.h"
 #include "core/Convergence.h"
 #include "core/TestCurve.h"
+#include "shear_flow.h"
 #include "mesh/ResultsSizes.h"
 
 #include <QDir>
@@ -18,6 +19,9 @@
 #include <QTemporaryDir>
 
 #include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkIntArray.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -321,6 +325,85 @@ CASE(the_model_is_deformed_by_its_displacements_times_a_factor)
     CHECK(std::abs(tenfold[2] - at[2] - 1.0) < 1e-5);
     // The colour is of the field, not moved by the factor.
     CHECK(shownAt(r.model(3, "DISP (magnitude)", 10.0), 20) == shownAt(r.model(3, "DISP (magnitude)"), 20));
+}
+
+// A flow's slice (docs/flow-quick-look.md, step 1): offered when the
+// results hold a velocity; across the axis asked, at the fraction of the
+// model's extent asked, colored by the field.
+CASE(a_flow_is_sliced_across_an_axis_and_colored_by_its_field)
+{
+    QTemporaryDir dir;
+    ResultsFile r, bar;
+    QString error;
+    CHECK(r.open(gf::test::shearFlowResults(dir.path()), &error));
+    CHECK(r.hasVelocity());
+    QTemporaryDir barDir;
+    CHECK(bar.open(barResults(barDir), &error) && !bar.hasVelocity());
+    const double bounds[6] = {0, 10, 0, 20, 0, 30};
+    CHECK(gf::gui::sliceAt(bounds, 0, 0.5) == 5 && gf::gui::sliceAt(bounds, 2, 0.25) == 7.5);
+    const gf::gui::ResultsFrame f = r.frame(0, "speed", 0, {true, 0, 0.5, false});
+    CHECK(f.slice && f.slice->GetNumberOfPolys() > 0);
+    CHECK(f.sliceAxis == 0 && f.slicedAt == 5);
+    vtkDataArray *shown = f.slice ? f.slice->GetPointData()->GetArray("shown") : nullptr;
+    CHECK(shown != nullptr);
+    for (vtkIdType i = 0; shown && i < f.slice->GetNumberOfPoints(); ++i) {
+        double x[3];
+        f.slice->GetPoint(i, x);
+        CHECK(std::abs(x[0] - 5) < 1e-9);
+        CHECK(std::abs(shown->GetTuple1(i) - x[1]) < 1e-9);  // the speed is y
+    }
+    CHECK(!f.arrows);  // not asked
+    CHECK(f.outline && f.outline->GetNumberOfLines() > 0);  // the part's edges, drawn round the faint part
+    // Not asked, or no velocity: no slice.
+    CHECK(!r.frame(0, "speed", 0).slice);
+    CHECK(!bar.frame(3, "DISP (magnitude)", 0, {true, 0, 0.5, true}).slice);
+}
+
+// Arrows on the slice (step 3): on an even grid over it, each along the
+// velocity there and as long as its speed, the longest one grid step.
+CASE(arrows_on_a_slice_are_even_along_the_velocity_and_as_long_as_its_speed)
+{
+    CHECK(gf::gui::arrowSpacing(20, 30) == std::sqrt(20.0 * 30 / 400));
+    CHECK(gf::gui::arrowSpacing(10, 200) == 2);  // five across the narrow side at least
+    QTemporaryDir dir;
+    ResultsFile r;
+    QString error;
+    r.open(gf::test::shearFlowResults(dir.path()), &error);
+    const gf::gui::ResultsFrame f = r.frame(0, "speed", 0, {true, 0, 0.5, true});
+    CHECK(f.arrowSpacing == gf::gui::arrowSpacing(20, 30));
+    CHECK(std::abs(f.longestSpeed - 20) < 1e-9);
+    CHECK(f.arrowBases && f.arrowBases->GetNumberOfPoints() > 300);
+    vtkDataArray *v = f.arrowBases ? f.arrowBases->GetPointData()->GetArray("velocity") : nullptr;
+    CHECK(v != nullptr);
+    for (vtkIdType i = 0; v && i < f.arrowBases->GetNumberOfPoints(); ++i) {
+        double x[3], u[3];
+        f.arrowBases->GetPoint(i, x);
+        v->GetTuple(i, u);
+        CHECK(std::abs(x[0] - 5) < 1e-9);
+        // The file keeps the velocity in single precision, and VTK's probe
+        // interpolates it so: right to a few parts in 1e8.
+        CHECK(std::abs(u[0]) < 1e-6 && std::abs(u[1]) < 1e-6 && std::abs(u[2] - x[1]) < 1e-6);
+        // On the grid: in the middle of a step, counted from the slice's
+        // corner (never on its edge, where a probe may miss the mesh).
+        for (double c : {x[1], x[2]}) {
+            const double steps = c / f.arrowSpacing - 0.5;
+            CHECK(std::abs(steps - std::round(steps)) < 1e-6);
+        }
+    }
+    // The arrows drawn: along +z, each one step at the slice's top speed.
+    CHECK(f.arrows && f.arrows->GetNumberOfPolys() > 0);
+    if (f.arrows && f.arrowBases && v) {
+        double top = 0;
+        for (vtkIdType i = 0; i < f.arrowBases->GetNumberOfPoints(); ++i) {
+            double x[3], u[3];
+            f.arrowBases->GetPoint(i, x);
+            v->GetTuple(i, u);
+            top = std::max(top, x[2] + f.arrowSpacing * u[2] / f.longestSpeed);
+        }
+        double drawn[6];
+        f.arrows->GetBounds(drawn);
+        CHECK(std::abs(drawn[5] - top) < 1e-6);
+    }
 }
 
 int main()

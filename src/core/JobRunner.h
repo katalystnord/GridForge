@@ -14,6 +14,8 @@
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
+#include <optional>
+#include <vector>
 
 namespace gf::core {
 
@@ -24,6 +26,7 @@ struct ProtocolLine {
     QString text;           // progress, metric (where), log; other: the line itself
     QString name;           // metric
     double value = 0;       // metric
+    std::optional<double> target;  // metric: the value its solver works down to, if it has one
     QString level;          // log: "info", "warning", "error"
     QString path;           // file, relative to the job folder
     QString role;           // file: none for the results; "deck" for the toolkit's input deck
@@ -32,6 +35,20 @@ struct ProtocolLine {
 // A line of standard output read: a JSON object of a known type, or kept
 // as text (the spec: anything else is the log).
 ProtocolLine readProtocolLine(const QByteArray &line);
+
+// A metric as the Job dock and a run's log say it: "<name>: <value>
+// (<where>)", and ", to <target>" when it has one.
+QString metricLogText(const ProtocolLine &line);
+
+// A run's metrics, one series per name, in the order each name first
+// came, the values in the order they came: what the Job dock plots.
+struct MetricSeries {
+    QString name;
+    std::vector<double> values;
+    std::optional<double> target;
+};
+// Adds a metric line's value to its series; any other line is ignored.
+void addMetric(std::vector<MetricSeries> &series, const ProtocolLine &line);
 
 class JobRunner : public QObject
 {

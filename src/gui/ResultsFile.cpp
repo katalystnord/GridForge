@@ -8,10 +8,15 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <vtkArrowSource.h>
+#include <vtkCutter.h>
 #include <vtkDataAssembly.h>
 #include <vtkDataSetSurfaceFilter.h>
 #include <vtkExtractEdges.h>
 #include <vtkFeatureEdges.h>
+#include <vtkGlyph3D.h>
+#include <vtkPlane.h>
+#include <vtkProbeFilter.h>
 #include <vtkDoubleArray.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
@@ -21,6 +26,7 @@
 #include <vtkPolyData.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace gf::gui {
@@ -120,11 +126,14 @@ bool ResultsFile::open(const QString &path, QString *error)
         return fail(path + ": no Model block (not a GridForge results file)");
     m_fields.clear();
     m_displacement.clear();
+    m_velocity = false;
     vtkPointData *pd = g->GetPointData();
     // The displacements, by the names toolkits give them (CalculiX: DISP).
     for (const char *name : {"DISP", "U", "displacement"})
         if (vtkDataArray *d = pd->GetArray(name); d && d->GetNumberOfComponents() == 3 && m_displacement.isEmpty())
             m_displacement = name;
+    if (vtkDataArray *v = pd->GetArray("velocity"))
+        m_velocity = v->GetNumberOfComponents() == 3;
     for (int a = 0; a < pd->GetNumberOfArrays(); ++a) {
         vtkDataArray *d = pd->GetArray(a);
         if (!d || QString(d->GetName()) == "node id")
@@ -229,7 +238,119 @@ int ResultsFile::firstShown() const
     return timeCount() - 1;
 }
 
-ResultsFrame ResultsFile::frame(int k, const QString &field, double deform)
+double sliceAt(const double bounds[6], int axis, double fraction)
+{
+    return bounds[2 * axis] + fraction * (bounds[2 * axis + 1] - bounds[2 * axis]);
+}
+
+double arrowSpacing(double a, double b)
+{
+    return std::min(std::sqrt(a * b / 400), std::min(a, b) / 5);
+}
+
+namespace {
+
+// The slice and its arrows into f (docs/flow-quick-look.md): the cut
+// through g across the axis asked; the arrows on an even grid over it,
+// each standing in the middle of its square, its velocity probed from g.
+void addSlice(ResultsFrame &f, vtkUnstructuredGrid *g, const SliceAsk &ask)
+{
+    double b[6], centre[3];
+    g->GetBounds(b);
+    g->GetCenter(centre);
+    const int axis = std::clamp(ask.axis, 0, 2);
+    f.sliceAxis = axis;
+    f.slicedAt = sliceAt(b, axis, std::clamp(ask.fraction, 0.0, 1.0));
+    vtkNew<vtkPlane> plane;
+    double origin[3] = {centre[0], centre[1], centre[2]}, normal[3] = {0, 0, 0};
+    origin[axis] = f.slicedAt;
+    normal[axis] = 1;
+    plane->SetOrigin(origin);
+    plane->SetNormal(normal);
+    vtkNew<vtkCutter> cut;
+    cut->SetInputData(g);
+    cut->SetCutFunction(plane);
+    cut->Update();
+    f.slice = vtkSmartPointer<vtkPolyData>::New();
+    f.slice->DeepCopy(cut->GetOutput());
+    if (f.slice->GetNumberOfPoints() == 0) {
+        f.slice = nullptr;
+        return;
+    }
+    if (vtkDataArray *v = f.slice->GetPointData()->GetArray("velocity"))
+        for (vtkIdType i = 0; i < v->GetNumberOfTuples(); ++i) {
+            double u[3];
+            v->GetTuple(i, u);
+            f.longestSpeed = std::max(f.longestSpeed, std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]));
+        }
+    if (!ask.arrows || !(f.longestSpeed > 0))
+        return;
+    double sb[6];
+    f.slice->GetBounds(sb);
+    const int a1 = (axis + 1) % 3, a2 = (axis + 2) % 3;
+    const double e1 = sb[2 * a1 + 1] - sb[2 * a1], e2 = sb[2 * a2 + 1] - sb[2 * a2];
+    if (!(e1 > 0) || !(e2 > 0))
+        return;
+    f.arrowSpacing = arrowSpacing(e1, e2);
+    vtkNew<vtkPoints> grid;
+    grid->SetDataTypeToDouble();
+    for (int i = 0; sb[2 * a1] + f.arrowSpacing * (i + 0.5) < sb[2 * a1 + 1]; ++i)
+        for (int j = 0; sb[2 * a2] + f.arrowSpacing * (j + 0.5) < sb[2 * a2 + 1]; ++j) {
+            double x[3];
+            x[axis] = f.slicedAt;
+            x[a1] = sb[2 * a1] + f.arrowSpacing * (i + 0.5);
+            x[a2] = sb[2 * a2] + f.arrowSpacing * (j + 0.5);
+            grid->InsertNextPoint(x);
+        }
+    vtkNew<vtkPolyData> candidates;
+    candidates->SetPoints(grid);
+    vtkNew<vtkProbeFilter> probe;
+    probe->SetInputData(candidates);
+    probe->SetSourceData(g);
+    probe->Update();
+    vtkDataSet *probed = probe->GetOutput();
+    vtkDataArray *valid = probed->GetPointData()->GetArray(probe->GetValidPointMaskArrayName());
+    vtkDataArray *velocity = probed->GetPointData()->GetArray("velocity");
+    if (!valid || !velocity)
+        return;
+    // Only the points inside the fluid: a slice across a pipe is a disc,
+    // its square's corners outside.
+    vtkNew<vtkPoints> kept;
+    kept->SetDataTypeToDouble();
+    vtkNew<vtkDoubleArray> keptVelocity;
+    keptVelocity->SetName("velocity");
+    keptVelocity->SetNumberOfComponents(3);
+    for (vtkIdType i = 0; i < probed->GetNumberOfPoints(); ++i)
+        if (valid->GetTuple1(i) != 0) {
+            kept->InsertNextPoint(grid->GetPoint(i));  // the probe's own points are single precision
+            keptVelocity->InsertNextTuple(velocity->GetTuple(i));
+        }
+    f.arrowBases = vtkSmartPointer<vtkPolyData>::New();
+    f.arrowBases->SetPoints(kept);
+    f.arrowBases->GetPointData()->AddArray(keptVelocity);
+    f.arrowBases->GetPointData()->SetActiveVectors("velocity");
+    vtkNew<vtkArrowSource> arrow;
+    arrow->SetTipResolution(8);
+    arrow->SetShaftResolution(6);
+    // Bolder than VTK's, as the loads' arrows, to read at a glance.
+    arrow->SetShaftRadius(0.05);
+    arrow->SetTipRadius(0.13);
+    arrow->SetTipLength(0.3);
+    vtkNew<vtkGlyph3D> glyphs;
+    glyphs->SetInputData(f.arrowBases);
+    glyphs->SetSourceConnection(arrow->GetOutputPort());
+    glyphs->SetVectorModeToUseVector();
+    glyphs->SetScaleModeToScaleByVector();
+    glyphs->OrientOn();
+    glyphs->SetScaleFactor(f.arrowSpacing / f.longestSpeed);
+    glyphs->Update();
+    f.arrows = vtkSmartPointer<vtkPolyData>::New();
+    f.arrows->DeepCopy(glyphs->GetOutput());
+}
+
+} // namespace
+
+ResultsFrame ResultsFile::frame(int k, const QString &field, double deform, const SliceAsk &slice)
 {
     ResultsFrame f;
     f.k = k;
@@ -292,8 +413,10 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform)
         }
         p->SetPoints(moved);
     };
-    if (u && f.deform != 0) {
-        // The part's outline where it was: its sharp and open edges.
+    const bool sliced = slice.shown && m_velocity;
+    if ((u && f.deform != 0) || sliced) {
+        // The part's outline where it was: its sharp and open edges
+        // (also round a sliced flow's faint part).
         vtkNew<vtkFeatureEdges> outline;
         outline->SetInputConnection(corners->GetOutputPort());
         outline->BoundaryEdgesOn();
@@ -305,9 +428,13 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform)
         outline->Update();
         f.outline = vtkSmartPointer<vtkPolyData>::New();
         f.outline->ShallowCopy(outline->GetOutput());
-        move(f.surface);
-        move(f.edges);
+        if (u && f.deform != 0) {
+            move(f.surface);
+            move(f.edges);
+        }
     }
+    if (sliced)
+        addSlice(f, g, slice);
     return f;
 }
 

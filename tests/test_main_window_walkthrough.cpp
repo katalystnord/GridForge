@@ -15,6 +15,8 @@
 #include "gui/MainWindow.h"
 #include "gui/MaterialWindow.h"
 #include "gui/PlasticCurveView.h"
+#include "gui/MetricPlot.h"
+#include "shear_flow.h"
 #include "gui/Style.h"
 #include "gui/Tone.h"
 
@@ -45,6 +47,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
+#include <QSlider>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTableWidget>
@@ -2236,6 +2239,134 @@ private slots:
         // Properties, showing the study, says the run that just finished
         // (seen by David: "none yet" after run 1 had solved).
         QCOMPARE(propertyValue(w.findChild<QWidget *>("properties"), "Runs"), QString("latest: run 2"));
+    }
+
+    // The residuals drawn in the Job dock as the solve says them, beside
+    // its lines (as foamMonitor -l, Fluent and CfdOF draw them): the
+    // plastic box, solved by ccx's own files for it, its .cvg's force
+    // residual, 100 iterations over 50 increments.
+    void the_residuals_are_drawn_in_the_job_dock_as_they_come()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/box-plastic");
+        qputenv("FAKE_CCX_JOB", "tension");
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("plastic");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 5, &error), qPrintable(error));
+        QDir(study).mkpath("materials");
+        for (const char *f : {"tensense-ro.FCMat", "tensense-ro-plastic.inp"})
+            QVERIFY(QFile::copy(QString(GF_FIXTURES) + "/calculix/box-plastic/materials/" + f,
+                                study + "/materials/" + f));
+        QFile setupFile(QString(GF_FIXTURES) + "/calculix/box-plastic/tension.json"), studyFile(study + "/study.json");
+        QVERIFY(setupFile.open(QIODevice::ReadOnly) && studyFile.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(studyFile.readAll()).object();
+        root["setup"] = QJsonDocument::fromJson(setupFile.readAll()).object()["setup"];
+        studyFile.close();
+        QVERIFY(studyFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        studyFile.write(QJsonDocument(root).toJson());
+        studyFile.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *plot = w.findChild<gf::gui::MetricPlot *>("jobPlot");
+        QVERIFY(plot && !plot->isVisible());  // nothing to draw before a run
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QVERIFY(plot->isVisible());
+        QCOMPARE(plot->series().size(), size_t(1));
+        QCOMPARE(plot->series()[0].name, QString("force residual"));
+        QCOMPARE(plot->series()[0].values.size(), size_t(100));
+        QCOMPARE(plot->series()[0].values.front(), 0.6952);
+        // The lines say each value too, as the run's log keeps them.
+        QVERIFY(w.findChild<QPlainTextEdit *>("job")->toPlainText().contains(
+            "force residual: 0.6952 (step 1, increment 1, iteration 1)"));
+        if (!screenshot.isEmpty()) {
+            w.resize(1500, 950);
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-residuals.png");
+        }
+        // A second run starts its plot afresh.
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 2)"), 60000);
+        QCOMPARE(plot->series()[0].values.size(), size_t(100));
+        qunsetenv("FAKE_CCX_JOB");
+    }
+
+    // A flow's quick look (docs/flow-quick-look.md): a slice through the
+    // fluid in the field's colors and the velocity's arrows on it, moved
+    // across x, y or z and along it; the caption saying where it lies and
+    // the arrows' scale. The flow known by hand: velocity (0, 0, y).
+    void a_flows_slice_and_arrows_are_shown_and_moved()
+    {
+        QTemporaryDir dir;
+        const QString folder = QDir(dir.path()).filePath("steps/solve/runs/1/results");
+        QDir().mkpath(folder);
+        const QString results = gf::test::shearFlowResults(folder);
+        QFile report(QDir(folder).filePath("results.json"));
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.write(R"({"solver": "hand", "trust": "solved"})");
+        report.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(w.showResults(results));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        auto *slice = w.findChild<QAction *>("slice");
+        auto *arrows = w.findChild<QAction *>("arrows");
+        auto *axis = w.findChild<QComboBox *>("sliceAxis");
+        auto *position = w.findChild<QSlider *>("slicePosition");
+        QVERIFY(slice && arrows && axis && position);
+        QVERIFY(slice->isEnabled() && !slice->isChecked() && !axis->isEnabled());
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the model and its edges
+        auto caption = [&] {
+            auto *c = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
+            return c ? QString(c->GetInput()) : QString();
+        };
+        slice->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(caption().contains("slice across"), 30000);
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 4);  // the part faint, its outline, the slice, the arrows
+        QVERIFY2(caption().contains("slice across x at x = 5 mm; arrows: the velocity, the longest 20 mm/s"),
+                 qPrintable(caption()));
+        QVERIFY(axis->isEnabled() && position->isEnabled() && arrows->isEnabled() && arrows->isChecked());
+        // A flow's controls in place of the shape's (it has none), and the
+        // row whole at the smallest size the window is held to.
+        QVERIFY(!w.findChild<QDoubleSpinBox *>("deformFactor")->isVisible() && axis->isVisible());
+        w.resize(1280, 720);
+        QTest::qWait(50);
+        if (w.size() == QSize(1280, 720)) {
+            auto *stepBar = w.findChild<QToolBar *>("stepToolbar");
+            auto *resultsBar = w.findChild<QToolBar *>("resultsToolbar");
+            QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
+            QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(),
+                     qPrintable(QString::number(resultsBar->width())));
+        }
+        axis->setCurrentIndex(2);
+        QTRY_VERIFY_WITH_TIMEOUT(caption().contains("slice across z at z = 15 mm"), 30000);
+        position->setValue(25);
+        QTRY_VERIFY_WITH_TIMEOUT(caption().contains("at z = 7.5 mm"), 30000);
+        if (!screenshot.isEmpty()) {
+            // Across x, seen from the side at a slant: the arrows along z.
+            axis->setCurrentIndex(0);
+            QTRY_VERIFY_WITH_TIMEOUT(caption().contains("slice across x at x = 2.5 mm"), 30000);
+            w.resize(1500, 950);
+            QTest::qWait(500);
+            w.findChild<QAction *>("pqIsometricView")->trigger();
+            view->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-flow-slice.png");
+            axis->setCurrentIndex(2);
+            QTRY_VERIFY_WITH_TIMEOUT(caption().contains("slice across z at z = 7.5 mm"), 30000);
+        }
+        arrows->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!caption().contains("arrows"), 30000);
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 3);
+        slice->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!caption().contains("slice across"), 30000);
+        QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);
+        QVERIFY(!axis->isEnabled());
     }
 
     // A study meshed twice (study spec 2.1, a mesh sized by a solve's

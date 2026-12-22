@@ -13,6 +13,8 @@
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
 #include <vtkTextActor.h>
@@ -165,6 +167,64 @@ CASE(a_frame_drawn_puts_the_model_its_legend_and_its_caption_in_the_view)
     r->RemoveAllViewProps();
     view.addTo(r);
     CHECK(r->GetActors()->GetNumberOfItems() == 0 && r->GetActors2D()->GetNumberOfItems() == 0);
+}
+
+// A flow's slice drawn (docs/flow-quick-look.md, steps 1 to 3): the part
+// faint, so the slice inside shows, its outline beside it, the slice in
+// the field's colors and the arrows on it in one solid color; its mesh's
+// edges left off (they would cover the slice).
+CASE(a_sliced_frame_shows_the_part_faint_its_outline_the_slice_and_its_arrows)
+{
+    ResultsView view;
+    vtkNew<vtkRenderer> r;
+    ResultsFrame f = triangle(0);
+    f.slice = f.surface;
+    f.arrows = f.surface;
+    view.draw(f, "Speed\nmm/s", {0, 1, 2}, "slice");
+    view.addTo(r);
+    CHECK(r->GetActors()->GetNumberOfItems() == 4);
+    if (r->GetActors()->GetNumberOfItems() == 4) {
+        auto *part = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
+        auto *slice = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(2));
+        auto *arrows = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(3));
+        CHECK(part && part->GetProperty()->GetOpacity() < 0.3);
+        CHECK(slice && slice->GetMapper() && slice->GetMapper()->GetScalarVisibility()
+              && slice->GetMapper()->GetInput() == f.slice.Get());
+        CHECK(arrows && arrows->GetMapper() && !arrows->GetMapper()->GetScalarVisibility()
+              && arrows->GetMapper()->GetInput() == f.arrows.Get());
+    }
+    // Unsliced again: the part whole and opaque, its edges back.
+    r->RemoveAllViewProps();
+    view.draw(triangle(1), "Speed\nmm/s", {0, 1, 2}, "x");
+    view.addTo(r);
+    CHECK(r->GetActors()->GetNumberOfItems() == 2);
+    auto *part = vtkActor::SafeDownCast(r->GetActors()->GetItemAsObject(0));
+    CHECK(part && part->GetProperty()->GetOpacity() == 1);
+}
+
+// What a slice says in the caption (tenet 9): where it lies, in the
+// study's lengths, and the scale of its arrows.
+CASE(a_slice_says_where_it_lies_and_its_arrows_scale)
+{
+    ResultsFrame f;
+    CHECK(sliceWords(f, gf::core::Units::MillimetreNewtonSecond).isEmpty());  // not sliced
+    f.slice = vtkSmartPointer<vtkPolyData>::New();
+    f.sliceAxis = 0;
+    f.slicedAt = 5;
+    CHECK(sliceWords(f, gf::core::Units::MillimetreNewtonSecond) == "slice across x at x = 5 mm");
+    f.arrows = vtkSmartPointer<vtkPolyData>::New();
+    f.sliceAxis = 2;
+    f.slicedAt = 0.0125;
+    f.longestSpeed = 0.0213456;
+    CHECK(sliceWords(f, gf::core::Units::MetreNewtonSecond)
+          == "slice across z at z = 0.0125 m; arrows: the velocity, the longest 0.02135 m/s");
+    // The middle of a part centred on its axis, where the arithmetic leaves
+    // a trace (the pipe's, seen 2026-12-22: "x = 4.686e-11 mm"): 0.
+    ResultsFrame pipe;
+    pipe.slice = vtkSmartPointer<vtkPolyData>::New();
+    pipe.length = 200;
+    pipe.slicedAt = 4.686e-11;
+    CHECK(sliceWords(pipe, gf::core::Units::MillimetreNewtonSecond) == "slice across x at x = 0 mm");
 }
 
 } // namespace

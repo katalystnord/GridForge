@@ -187,6 +187,12 @@ The toolkit writes **one JSON object per line** to standard output:
 {"type": "file", "path": "work/job.inp", "role": "deck"}
 ```
 
+A `metric` may carry a `target`, the value its solver works down to (a
+residual's control, as OpenFOAM's SIMPLE has): the window plots each
+metric's values in the Job dock as they come, on a log scale against the
+iteration, the target dashed, and the log says it (", to 1e-05"). Added
+2026-12-22, while this spec is a draft.
+
 A `file` line without a `role` names the results. With `"role": "deck"`
 it names the solver's input deck, said as soon as it is written (before
 the solver runs, so a failed solve still shows it); the window shows it

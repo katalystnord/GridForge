@@ -73,6 +73,21 @@ QString shapeWords(bool canDeform, double deform, bool mode)
                          : tr("deformed ×%1").arg(deform);
 }
 
+QString sliceWords(const ResultsFrame &frame, gf::core::Units units)
+{
+    if (!frame.slice)
+        return {};
+    const QString length = units == gf::core::Units::MetreNewtonSecond ? "m" : "mm";
+    const QChar axis = QChar('x' + std::clamp(frame.sliceAxis, 0, 2));
+    // Nearer 0 than a millionth of the model is 0: what is left of the
+    // middle of a part centred on its axis.
+    const double at = std::abs(frame.slicedAt) < 1e-6 * frame.length ? 0 : frame.slicedAt;
+    QString words = QString("slice across %1 at %1 = %2 %3").arg(axis).arg(at, 0, 'g', 4).arg(length);
+    if (frame.arrows)
+        words += QString("; arrows: the velocity, the longest %1 %2/s").arg(frame.longestSpeed, 0, 'g', 4).arg(length);
+    return words;
+}
+
 QString captionNarrow(const QString &caption)
 {
     return QString(caption).replace("; ", ";\n    ");
@@ -182,13 +197,39 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
         m_outline->GetProperty()->SetOpacity(0.7);
         m_outline->GetProperty()->LightingOff();
         m_outline->PickableOff();
+        m_slice = vtkSmartPointer<vtkActor>::New();
+        m_slice->PickableOff();
+        // Near black, one color, so they read over the slice's colors
+        // (SimScale's tip for its vectors).
+        m_arrows = vtkSmartPointer<vtkActor>::New();
+        m_arrows->GetProperty()->SetColor(0.1, 0.1, 0.12);
+        m_arrows->PickableOff();
     }
     m_results->SetMapper(mapper);
+    // Sliced, the part is faint so the slice inside it shows, and its
+    // mesh's edges are left off.
+    m_results->GetProperty()->SetOpacity(frame.slice ? 0.15 : 1);
+    if (frame.slice) {
+        vtkNew<vtkPolyDataMapper> sliceMapper;
+        sliceMapper->SetInputData(frame.slice);
+        sliceMapper->SetLookupTable(colours);
+        sliceMapper->SetScalarModeToUsePointFieldData();
+        sliceMapper->SelectColorArray("shown");
+        sliceMapper->SetScalarRange(range);
+        sliceMapper->ScalarVisibilityOn();
+        m_slice->SetMapper(sliceMapper);
+    }
+    if (frame.arrows) {
+        vtkNew<vtkPolyDataMapper> arrowsMapper;
+        arrowsMapper->SetInputData(frame.arrows);
+        arrowsMapper->ScalarVisibilityOff();
+        m_arrows->SetMapper(arrowsMapper);
+    }
     vtkNew<vtkPolyDataMapper> edgesMapper;
     edgesMapper->SetInputData(frame.edges);
     edgesMapper->ScalarVisibilityOff();
     m_edges->SetMapper(edgesMapper);
-    m_edges->SetVisibility(frame.edges != nullptr);
+    m_edges->SetVisibility(frame.edges != nullptr && !frame.slice);
     vtkNew<vtkPolyDataMapper> outlineMapper;
     outlineMapper->SetInputData(frame.outline);
     outlineMapper->ScalarVisibilityOff();
@@ -212,8 +253,12 @@ void ResultsView::addTo(vtkRenderer *r) const
     r->AddActor(m_results);
     if (m_edges && m_edges->GetVisibility())
         r->AddActor(m_edges);
-    if (m_outline && outlineShown(m_frame.deform, m_frame.largestDisplacement, m_frame.length))
+    if (m_outline && (m_frame.slice || outlineShown(m_frame.deform, m_frame.largestDisplacement, m_frame.length)))
         r->AddActor(m_outline);
+    if (m_frame.slice)
+        r->AddActor(m_slice);
+    if (m_frame.slice && m_frame.arrows)
+        r->AddActor(m_arrows);
     r->AddViewProp(m_bar);
     r->AddViewProp(m_title);
     r->AddViewProp(m_caption);

@@ -6,6 +6,7 @@
 // says what is shown (tenet 9). Apart from the window (homework 3a,
 // 2026-12-15): the window says what to show, this draws it.
 
+#include "core/Setup.h"
 #include "gui/ResultsFile.h"
 
 #include <QString>
@@ -45,6 +46,10 @@ bool outlineShown(double deform, double largestDisplacement, double modelSize);
 // shape is never taken for the real one. A mode's shape has no size of
 // its own: never "true scale".
 QString shapeWords(bool canDeform, double deform, bool mode);
+
+// What a slice says in the caption: where it lies, in the study's
+// lengths, and the arrows' scale; empty when the frame has no slice.
+QString sliceWords(const ResultsFrame &frame, gf::core::Units units);
 
 // The caption split at its notes' semicolons, for a view too narrow for
 // it beside the legend.
@@ -87,6 +92,8 @@ private:
     vtkSmartPointer<vtkTextActor> m_caption;  // top left: which run, solver, increment and scale
     vtkSmartPointer<vtkActor> m_edges;        // the mesh's element edges, faint
     vtkSmartPointer<vtkActor> m_outline;      // the part undeformed, beside an exaggerated shape
+    vtkSmartPointer<vtkActor> m_slice;        // a flow's slice, in the field's colors
+    vtkSmartPointer<vtkActor> m_arrows;       // the velocity on it, one solid color
     ResultsFrame m_frame;
     QString m_captionWide, m_captionNarrow;
     QString m_placed;  // what the legend was last placed for

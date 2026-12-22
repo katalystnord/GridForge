@@ -408,10 +408,12 @@ int main(int argc, char *argv[])
         say({{"type", "metric"},
              {"name", "velocity residual"},
              {"value", flowProgress.velocity},
+             {"target", gf::openfoam::kFlowVelocityResidual},
              {"text", QString("iteration %1").arg(flowSaid)}});
         say({{"type", "metric"},
              {"name", "pressure residual"},
              {"value", flowProgress.pressure},
+             {"target", gf::openfoam::kFlowPressureResidual},
              {"text", QString("iteration %1").arg(flowSaid)}});
         say({{"type", "progress"},
              {"fraction", std::min(fraction, 1.0)},
@@ -456,6 +458,7 @@ int main(int argc, char *argv[])
         say({{"type", "metric"},
              {"name", "displacement residual"},
              {"value", last},
+             {"target", kTolerance},
              {"text", QString("correction %1").arg(corrections)}});
         say({{"type", "progress"},
              {"fraction", fraction},

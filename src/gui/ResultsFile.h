@@ -26,6 +26,24 @@ namespace gf::gui {
 
 // One time point drawn: what reading it gives, made where it is read (a
 // worker thread: the window never waits on a file, tenet 7).
+// A flow's slice, as asked (docs/flow-quick-look.md): shown or not,
+// across x, y or z (0, 1, 2), at a fraction of the model's extent along
+// it, with the velocity's arrows on it or not.
+struct SliceAsk {
+    bool shown = false;
+    int axis = 0;
+    double fraction = 0.5;
+    bool arrows = true;
+};
+
+// Where a slice across `axis` lies, `fraction` of the way along the
+// bounds (xmin, xmax, ymin, ymax, zmin, zmax).
+double sliceAt(const double bounds[6], int axis, double fraction);
+
+// The arrows' grid step on a slice whose sides are `a` and `b` long:
+// about 400 arrows over it, and at least five across its narrow side.
+double arrowSpacing(double a, double b);
+
 struct ResultsFrame {
     int k = -1;
     QString field;
@@ -42,6 +60,16 @@ struct ResultsFrame {
     double length = 0;                      // the undeformed model's diagonal
     double largestDisplacement = 0;
     std::array<double, 3> largestDisplacementVector{0, 0, 0};
+    // A flow's slice, when asked: the cut through the model, its field
+    // as point scalars ("shown"); where it lies.
+    vtkSmartPointer<vtkPolyData> slice;
+    int sliceAxis = 0;
+    double slicedAt = 0;
+    // Its arrows, when asked: where they stand (with "velocity"), on an
+    // even grid `arrowSpacing` apart, and the arrows drawn, each as long as
+    // its speed over the slice's `longestSpeed` times a step.
+    vtkSmartPointer<vtkPolyData> arrowBases, arrows;
+    double arrowSpacing = 0, longestSpeed = 0;
 };
 
 class ResultsFile
@@ -84,7 +112,12 @@ public:
     // Time point k read once and made ready to draw, with its sizes. Uses
     // the reader: one thread at a time. The rest of this class's const
     // accessors are fixed once open() returns, so may be read meanwhile.
-    ResultsFrame frame(int k, const QString &field, double deform);
+    // With a flow's slice and arrows too, when asked and the results
+    // hold a velocity.
+    ResultsFrame frame(int k, const QString &field, double deform, const SliceAsk &slice = {});
+    // Whether the results hold a velocity at the nodes ("velocity"), as
+    // a flow's do: what a slice's arrows need.
+    bool hasVelocity() const { return m_velocity; }
     // The time point to show first: the last, or a buckling's first mode.
     int firstShown() const;
 
@@ -99,6 +132,7 @@ private:
     QString m_solver;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
+    bool m_velocity = false;
 };
 
 } // namespace gf::gui

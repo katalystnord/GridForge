@@ -597,14 +597,19 @@ In priority order:
    0.3 % of Hagen-Poiseuille at 1, 0.7 and 0.5 mm, its test holding the
    0.7 mm mesh to 1 %; `around` set in the mesh's Properties, the box's
    corners. Still open: the dual with wall layers round a part's edges (with 7, flow around a
-   body); OpenCFD's line (simpleFoam), needed for Windows and macOS; the
-   residuals drawn as a plot in the Job panel (said as metrics now).
+   body); OpenCFD's line (simpleFoam), needed for Windows and macOS. The
+   residuals are drawn in the Job panel as they come (2026-12-22: each
+   on a log scale against the iteration, its target dashed, as
+   foamMonitor -l, Fluent and FreeCAD's CfdOF draw them), CalculiX's
+   force residual too.
 5. **Windows and macOS in CI (M), started early.** GridForge built and
    its headless tests run on GitHub's Windows and macOS runners (see
    that section). Problems found late in a port compound, so this runs
    beside the flow work rather than after it.
 6. **The flow quick look (S).** Arrows and one slice through the fluid,
-   the legend and caption saying what they show.
+   the legend and caption saying what they show. Done 2026-12-22
+   (docs/flow-quick-look.md, with how SimScale, Autodesk CFD, ParaView
+   and DesignBuilder show it).
 7. **Flow around a body, the second flow example (M).** A sphere or a
    cylinder at a low Reynolds number, its drag against a published
    correlation; with wall layers and a refinement region for the wake.
