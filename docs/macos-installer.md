@@ -59,7 +59,7 @@ What "unsigned" means on a Mac, from Apple's own pages:
   fixtures just the same, and it is built by a recipe we do not keep.
 
 Recommended: A, for the reason David gave for Windows: one recipe, so
-one ccx, everywhere.
+one ccx, everywhere. **David chose A (2026-12-22).**
 
 ## Question 2: which Macs
 
@@ -71,6 +71,7 @@ one ccx, everywhere.
 
 Recommended: both, as the two programs GridForge sits between do. Built
 Apple Silicon first; Intel joins the matrix once that is green.
+**David chose both (2026-12-22)**, Apple Silicon first.
 
 ## Steps
 
