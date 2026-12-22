@@ -23,13 +23,33 @@
 # for two-digit exponents; UCRT writes two digits already, so taking it out
 # changes no output (tools/ccx-check-fixtures.py compares the text too).
 # On Linux the source is built as released.
+#
+# On macOS (docs/macos-installer.md, question 1: David chose this recipe,
+# 2026-12-22) it runs in the conda-forge environment the ports build
+# uses, with its gfortran, ARPACK and the reference BLAS and LAPACK
+# (netlib), and Xcode's clang as the C compiler. make looks for the -l
+# libraries in that environment's lib, as .dylib; clang's own errors for
+# old C (incompatible function pointers) are made warnings as gcc's are.
+# tools/build-ccx.sh then copies the libraries ccx loads beside it.
 set -eu
 spooles=$(CDPATH= cd -- "$1" && pwd)
 src=$(CDPATH= cd -- "$2" && pwd)
 out=$3
-jobs=$(nproc 2>/dev/null || echo 4)
+jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+fc=gfortran
+cwarn=
 case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*) exe=.exe; libc= ;;
+    Darwin)
+        exe=; libc=
+        : "${CONDA_PREFIX:?ccx-make.sh: on macOS, run in the conda-forge environment}"
+        # On the compiler's line, not in LIBS: make takes LIBS's words
+        # as files to make, all but -l
+        fc="${FC:-gfortran} -L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib"
+        [ -n "${SDKROOT:-}" ] || export SDKROOT="$(xcrun --show-sdk-path)"
+        # clang's alone: gcc refuses -Wno-error= for a warning it lacks
+        cwarn=-Wno-error=incompatible-function-pointer-types
+        ;;
     *) exe=; libc=-lc ;;
 esac
 # ccx's Makefile names the -l libraries as prerequisites, which make looks
@@ -43,6 +63,8 @@ arpack=-larpack
 if [ -n "$exe" ]; then
     set -- VPATH="${MINGW_PREFIX:-/ucrt64}/lib" .LIBPATTERNS="lib%.dll.a lib%.a"
     arpack="${MINGW_PREFIX:-/ucrt64}/lib/libarpack.a"
+elif [ "$(uname -s)" = Darwin ]; then
+    set -- VPATH="$CONDA_PREFIX/lib" .LIBPATTERNS="lib%.dylib lib%.a"
 fi
 
 if [ -n "$exe" ]; then
@@ -59,8 +81,8 @@ make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/b
     tail -20 "$spooles/build.log" >&2
     exit 1
 }
-make -C "$src" -j"$jobs" "$@" CC=gcc FC=gfortran \
-    CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -w" \
+make -C "$src" -j"$jobs" "$@" CC=gcc FC="$fc" \
+    CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion $cwarn -w" \
     FFLAGS='-Wall -O2 -g -cpp -fallow-argument-mismatch -w' \
     LIBS="$spooles/spooles.a $arpack -llapack -lblas -lpthread -lm $libc" \
     >"$src/build.log" 2>&1 || {

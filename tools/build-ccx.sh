@@ -14,7 +14,8 @@
 #                (public domain; ccx's sparse solver, built here as ccx's
 #                makefile expects it, beside the CalculiX folder)
 # ARPACK, LAPACK and BLAS are the system's (Ubuntu: libarpack2-dev,
-# liblapack-dev, libblas-dev, gfortran).
+# liblapack-dev, libblas-dev, gfortran); on Windows MSYS2's, on macOS
+# conda-forge's (tools/ccx-make.sh).
 #
 # The build itself, and why its compiler settings: tools/ccx-make.sh (one
 # recipe, shared with the .deb).
@@ -45,6 +46,10 @@ if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; t
     exit 0
 fi
 
+sha256() {  # checks "sha  file" lines; macOS has shasum, not sha256sum
+    if command -v sha256sum >/dev/null; then sha256sum -c --quiet -; else shasum -a 256 -c --quiet -; fi
+}
+
 fetch() {  # url other-url sha file
     if [ ! -f "$downloads/$4" ]; then
         mkdir -p "$downloads"
@@ -57,7 +62,7 @@ fetch() {  # url other-url sha file
         done
         [ -f "$downloads/$4" ] || { echo "build-ccx.sh: $4 could not be fetched" >&2; exit 1; }
     fi
-    echo "$3  $downloads/$4" | sha256sum -c --quiet - || {
+    echo "$3  $downloads/$4" | sha256 || {
         echo "build-ccx.sh: $4 is not the file pinned here" >&2
         exit 1
     }
@@ -83,6 +88,37 @@ if [ -f "$prefix/bin/ccx.exe" ]; then
         echo "build-ccx.sh: no MSYS2 DLLs found for ccx.exe" >&2
         exit 1
     }
+fi
+
+# macOS: the libraries ccx loads from the conda-forge environment
+# (gfortran's runtime, ARPACK, BLAS, LAPACK), copied into lib beside bin,
+# followed from each to the next; then made to load only those and signed
+# ad hoc by the same fixer as GridForge.app (tools/macos/fix-bundle.py).
+# The installer puts them in the app's Frameworks (CMakeLists.txt).
+if [ "$(uname -s)" = Darwin ]; then
+    rm -rf "$prefix/lib"
+    mkdir -p "$prefix/lib"
+    todo="$prefix/bin/ccx"
+    while [ -n "$todo" ]; do
+        next=
+        for f in $todo; do
+            for dep in $(otool -L "$f" | tail -n +2 | awk '{ print $1 }'); do
+                case $dep in /usr/lib/*|/System/*) continue ;; esac
+                name=$(basename "$dep")
+                [ -e "$prefix/lib/$name" ] && continue
+                [ -e "$CONDA_PREFIX/lib/$name" ] || {
+                    echo "build-ccx.sh: $f loads $dep, not found in $CONDA_PREFIX/lib" >&2
+                    exit 1
+                }
+                cp -L "$CONDA_PREFIX/lib/$name" "$prefix/lib/$name"
+                chmod u+w "$prefix/lib/$name"
+                next="$next $prefix/lib/$name"
+            done
+        done
+        todo=$next
+    done
+    ls "$prefix/lib"
+    python3 "$here/tools/macos/fix-bundle.py" "$prefix" "$prefix/lib"
 fi
 
 mkdir -p "$prefix/share/doc/ccx"

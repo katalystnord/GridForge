@@ -18,8 +18,8 @@ concurrency:
 jobs:
   port:
     name: GridForge on ${{ matrix.os }}
-    # Windows's install tree takes the ccx built below (macOS waits too)
-    needs: ccx-windows
+    # The install trees take the ccx built below
+    needs: [ccx-windows, ccx-macos]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -182,13 +182,20 @@ jobs:
           if-no-files-found: error
 
       # GridForge.app (docs/macos-installer.md, step 2): installed with
-      # every library it loads, made to load only those and signed ad hoc
-      # (tools/macos/fix-bundle.py), then run with conda-forge's lib moved
-      # out of reach. No ccx in it yet: where it comes from is question 1.
+      # every library it loads and the ccx the job below built, made to
+      # load only those and signed ad hoc (tools/macos/fix-bundle.py),
+      # then run with conda-forge's lib moved out of reach.
+      - name: ccx for the app (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v4
+        with:
+          name: ccx-macos
+          path: build-ccx/install
+
       - name: GridForge.app (macOS)
         if: runner.os == 'macOS'
         run: |
-          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON
+          cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_BUNDLE_CCX=$GITHUB_WORKSPACE/build-ccx/install"
           cmake --build build
           cmake --install build --prefix dist/GridForge.app/Contents
           find dist/GridForge.app -type f | sort
@@ -280,5 +287,56 @@ jobs:
         if: always()
         with:
           name: ccx-windows
+          path: build-ccx/install
+          if-no-files-found: ignore
+
+  # macOS's ccx (docs/macos-installer.md, question 1; David chose A on
+  # 2026-12-22): the same recipe, tools/build-ccx.sh and tools/ccx-make.sh,
+  # with conda-forge's gfortran, ARPACK and the reference BLAS and LAPACK
+  # (netlib, pinned: OpenBLAS moved the buckling factors on Windows), and
+  # Xcode's clang. The libraries it loads are copied beside it; then, with
+  # the conda-forge environment moved out of reach, it solves every
+  # committed fixture deck to the results committed from ccx 2.23.
+  ccx-macos:
+    name: ccx on macOS
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: gfortran, ARPACK, BLAS and LAPACK (conda-forge)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: ccx
+          create-args: >-
+            gfortran arpack libblas=*=*netlib liblapack=*=*netlib
+          cache-environment: true
+
+      - name: ccx's and SPOOLES's source, kept
+        uses: actions/cache@v4
+        with:
+          path: build-ccx/downloads
+          key: ccx-sources-${{ hashFiles('tools/build-ccx.sh') }}
+
+      - name: Build ccx
+        run: |
+          gfortran --version | head -1
+          tools/build-ccx.sh -f
+          ls -l build-ccx/install/bin build-ccx/install/lib
+
+      - name: ccx solves the fixtures as on Linux
+        run: |
+          mv "$CONDA_PREFIX" "$CONDA_PREFIX.away"
+          trap 'mv "$CONDA_PREFIX.away" "$CONDA_PREFIX"' EXIT
+          build-ccx/install/bin/ccx -v
+          /usr/bin/python3 tools/ccx-check-fixtures.py build-ccx/install/bin/ccx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ccx-macos
           path: build-ccx/install
           if-no-files-found: ignore
