@@ -287,6 +287,32 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
             onWall[size_t(v)] = onWall[size_t(v)] || walls.count(f);
         }
 
+    // Layers end in a face without them by sliding along it; where that
+    // face turns away from the fluid (a part's own edge) it does not go
+    // on into the fluid, and sliding would draw it out into a fin that is
+    // not on the part.
+    for (const auto &[e, pair] : out.edges) {
+        if (pair.size() != 2)
+            continue;
+        const OutsideTriangle &one = out.triangles[size_t(pair[0])], &other = out.triangles[size_t(pair[1])];
+        if (walls.count(one.face) == walls.count(other.face))
+            continue;
+        const OutsideTriangle &with = walls.count(one.face) ? one : other, &without = walls.count(one.face) ? other : one;
+        const V n = unit(cross(sub(x[size_t(with.corners[1])], x[size_t(with.corners[0])]),
+                               sub(x[size_t(with.corners[2])], x[size_t(with.corners[0])])));
+        const V along = unit(sub(x[size_t(e.second)], x[size_t(e.first)]));
+        V to{0, 0, 0};
+        for (vtkIdType w : without.corners)
+            if (w != e.first && w != e.second)
+                to = sub(x[size_t(w)], x[size_t(e.first)]);
+        to = unit(sub(to, times(along, dot(to, along))));
+        if (dot(to, n) > 0.05)  // some 3 degrees past straight on
+            return fail(QString("layers on Face%1 cannot end at its edge with Face%2, which turns away from it there: "
+                                "give Face%2 layers too")
+                            .arg(with.face)
+                            .arg(without.face));
+    }
+
     for (vtkIdType v = 0; v < nodes; ++v)
         if (onWall[size_t(v)] && held[size_t(v)])
             return fail(QString("a wall for layers touches a cube of the core at (%1, %2, %3); the core is to be a "

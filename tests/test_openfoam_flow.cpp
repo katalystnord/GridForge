@@ -251,6 +251,25 @@ CASE(the_flow_comes_back_at_the_nodes_still_on_the_walls)
     CHECK(r.sets.size() == pipeTets().sets.size());
 }
 
+// A node with two cells (at a part's sharp edge) has their mean: the
+// pipe's dual, its node 0 said to have a second cell, the last.
+CASE(a_node_with_several_cells_has_their_mean)
+{
+    gf::core::PolyMesh dual = pipeDual();
+    std::vector<std::array<double, 3>> at(size_t(dual.cells));
+    for (size_t c = 0; c < at.size(); ++c)
+        pipeTets().points.front().grid->GetPoint(vtkIdType(c), at[c].data());
+    gf::openfoam::FieldFile field;
+    field.components = 1, field.internal.uniform = false;
+    field.internal.data.assign(size_t(dual.cells), 1.0);
+    QString error;
+    dual.extraCellNodes = {0};
+    at.pop_back();
+    const std::vector<double> all = gf::openfoam::nodeValues(dual, at, field, &error);
+    CHECK(error.isEmpty() && all.size() == size_t(dual.cells) - 1);
+    CHECK(!all.empty() && std::abs(all[0] - 1) < 1e-12);
+}
+
 // The force of the fluid on each group of walls (OpenFOAM's own `forces`,
 // caseDicts/functions/forces/forcesIncompressible): asked for by the
 // group's patches, the density the fluid's. An inlet's group has none.

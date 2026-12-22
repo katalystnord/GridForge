@@ -495,12 +495,35 @@ CASE(layers_that_cannot_fit_say_how_thin_they_were_tried)
 {
     ResultsSeries tets = tetrahedra("box.step", 5);
     vtkUnstructuredGrid *g = tets.points.front().grid;
+    // One with two nodes on the outside at most, one on a wall: turning it
+    // over turns no wall triangle.
+    std::set<vtkIdType> onWalls, onOutside;
+    for (int f = 1; f <= 6; ++f)
+        for (vtkIdType v : nodeSet(tets, QString("Face%1").arg(f))->members) {
+            onOutside.insert(v);
+            if (f >= 3)
+                onWalls.insert(v);
+        }
     vtkNew<vtkIdList> ids;
-    g->GetCellPoints(0, ids);
+    vtkIdType turned = -1;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells() && turned < 0; ++c) {
+        g->GetCellPoints(c, ids);
+        int outsideOnes = 0, wallOnes = 0;
+        for (vtkIdType k = 0; k < 4; ++k) {
+            outsideOnes += onOutside.count(ids->GetId(k)) > 0;
+            wallOnes += onWalls.count(ids->GetId(k)) > 0;
+        }
+        if (outsideOnes <= 2 && wallOnes >= 1)
+            turned = c;
+    }
+    CHECK(turned >= 0);
+    if (turned < 0)
+        return;
+    g->GetCellPoints(turned, ids);
     const vtkIdType a = ids->GetId(0), b = ids->GetId(1);
     ids->SetId(0, b);
     ids->SetId(1, a);
-    g->ReplaceCell(0, 4, ids->GetPointer(0));
+    g->ReplaceCell(turned, 4, ids->GetPointer(0));
     LayerReport report;
     QString error;
     CHECK(addLayers(tets, boxRecipe(), &report, &error).points.empty());
@@ -508,6 +531,107 @@ CASE(layers_that_cannot_fit_say_how_thin_they_were_tried)
     CHECK(error.endsWith(QString("), even thinned to %1 of their thickness").arg(std::pow(0.8, 40), 0, 'g', 2)));
     if (!error.endsWith("0.00013 of their thickness"))
         std::printf("  (%s)\n", qPrintable(error));
+}
+
+// The fluid round the box fixture (10 x 20 x 30): a part whose edges turn
+// the fluid 270 degrees.
+ResultsSeries roundTheBox()
+{
+    Recipe recipe;
+    recipe.maxSize = 5;
+    recipe.around = {-15, -15, -15, 55, 45, 35};
+    QString error;
+    ResultsSeries m = meshStep(QString(GF_FIXTURES) + "/step/box.step", recipe, &error);
+    if (!error.isEmpty())
+        std::printf("  (round the box: %s)\n", qPrintable(error));
+    return m;
+}
+
+// Layers on every face of a part with sharp edges: round an edge a wall
+// node has a cell on each side, at a corner one on each of its three
+// faces, so that none wraps the part; every cell sound, the fluid filled
+// (70 x 60 x 50 less 6000 mm3), each face its own area. The further cells
+// say whose they are: at each corner two more a layer, at each other node
+// of an edge one.
+CASE(the_layers_go_round_a_parts_sharp_edges)
+{
+    QString error;
+    LayerReport report;
+    LayerRecipe r;
+    r.walls = {1, 2, 3, 4, 5, 6};
+    r.layers = 3;
+    r.firstThickness = 0.3;
+    const ResultsSeries m = addLayers(roundTheBox(), r, &report, &error);
+    CHECK(error.isEmpty());
+    const gf::core::PolyMesh poly = dualWithLayers(m, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty() || m.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    const PolyQuality q = measure(poly);
+    std::printf("  (round the box: %d cells, %zu of them further ones; %s)\n", poly.cells, poly.extraCellNodes.size(),
+                qPrintable(q.sound() ? soundness(q) : unsound(q).join("; ")));
+    CHECK(q.sound() && std::abs(q.volume - 204000) < 1e-9 * 204000);
+    const double areas[6] = {600, 600, 300, 300, 200, 200};
+    for (size_t p = 0; p < 6 && p < poly.patches.size(); ++p)
+        CHECK(poly.patches[p].name == QString("Face%1").arg(p + 1) && std::abs(q.patchArea[p] - areas[p]) < 1e-9 * areas[p]);
+    std::map<vtkIdType, int> on;  // a node of the part -> how many of its faces it is on
+    for (int f = 1; f <= 6; ++f)
+        for (vtkIdType v : nodeSet(m, QString("Face%1").arg(f))->members)
+            ++on[v];
+    size_t further = 0;
+    for (const auto &[v, faces] : on)
+        further += size_t(faces - 1) * 3;
+    // The layers' further cells are at nodes no tetrahedron has; the
+    // others are the polyhedra's, parted too at the layers' inner ends.
+    vtkUnstructuredGrid *g = m.points.front().grid;
+    std::set<int> tetNodes;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        vtkIdType n;
+        const vtkIdType *p;
+        g->GetCellPoints(c, n, p);
+        if (g->GetCellType(c) == VTK_TETRA)
+            tetNodes.insert(p, p + n);
+    }
+    size_t inLayers = 0;
+    for (int v : poly.extraCellNodes)
+        inLayers += !tetNodes.count(v);
+    CHECK(poly.nodes() == int(g->GetNumberOfPoints()) && inLayers == further && further > 0);
+}
+
+// The same fluid without layers: the polyhedron of a node on the part's
+// edge wrapped it as well (15 face pyramids turned inside out, so any flow
+// round a part with sharp edges was refused, 2026-12-23).
+CASE(the_dual_goes_round_a_parts_sharp_edges)
+{
+    QString error;
+    const ResultsSeries m = roundTheBox();
+    const gf::core::PolyMesh poly = dualMesh(m, &error);
+    const PolyQuality q = measure(poly);
+    CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 204000) < 1e-9 * 204000);
+    CHECK(poly.nodes() == int(m.points.front().grid->GetNumberOfPoints()) && !poly.extraCellNodes.empty());
+    if (!q.sound())
+        std::printf("  (%s)\n", qPrintable(unsound(q).join("; ")));
+    // The box alone has none: its edges turn the inside 90 degrees.
+    CHECK(dualMesh(tetrahedra("box.step", 5), &error).extraCellNodes.empty());
+}
+
+// Layers that would end at a part's own edge: the face beyond it turns
+// away from the fluid, and the layers' end slid along it drew it out into
+// a fin (Face3 365.5 mm2 of 300, 2026-12-23), sound to checkMesh.
+CASE(layers_ending_at_a_parts_sharp_edge_are_refused_by_name)
+{
+    QString error;
+    LayerReport report;
+    LayerRecipe r;
+    r.walls = {1};
+    r.layers = 3;
+    r.firstThickness = 0.3;
+    CHECK(addLayers(roundTheBox(), r, &report, &error).points.empty()
+          && error.startsWith("layers on Face1 cannot end at its edge with Face")
+          && error.contains(", which turns away from it there: give Face"));
+    std::printf("  (%s)\n", qPrintable(error));
 }
 
 CASE(what_cannot_be_layered_is_refused_by_name)

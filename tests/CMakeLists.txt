@@ -650,6 +650,11 @@ add_executable(test_wall_layers test_wall_layers.cpp)
 target_link_libraries(test_wall_layers PRIVATE gf_mesh)
 target_compile_definitions(test_wall_layers PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+# NEGATIVE CHECKS, 2026-12-23, a part's sharp edges: red as first found, the
+# layered dual round the box (41 cells of no or negative volume), the plain
+# one (15 face pyramids) and layers on one face alone (taken, with a fin);
+# test_openfoam_flow's a_node_with_several_cells_has_their_mean red before
+# the mean.
 add_test(NAME wall_layers_fill_the_walls_and_say_where_they_could_not COMMAND test_wall_layers)
 # NEGATIVE CHECK, 2026-11-28, joined solids: the_face_between_two_solids_
 # stays_where_it_is red before the fix (the face moved 0.146 mm; Solid1

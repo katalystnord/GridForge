@@ -53,8 +53,8 @@ std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector
                                const FieldFile &field, QString *error)
 {
     const size_t n = size_t(field.components), cells = size_t(dual.cells);
-    if (nodes.size() != cells) {
-        *error = QString("%1 nodes for a dual of %2 cells").arg(nodes.size()).arg(cells);
+    if (nodes.size() != size_t(dual.nodes())) {
+        *error = QString("%1 nodes for a dual of %2").arg(nodes.size()).arg(dual.nodes());
         return {};
     }
     std::vector<double> value(cells * n, 0);
@@ -143,7 +143,7 @@ std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector
         const double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
                          - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
                          + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-        const V to = sub(nodes[c], centre[c]);
+        const V to = sub(nodes[size_t(dual.nodeOfCell(int(c)))], centre[c]);
         for (size_t k = 0; k < n; ++k)
             out[c * n + k] = value[c * n + k];
         if (!(std::abs(det) > 1e-12 * std::pow(m[0][0] + m[1][1] + m[2][2], 3)))
@@ -165,6 +165,18 @@ std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector
             out[c * n + k] += change;
         }
     }
+    // A node with several cells (at a part's sharp edge): their mean.
+    std::vector<int> has(nodes.size(), 1);
+    for (size_t c = nodes.size(); c < cells; ++c) {
+        const size_t v = size_t(dual.nodeOfCell(int(c)));
+        ++has[v];
+        for (size_t k = 0; k < n; ++k)
+            out[v * n + k] += out[c * n + k];
+    }
+    out.resize(nodes.size() * n);
+    for (size_t v = 0; v < nodes.size(); ++v)
+        for (size_t k = 0; k < n; ++k)
+            out[v * n + k] /= has[v];
     error->clear();
     return out;
 }
@@ -178,8 +190,8 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
         return {};
     }
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
-    if (grid->GetNumberOfPoints() != dual.cells) {
-        *error = QString("a dual of %1 cells for a mesh of %2 nodes").arg(dual.cells).arg(grid->GetNumberOfPoints());
+    if (grid->GetNumberOfPoints() != dual.nodes()) {
+        *error = QString("a dual of %1 nodes for a mesh of %2").arg(dual.nodes()).arg(grid->GetNumberOfPoints());
         return {};
     }
     if (displacement.components != 3 || stress.components != 6) {
@@ -278,7 +290,7 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
             const double force[3] = {(t[0] * area[0] + t[1] * area[1] + t[2] * area[2]) * square,
                                      (t[1] * area[0] + t[3] * area[1] + t[4] * area[2]) * square,
                                      (t[2] * area[0] + t[4] * area[1] + t[5] * area[2]) * square};
-            const vtkIdType node = dual.owner[f];
+            const vtkIdType node = dual.nodeOfCell(dual.owner[f]);
             for (int c = 0; c < 3; ++c)
                 reaction->SetComponent(node, c, reaction->GetComponent(node, c) + force[c]);
         }
@@ -305,8 +317,8 @@ gf::core::ResultsSeries dualFlowResults(const gf::core::ResultsSeries &mesh, con
         return {};
     }
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
-    if (grid->GetNumberOfPoints() != dual.cells) {
-        *error = QString("a dual of %1 cells for a mesh of %2 nodes").arg(dual.cells).arg(grid->GetNumberOfPoints());
+    if (grid->GetNumberOfPoints() != dual.nodes()) {
+        *error = QString("a dual of %1 nodes for a mesh of %2").arg(dual.nodes()).arg(grid->GetNumberOfPoints());
         return {};
     }
     if (velocity.components != 3 || pressure.components != 1) {
@@ -327,7 +339,7 @@ gf::core::ResultsSeries dualFlowResults(const gf::core::ResultsSeries &mesh, con
     for (const gf::core::PolyPatch &patch : dual.patches)
         if (walls.count(patch.name))
             for (int f = patch.start; f < patch.start + patch.size; ++f)
-                onWall[size_t(dual.owner[size_t(f)])] = 1;
+                onWall[size_t(dual.nodeOfCell(dual.owner[size_t(f)]))] = 1;
 
     auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
     out->ShallowCopy(grid);

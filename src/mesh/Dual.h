@@ -26,6 +26,13 @@
 // So every geometry face is a patch ("Face<n>", numbered as the mesh's
 // sets), its edges and corners kept sharp, and on flat faces the patches
 // tile the faces exactly.
+//
+// A node on an edge where the space inside turns over 210 degrees (a part's
+// own edge, seen from the fluid round it) would have a cell that wraps the
+// edge, its centre in the part. It gets one for each of its tetrahedra
+// instead, the part of each nearest the node (as OpenFOAM's polyDualMesh
+// makes with -concaveMultiCells). The first is numbered as the node; the
+// others come after every node's, PolyMesh::extraCellNodes saying whose.
 
 #include "core/PolyMesh.h"
 #include "core/ResultsSeries.h"
@@ -51,7 +58,12 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
 // for each geometry face it spans; where the wall meets a face without
 // layers, the columns' sides there are that face's. Cell k is node k's, as
 // in the plain dual: a column's cell the node's at its outer level (the
-// first layer's, the wall node's). An empty mesh, with
+// first layer's, the wall node's). Round a sharp edge of a part (the space
+// beside it turning over 210 degrees) one cell would wrap the edge, its
+// centre in the part, so the column is parted there, a cell on each side;
+// the further cells come after the nodes', with PolyMesh::extraCellNodes
+// saying whose they are (OpenFOAM's polyDualMesh parts such cells with
+// -concaveMultiCells). An empty mesh, with
 // *error, if it cannot (cells other than linear tetrahedra and the
 // layers' prisms).
 gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QString *error);

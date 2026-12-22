@@ -508,11 +508,19 @@ fitted to. Steps seen so far:
   that does not hold the part with room on every side, a box inside out,
   touching solids (the face between them would have no fluid on either
   side). OpenFOAM 14's checkMesh passes the fluid with wall layers on
-  the part, as the mesh's own cells. Found: the polyhedral dual with
-  wall layers fails there (face pyramids turned inside out, even with
-  layers on one face only): until now layers only ever met walls at
-  edges where the solid turns 90 degrees, and around a part the fluid
-  turns 270. To do next: that dual; the fluid in a study's mesh step
+  the part, as the mesh's own cells. Found: the polyhedral dual failed
+  there (face pyramids turned inside out), with wall layers and, round a
+  part with sharp edges, without them too: a node's one cell wrapped the
+  edge, its centre in the part. Since 2026-12-23 a node on an edge where
+  the fluid turns over 210 degrees has a cell for each of its tetrahedra
+  (OpenFOAM's polyDualMesh does so with -concaveMultiCells), and its
+  column of layers one on each side. Round the box fixture OpenFOAM 14's
+  checkMesh says "Mesh OK" with layers and without, and the flow solves:
+  its drag 9.71e-6 then 9.61e-6 N at 2 and 1.3 mm without layers, 1.034e-5
+  then 1.007e-5 with (not held to a published value). Layers that would
+  end at such an edge are refused by name: they drew the face beyond it
+  out into a fin round the part, which checkMesh passed.
+  To do next: the fluid in a study's mesh step
   (study.json) and in the window; the fluid inside a part (a pipe's
   water, its ends capped as inlet and outlet); a part touching the box
   (a car on the road, a half model on a symmetry plane).
@@ -617,8 +625,8 @@ In priority order:
    Re 100, Cd 1.093 against 1.092 (Schiller and Naumann), a refinement
    region on its wake; the force on each named group of walls in the log
    and results.json. Wall layers too since 2026-12-23 (the toolkit solves
-   on their dual, a cell a node): Cd 1.102 at 1 mm, 1.0 % over. On a part
-   with sharp edges their cells still turn inside out, and are refused.
+   on their dual, a cell a node): Cd 1.102 at 1 mm, 1.0 % over; round
+   sharp edges too, the cells parted there.
 8. **Natural frequencies (S).** ccx's *FREQUENCY: the modes and their
    frequencies, a cantilever against the beam formula. Done 2026-12-22
    (docs/natural-frequencies.md, with how FreeCAD, SimScale and Ansys do

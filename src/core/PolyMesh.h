@@ -38,7 +38,14 @@ struct PolyMesh {
     std::vector<int> owner, neighbour;
     std::vector<PolyPatch> patches;
     int cells = 0;
+    // A dual of a mesh's nodes: cell k is node k's; the cells past the
+    // nodes, where a node has several (mesh/Dual, dualWithLayers), each
+    // with the node it belongs to. Empty otherwise.
+    std::vector<int> extraCellNodes;
     QStringList provenance;
+
+    int nodes() const { return cells - int(extraCellNodes.size()); }
+    int nodeOfCell(int cell) const { return cell < nodes() ? cell : extraCellNodes[size_t(cell - nodes())]; }
 
     int internalFaces() const { return int(neighbour.size()); }
 };
