@@ -4,6 +4,7 @@
 
 #include "core/Job.h"
 #include "core/MaterialCard.h"
+#include "core/PlasticCurve.h"
 #include "core/Setup.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
@@ -209,6 +210,65 @@ CASE(a_derive_job_holds_its_inputs_and_where_they_came_from)
     CHECK(second.open(QIODevice::ReadOnly) && second.readAll() == "second");
     for (const char *sub : {"results", "work"})
         CHECK(QDir(QDir(job).filePath(sub)).exists());
+}
+
+// A job written from the box study with the set-up's units and its
+// material's plastic file swapped, from the study folder given.
+QString writeWithPlastic(const QString &units, const QString &plastic, const QString &studyDir, const QString &folder)
+{
+    QJsonObject json = QJsonDocument::fromJson(setupText).object();
+    json["units"] = units;
+    QJsonObject materials = json["materials"].toObject();
+    materials["Measured steel"] = QJsonObject{
+        {"plastic", plastic},
+        {"values", QJsonObject{{"YoungsModulus", 2e11}, {"PoissonRatio", 0.3}, {"Density", 7.85e3}}}};
+    json["materials"] = materials;
+    QString error;
+    Setup setup = readSetup(json, &error);
+    if (!error.isEmpty())
+        return error;
+    ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 2}, &error);
+    if (error.isEmpty())
+        gf::mesh::addGroupSets(mesh, setup, &error);
+    if (error.isEmpty())
+        writeSolveJob(folder, "structural.static", setup, json, studyDir, mesh, &error);
+    return error;
+}
+
+CASE(a_plastic_file_in_megapascals_reaches_an_m_N_s_job_in_pascals)
+{
+    // TenSense's block says "Units: MPa"; a study in m-N-s named it by
+    // hand. The job's copy is in Pa, says so, and the study's is untouched.
+    QTemporaryDir dir;
+    const QString error = writeWithPlastic("m-N-s", "materials/tensense-ro-plastic.inp", GF_FIXTURES, dir.path());
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    QFile copied(QDir(dir.path()).filePath("materials/Measured_steel-plastic.inp"));
+    CHECK(copied.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString text = QString::fromUtf8(copied.readAll());
+    CHECK(text.contains("** Derived by TenSense 0.3.0 from ro-continuous.csv"));
+    CHECK(text.contains("** Stresses converted by GridForge from MPa into the study's Pa (times 1e6)"));
+    QString why;
+    const auto curve = readPlasticText(text, &why);
+    CHECK(curve && curve->points.size() == 20 && statedStressUnit(*curve) == "Pa");
+    CHECK(curve && curve->points.front() == (PlasticPoint{301.05504e6, 0}));
+    QFile original(QString(GF_FIXTURES) + "/materials/tensense-ro-plastic.inp");
+    CHECK(original.open(QIODevice::ReadOnly) && original.readAll().contains("\n301.05504, 0\n"));
+}
+
+CASE(a_plastic_file_that_is_not_a_curve_stops_the_job_by_name)
+{
+    QTemporaryDir study, job;
+    QDir(study.path()).mkpath("materials");
+    QFile bad(QDir(study.path()).filePath("materials/not-plastic.inp"));
+    CHECK(bad.open(QIODevice::WriteOnly) && bad.write("*ELASTIC\n200000, 0.3\n") > 0);
+    bad.close();
+    const QString error = writeWithPlastic("mm-N-s", "materials/not-plastic.inp", study.path(), job.path());
+    CHECK(error.startsWith("material Measured steel: materials/not-plastic.inp: "));
+    CHECK(error.contains("*ELASTIC is not a plastic curve"));
+    if (!error.contains("*ELASTIC"))
+        std::printf("  (%s)\n", qPrintable(error));
 }
 
 int main()

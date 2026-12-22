@@ -356,10 +356,14 @@ core/PlasticCurve, core/StudyEdit's setMaterialPlastic):
 - **Not yet**: kinematic and combined hardening (PrePoMax offers them;
   ccx takes them), and a curve per temperature.
 
-Found on the way, not changed: a plastic file named in study.json by
-hand is passed to the deck as it is, so a TenSense block (in MPa) named
-in an m-N-s study would be read by ccx as Pa. The window converts what
-it reads; a check at run time is not written yet.
+A plastic file named in study.json by hand (or by a script) is
+converted when the job is written, as the window converts what it reads
+(David, 2026-12-22: "we can just convert"): a block stating MPa in an
+m-N-s study goes into the job in Pa, its notes kept and one added for
+the conversion; the study's own file is never changed. A file in the
+study's units, or stating none, goes in byte for byte; one that is not a
+plastic curve stops the job, naming the material and the file
+(core/Job.cpp, tests/test_job.cpp).
 
 ## Status
 

@@ -1,4 +1,5 @@
 #include "core/Job.h"
+#include "core/PlasticCurve.h"
 
 
 #include <QDir>
@@ -70,8 +71,29 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         if (!m.plastic.isEmpty()) {
             const QString inJob = "materials/" + fileName(m.name) + "-plastic.inp";
             QFile::remove(job.filePath(inJob));
-            if (!QFile::copy(QDir(studyDir).filePath(m.plastic), job.filePath(inJob)))
-                return fail(QString("material %1: cannot copy %2 into the job").arg(m.name, m.plastic));
+            // Read as the window reads it: a block that states other units
+            // than the study's goes in converted, with a note saying so;
+            // otherwise its bytes go in as they are. The study's file is
+            // never changed.
+            QFile in(QDir(studyDir).filePath(m.plastic));
+            if (!in.open(QIODevice::ReadOnly | QIODevice::Text))
+                return fail(QString("material %1: cannot read %2").arg(m.name, m.plastic));
+            const QString text = QString::fromUtf8(in.readAll());
+            in.close();
+            QString why;
+            const std::optional<PlasticCurve> curve = readPlasticText(text, &why);
+            if (!curve)
+                return fail(QString("material %1: %2: %3").arg(m.name, m.plastic, why));
+            const PlasticCurve inUnits = inStudyUnits(*curve, setup.units);
+            if (inUnits.notes.size() == curve->notes.size()) {
+                if (!QFile::copy(in.fileName(), job.filePath(inJob)))
+                    return fail(QString("material %1: cannot copy %2 into the job").arg(m.name, m.plastic));
+            } else {
+                QSaveFile converted(job.filePath(inJob));
+                if (!converted.open(QIODevice::WriteOnly | QIODevice::Text)
+                    || converted.write(writePlasticBlock(inUnits).toUtf8()) < 0 || !converted.commit())
+                    return fail(QString("material %1: cannot write %2").arg(m.name, job.filePath(inJob)));
+            }
             out["plastic"] = inJob;
         }
         materials[m.name] = out;

@@ -336,6 +336,9 @@ add_executable(test_job test_job.cpp)
 target_link_libraries(test_job PRIVATE gf_mesh)
 target_compile_definitions(test_job PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_job_folder_holds_everything_a_toolkit_needs COMMAND test_job)
+# NEGATIVE CHECK, 2026-12-22, a plastic file's units: the two new cases
+# (MPa into an m-N-s job; a file that is not a curve) red against the
+# copy as it was (5 checks), green with the conversion.
 # NEGATIVE CHECKS, 2026-11-17, job folder: the 4 cases written first, all
 # red against a stub. Then each rule broken, the tests run, restored: set
 # members lost; the values' sources dropped (crashed: read back missing);

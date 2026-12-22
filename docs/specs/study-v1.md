@@ -510,8 +510,11 @@ mm, N, s (TenSense's exports spec, section 1), named in the material:
 "Measured steel": {"card": "inputs/S355.FCMat", "plastic": "inputs/S355-plastic.inp"}
 ```
 
-It is passed to the deck as it is, by `*INCLUDE`; its comment lines say
-where it came from. The window writes the same block (added 2026-12-22,
+It is passed to the deck by `*INCLUDE`; its comment lines say where it
+came from. A block whose comment lines state other units than the
+study's ("Units: MPa" in an m-N-s study) goes into the job converted,
+with a line saying so; otherwise as it is. One that is not a plastic
+curve stops the job by name. The window writes the same block (added 2026-12-22,
 docs/material-window.md, the plastic curve): the material's table, typed,
 pasted or read from a file, kept as `inputs/<name>-plastic.inp` (another
 curve there before stays, the new one numbered beside it), true stress
