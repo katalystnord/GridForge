@@ -29,7 +29,9 @@
 # uses, with its gfortran, ARPACK and the reference BLAS and LAPACK
 # (netlib); its gfortran brings its gcc, which is the C compiler there
 # (ports run, 2026-12-22), so the flags are gcc's as on Linux. make
-# looks for the -l libraries in that environment's lib, as .dylib.
+# looks for the -l libraries in that environment's lib, as .dylib; pthread
+# and the maths library are in macOS's libSystem, which every program
+# links, and are no files make could find, so they are not named.
 # tools/build-ccx.sh then copies the libraries ccx loads beside it.
 set -eu
 spooles=$(CDPATH= cd -- "$1" && pwd)
@@ -37,10 +39,11 @@ src=$(CDPATH= cd -- "$2" && pwd)
 out=$3
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 fc=gfortran
+syslibs="-lpthread -lm"
 case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*) exe=.exe; libc= ;;
     Darwin)
-        exe=; libc=
+        exe=; libc=; syslibs=
         : "${CONDA_PREFIX:?ccx-make.sh: on macOS, run in the conda-forge environment}"
         # On the compiler's line, not in LIBS: make takes LIBS's words
         # as files to make, all but -l
@@ -81,7 +84,7 @@ make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/b
 make -C "$src" -j"$jobs" "$@" CC=gcc FC="$fc" \
     CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -w" \
     FFLAGS='-Wall -O2 -g -cpp -fallow-argument-mismatch -w' \
-    LIBS="$spooles/spooles.a $arpack -llapack -lblas -lpthread -lm $libc" \
+    LIBS="$spooles/spooles.a $arpack -llapack -lblas $syslibs $libc" \
     >"$src/build.log" 2>&1 || {
     # the compiler's errors and make's own, not the -Wno-error flags
     grep -E -m20 ' error: |Error: |undefined reference|\*\*\*' "$src/build.log" >&2
