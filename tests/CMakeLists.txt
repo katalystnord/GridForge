@@ -1197,6 +1197,11 @@ add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
 set_tests_properties(cli_refuses_a_convergence_ratio_below_1_3 PROPERTIES WILL_FAIL TRUE)
 
+add_test(NAME cli_refuses_a_convergence_check_inside_its_own_study
+    COMMAND gf-study converge ${CMAKE_SOURCE_DIR}/examples/pipe-flow -o ${CMAKE_SOURCE_DIR}/examples/pipe-flow/check)
+set_tests_properties(cli_refuses_a_convergence_check_inside_its_own_study PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: converge copies the study. -o is a folder outside it")
+
 # Options a command does not take are refused by name, never dropped
 # (review 2026-11-28: --refine on mesh, layer options without --layers,
 # --apart on deck, geometry's sizes all went without a word).
@@ -1982,6 +1987,14 @@ set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille P
 add_test(NAME openfoam_solves_the_sphere_flow_example_to_its_published_drag
     COMMAND test_openfoam_flow --solve-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere)
+# The pipe's pressure drop against the mesh (gf-study converge STUDY).
+# NEGATIVE CHECKS, 2026-12-23: red before converge took a study, as were
+# test_convergence's cases of a finer study and a flow's values.
+add_test(NAME openfoam_checks_the_pipe_flow_against_the_mesh
+    COMMAND test_openfoam_flow --converge-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-converge)
+set_tests_properties(openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # And with wall layers on the sphere. NEGATIVE CHECK, 2026-12-23: red
 # before the toolkit made their dual ("this mesh has other cells"), as
 # was test_wall_layers' numbering of its cells (95 of 264 astray).
@@ -2005,7 +2018,8 @@ if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
-        openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag PROPERTIES
+        openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
+        openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
     # And from a shell that has read OpenFOAM's environment already, as its
     # users' do: foamRun then runs as it is, not through its bashrc.

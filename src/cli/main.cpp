@@ -103,6 +103,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -883,6 +884,10 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
     return 0;
 }
 
+const char *const kConvergenceMethod =
+    "Richardson extrapolation and the grid convergence index (safety factor 1.25), as Celik et al. 2008, ASME J. "
+    "Fluids Eng. 130(7) 078001; the order from f = f0 + C h^p with h from the element counts";
+
 // How far the results can be trusted against the mesh (core/Convergence):
 // the set-up solved on three meshes, each finer than the last by `ratio`
 // in every size the recipe makes, and the largest displacement and the
@@ -966,9 +971,7 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
     QSaveFile report(QDir(outDir).filePath("convergence.json"));
     const QJsonObject json{{"ratio asked", ratio},
                            {"ratios from the element counts", QJsonArray{rCoarse, rFine}},
-                           {"method", "Richardson extrapolation and the grid convergence index (safety factor "
-                                      "1.25), as Celik et al. 2008, ASME J. Fluids Eng. 130(7) 078001; the order "
-                                      "from f = f0 + C h^p with h from the element counts"},
+                           {"method", kConvergenceMethod},
                            {"meshes", meshes},
                            {"verdicts", verdicts}};
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(json).toJson()) < 0 || !report.commit()) {
@@ -1169,6 +1172,142 @@ int refineStudy(const QString &path, const QString &from, const QString &targetT
     }
 }
 
+// How far a study's results can be trusted against its mesh: the study
+// copied three times into outDir, each finer than the last by `ratio`
+// (core::finerStudy), each run as gf-study run does, and its last solve
+// compared: a flow's pressure drop and the forces on its walls, a part's
+// largest displacement and von Mises stress. The study itself is not
+// touched. Three meshes and the grid convergence index as converge above.
+int convergeStudy(const QString &path, const QString &outDir, const QString &ratioText)
+{
+    auto fail = [](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    if (outDir.isEmpty())
+        return fail("converge needs -o DIR, the folder for its three studies");
+    bool ratioOk = true;
+    const double ratio = ratioText.isEmpty() ? 1.5 : ratioText.toDouble(&ratioOk);
+    if (!ratioOk || !(ratio >= 1.3))
+        return fail(QString("--ratio is 1.3 or more, not %1").arg(ratioText));
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty())
+        return fail(error);
+    const QDir from(QFileInfo(study.folder).absoluteFilePath());
+    const QString to = QDir::cleanPath(QFileInfo(outDir).absoluteFilePath());
+    if ((to + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
+        return fail("converge copies the study; -o is a folder outside it");
+    QString solve, mesh;
+    for (const gf::core::StudyStep &s : study.steps)
+        if (s.kind == "solve")
+            solve = s.id;  // the last
+        else if (s.kind == "mesh")
+            mesh = s.id;
+    if (solve.isEmpty() || mesh.isEmpty())
+        return fail("converge needs a study with a mesh and a solve step");
+    QFile file(from.filePath("study.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        return fail("cannot read " + file.fileName());
+    const QJsonObject asked = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+
+    const bool mm = study.setup.units == gf::core::Units::MillimetreNewtonSecond;
+    struct Solved {
+        double finer, elements;
+        std::vector<gf::core::FlowValue> values;
+    };
+    std::vector<Solved> solved;
+    bool flow = false;
+    for (int k = 0; k < 3; ++k) {
+        const double finer = std::pow(ratio, k);
+        std::printf("mesh %d of 3: every size over %s\n", k + 1, qPrintable(QString::number(finer, 'g', 4)));
+        std::fflush(stdout);
+        // The study's files, without its runs.
+        const QDir copy(QDir(to).filePath(QString("mesh-%1").arg(k + 1)));
+        QDirIterator files(from.absolutePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString file = files.next(), name = from.relativeFilePath(file);
+            if (name.startsWith("steps/") || name == "study.json")
+                continue;
+            const QString target = copy.filePath(name);
+            QDir().mkpath(QFileInfo(target).absolutePath());
+            QFile::remove(target);
+            if (!QFile::copy(file, target))
+                return fail("cannot copy " + file + " to " + target);
+        }
+        QDir().mkpath(copy.absolutePath());
+        QSaveFile written(copy.filePath("study.json"));
+        if (!written.open(QIODevice::WriteOnly)
+            || written.write(QJsonDocument(gf::core::finerStudy(asked, finer)).toJson()) < 0 || !written.commit())
+            return fail("cannot write " + written.fileName());
+        if (const int code = runStudy(copy.absolutePath(), {}, {}); code != 0)
+            return code;
+        const gf::core::Study made = gf::core::readStudy(copy.absolutePath(), &error);
+        if (!error.isEmpty())
+            return fail(error);
+        const QString results = gf::core::latestRun(made, solve).output("results");
+        const gf::core::ResultsSeries grid = gf::core::readMeshFile(gf::core::latestRun(made, mesh).output("mesh"), &error);
+        if (!error.isEmpty() || grid.points.empty())
+            return fail(QString("mesh %1's mesh: %2").arg(k + 1).arg(error));
+        Solved s{finer, double(grid.points.front().grid->GetNumberOfCells()), {}};
+        QFile reportFile(QFileInfo(results).absoluteDir().filePath("results.json"));
+        const QJsonObject report =
+            reportFile.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(reportFile.readAll()).object() : QJsonObject{};
+        flow = report.contains("flow");
+        if (flow) {
+            s.values = gf::core::flowValues(report, &error);
+            if (!error.isEmpty())
+                return fail(QString("mesh %1: %2").arg(k + 1).arg(error));
+        } else {
+            const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
+            if (!peaks.error.isEmpty())
+                return fail(peaks.error);
+            s.values.push_back({"largest displacement", mm ? "mm" : "m", peaks.displacement});
+            if (peaks.vonMises >= 0)
+                s.values.push_back({"largest von Mises stress", mm ? "MPa" : "Pa", peaks.vonMises});
+        }
+        solved.push_back(s);
+    }
+    std::printf("\nmesh convergence (ratio %s; Celik et al. 2008, grid convergence index):\n",
+                qPrintable(QString::number(ratio)));
+    QJsonArray meshes;
+    for (const Solved &s : solved) {
+        QStringList words;
+        QJsonObject one{{"finer", s.finer}, {"elements", s.elements}};
+        for (const gf::core::FlowValue &v : s.values) {
+            words << QString("%1 %2 %3").arg(v.quantity, QString::number(v.value, 'g', 6), v.unit);
+            one[v.quantity] = v.value;
+        }
+        std::printf("  every size over %-6s %8.0f elements: %s\n", qPrintable(QString::number(s.finer, 'g', 4)), s.elements,
+                    qPrintable(words.join(", ")));
+        meshes.append(one);
+    }
+    const double rCoarse = gf::core::refinementRatio(solved[0].elements, solved[1].elements);
+    const double rFine = gf::core::refinementRatio(solved[1].elements, solved[2].elements);
+    std::printf("  element sizes' ratios, from the counts: %s, then %s\n",
+                qPrintable(QString::number(rCoarse, 'f', 3)), qPrintable(QString::number(rFine, 'f', 3)));
+    QJsonObject verdicts;
+    for (size_t q = 0; q < solved[0].values.size(); ++q) {
+        const gf::core::FlowValue &v = solved[0].values[q];
+        const QString words = gf::core::convergenceWords(v.quantity, v.unit, v.value, solved[1].values[q].value,
+                                                         solved[2].values[q].value, rCoarse, rFine, flow);
+        std::printf("  %s\n", qPrintable(words));
+        verdicts[v.quantity] = words;
+    }
+    QSaveFile report(QDir(to).filePath("convergence.json"));
+    const QJsonObject json{{"study", from.absolutePath()},
+                           {"ratio asked", ratio},
+                           {"ratios from the element counts", QJsonArray{rCoarse, rFine}},
+                           {"method", kConvergenceMethod},
+                           {"meshes", meshes},
+                           {"verdicts", verdicts}};
+    if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(json).toJson()) < 0 || !report.commit())
+        return fail("cannot write " + report.fileName());
+    std::printf("wrote %s\n", qPrintable(report.fileName()));
+    return 0;
+}
+
 // Each step's state (study spec 2.2): up to date and from which run, or
 // out of date and what changed, or after which steps it runs; nothing run.
 int studyStatus(const QString &path)
@@ -1303,6 +1442,9 @@ int main(int argc, char *argv[])
                                      "  converge setup.json part.step -o DIR   the set-up solved "
                                      "on three meshes, each finer by --ratio, and how far its "
                                      "results can be trusted against the mesh\n"
+                                     "  converge STUDY -o DIR   the same for a study, copied and run three "
+                                     "times: a flow's pressure drop and the forces on its walls, a part's "
+                                     "displacement and stress\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "
@@ -1536,6 +1678,15 @@ int main(int argc, char *argv[])
     if (args.size() == 3 && args[0] == "compare")
         return compare(args[1], args[2], parser.value(forceOnOpt), parser.value(gaugeOpt), parser.value(timesOpt),
                        parser.value(outOpt));
+    if (args.size() == 2 && args[0] == "converge") {
+        // A study's sizes are its own; only how much finer is asked.
+        for (const char *o : {"size", "order", "through-wall", "mesher", "refine", "elements", "apart"})
+            if (parser.isSet(o)) {
+                std::fprintf(stderr, "gf-study: --%s is not an option of converge STUDY; the study's mesh step says it\n", o);
+                return 1;
+            }
+        return convergeStudy(args[1], parser.value(outOpt), parser.value(ratioOpt));
+    }
     if (args.size() == 3 && args[0] == "converge")
         return converge(args[1], args[2], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt),
                         parser.value(outOpt), parser.value(ratioOpt));

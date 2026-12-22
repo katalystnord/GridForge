@@ -94,6 +94,18 @@ edge times `targetError` over that, no larger than it was and no smaller
 than a quarter in one pass; and the mesh's provenance names the results
 by their hash. One pass a step: a second remeshing is a further mesh
 step, and when the peak has settled is what a convergence check says.
+
+**A mesh convergence check** (`gf-study converge STUDY -o DIR`, added
+2026-12-23): the study copied three times into DIR, a folder outside it,
+each copy's mesh steps `finer` by the ratio (`--ratio`, 1.5) and their
+wall layers' `firstThickness` divided by it, and each run. The last
+solve's values are compared: a flow's pressure drop and the size of the
+force on each group of walls; a part's largest displacement and von Mises
+stress. The verdict (Richardson extrapolation and the grid convergence
+index, Celik et al. 2008) is said and kept in DIR/convergence.json. A flow
+that ran out of iterations is refused: what it lacks would be taken for
+the mesh's. The study itself is not touched.
+
 `gf-study refine` makes the passes (added 2026-12-11): it runs the
 study, and while nodes are over the target and the last solve's peak
 von Mises stress still moves, adds a mesh step `refine-<k>` (by the

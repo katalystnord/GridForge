@@ -501,8 +501,52 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
     return failures == 0 ? 0 : 1;
 }
 
+// How far the pipe's pressure drop can be trusted against the mesh:
+// gf-study converge on the study, at 2, 1.43 and 1.02 mm.
+int convergeThePipe(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out + "/pipe");
+    for (const char *f : {"study.json", "pipe.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-flow/" + f, out + "/pipe/" + f));
+    QFile file(out + "/pipe/study.json");
+    CHECK(file.open(QIODevice::ReadOnly));
+    QByteArray study = file.readAll();
+    file.close();
+    CHECK(study.contains("\"maxSize\": 0.7"));
+    study.replace("\"maxSize\": 0.7", "\"maxSize\": 2");
+    CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(study);
+    file.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"converge", out + "/pipe", "--ratio", "1.4", "-o", out + "/check"});
+    run.waitForFinished(1200000);
+    const QString said = QString::fromUtf8(run.readAll());
+    std::printf("%s", qPrintable(said));
+    CHECK(run.exitCode() == 0);
+    CHECK(said.contains(QRegularExpression("  pressure drop: [0-9.e-]+ MPa on the finest mesh; ")));
+    CHECK(said.contains(QRegularExpression("  force on Wall: [0-9.e-]+ N on the finest mesh; ")));
+    QFile report(out + "/check/convergence.json");
+    CHECK(report.open(QIODevice::ReadOnly));
+    const QJsonObject json = QJsonDocument::fromJson(report.readAll()).object();
+    const QJsonArray meshes = json["meshes"].toArray();
+    CHECK(meshes.size() == 3 && json["verdicts"].toObject().contains("pressure drop"));
+    CHECK(meshes.size() == 3 && meshes[2].toObject()["elements"].toDouble() > 3 * meshes[0].toObject()["elements"].toDouble());
+    // The study itself is left as it was.
+    CHECK(!QFileInfo::exists(out + "/pipe/steps"));
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
+    if (argc == 5 && QString(argv[1]) == "--converge-pipe")
+        return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere")
         return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], false);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere-layers")

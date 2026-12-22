@@ -555,8 +555,9 @@ What 1.0 holds, and where each part stands:
    flow, arrows and one slice. Everything deeper goes to ParaView as
    files.
 6. How far to trust it: solver and version, what was derived, and a mesh
-   convergence check (done for structure; to be extended to flow, on the
-   quantity that matters).
+   convergence check, for structure and, since 2026-12-23, for flow (the
+   pressure drop and the force on each group of walls: `gf-study converge
+   STUDY -o DIR`). Not in the window yet, for either.
 7. A study that runs again: the study folder and gf-study. Done.
 8. Packages: Linux now; Windows and macOS installers with the solvers
    inside.
@@ -691,6 +692,8 @@ simpleFoam with k-omega SST, 2D) for OpenFOAM.
   known answer. Heat does not need it: the ccx we build already has
   heat conduction, film convection, radiation and heat coupled with
   stress (`*HEAT TRANSFER`, `*COUPLED TEMPERATURE-DISPLACEMENT`).
+  Compared on paper with GetDP and openCFS on 2026-12-23, for David to
+  decide (docs/survey/em-acoustics-solvers.md).
 
 AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.

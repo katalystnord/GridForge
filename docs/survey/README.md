@@ -41,6 +41,10 @@ Added 2026-11-18: [netgen-review.md](netgen-review.md), what to improve in
 Netgen and in how GridForge calls it, from a code review and upstream's
 issues: one fix made (every root of a STEP file), the rest ranked and open.
 
+Added 2026-12-23: [em-acoustics-solvers.md](em-acoustics-solvers.md), Elmer
+slimmed down, GetDP or openCFS for electromagnetics and acoustics after
+1.0: a desk comparison, no solver run, the decision David's.
+
 Added 2026-12-11: [surrogates.md](surrogates.md), AI models standing in
 for a solve (graph networks on meshes, neural operators, physics-informed
 networks, reduced-order models, learned preconditioners): their

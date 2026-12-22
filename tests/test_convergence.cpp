@@ -3,8 +3,12 @@
 // h = 0, sampled at h = 2.25, 1.5 and 1 (r = 1.5).
 
 #include "core/Convergence.h"
+
 #include "core/ResultsSeries.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 #include <vtkDoubleArray.h>
@@ -31,8 +35,46 @@ bool near(double a, double b) { return std::abs(a - b) <= 1e-9 * std::max(1.0, s
 double f(double h) { return 10 + 2 * h * h; }
 } // namespace
 
+// A study meshed finer throughout: its mesh steps' `finer` multiplied, the
+// wall layers' first thickness divided; nothing else touched.
+void a_study_is_made_finer_with_its_wall_layers()
+{
+    const QJsonObject study = QJsonDocument::fromJson(R"({"setup": {"units": "mm-N-s"}, "steps": [
+        {"id": "part", "kind": "input", "file": "part.step"},
+        {"id": "a", "kind": "mesh", "parameters": {"maxSize": 24, "finer": 2,
+            "layers": {"on": ["Wall"], "firstThickness": 0.3, "count": 4}}},
+        {"id": "b", "kind": "mesh", "parameters": {"maxSize": 5}},
+        {"id": "s", "kind": "solve", "parameters": {"kind": "fluid.incompressible.steady"}}]})").object();
+    const QJsonArray was = study["steps"].toArray(), now = gf::core::finerStudy(study, 1.5)["steps"].toArray();
+    const QJsonObject a = now[1].toObject()["parameters"].toObject(), b = now[2].toObject()["parameters"].toObject();
+    CHECK(a["finer"].toDouble() == 3 && a["maxSize"].toDouble() == 24);
+    CHECK(std::abs(a["layers"].toObject()["firstThickness"].toDouble() - 0.2) < 1e-15);
+    CHECK(a["layers"].toObject()["count"].toInt() == 4);
+    CHECK(b["finer"].toDouble() == 1.5 && !b.contains("layers"));
+    CHECK(now[0] == was[0] && now[3] == was[3]);
+    CHECK(gf::core::finerStudy(study, 1) == study);
+}
+
+// A flow's values: the drop, and each wall's force by its size (3-4-0 is
+// 5); none from a flow that had not converged, or from a solve of a part.
+void a_flows_values_are_its_drop_and_the_forces_on_its_walls()
+{
+    QJsonObject flow = QJsonDocument::fromJson(R"({"converged": true, "pressure drop": 0.002, "pressure unit": "MPa",
+        "force unit": "N", "forces": [{"on": "Sphere", "force": [3, -4, 0]}]})").object();
+    QString error;
+    const std::vector<gf::core::FlowValue> v = gf::core::flowValues({{"flow", flow}}, &error);
+    CHECK(error.isEmpty() && v.size() == 2);
+    CHECK(v.size() == 2 && v[0].quantity == "pressure drop" && v[0].unit == "MPa" && v[0].value == 0.002);
+    CHECK(v.size() == 2 && v[1].quantity == "force on Sphere" && v[1].unit == "N" && v[1].value == 5);
+    flow["converged"] = false;
+    CHECK(gf::core::flowValues({{"flow", flow}}, &error).empty() && error.contains("had not converged"));
+    CHECK(gf::core::flowValues({}, &error).empty() && !error.isEmpty());
+}
+
 int main()
 {
+    a_study_is_made_finer_with_its_wall_layers();
+    a_flows_values_are_its_drop_and_the_forces_on_its_walls();
     // Converging: order 2, 10 at zero size; R = 2.5 / 5.625; the band
     // 1.25 * (2.5 / 12) / (1.5^2 - 1).
     const Convergence c = convergence(f(2.25), f(1.5), f(1), 1.5, 1.5);
@@ -77,6 +119,11 @@ int main()
     CHECK(convergenceWords("largest displacement", "mm", f(2.25), f(1.5), f(1), 1.5, 1.5)
           == "largest displacement: 12 mm on the finest mesh; converging (order 2.0), 10 mm at zero element size, "
              "the finest mesh within 21 % of it (grid convergence index)");
+    // A flow's drop or drag has no corner to blame: finer meshes, or more
+    // room round the body, are what is left to try.
+    CHECK(convergenceWords("force on Sphere", "N", 100, 150, 250, 1.5, 1.5, true)
+          == "force on Sphere: 250 N on the finest mesh; NOT converging: it moves more with each finer mesh "
+             "(100, 150, 250 N). The meshes are still too coarse to tell where it settles: start from a finer one");
     CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 250, 1.5, 1.5)
           == "peak von Mises stress: 250 MPa on the finest mesh; NOT converging: it moves more with each finer "
              "mesh (100, 150, 250 MPa). A value that grows without end as the mesh is refined comes from a "

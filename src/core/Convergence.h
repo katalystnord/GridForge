@@ -16,7 +16,10 @@
 // peak stress at a sharp corner, or under a load on an edge or a point)
 // has no converged value to report.
 
+#include <QJsonObject>
 #include <QString>
+
+#include <vector>
 
 namespace gf::core {
 
@@ -45,9 +48,10 @@ double refinementRatio(double coarseElements, double fineElements);
 
 // The verdict in words: "largest displacement: 1.2345 mm on the finest
 // mesh; converging (order 1.9), 1.2391 mm at zero element size, the
-// finest mesh within 0.42 % of it".
+// finest mesh within 0.42 % of it". `ofAFlow`: the advice for a value that
+// does not converge is a flow's, not a stress's.
 QString convergenceWords(const QString &quantity, const QString &unit, double coarse, double medium, double fine,
-                         double rCoarse, double rFine);
+                         double rCoarse, double rFine, bool ofAFlow = false);
 
 // What a convergence check compares, from a results file as GridForge
 // writes it (core::writeVtkHdf): at its last time point, the largest
@@ -59,5 +63,22 @@ struct ResultPeaks {
     QString error;
 };
 ResultPeaks resultPeaks(const QString &path);
+
+// A study (study.json) meshed finer by `by` throughout, for a convergence
+// check: each mesh step's `finer` times it, and its wall layers' first
+// thickness over it (`finer` leaves the layers as asked, and a mesh
+// refined everywhere but in its layers is not evenly refined).
+QJsonObject finerStudy(QJsonObject study, double by);
+
+// What a flow's convergence check compares, from its results.json: the
+// pressure drop, and the size of the force on each group of walls (study
+// spec, "flow"). Empty, and *error, for no flow, or for one whose
+// iterations had not converged: what is left of them would be taken for
+// the mesh's.
+struct FlowValue {
+    QString quantity, unit;
+    double value = 0;
+};
+std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error);
 
 } // namespace gf::core

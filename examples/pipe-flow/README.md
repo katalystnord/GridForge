@@ -55,6 +55,12 @@ goes out: 782.849 mm^3/s through both ends, a little under
 pi R^2 U = 785.40 mm^3/s because the mesh's round face is made of flat
 facets, its area 0.3 % under the circle's.
 
+`gf-study converge examples/pipe-flow -o DIR` says how far the drop can be
+trusted against the mesh. From 2 mm with a ratio of 1.4 (30 s, the test
+`openfoam_checks_the_pipe_flow_against_the_mesh`): 7.052e-7 MPa on the
+finest, converging at order 1.6, within 6.6 % of its value at zero element
+size.
+
 One setting was found by this example: linearUpwind convection with its
 gradient by Gauss's theorem (OpenFOAM's tutorials' choice, on block
 meshes) put the gradient 1.39 % over Hagen-Poiseuille on the polyhedral

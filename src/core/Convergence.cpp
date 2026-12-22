@@ -1,6 +1,7 @@
 #include "core/Convergence.h"
 #include "core/Hdf5.h"
 
+#include <QJsonArray>
 #include <QFileInfo>
 
 #include <vtkDataAssembly.h>
@@ -91,7 +92,7 @@ double refinementRatio(double coarseElements, double fineElements)
 }
 
 QString convergenceWords(const QString &quantity, const QString &unit, double coarse, double medium, double fine,
-                         double rCoarse, double rFine)
+                         double rCoarse, double rFine, bool ofAFlow)
 {
     auto v = [&](double x) { return QString::number(x, 'g', 5); };
     auto pct = [](double x) { return QString::number(100 * x, 'g', 2) + " %"; };
@@ -110,6 +111,10 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
                               "two differ by %2")
                           .arg(three, finestTwo);
     case Convergence::Kind::Diverging:
+        if (ofAFlow)
+            return head + QString("NOT converging: it moves more with each finer mesh %1. The meshes are still too "
+                                  "coarse to tell where it settles: start from a finer one")
+                              .arg(three);
         return head + QString("NOT converging: it moves more with each finer mesh %1. A value that grows without "
                               "end as the mesh is refined comes from a sharp corner, or a load or support on an "
                               "edge or a point: it has no converged value; read the result away from there, or "
@@ -173,6 +178,49 @@ ResultPeaks resultPeaks(const QString &path)
     if (vtkDataArray *m = pd->GetArray("von Mises stress (derived)"))
         peaks.vonMises = m->GetRange(0)[1];
     return peaks;
+}
+
+QJsonObject finerStudy(QJsonObject study, double by)
+{
+    if (by == 1)
+        return study;
+    QJsonArray steps = study["steps"].toArray();
+    for (int k = 0; k < steps.size(); ++k) {
+        QJsonObject step = steps[k].toObject();
+        if (step["kind"].toString() != "mesh")
+            continue;
+        QJsonObject p = step["parameters"].toObject();
+        p["finer"] = p.value("finer").toDouble(1) * by;
+        if (QJsonObject layers = p.value("layers").toObject(); layers.contains("firstThickness")) {
+            layers["firstThickness"] = layers["firstThickness"].toDouble() / by;
+            p["layers"] = layers;
+        }
+        step["parameters"] = p;
+        steps[k] = step;
+    }
+    study["steps"] = steps;
+    return study;
+}
+
+std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
+{
+    error->clear();
+    const QJsonObject flow = results["flow"].toObject();
+    if (flow.isEmpty()) {
+        *error = "the results are not a flow's";
+        return {};
+    }
+    if (!flow["converged"].toBool()) {
+        *error = "the flow had not converged when its iterations ran out; what it lacks would be taken for the mesh's";
+        return {};
+    }
+    std::vector<FlowValue> out{{"pressure drop", flow["pressure unit"].toString(), flow["pressure drop"].toDouble()}};
+    for (const QJsonValue &v : flow["forces"].toArray()) {
+        const QJsonArray f = v["force"].toArray();
+        out.push_back({"force on " + v["on"].toString(), flow["force unit"].toString(),
+                       std::hypot(f.at(0).toDouble(), f.at(1).toDouble(), f.at(2).toDouble())});
+    }
+    return out;
 }
 
 } // namespace gf::core
