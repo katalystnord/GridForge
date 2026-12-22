@@ -27,9 +27,9 @@
 # On macOS (docs/macos-installer.md, question 1: David chose this recipe,
 # 2026-12-22) it runs in the conda-forge environment the ports build
 # uses, with its gfortran, ARPACK and the reference BLAS and LAPACK
-# (netlib), and Xcode's clang as the C compiler. make looks for the -l
-# libraries in that environment's lib, as .dylib; clang's own errors for
-# old C (incompatible function pointers) are made warnings as gcc's are.
+# (netlib); its gfortran brings its gcc, which is the C compiler there
+# (ports run, 2026-12-22), so the flags are gcc's as on Linux. make
+# looks for the -l libraries in that environment's lib, as .dylib.
 # tools/build-ccx.sh then copies the libraries ccx loads beside it.
 set -eu
 spooles=$(CDPATH= cd -- "$1" && pwd)
@@ -37,7 +37,6 @@ src=$(CDPATH= cd -- "$2" && pwd)
 out=$3
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 fc=gfortran
-cwarn=
 case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*) exe=.exe; libc= ;;
     Darwin)
@@ -47,8 +46,6 @@ case $(uname -s) in
         # as files to make, all but -l
         fc="${FC:-gfortran} -L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib"
         [ -n "${SDKROOT:-}" ] || export SDKROOT="$(xcrun --show-sdk-path)"
-        # clang's alone: gcc refuses -Wno-error= for a warning it lacks
-        cwarn=-Wno-error=incompatible-function-pointer-types
         ;;
     *) exe=; libc=-lc ;;
 esac
@@ -82,7 +79,7 @@ make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/b
     exit 1
 }
 make -C "$src" -j"$jobs" "$@" CC=gcc FC="$fc" \
-    CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion $cwarn -w" \
+    CFLAGS="-Wall -O2 -g -I $spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -w" \
     FFLAGS='-Wall -O2 -g -cpp -fallow-argument-mismatch -w' \
     LIBS="$spooles/spooles.a $arpack -llapack -lblas -lpthread -lm $libc" \
     >"$src/build.log" 2>&1 || {

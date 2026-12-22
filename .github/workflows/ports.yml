@@ -294,7 +294,7 @@ jobs:
   # 2026-12-22): the same recipe, tools/build-ccx.sh and tools/ccx-make.sh,
   # with conda-forge's gfortran, ARPACK and the reference BLAS and LAPACK
   # (netlib, pinned: OpenBLAS moved the buckling factors on Windows), and
-  # Xcode's clang. The libraries it loads are copied beside it; then, with
+  # the gcc its gfortran brings. The libraries it loads are copied beside it; then, with
   # the conda-forge environment moved out of reach, it solves every
   # committed fixture deck to the results committed from ccx 2.23.
   ccx-macos:
