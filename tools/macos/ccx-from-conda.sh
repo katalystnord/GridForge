@@ -56,5 +56,14 @@ print("built by its recipe, https://github.com/conda-forge/calculix-feedstock,")
 print("which patches ccx's released source (recipe/recipe.yaml lists the patches).")
 EOF
 cat "$prefix/share/doc/ccx/conda-forge.txt"
-"$prefix/bin/ccx" -v 2>&1 | grep -q "Version 2.23" || fail "the ccx taken does not say Version 2.23"
+# Kept whole and then searched: grep -q in a pipe under pipefail fails
+# when it stops reading before ccx has written everything.
+status=0
+said="$("$prefix/bin/ccx" -v 2>&1)" || status=$?
+echo "ccx -v (exit status $status):"
+echo "$said"
+case "$said" in
+  *"Version 2.23"*) ;;
+  *) fail "the ccx taken does not say Version 2.23" ;;
+esac
 echo "ccx 2.23 in $prefix/bin/ccx"
