@@ -85,7 +85,8 @@ conda-forge's recipe with its patches beside ccx_2.23.src.tar.bz2
   macOS CI time (about an hour a run).
 
 Recommended: both, as the two programs GridForge sits between do. Built
-Apple Silicon first; Intel joins the matrix once that is green.
+Apple Silicon first; Intel joined the matrix on 2026-12-22, when GitHub had
+no Apple silicon runner for the conda-forge ccx three times running.
 **David chose both (2026-12-22)**, Apple Silicon first.
 
 ## Steps

@@ -26,7 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        # macos-15 is Apple silicon, macos-15-intel an Intel Mac (David
+        # chose both, Apple silicon first: docs/macos-installer.md, Q2)
+        os: [windows-2025, macos-15, macos-15-intel]
     defaults:
       run:
         shell: bash -el {0}
@@ -244,14 +246,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS' && always()
         with:
-          name: gridforge-macos-app
+          name: gridforge-${{ matrix.os }}-app
           path: dist/GridForge.app
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
-          name: gridforge-macos-packages
+          name: gridforge-${{ matrix.os }}-packages
           path: dist/packages/GridForge-*
           if-no-files-found: error
 
