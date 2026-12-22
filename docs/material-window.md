@@ -219,9 +219,12 @@ way back. A walkthrough case takes a card from the window to the deck.
 The choices made along the way are under the three headings below,
 each with where it stands in the field; overturn any. Left open: the
 plastic curve (step 4's heading says why). The deck names each value's
-source but not the library card the study's copy came from: the job's
-resolved set-up carries values, not cards, so that would change the
-job format, and it waits for a word.
+source but not the library card the study's copy came from. **David
+decided against naming it (2026-12-22):** the solver needs only the
+values; the deck is written from the study's own copy of the card and
+already names that copy, so a library card that changes, is missing or
+has another name changes nothing in the deck; the study keeps the link
+for the card's state (step 5).
 
 ## Choices made overnight (2026-12-19, for David to overturn)
 
