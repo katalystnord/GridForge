@@ -8,7 +8,8 @@ namespace gf::core {
 
 namespace {
 
-const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity"};
+const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
+                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat"};
 
 QString number(double v) { return QString::number(v, 'g', 6); }
 
@@ -50,6 +51,12 @@ QString valueLabel(const QString &key)
         return "Density";
     if (key == "KinematicViscosity")
         return "Kinematic viscosity";
+    if (key == "ThermalConductivity")
+        return "Thermal conductivity";
+    if (key == "ThermalExpansionCoefficient")
+        return "Thermal expansion";
+    if (key == "SpecificHeat")
+        return "Specific heat";
     return key;
 }
 
@@ -62,6 +69,12 @@ QString valueUnit(const QString &key, Units units)
         return mm ? "t/mm^3" : "kg/m^3";
     if (key == "KinematicViscosity")
         return mm ? "mm^2/s" : "m^2/s";
+    if (key == "ThermalConductivity")
+        return "W/(m K)";  // the same number in both: N/(s K)
+    if (key == "ThermalExpansionCoefficient")
+        return "1/K";
+    if (key == "SpecificHeat")
+        return mm ? "mJ/(t K)" : "J/(kg K)";
     return {};
 }
 
@@ -71,7 +84,9 @@ std::vector<ValueRow> valueRows(const LibraryCard &card, const QStringList &need
     for (const QString &key : order) {
         const auto it = card.card.values.find(key);
         const bool given = it != card.card.values.end();
-        if (!given && !needed.contains(key))
+        const auto unread = card.card.unread.find(key);
+        const bool said = !given && unread != card.card.unread.end();
+        if (!given && !said && !needed.contains(key))
             continue;
         ValueRow row;
         row.key = key;
@@ -79,7 +94,7 @@ std::vector<ValueRow> valueRows(const LibraryCard &card, const QStringList &need
         row.unit = valueUnit(key, units);
         row.needed = needed.contains(key);
         row.value = given ? number(it->second.value) : QString();
-        row.source = given ? valueSource(card, key) : QString("not in this card");
+        row.source = given ? valueSource(card, key) : said ? unread->second : QString("not in this card");
         out.push_back(row);
     }
     return out;

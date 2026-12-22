@@ -6,6 +6,8 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
+#include <QFile>
 
 #include <cmath>
 #include <cstdio>
@@ -62,7 +64,8 @@ CASE(freecads_own_card_is_read_in_millimetres)
     CHECK(near(value(c, "PoissonRatio"), 0.3));
     CHECK(near(value(c, "Density"), 7.9e-9));  // 7900 kg/m^3 in t/mm^3
     CHECK(c.values.count("YoungsModulus") && c.values.at("YoungsModulus").asWritten == "200000 MPa");
-    CHECK(c.values.size() == 3);  // its thermal and other models are not read
+    CHECK(near(value(c, "ThermalConductivity"), 50));
+    CHECK(c.values.size() == 6);  // elastic and thermal; its other models are not read
 }
 
 CASE(freecads_own_card_is_read_in_si)
@@ -113,7 +116,8 @@ CASE(freecads_water_card_gives_a_fluids_density_and_viscosity)
     CHECK(near(value(mm, "Density"), 9.98e-10));  // 998 kg/m^3 in t/mm^3
     CHECK(near(value(mm, "KinematicViscosity"), 1.005));
     CHECK(mm.values.count("KinematicViscosity") && mm.values.at("KinematicViscosity").asWritten == "1.005e-6 m^2/s");
-    CHECK(mm.values.size() == 2);  // its dynamic viscosity, thermal and other models are not read
+    CHECK(near(value(mm, "ThermalConductivity"), 0.591));
+    CHECK(mm.values.size() == 5);  // with its thermal three; its dynamic viscosity and other models are not read
     const MaterialCard si = readMaterialCard(card("Water.FCMat"), Units::MetreNewtonSecond);
     CHECK(near(value(si, "Density"), 998));
     CHECK(near(value(si, "KinematicViscosity"), 1.005e-6));
@@ -143,6 +147,52 @@ CASE(a_unit_not_known_is_refused_not_guessed)
     const MaterialCard c = readMaterialCard(card("odd-unit.FCMat"), Units::MillimetreNewtonSecond);
     CHECK(c.error == "odd-unit.FCMat: YoungsModulus \"29000000 psi\": psi is not a unit GridForge converts "
                      "(Pa, kPa, MPa, GPa, N/mm^2, N/m^2)");
+}
+
+// A card with one steel's elastic values and the Thermal model given.
+MaterialCard thermalCard(const QByteArray &thermal, Units units)
+{
+    QTemporaryDir dir;
+    QFile f(dir.filePath("hot.FCMat"));
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write("General:\n  Name: \"Hot\"\nModels:\n  LinearElastic:\n"
+            "    UUID: '7b561d1d-fb9b-44f6-9da9-56a4f74d7536'\n    YoungsModulus: \"210000 MPa\"\n"
+            "  Thermal:\n    UUID: '9959d007-a970-4ea7-bae4-3eb1b8b883c7'\n" + thermal);
+    f.close();
+    return readMaterialCard(f.fileName(), units);
+}
+
+// FreeCAD's Thermal model (Resources/Models/Thermal/Thermal.yml), in the
+// units its own cards write. In mm, N, s, W/(m K) is N/(s K), one to one;
+// J/(kg K) is 1e6 mJ/(t K).
+CASE(a_cards_thermal_values_are_read)
+{
+    const QByteArray steel = "    ThermalConductivity: \"50 W/m/K\"\n    SpecificHeat: \"460.5 J/kg/K\"\n"
+                             "    ThermalExpansionCoefficient: \"0.000011 m/m/K\"\n";
+    const MaterialCard mm = thermalCard(steel, Units::MillimetreNewtonSecond);
+    CHECK(mm.ok() && near(value(mm, "ThermalConductivity"), 50) && near(value(mm, "SpecificHeat"), 460.5e6)
+          && near(value(mm, "ThermalExpansionCoefficient"), 1.1e-5));
+    CHECK(mm.values.count("ThermalConductivity") && mm.values.at("ThermalConductivity").asWritten == "50 W/m/K");
+    const MaterialCard si = thermalCard(steel, Units::MetreNewtonSecond);
+    CHECK(near(value(si, "ThermalConductivity"), 50) && near(value(si, "SpecificHeat"), 460.5)
+          && near(value(si, "ThermalExpansionCoefficient"), 1.1e-5));
+    // Its cards' other spellings: micrometres (either of the two signs),
+    // per kelvin alone, kilojoules, a decimal comma.
+    for (const char *written : {"16.9 \xc2\xb5m/m/K", "16.9 \xce\xbcm/m/K", "1.69e-5 1/K", "16,9 \xc2\xb5m/m/K"})
+        CHECK(near(value(thermalCard(QByteArray("    ThermalExpansionCoefficient: \"") + written + "\"\n",
+                                     Units::MillimetreNewtonSecond), "ThermalExpansionCoefficient"), 1.69e-5));
+    CHECK(near(value(thermalCard("    SpecificHeat: \"1.04 kJ/kg/K\"\n", Units::MetreNewtonSecond), "SpecificHeat"), 1040));
+}
+
+// A thermal value not understood leaves the card usable for what it was
+// before thermal values were read, and is said, not dropped.
+CASE(a_thermal_value_not_understood_is_said_and_the_rest_kept)
+{
+    const MaterialCard c = thermalCard("    ThermalConductivity: \"30 BTU/h/ft/F\"\n", Units::MillimetreNewtonSecond);
+    CHECK(c.ok() && near(value(c, "YoungsModulus"), 210000) && !c.values.count("ThermalConductivity"));
+    CHECK(c.unread.count("ThermalConductivity")
+          && c.unread.at("ThermalConductivity") == "ThermalConductivity \"30 BTU/h/ft/F\": BTU/h/ft/F is not a unit "
+                                                   "GridForge converts (W/m/K)");
 }
 
 CASE(a_poissons_ratio_with_a_unit_is_refused)

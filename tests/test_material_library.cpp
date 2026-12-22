@@ -8,7 +8,9 @@
 #include "core/MaterialLibrary.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QTemporaryDir>
 
 #include <cmath>
 #include <cstdio>
@@ -101,13 +103,48 @@ CASE(a_card_gives_its_standard_numbers_author_and_license)
     CHECK(s && s->card.license == "LGPL-2.0-or-later");
 }
 
+// A card's own thermal value that cannot be read is said; its parent's
+// does not quietly stand in for it.
+CASE(a_parents_value_does_not_hide_one_that_could_not_be_read)
+{
+    QTemporaryDir dir;
+    auto write = [&](const char *name, const QByteArray &uuid, const QByteArray &parent, const QByteArray &conductivity) {
+        QFile f(dir.filePath(QString(name) + ".FCMat"));
+        CHECK(f.open(QIODevice::WriteOnly));
+        f.write("General:\n  UUID: \"" + uuid + "\"\n  Name: \"" + name + "\"\n"
+                + (parent.isEmpty() ? QByteArray() : "Inherits:\n  Base:\n    UUID: \"" + parent + "\"\n")
+                + "Models:\n  Thermal:\n    UUID: '9959d007-a970-4ea7-bae4-3eb1b8b883c7'\n    ThermalConductivity: \""
+                + conductivity + "\"\n");
+    };
+    write("Base", "aaaa", "", "50 W/m/K");
+    write("Child", "bbbb", "aaaa", "30 BTU/h/ft/F");
+    const std::vector<LibraryCard> cards = readLibrary({{"Mine", dir.path()}}, Units::MetreNewtonSecond);
+    const LibraryCard *base = find(cards, "Base"), *child = find(cards, "Child");
+    CHECK(base && value(base, "ThermalConductivity") == 50);
+    CHECK(child && child->card.ok() && !child->card.values.count("ThermalConductivity")
+          && child->card.unread.count("ThermalConductivity"));
+}
+
+// Every card GridForge ships has thermal values it can read.
+CASE(the_shipped_cards_thermal_values_are_all_understood)
+{
+    int conductivities = 0;
+    for (const LibraryCard &c : readLibrary({{"FreeCAD", GF_SHIPPED_MATERIALS}}, Units::MillimetreNewtonSecond)) {
+        conductivities += int(c.card.values.count("ThermalConductivity"));
+        for (const auto &[key, why] : c.card.unread)
+            std::printf("  (%s: %s)\n", qPrintable(c.card.name), qPrintable(why));
+        CHECK(c.card.unread.empty());
+    }
+    CHECK(conductivities > 40);
+}
+
 // S235JR's parent is FreeCAD's Appearance/Steel card, as for 96 of
 // FreeCAD 26.3's cards: found, it gives colors only, no value read.
 CASE(a_parent_with_only_an_appearance_is_found_and_adds_no_values)
 {
     const LibraryCard *s = find(fixtureLibrary(), "S235JR");
     CHECK(s && s->card.ok() && s->parentMissing.isEmpty());
-    CHECK(s && s->card.values.size() == 3);
+    CHECK(s && s->card.values.size() == 4);  // its own elastic three and its expansion
     for (const auto &[key, v] : s ? s->card.values : std::map<QString, CardValue>())
         CHECK(v.from.isEmpty());
 }

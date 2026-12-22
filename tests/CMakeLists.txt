@@ -437,6 +437,9 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # column-frequency solved again with E 200000: red in four checks; restored.
 # The mode's drawn size red at true scale (a 160 mm tip on a 200 mm column),
 # in the view's case and in the walkthrough.
+# Thermal values from cards (2026-12-22): the card, set-up and material row
+# cases red before the code; the library's red while a parent's value stood
+# in for one the card had and could not be read.
 # Mortar contact: the set-up and deck cases red before they built (no
 # mortar); box-mortar solved again with a linear behavior (K 210000): sxx
 # -210 and the reaction -21000 against -220.5 and -22050, red; restored.

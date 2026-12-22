@@ -122,6 +122,9 @@ CASE(a_cards_values_are_shown_in_the_studys_units_with_their_source)
     const ValueRow *rho = row(rows, "Density");
     CHECK(rho && rho->value == "7.8e-09" && rho->unit == "t/mm^3" && !rho->needed);
     CHECK(!row(rows, "KinematicViscosity"));  // neither given nor needed
+    const ValueRow *expansion = row(rows, "ThermalExpansionCoefficient");
+    CHECK(expansion && expansion->label == "Thermal expansion" && expansion->value == "1.1e-05"
+          && expansion->unit == "1/K" && !expansion->needed);
 }
 
 CASE(in_metres_the_same_card_shows_pascals)
@@ -155,10 +158,10 @@ CASE(cards_are_compared_side_by_side)
 {
     const CompareTable t = compareCards({&card("S235JR"), &card("My-S235")}, Units::MillimetreNewtonSecond);
     CHECK(t.columns == QStringList({"S235JR", "My-S235"}));
-    CHECK(t.rows.size() == 3);  // Young's modulus, Poisson's ratio, density: what either gives
-    CHECK(t.rows.size() == 3 && t.rows[0].label == "Young's modulus (MPa)"
+    CHECK(t.rows.size() == 4);  // Young's modulus, Poisson's ratio, density, expansion: what either gives
+    CHECK(t.rows.size() == 4 && t.rows[0].label == "Young's modulus (MPa)"
           && t.rows[0].cells == QStringList({"210000", "205000"}));
-    CHECK(t.rows.size() == 3 && t.rows[2].label == "Density (t/mm^3)"
+    CHECK(t.rows.size() == 4 && t.rows[2].label == "Density (t/mm^3)"
           && t.rows[2].cells == QStringList({"7.8e-09", "7.8e-09"}));
 }
 
@@ -166,10 +169,11 @@ CASE(a_value_one_card_lacks_is_a_dash_in_the_comparison)
 {
     const CompareTable t = compareCards({&card("S235JR", Units::MetreNewtonSecond), &card("Water", Units::MetreNewtonSecond)},
                                          Units::MetreNewtonSecond);
-    // Water gives density and kinematic viscosity; S235JR neither viscosity.
-    CHECK(t.rows.size() == 4);
-    CHECK(t.rows.size() == 4 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
-    CHECK(t.rows.size() == 4 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
+    // Water gives density and kinematic viscosity; S235JR neither viscosity;
+    // of the thermal three S235JR gives the expansion alone.
+    CHECK(t.rows.size() == 7);
+    CHECK(t.rows.size() == 7 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
+    CHECK(t.rows.size() == 7 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
           && t.rows[3].cells == QStringList({"-", "1.005e-06"}));
 }
 

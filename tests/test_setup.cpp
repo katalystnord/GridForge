@@ -466,7 +466,8 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // A value a material does not take is refused, not passed over (review
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
-          == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity");
+          == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")

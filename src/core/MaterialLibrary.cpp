@@ -51,7 +51,7 @@ void inherit(std::vector<LibraryCard> &cards, size_t index, const std::map<QStri
                               .arg(QFileInfo(card.path).fileName(), from.card.error);
     } else {
         for (const auto &[key, value] : from.card.values)
-            if (!card.card.values.count(key)) {
+            if (!card.card.values.count(key) && !card.card.unread.count(key)) {
                 CardValue inherited = value;
                 if (inherited.from.isEmpty())
                     inherited.from = from.path;

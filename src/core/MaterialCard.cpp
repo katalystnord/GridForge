@@ -29,6 +29,22 @@ const std::map<QString, double> density = {{"kg/m^3", 1},    {"g/cm^3", 1e3}, {"
 // Each unit's factor to m^2/s (kinematic viscosities).
 const std::map<QString, double> viscosity = {{"m^2/s", 1}, {"cm^2/s", 1e-4}, {"mm^2/s", 1e-6}};
 
+// FreeCAD's Thermal model (Resources/Models/Thermal/Thermal.yml). Its
+// reference temperature is not read yet.
+const std::string thermalModel = "9959d007-a970-4ea7-bae4-3eb1b8b883c7";
+const QStringList thermalProperties = {"ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat"};
+// Each unit's factor to W/(m K), 1/K and J/(kg K). Micro is written with
+// either of its two signs (U+00B5, U+03BC).
+const std::map<QString, std::map<QString, double>> thermal = {
+    {"ThermalConductivity", {{"W/m/K", 1}}},
+    {"ThermalExpansionCoefficient",
+     {{"1/K", 1}, {"m/m/K", 1}, {"mm/mm/K", 1}, {QString::fromUtf8("\xc2\xb5m/m/K"), 1e-6},
+      {QString::fromUtf8("\xce\xbcm/m/K"), 1e-6}, {"um/m/K", 1e-6}}},
+    {"SpecificHeat", {{"J/kg/K", 1}, {"kJ/kg/K", 1e3}}}};
+const std::map<QString, QString> thermalUnits = {{"ThermalConductivity", "W/m/K"},
+                                                 {"ThermalExpansionCoefficient", "1/K, m/m/K, mm/mm/K, um/m/K"},
+                                                 {"SpecificHeat", "J/kg/K, kJ/kg/K"}};
+
 struct Fault {
     QString text;
 };
@@ -67,6 +83,15 @@ double convert(const QString &text, const QString &property, Units units)
                             .arg(where, unit.isEmpty() ? QString("no unit") : unit)};
         const double base = value * it->second;  // m^2/s
         return units == Units::MillimetreNewtonSecond ? base * 1e6 : base;
+    }
+    if (const auto table = thermal.find(property); table != thermal.end()) {
+        const auto it = table->second.find(unit);
+        if (it == table->second.end())
+            throw Fault{QString("%1: %2 is not a unit GridForge converts (%3)")
+                            .arg(where, unit.isEmpty() ? QString("no unit") : unit, thermalUnits.at(property))};
+        // In mm, N, s: W/(m K) is N/(s K), one to one; J/(kg K) is 1e6 mJ/(t K).
+        return value * it->second
+               * (property == "SpecificHeat" && units == Units::MillimetreNewtonSecond ? 1e6 : 1);
     }
     const bool isPressure = property == "YoungsModulus";
     const auto &table = isPressure ? pressure : density;
@@ -129,12 +154,21 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 properties = {"Density"};
             else if (uuid == fluidModel)
                 properties = {"Density", "KinematicViscosity"};
+            else if (uuid == thermalModel)
+                properties = thermalProperties;
             for (const QString &property : properties) {
                 const YAML::Node v = model[property.toStdString()];
                 if (!v)
                     continue;
                 const QString written = QString::fromStdString(v.as<std::string>());
-                card.values[property] = {convert(written, property, units), written, v.Mark().line + 1, {}};
+                try {
+                    card.values[property] = {convert(written, property, units), written, v.Mark().line + 1, {}};
+                } catch (const Fault &f) {
+                    // Said, and the card kept for the strength it gives.
+                    if (!thermalProperties.contains(property))
+                        throw;
+                    card.unread[property] = f.text;
+                }
             }
         }
     } catch (const Fault &f) {

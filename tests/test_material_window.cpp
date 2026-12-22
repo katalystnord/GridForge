@@ -167,10 +167,10 @@ CASE(choosing_a_card_shows_its_values_and_where_each_came_from)
     MaterialWindow w(context());
     choose(w, "S235JR");
     auto *values = field<QTableWidget>(w, "materialValues");
-    CHECK(tableColumn(values, 0) == QStringList({"Young's modulus", "Poisson's ratio", "Density"}));
-    CHECK(tableColumn(values, 1) == QStringList({"210000", "0.3", "7.8e-09"}));
-    CHECK(tableColumn(values, 2) == QStringList({"MPa", "", "t/mm^3"}));
-    CHECK(tableColumn(values, 3) == QStringList({"needed", "needed", ""}));
+    CHECK(tableColumn(values, 0) == QStringList({"Young's modulus", "Poisson's ratio", "Density", "Thermal expansion"}));
+    CHECK(tableColumn(values, 1) == QStringList({"210000", "0.3", "7.8e-09", "1.1e-05"}));
+    CHECK(tableColumn(values, 2) == QStringList({"MPa", "", "t/mm^3", "1/K"}));
+    CHECK(tableColumn(values, 3) == QStringList({"needed", "needed", "", ""}));
     CHECK(tableColumn(values, 4).value(0) == "210000 MPa, Steel-S235JR.FCMat line 28");
     // The card in full, never cut short.
     CHECK(field<QLabel>(w, "materialAbout")->text().contains(root + "/builtin/Standard/Metal/Steel/Steel-S235JR.FCMat"));

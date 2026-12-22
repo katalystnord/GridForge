@@ -351,9 +351,12 @@ Setup read(const QJsonObject &o)
         for (auto v = values.begin(); v != values.end(); ++v) {
             // Only what a material takes: a key misspelt was passed over,
             // and a card's value used in its place (review 2026-11-28).
-            if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity"}.contains(v.key()))
+            if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity", "ThermalConductivity",
+                             "ThermalExpansionCoefficient", "SpecificHeat"}
+                     .contains(v.key()))
                 fault(where + ".values." + v.key(),
-                      "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity");
+                      "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, ThermalConductivity, "
+                      "ThermalExpansionCoefficient, SpecificHeat");
             if (!v.value().isDouble())
                 fault(where + ".values." + v.key(), "not a number");
             if (v.key() == "KinematicViscosity" && !(v.value().toDouble() > 0))

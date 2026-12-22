@@ -36,7 +36,10 @@ struct MaterialCard {
     QString parentUuid;  // Inherits' UUID, if any
     QString author, license;  // General.Author, General.License
     QString standardCode, materialNumber;  // MaterialStandard's StandardCode, MaterialNumber
-    std::map<QString, CardValue> values;  // "YoungsModulus", "PoissonRatio", "Density"
+    std::map<QString, CardValue> values;  // "YoungsModulus", "Density", "ThermalConductivity", ...
+    // A thermal value not understood ("ThermalConductivity"), and why; the
+    // card stays usable for the rest.
+    std::map<QString, QString> unread;
     QString error;
     bool ok() const { return error.isEmpty(); }
 };

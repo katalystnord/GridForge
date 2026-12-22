@@ -498,6 +498,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 | LinearElastic | 7b561d1d-fb9b-44f6-9da9-56a4f74d7536 | YoungsModulus, PoissonRatio |
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
 | Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
+| Thermal (added 2026-12-22) | 9959d007-a970-4ea7-bae4-3eb1b8b883c7 | ThermalConductivity (W/m/K), ThermalExpansionCoefficient (1/K, m/m/K, mm/mm/K, um/m/K), SpecificHeat (J/kg/K, kJ/kg/K); shown, for heat to come. One not understood is said and left out, the card kept |
 
 (FreeCAD 1.1's own cards use the first; TenSense writes the second.
 Both checked in FreeCAD 1.1.4's model files.)
