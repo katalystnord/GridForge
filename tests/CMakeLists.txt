@@ -1977,7 +1977,14 @@ set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille P
 add_test(NAME openfoam_solves_the_sphere_flow_example_to_its_published_drag
     COMMAND test_openfoam_flow --solve-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere)
-set_tests_properties(openfoam_solves_the_sphere_flow_example_to_its_published_drag PROPERTIES
+# And with wall layers on the sphere. NEGATIVE CHECK, 2026-12-23: red
+# before the toolkit made their dual ("this mesh has other cells"), as
+# was test_wall_layers' numbering of its cells (95 of 264 astray).
+add_test(NAME openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
+    COMMAND test_openfoam_flow --solve-sphere-layers $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere-layers)
+set_tests_properties(openfoam_solves_the_sphere_flow_example_to_its_published_drag
+    openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The box solved end to end by gf-study run through the OpenFOAM toolkit,
 # where OpenFOAM is installed (skipped elsewhere, as in CI): GF_FOAMRUN
@@ -1992,7 +1999,8 @@ set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_ans
 if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
-        openfoam_solves_the_sphere_flow_example_to_its_published_drag PROPERTIES
+        openfoam_solves_the_sphere_flow_example_to_its_published_drag
+        openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
     # And from a shell that has read OpenFOAM's environment already, as its
     # users' do: foamRun then runs as it is, not through its bashrc.

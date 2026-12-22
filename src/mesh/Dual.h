@@ -49,7 +49,9 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
 // them askew: the duct's worst face then 91.5 degrees from square, against
 // 61.6 this way, measured 2026-11-28.) The wall under a column is a face
 // for each geometry face it spans; where the wall meets a face without
-// layers, the columns' sides there are that face's. An empty mesh, with
+// layers, the columns' sides there are that face's. Cell k is node k's, as
+// in the plain dual: a column's cell the node's at its outer level (the
+// first layer's, the wall node's). An empty mesh, with
 // *error, if it cannot (cells other than linear tetrahedra and the
 // layers' prisms).
 gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QString *error);

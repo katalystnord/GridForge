@@ -827,8 +827,8 @@ The first test (`examples/pipe-flow`): water at 10 mm/s in a 10 mm
 bore, Re 99.5; where the flow is developed, its pressure gradient within
 0.3 % of Hagen-Poiseuille's and its centre speed within 0.5 % of 2U, at
 1, 0.7 and 0.5 mm. The second (`examples/sphere-flow`, added 2026-12-22):
-water past a sphere at Re 100, its drag within 0.2 % of Schiller and
-Naumann's correlation.
+water past a sphere at Re 100, its drag within 2 % of Schiller and
+Naumann's correlation, with wall layers and without.
 
 ## 5. Settled with the approval (2026-11-17)
 

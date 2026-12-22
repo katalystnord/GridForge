@@ -363,6 +363,39 @@ CASE(the_tetrahedras_dual_meets_the_layers_face_to_face)
     CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 9000) < 1e-9 * 9000);
 }
 
+// Cell k of the dual is node k's, with layers as without: the results of a
+// solve on it go back to the mesh's nodes by number (openfoam/DualResults).
+// A layer's cell spans from its node's level to the next one in.
+CASE(each_cell_of_the_layered_dual_is_numbered_as_its_node)
+{
+    QString error;
+    LayerReport report;
+    const ResultsSeries box = addLayers(tetrahedra("box.step", 5), boxRecipe(), &report, &error);
+    const gf::core::PolyMesh poly = dualWithLayers(box, &error);
+    vtkUnstructuredGrid *g = box.points.front().grid;
+    CHECK(error.isEmpty() && poly.cells == int(g->GetNumberOfPoints()));
+    std::vector<std::array<double, 6>> bounds(size_t(poly.cells), {1e9, -1e9, 1e9, -1e9, 1e9, -1e9});
+    for (size_t f = 0; f < poly.faces.size(); ++f)
+        for (int c : {poly.owner[f], f < poly.neighbour.size() ? poly.neighbour[f] : poly.owner[f]})
+            for (int p : poly.faces[f])
+                for (size_t k = 0; k < 3; ++k) {
+                    auto &b = bounds[size_t(c)];
+                    b[2 * k] = std::min(b[2 * k], poly.points[size_t(p)][k]);
+                    b[2 * k + 1] = std::max(b[2 * k + 1], poly.points[size_t(p)][k]);
+                }
+    int outside = 0;
+    for (vtkIdType v = 0; v < g->GetNumberOfPoints() && v < poly.cells; ++v) {
+        double x[3];
+        g->GetPoint(v, x);
+        bool in = true;
+        for (size_t k = 0; k < 3; ++k)
+            in = in && x[k] > bounds[size_t(v)][2 * k] - 1e-9 && x[k] < bounds[size_t(v)][2 * k + 1] + 1e-9;
+        outside += !in;
+    }
+    CHECK(outside == 0);
+    std::printf("  (%d of %d nodes outside the cell of their number)\n", outside, poly.cells);
+}
+
 CASE(a_thin_plates_layers_take_half_the_room_each_and_say_so)
 {
     LayerRecipe r;

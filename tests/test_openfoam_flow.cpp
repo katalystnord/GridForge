@@ -417,7 +417,11 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
 // 5.025 mm/s past a sphere of 20 mm, Re = U D / nu = 100. Its drag is held
 // to Schiller and Naumann's correlation, Cd = 24 / Re (1 + 0.15 Re^0.687)
 // = 1.0917; across the stream the force is nothing, by symmetry.
-int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out)
+// With `layers`, 1 mm on the sphere and four wall layers from 0.1333 mm:
+// the toolkit solves on the dual with its layers (mesh/Dual's
+// dualWithLayers). At the example's 1.5 mm their Cd is 3.1 % high, its
+// pressure part too large as without layers; 1.0 % at 1 mm (2026-12-23).
+int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out, bool layers)
 {
     if (!openFoamHere()) {
         std::printf("no OpenFOAM here: skipped\n");
@@ -427,6 +431,28 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
     QDir().mkpath(out);
     for (const char *f : {"study.json", "ball.step", "Water.FCMat"})
         CHECK(QFile::copy(examples + "/sphere-flow/" + f, out + "/" + f));
+    if (layers) {
+        QFile file(out + "/study.json");
+        CHECK(file.open(QIODevice::ReadOnly));
+        QJsonObject study = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        QJsonArray steps = study["steps"].toArray();
+        QJsonObject mesh = steps[1].toObject(), with = mesh["parameters"].toObject();
+        with["refine"] = QJsonObject{{"Sphere", 1.0}};
+        QJsonArray regions = with["regions"].toArray();
+        QJsonObject wake = regions[0].toObject();
+        wake["size"] = 2;
+        regions[0] = wake;
+        with["regions"] = regions;
+        with["layers"] = QJsonObject{
+            {"on", QJsonArray{"Sphere"}}, {"firstThickness", 0.133333}, {"count", 4}, {"growth", 1.3}};
+        mesh["parameters"] = with;
+        steps[1] = mesh;
+        study["steps"] = steps;
+        CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(study).toJson());
+        file.close();
+    }
     QProcess run;
     run.setProcessChannelMode(QProcess::MergedChannels);
     run.start(gfStudy, {"run", out});
@@ -459,7 +485,9 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
 int main(int argc, char *argv[])
 {
     if (argc == 5 && QString(argv[1]) == "--solve-sphere")
-        return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4]);
+        return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], false);
+    if (argc == 5 && QString(argv[1]) == "--solve-sphere-layers")
+        return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], true);
     if (argc == 5 && QString(argv[1]) == "--solve")
         return solveThePipeThroughTheToolkit(argv[2], argv[3], argv[4]);
     for (const auto &[name, f] : cases()) {

@@ -67,6 +67,8 @@
 #include <csignal>
 #include <cstdio>
 #include <optional>
+#include <vtkCellData.h>
+#include <vtkUnstructuredGrid.h>
 
 namespace {
 
@@ -360,7 +362,11 @@ int main(int argc, char *argv[])
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
-    gf::core::PolyMesh dual = gf::mesh::dualMesh(solve.mesh, &error);
+    // A flow's mesh may have wall layers (mesh/Layers): their dual keeps them.
+    vtkUnstructuredGrid *grid = solve.mesh.points.empty() ? nullptr : solve.mesh.points.front().grid.Get();
+    const bool layered = flow && grid && grid->GetCellData()->HasArray("layer");
+    gf::core::PolyMesh dual =
+        layered ? gf::mesh::dualWithLayers(solve.mesh, &error) : gf::mesh::dualMesh(solve.mesh, &error);
     if (!error.isEmpty() || dual.cells == 0)
         return refuse("the mesh's polyhedral dual: " + error, 2);
     const gf::mesh::PolyQuality quality = gf::mesh::measure(dual);

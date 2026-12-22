@@ -760,7 +760,30 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
         }
     }
 
-    gf::core::PolyMesh out = assemble(points, faces, b.cells + int(column.size()) * layers);
+    // Cell k is node k's, as in the plain dual: a polyhedron its
+    // tetrahedra's node's, a column's cell the node's at its outer level.
+    // A face then between cells the other way round is turned.
+    const int cells = b.cells + int(column.size()) * layers;
+    if (vtkIdType(cells) != nodes)
+        return fail(QString("%1 cells for a mesh of %2 nodes").arg(cells).arg(nodes));
+    std::vector<int> nodeOf(size_t(cells), -1);
+    for (size_t c = 0; c < full.size(); ++c)
+        nodeOf[c] = int(full[c]);
+    for (const auto &[v, c] : column)
+        for (int k = 1; k <= layers; ++k)
+            nodeOf[size_t(cellOf(v, k))] = int(c[size_t(k - 1)]);
+    for (DualFace &f : faces) {
+        f.owner = nodeOf[size_t(f.owner)];
+        if (f.neighbour < 0)
+            continue;
+        f.neighbour = nodeOf[size_t(f.neighbour)];
+        if (f.owner > f.neighbour) {
+            std::swap(f.owner, f.neighbour);
+            std::reverse(f.loop.begin(), f.loop.end());
+        }
+    }
+
+    gf::core::PolyMesh out = assemble(points, faces, cells);
     out.provenance << QString("dual with layers: GridForge's: a polyhedron for each of the %1 nodes of %2 tetrahedra, "
                               "and under each of the %3 wall nodes a column of %4 polygonal prisms, its cross-section "
                               "the node's own (its triangles' centres and edges' middles), meeting the polyhedron above "

@@ -613,11 +613,12 @@ In priority order:
 7. **Flow around a body, the second flow example (M).** A sphere or a
    cylinder at a low Reynolds number, its drag against a published
    correlation; with wall layers and a refinement region for the wake.
-   Done 2026-12-22 but for the layers: `examples/sphere-flow`, a sphere at
+   Done 2026-12-22: `examples/sphere-flow`, a sphere at
    Re 100, Cd 1.093 against 1.092 (Schiller and Naumann), a refinement
    region on its wake; the force on each named group of walls in the log
-   and results.json. The toolkit still solves on the dual of tetrahedra
-   alone: a study's mesh with layers is refused.
+   and results.json. Wall layers too since 2026-12-23 (the toolkit solves
+   on their dual, a cell a node): Cd 1.102 at 1 mm, 1.0 % over. On a part
+   with sharp edges their cells still turn inside out, and are refused.
 8. **Natural frequencies (S).** ccx's *FREQUENCY: the modes and their
    frequencies, a cantilever against the beam formula. Done 2026-12-22
    (docs/natural-frequencies.md, with how FreeCAD, SimScale and Ansys do
