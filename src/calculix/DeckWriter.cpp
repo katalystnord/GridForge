@@ -460,6 +460,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (buckle && !largeName.isEmpty())
             fault(QString("step %1: buckling with %2, which %3, is not checked yet; ccx's buckling is linear")
                       .arg(step.name, largeName, largeWhy));
+        const bool frequency = step.kind == "frequency";
+        if (frequency) {
+            if (!largeName.isEmpty())
+                fault(QString("step %1: natural frequencies with %2, which %3, are not checked yet; ccx's are linear")
+                          .arg(step.name, largeName, largeWhy));
+            if (!setup.contacts.empty())
+                fault(QString("step %1: natural frequencies with contact are not checked yet").arg(step.name));
+            // Every solid's mass counts; ccx stops without it.
+            for (const auto &[group, material] : setup.assign) {
+                const gf::core::Material *m = setup.material(material);
+                if (m && !m->values.count("Density"))
+                    fault(QString("step %1: natural frequencies need the mass, but material %2 has no Density")
+                              .arg(step.name, m->name));
+            }
+        }
         if (step.nonlinearGeometry == false && !foamName.isEmpty())
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
                           "with them on")
@@ -492,6 +507,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                              step.preload ? QString(", on top of the loads before it as a preload; the supports hold")
                                           : QString("; the supports hold, earlier loads are no part of it"));
             deck += QString("*STEP%1\n*BUCKLE\n%2\n").arg(step.preload ? ", PERTURBATION" : "").arg(step.modes);
+        } else if (frequency) {
+            // ccx's *FREQUENCY (2.23, checked): the lowest modes; without
+            // PERTURBATION no load changes them.
+            deck += QString("** step %1: natural frequencies, the %2; the supports hold, loads are no part of it\n")
+                        .arg(step.name, step.modes == 1 ? QString("lowest mode")
+                                                        : QString("%1 lowest modes").arg(step.modes));
+            deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
         } else {
             deck += stepLine + "\n" + staticLines;
         }

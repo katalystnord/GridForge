@@ -107,7 +107,8 @@ struct Outlet {
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
-                   // its own loads are multiplied by to buckle; "flow":
+                   // its own loads are multiplied by to buckle; "frequency":
+                   // the lowest natural frequencies and their shapes; "flow":
                    // steady, incompressible, laminar flow of the fluid
                    // that fills the solids (study spec 4.10)
     std::optional<bool> nonlinearGeometry;
@@ -117,7 +118,8 @@ struct AnalysisStep {
     QStringList output;  // "displacement", "reaction", "stress", "strain", ...
     QStringList raw;     // keyword lines given by hand
     bool replace = false;
-    int modes = 1;  // "buckle": how many buckling factors (and mode shapes)
+    int modes = 1;  // "buckle", "frequency": how many factors or frequencies
+                    // (and mode shapes); a frequency step's 10 if not said
     // "buckle": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;
@@ -163,6 +165,10 @@ struct Setup {
 // Reads and checks "setup". On a fault, an empty set-up and *error saying
 // what and where ("steps[0].loads[1]: no group \"Top\"").
 Setup readSetup(const QJsonObject &setup, QString *error);
+
+// Whether the steps have the loads they need: one anywhere, or a step of
+// natural frequencies, which takes none.
+bool loadsSet(const Setup &setup);
 
 // A name as a solver tells names apart: upper case, and every mark but a
 // letter, digit, "-" or "." made "_" ("Pulled grip" and "pulled,grip" are

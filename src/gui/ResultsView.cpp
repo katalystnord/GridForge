@@ -44,14 +44,14 @@ LegendPlace legendPlace(double viewWidth, double viewHeight, double titleWidth, 
     return p;
 }
 
-double autoDeform(double modelSize, double largestDisplacement)
+double autoDeform(double modelSize, double largestDisplacement, bool mode)
 {
     if (!(largestDisplacement > 0) || !(modelSize > 0))
         return 1;
     // A hair over: 0.1 x 5 / 1e-5 is 49999.99999999999 in doubles, and must
     // still give 50000, not 20000.
     const double raw = 0.1 * modelSize / largestDisplacement * (1 + 1e-9);
-    if (raw <= 1)
+    if (raw <= 1 && !mode)
         return 1;
     const double power = std::pow(10.0, std::floor(std::log10(raw)));
     const double m = raw / power;

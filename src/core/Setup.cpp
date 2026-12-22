@@ -423,8 +423,8 @@ Setup read(const QJsonObject &o)
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
-        if (step.kind != "static" && step.kind != "buckle" && step.kind != "flow")
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle and flow are").arg(step.kind));
+        if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow")
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency and flow are").arg(step.kind));
         // A flow is the whole of its set-up: the fluid's own, not a stage
         // of a part's loading.
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
@@ -439,13 +439,17 @@ Setup read(const QJsonObject &o)
             continue;
         }
         const bool buckle = step.kind == "buckle";
+        const bool frequency = step.kind == "frequency";
+        if (frequency)
+            step.modes = 10;  // as FreeCAD's
         if (st.contains("modes")) {
-            if (!buckle)
-                fault(where + ".modes", "only a buckling step has modes");
+            if (!buckle && !frequency)
+                fault(where + ".modes", "only a buckling or a frequency step has modes");
             const std::optional<int> n = wholeNumber(st["modes"], 1);
             if (!n)
                 fault(where + ".modes", st["modes"].toVariant().toString()
-                                            + "; a buckling step finds 1 or more modes, a whole number");
+                                            + QString("; a %1 step finds 1 or more modes, a whole number")
+                                                  .arg(buckle ? "buckling" : "frequency"));
             step.modes = *n;
         }
         if (st.contains("preload")) {
@@ -468,6 +472,22 @@ Setup read(const QJsonObject &o)
             if (i + 1 < steps.size())
                 fault(where, "a buckling step is the last step; after one, ccx keeps its loads and drops those "
                              "before it");
+        }
+        if (frequency) {
+            // ccx's *FREQUENCY (checked in 2.23): the supports hold, in the
+            // step or before it; a load in either leaves every frequency as
+            // it was, so one set here would be lost without a word.
+            if (!st["loads"].toArray().isEmpty())
+                fault(where + ".loads",
+                      "a frequency step takes none; a load does not change the frequencies ccx finds");
+            if (st.contains("increments"))
+                fault(where + ".increments", "a frequency step has none; ccx finds its frequencies in one go");
+            if (st["nonlinear geometry"].toBool())
+                fault(where + ".nonlinear geometry", "a frequency step is linear; large displacements cannot be on");
+            if (st["replace"].toBool())
+                fault(where + ".replace", "a frequency step takes no earlier load already");
+            if (i + 1 < steps.size())
+                fault(where, "a frequency step is the last step");
         }
         if (st.contains("nonlinear geometry"))
             step.nonlinearGeometry = st["nonlinear geometry"].toBool();
@@ -860,6 +880,14 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             }
     }
     return out;
+}
+
+bool loadsSet(const Setup &setup)
+{
+    for (const AnalysisStep &step : setup.steps)
+        if (!step.loads.empty() || step.kind == "frequency")
+            return true;
+    return false;
 }
 
 } // namespace gf::core

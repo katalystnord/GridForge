@@ -1016,7 +1016,18 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle or flow, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency or flow, not modal");
+    CHECK(deleteStep(folder, 2, &error));
+    // A frequency step: ten modes to start with, its shapes the one
+    // output, and its modes the one thing to edit.
+    CHECK(addStep(folder, "Ring", &error, "frequency") && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 3 && s.setup.steps[2].kind == "frequency" && s.setup.steps[2].modes == 10
+          && s.setup.steps[2].output == QStringList{"displacement"});
+    const auto ringFields = editableFields(s, "step:2");
+    CHECK(ringFields.size() == 1 && ringFields[0].name == "modes" && ringFields[0].value == 10.0);
+    CHECK(editStudy(folder, "step:2", {{"modes", 4.0}}, &error) && readStudy(folder, &error).setup.steps[2].modes == 4);
+    CHECK(!editStudy(folder, "step:2", {{"preload", 1.0}}, &error) && error == "step:2 has no preload to edit");
     CHECK(deleteStep(folder, 2, &error));
     // Refused as the study is read; a step not there.
     CHECK(!editStudy(folder, "step:1", {{"initial", -1.0}}, &error) && error.startsWith("setup.steps[1].increments"));
@@ -1179,6 +1190,32 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(!removeContact(folder, 0, &error) && error == "nothing at contact:0");
     QFile f(folder + "/study.json");
     CHECK(f.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject().contains("contact"));
+}
+
+CASE(a_frequency_step_reads_as_such_and_needs_no_load)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    CHECK(addStep(folder, "Ring", &error, "frequency"));
+    Study s = readStudy(folder, &error);
+    CHECK(lines(studyOutline(s)).contains("  Ring | natural frequencies, 10 modes"));
+    // The supports hold in it; Pull's displacement is no part of it.
+    bool supportHolds = false, pullGone = false;
+    for (const StepTable::Row &r : stepTable(s).rows) {
+        if (r.title == "Fixed: Fixed grip")
+            supportHolds = r.cells.size() == 2 && !r.cells[1].text.isEmpty();
+        if (r.title == "Displacement: Pulled grip")
+            pullGone = r.cells.size() == 2 && !r.cells[0].text.isEmpty() && r.cells[1].text.isEmpty();
+    }
+    CHECK(supportHolds && pullGone);
+    // Alone, it is complete: no load is asked for.
+    CHECK(deleteStep(folder, 0, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 1 && loadsSet(s.setup));
+    for (const OutlineItem &i : studyOutline(s))
+        if (i.title == "Steps")
+            CHECK(i.status == "done");
 }
 
 CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)

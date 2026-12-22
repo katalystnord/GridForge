@@ -323,6 +323,24 @@ CASE(a_plastic_block_is_included_from_where_ccx_runs)
     CHECK(text.contains("*STEP, NLGEOM"));
 }
 
+CASE(a_frequency_run_lists_its_modes_in_hertz)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-frequency", {}, "ring", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-frequency", "ring");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonArray names = QJsonDocument::fromJson(f.readAll()).object()["time point names"].toArray();
+    CHECK(names.size() == 6 && names[0] == "mode 1, 209.2576 Hz" && names[2] == "mode 3, 1296.702 Hz");
+    // And in the job's log, one line a mode: the table of frequencies.
+    QStringList said;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "log")
+            said << o["text"].toString();
+    CHECK(said.contains("mode 1, 209.2576 Hz") && said.contains("mode 6, 3569.305 Hz"));
+}
+
 CASE(a_buckling_run_names_its_modes_in_its_report)
 {
     // results.json says what each time point is (toolkits spec 4): the

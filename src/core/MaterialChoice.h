@@ -19,7 +19,7 @@ namespace gf::core {
 
 // What the study's steps need of a material, in this order: Young's
 // modulus and Poisson's ratio (a solid's step), density (a gravity load,
-// or a flow), kinematic viscosity (a flow).
+// natural frequencies, or a flow), kinematic viscosity (a flow).
 QStringList neededValues(const Setup &setup);
 
 // "Young's modulus"; and the unit a value has in a study's units, "MPa".

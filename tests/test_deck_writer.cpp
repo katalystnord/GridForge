@@ -436,6 +436,41 @@ CASE(a_buckling_step_is_written_as_ccxs_buckle_with_its_modes)
     CHECK(error == "step Buckle: a buckling step needs a load, the one it finds the factors of");
 }
 
+CASE(a_frequency_step_is_written_as_ccxs_frequency_with_its_modes)
+{
+    auto steel = [](QJsonObject &o, const char *values) {
+        o["materials"] = QJsonDocument::fromJson(QByteArray(R"({"Steel": )") + values + "}").object();
+        o["steps"] = QJsonDocument::fromJson(R"([{"name": "Ring", "kind": "frequency", "modes": 6,
+            "output": ["displacement"]}])").array();
+    };
+    QString error;
+    const QString deck = deckWith([&](QJsonObject &o) {
+        steel(o, R"({"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}})");
+    }, &error);
+    CHECK(error.isEmpty());
+    const QStringList b = body(deck), l = deck.split('\n');
+    const int at = b.indexOf("*STEP");
+    CHECK(at > 0 && b.value(at + 1) == "*FREQUENCY" && b.value(at + 2) == "6" && b.value(at + 3) == "*NODE FILE");
+    CHECK(b.contains("*DENSITY") && !deck.contains("*STATIC") && !deck.contains("NLGEOM"));
+    CHECK(l.contains("** step Ring: natural frequencies, the 6 lowest modes; the supports hold, loads are no part of it"));
+    // The mass is half of a frequency: ccx stops without a density
+    // ("no density was assigned"), so it is said before it runs.
+    deckWith([&](QJsonObject &o) {
+        steel(o, R"({"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}})");
+    }, &error);
+    CHECK(error == "step Ring: natural frequencies need the mass, but material Steel has no Density");
+    deckWith([&](QJsonObject &o) {
+        steel(o, R"({"plastic": "inputs/S355-plastic.inp",
+                     "values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}})");
+    }, &error);
+    CHECK(error == "step Ring: natural frequencies with Steel, which is plastic, are not checked yet; ccx's are linear");
+    deckWith([&](QJsonObject &o) {
+        steel(o, R"({"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}})");
+        o["contact"] = QJsonDocument::fromJson(R"([{"between": ["Back", "Pulled"], "stiffness": 1e6}])").array();
+    }, &error);
+    CHECK(error == "step Ring: natural frequencies with contact are not checked yet");
+}
+
 // A flow is not CalculiX's to solve (study spec 4.10): refused by name,
 // not written as a structural deck without loads (added 2026-12-13).
 CASE(a_flow_is_refused_not_written_as_a_structural_deck)

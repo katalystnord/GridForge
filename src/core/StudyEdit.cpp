@@ -191,6 +191,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.steps.size())) {
             const AnalysisStep &st = study.setup.steps[i];
+            if (st.kind == "frequency") {
+                out.push_back({"modes", "Modes", {}, double(st.modes), {}});
+                return out;
+            }
             if (st.kind == "buckle") {
                 // How many buckling factors, and whether the loads before it
                 // are its preload; nothing else is a buckling step's.
@@ -478,9 +482,10 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             return fail("nothing to edit at " + key);
         QJsonObject step = steps[i].toObject();
         QJsonObject increments = step.value("increments").toObject();
-        const bool buckle = step.value("kind").toString() == "buckle";
+        const QString kind = step.value("kind").toString();
+        const bool buckle = kind == "buckle", frequency = kind == "frequency";
         for (const auto &[name, value] : edit) {
-            if (buckle != (name == "modes" || name == "preload"))
+            if ((buckle || frequency) != (name == "modes" || name == "preload") || (frequency && name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
                 if (!value || (*value != 0 && *value != 1))
@@ -933,8 +938,8 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
-    if (kind != "static" && kind != "buckle" && kind != "flow")
-        return refuse(QString("a step is static, buckle or flow, not %1").arg(kind));
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow")
+        return refuse(QString("a step is static, buckle, frequency or flow, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
@@ -950,7 +955,10 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
             QJsonObject setup = root.value("setup").toObject();
             QJsonArray steps = setup.value("steps").toArray();
             QJsonObject step{{"name", named}, {"kind", kind}};
-            if (!steps.isEmpty() && steps.last().toObject().contains("output"))
+            if (kind == "frequency")
+                // The shapes: a mode's size is arbitrary, and so is its stress.
+                step["output"] = QJsonArray{"displacement"};
+            else if (!steps.isEmpty() && steps.last().toObject().contains("output"))
                 step["output"] = steps.last().toObject()["output"];
             steps.append(step);
             setup["steps"] = steps;

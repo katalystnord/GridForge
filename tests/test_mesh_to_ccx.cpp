@@ -127,6 +127,8 @@ const Fixture fixtures[] = {
     // The same column pressed with 5000 N, then buckled on that preload:
     // the static step's increment, then the buckling step's four.
     {"column-preload", "preload", true, false, "Face5", 2, 0, 5, "column.step", 844, 1859, 20000, 0},
+    // The column's natural frequencies: six modes, no load.
+    {"column-frequency", "ring", true, false, "Face5", 2, 0, 6, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -540,6 +542,29 @@ CASE(the_column_buckles_as_euler_says)
     }
 }
 
+CASE(the_column_rings_as_the_beam_formula_says)
+{
+    if (QString(dir) != "column-frequency")
+        return;
+    // A cantilever: f = b^2 / (2 pi) sqrt(E I / (rho A L^4)), b = 1.875104
+    // for the first bending mode: 208.879 Hz (E 210000, rho 7.85e-9,
+    // 10 x 10 x 200 mm), the same about both axes of the square section.
+    // The second, b = 4.694091, is 1309.02 Hz by the formula, which leaves
+    // out the column's shear and its sections' turning, so ccx is below.
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 6);
+    if (s.points.size() != 6)
+        return;
+    const double pi = 3.14159265358979323846, E = 210000, I = 1e4 / 12, A = 100, L = 200, rho = 7.85e-9;
+    auto beam = [&](double b) { return b * b / (2 * pi) * std::sqrt(E * I / (rho * A * L * L * L * L)); };
+    const double first = beam(1.875104), second = beam(4.694091);
+    CHECK(std::abs(s.points[0].time / first - 1) < 0.0025);
+    CHECK(std::abs(s.points[1].time / s.points[0].time - 1) < 1e-4);
+    CHECK(s.points[2].time < second && s.points[2].time > 0.985 * second);
+    CHECK(s.points[0].name == "mode 1, 209.2576 Hz");
+    CHECK(s.points[5].name == "mode 6, 3569.305 Hz");
+}
+
 CASE(a_preload_takes_its_share_of_the_buckling_load)
 {
     if (QString(dir) != "column-preload")
@@ -569,7 +594,8 @@ CASE(a_preload_takes_its_share_of_the_buckling_load)
 
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
-    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload")
+    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
+        || QString(dir) == "column-frequency")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

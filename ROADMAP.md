@@ -536,7 +536,7 @@ What 1.0 holds, and where each part stands:
    polyhedra and wall layers for OpenFOAM. The fluid region is the last
    piece flow needs (started 2026-12-13, Phase 6).
 3. Structure with CalculiX: static strength, contact, plasticity, foams
-   and buckling are in. Missing: natural frequencies, and heat with the
+   buckling and natural frequencies are in. Missing: heat with the
    thermal stress it causes (ccx has both: deck writing, not new tools).
 4. Flow with OpenFOAM: steady flow of a liquid or slow gas, inside a
    pipe or around a body, set up as inlets, outlets and walls. A live
@@ -614,7 +614,9 @@ In priority order:
    cylinder at a low Reynolds number, its drag against a published
    correlation; with wall layers and a refinement region for the wake.
 8. **Natural frequencies (S).** ccx's *FREQUENCY: the modes and their
-   frequencies, a cantilever against the beam formula.
+   frequencies, a cantilever against the beam formula. Done 2026-12-22
+   (docs/natural-frequencies.md, with how FreeCAD, SimScale and Ansys do
+   it): 209.26 Hz against 208.88 by hand.
 9. **Heat and thermal stress (M).** ccx's *HEAT TRANSFER and coupled
    temperature-displacement: temperatures, films, the stress from
    expansion; a bar heated end to end against the hand answer.

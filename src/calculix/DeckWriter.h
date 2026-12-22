@@ -16,7 +16,8 @@
 //   *STEP[, NLGEOM]          each analysis step: *STATIC, its supports and
 //     ...                    displacement loads as *BOUNDARY, forces as
 //   *END STEP                *CLOAD (spread by the outer faces' areas),
-//                            (or *BUCKLE, its modes, for a buckling step)
+//                            (or *BUCKLE or *FREQUENCY and its modes, for
+//                             a buckling or a frequency step)
 //                            pressure as *DLOAD per element face (P1 to
 //                            P4), gravity as *DLOAD GRAV, the output asked
 //                            for, the raw lines given by hand

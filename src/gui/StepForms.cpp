@@ -36,6 +36,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->setObjectName(QStringLiteral("stepKind"));
     kind->addItem(tr("Static"), QStringLiteral("static"));
     kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
+    kind->addItem(tr("Natural frequencies"), QStringLiteral("frequency"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
@@ -46,6 +47,12 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar. It becomes the "
                               "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
                               "inlets and outlets are set on faces after."));
+            return;
+        }
+        if (kind->currentData().toString() == "frequency") {
+            about->setText(tr("Natural frequencies, after the last step and the last of all: the lowest frequencies "
+                              "the part rings at by itself, and each mode's shape. The supports hold in it; loads are "
+                              "no part of it. Every material needs a density."));
             return;
         }
         about->setText(kind->currentData().toString() == "buckle"

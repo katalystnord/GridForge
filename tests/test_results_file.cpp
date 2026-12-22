@@ -32,6 +32,7 @@
 #include <functional>
 #include <vector>
 
+using gf::gui::firstModeShown;
 using gf::gui::ResultsFile;
 
 #ifndef GF_FIXTURES
@@ -287,6 +288,16 @@ CASE(time_points_that_do_not_increase_are_each_shown_under_their_own_time)
         vtkSmartPointer<vtkUnstructuredGrid> g = r.model(k, {});
         CHECK(g && largest(g) == double(float(largest(s.points[size_t(k)].grid))));
     }
+}
+
+// A part held nowhere has up to six modes near 0 Hz, its free movements
+// (ccx 2.23, the column unsupported: 0, 0, 0, 0.00136, 0.00173, 0.00278,
+// then 1317.6 Hz): the first shown is the first that bends it.
+CASE(the_first_mode_shown_is_the_first_that_bends_the_part)
+{
+    CHECK(firstModeShown({0, 0, 0, 0.00136322, 0.00172932, 0.00278172, 1317.555, 1317.585}) == 6);
+    CHECK(firstModeShown({209.2576, 209.2588, 1296.702}) == 0);
+    CHECK(firstModeShown({0, 0}) == 0);
 }
 
 CASE(a_file_that_cannot_be_read_is_said)

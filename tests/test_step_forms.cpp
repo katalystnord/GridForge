@@ -92,6 +92,20 @@ CASE(a_new_step_is_added_after_the_last_and_its_kind_explained)
     CHECK(stepNames(box) == (QStringList{"Pull", "Step 2"}));
 }
 
+CASE(a_frequency_step_is_offered_and_explained)
+{
+    BoxStudy box;
+    NewStepForm form({box.folder, {"Pull"}});
+    auto *kind = form.findChild<QComboBox *>("stepKind");
+    const int at = kind->findData("frequency");
+    CHECK(at >= 0 && kind->itemText(at) == "Natural frequencies");
+    kind->setCurrentIndex(at);
+    bool said = false;
+    for (QLabel *l : form.findChildren<QLabel *>())
+        said = said || (l->text().startsWith("Natural frequencies, ") && l->text().contains("density"));
+    CHECK(said);
+}
+
 CASE(a_step_named_as_another_is_refused)
 {
     BoxStudy box;

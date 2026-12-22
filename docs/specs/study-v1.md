@@ -582,8 +582,8 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `modal` and `dynamic` later |
-| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent |
+| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
+| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
@@ -618,6 +618,20 @@ buckling factor (the .frd's ICTYPE 4). With `"preload": true` the loads
 before it stand in it as a preload, and its factors are what its own
 load may be multiplied by on top of them
 (`fixtures/calculix/column-preload`: 5000 N first, the factors 5000 less).
+
+A **frequency** step (`"kind": "frequency"`, ccx's `*FREQUENCY`) finds the
+lowest frequencies the part rings at by itself, in Hz, and the shape of
+each mode. What was checked in ccx 2.23 (`fixtures/calculix/column-frequency`):
+the supports hold in it, its own and those before it; a load, in the step
+or before it, leaves every frequency as it was, so the step takes none; a
+support that moves a face counts as one that holds it. It is the last
+step; it takes no increments, no large displacements, no `replace` and
+no `preload` (ccx can take one, not offered yet). Every material needs a
+density. A plastic material, a hyperfoam and contact are refused: not
+checked yet. Its results are the modes, each one's time its frequency
+(the .frd's ICTYPE 2). A mode's size is arbitrary, and so is any stress
+asked of it. A part held nowhere has up to six modes near 0 Hz first, its
+free movements.
 
 ### 4.6 Supports and loads
 

@@ -266,6 +266,10 @@ int main(int argc, char *argv[])
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
     if (cancelled)
         return stoppedAfterCcx("its results written but not offered");
+    // The table of natural frequencies, a line a mode, the lowest first.
+    for (const gf::core::TimePoint &t : results.points)
+        if (t.name.startsWith("mode "))
+            say({{"type", "log"}, {"level", "info"}, {"text", t.name}});
     for (const QString &note : notes)
         say({{"type", "log"}, {"level", "warning"}, {"text", note}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});

@@ -431,6 +431,12 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # preload); the study's case red (one field, earlier loads dropped);
 # column-preload solved again without PERTURBATION: mode 1 at 10813.54
 # where 5813.5 is due, red; restored.
+# NEGATIVE CHECKS, 2026-12-22, natural frequencies: the set-up, deck,
+# material, study, step form and first-mode cases red before the code (kind
+# "frequency" refused; stubs for loadsSet and firstModeShown).
+# column-frequency solved again with E 200000: red in four checks; restored.
+# The mode's drawn size red at true scale (a 160 mm tip on a 200 mm column),
+# in the view's case and in the walkthrough.
 # Mortar contact: the set-up and deck cases red before they built (no
 # mortar); box-mortar solved again with a linear behavior (K 210000): sxx
 # -210 and the reaction -21000 against -220.5 and -22050, red; restored.

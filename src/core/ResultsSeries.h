@@ -20,8 +20,8 @@ namespace gf::core {
 struct TimePoint {
     double time = 0;
     vtkSmartPointer<vtkUnstructuredGrid> grid;
-    // What it is, where its time alone does not say: "buckling mode 1,
-    // factor 10813.54". Empty for an increment of a step.
+    // What it is, where its time alone does not say: "mode 1, 209.3 Hz",
+    // "buckling mode 1, factor 10813.54". Empty for an increment of a step.
     QString name;
 };
 

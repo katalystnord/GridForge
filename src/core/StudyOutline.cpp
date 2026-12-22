@@ -244,6 +244,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == "buckle")
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
+        else if (st.kind == "frequency")
+            detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
+                                   : QString("natural frequencies, %1 modes").arg(st.modes);
         else if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";
         if (st.replace)
@@ -286,9 +289,6 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         }
         steps.children.push_back(item);
     }
-    bool anyLoad = false;
-    for (const AnalysisStep &st : setup.steps)
-        anyLoad = anyLoad || !st.loads.empty();
     if (flow) {
         const AnalysisStep &st = setup.steps.front();
         if (!st.inlets.empty() && !st.outlets.empty())
@@ -296,7 +296,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else
             steps.status = "missing",
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
-    } else if (anyLoad)
+    } else if (loadsSet(setup))
         steps.status = "done";
     else
         steps.status = "missing", steps.statusNote = "No step has a load yet";
@@ -364,8 +364,9 @@ StepTable stepTable(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         if (st.replace)
             standing.clear();  // ccx's OP=NEW: what came before ends here
-        if (st.kind == "buckle" && !st.preload)
-            // ccx's *BUCKLE takes its own loads only; the supports hold.
+        if ((st.kind == "buckle" && !st.preload) || st.kind == "frequency")
+            // ccx's *BUCKLE takes its own loads only, *FREQUENCY none; the
+            // supports hold.
             // Preloaded (PERTURBATION), the loads before it stand in it.
             for (auto it = standing.begin(); it != standing.end();)
                 it = it->second.key.startsWith("load:") ? standing.erase(it) : std::next(it);

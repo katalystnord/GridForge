@@ -18,6 +18,7 @@
 //                        study; none: from the card); a hyperfoam: mu1,
 //                        alpha1, nu1, ... for each of its terms, Density
 //   "step:<i>"           a buckling step: modes, preload (0 no, 1 yes);
+//                        a frequency step: modes;
 //                        another: initial,
 //                        period, min, max (its increments; none:
 //                        the solver's own); replace (0 no, 1 yes);
@@ -84,10 +85,11 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
                  const QString &card, QString *error, const QString &library = {});
 
-// Adds an analysis step after the last (study spec 4.5), static or
-// "buckle", with no loads and the last step's outputs. False with *error,
+// Adds an analysis step after the last (study spec 4.5), static,
+// "buckle" or "frequency", with no loads and the last step's outputs (a
+// frequency step's: its shapes, the displacement). False with *error,
 // the file kept, for no name, a name taken, another kind, or a step the
-// study would refuse there (nothing after a buckling step, or a flow).
+// study would refuse there (nothing after a buckling or a frequency step, or a flow).
 // Kind "flow" (study spec 4.10) makes the study a flow: that step its
 // only one, its GridForge mesh steps straight-edged (order 1), its solve
 // steps OpenFOAM's for fluid.incompressible.steady; refused while a

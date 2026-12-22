@@ -23,16 +23,17 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, gravity = false;
+    bool flow = false, solid = false, mass = false;
     for (const AnalysisStep &step : setup.steps) {
         (step.kind == "flow" ? flow : solid) = true;
+        mass = mass || step.kind == "frequency";
         for (const Load &load : step.loads)
-            gravity = gravity || load.kind == Load::Kind::Gravity;
+            mass = mass || load.kind == Load::Kind::Gravity;
     }
     QStringList out;
     if (solid || !flow)
         out << "YoungsModulus" << "PoissonRatio";
-    if (gravity || flow)
+    if (mass || flow)
         out << "Density";
     if (flow)
         out << "KinematicViscosity";

@@ -77,6 +77,11 @@ CASE(the_auto_factor_makes_the_largest_displacement_a_tenth_of_the_model_in_roun
     CHECK(autoDeform(100, 0.02) == 500.0);
     CHECK(autoDeform(5, 1e-5) == 50000.0);  // 49999.99999999999 in doubles
     CHECK(autoDeform(150, 20) == 1.0);       // never below true scale
+    // A mode's size is arbitrary (ccx's, by its mass): brought down to a
+    // tenth as well; in meters far down.
+    CHECK(autoDeform(200, 159.7, true) == 0.1);
+    CHECK(std::abs(autoDeform(0.2, 5.05, true) - 0.002) < 1e-12);
+    CHECK(autoDeform(100, 0.04, true) == 200.0);
     CHECK(autoDeform(150, 0) == 1.0);
 }
 

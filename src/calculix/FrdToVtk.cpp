@@ -239,6 +239,11 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
             if (d.analysisType == 4)
                 t.name = d.value == 0 ? QString("static, under the buckling load")
                                       : QString("buckling mode %1, factor %2").arg(++modes).arg(d.value, 0, 'g', 7);
+            // ccx's natural frequencies (ICTYPE 2): each mode, its value the
+            // frequency in cycles per time, the time a second in both of the
+            // study's unit systems.
+            if (d.analysisType == 2)
+                t.name = QString("mode %1, %2 Hz").arg(++modes).arg(d.value, 0, 'g', 7);
             series.points.push_back(t);
         }
         vtkUnstructuredGrid *g = series.points.back().grid;

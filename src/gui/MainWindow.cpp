@@ -551,7 +551,7 @@ void MainWindow::buildActions()
     connect(m_addMaterial, &QAction::triggered, this, &MainWindow::addMaterialFromWindow);
     m_addStep = studyMenu->addAction(tr("Add Step..."));
     m_addStep->setObjectName(QStringLiteral("addStep"));
-    m_addStep->setToolTip(tr("A static or buckling step after the last; what a step changes stays for the next, "
+    m_addStep->setToolTip(tr("A static, buckling or natural frequency step after the last; what a step changes stays for the next, "
                              "unless it replaces what came before"));
     connect(m_addStep, &QAction::triggered, this, &MainWindow::showStepForm);
     m_addContact = studyMenu->addAction(tr("Add Contact..."));
@@ -793,7 +793,11 @@ void MainWindow::buildActions()
 
 void MainWindow::exaggerate()
 {
-    m_deform->setValue(autoDeform(m_frame.length, m_frame.largestDisplacement));
+    const double factor = autoDeform(m_frame.length, m_frame.largestDisplacement,
+                                     m_results && m_results->name(m_frame.k).contains("mode"));
+    // A mode in meters may be drawn at 0.002 of what the solver gave.
+    m_deform->setDecimals(factor < 0.1 ? int(std::ceil(-std::log10(factor))) + 1 : 2);
+    m_deform->setValue(factor);
     // Seen end-on, a movement does not show however large it is drawn
     // (a bend looked at from above it, 2026-11-18).
     vtkCamera *c = m_renderer->GetActiveCamera();
@@ -1590,11 +1594,9 @@ void MainWindow::updateBanner()
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
     }
     s.hasSupport = !m_study.setup.supports.empty();
-    s.hasLoad = false;
-    for (const core::AnalysisStep &st : m_study.setup.steps) {
+    s.hasLoad = core::loadsSet(m_study.setup);
+    for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
-        s.hasLoad = s.hasLoad || !st.loads.empty();
-    }
     s.meshed = !m_mesh.points.empty();
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
     s.canSolve = !solves.empty();

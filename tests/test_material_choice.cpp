@@ -102,6 +102,11 @@ CASE(gravity_needs_a_density_too)
     CHECK(neededValues(withSteps({"static"}, true)) == QStringList({"YoungsModulus", "PoissonRatio", "Density"}));
 }
 
+CASE(natural_frequencies_need_a_density_too)
+{
+    CHECK(neededValues(withSteps({"frequency"})) == QStringList({"YoungsModulus", "PoissonRatio", "Density"}));
+}
+
 CASE(a_flow_needs_a_density_and_a_viscosity)
 {
     CHECK(neededValues(withSteps({"flow"})) == QStringList({"Density", "KinematicViscosity"}));

@@ -36,6 +36,11 @@ struct SliceAsk {
     bool arrows = true;
 };
 
+// Of a run's natural frequencies, lowest first, the mode to show first:
+// the first that bends the part. One held nowhere has up to six before it
+// near 0, its free movements as a rigid body.
+int firstModeShown(const std::vector<double> &frequencies);
+
 // Where a slice across `axis` lies, `fraction` of the way along the
 // bounds (xmin, xmax, ymin, ymax, zmin, zmax).
 double sliceAt(const double bounds[6], int axis, double fraction);
@@ -118,7 +123,8 @@ public:
     // Whether the results hold a velocity at the nodes ("velocity"), as
     // a flow's do: what a slice's arrows need.
     bool hasVelocity() const { return m_velocity; }
-    // The time point to show first: the last, or a buckling's first mode.
+    // The time point to show first: the last, or a buckling's or a
+    // frequency step's first mode.
     int firstShown() const;
 
 private:

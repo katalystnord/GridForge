@@ -33,8 +33,9 @@ LegendPlace legendPlace(double viewWidth, double viewHeight, double titleWidth, 
                         double barWidth, double labelsWidth, double labelHalf);
 
 // The factor that makes the largest displacement a tenth of the model,
-// rounded down to 1, 2 or 5 times a power of ten; never below true scale.
-double autoDeform(double modelSize, double largestDisplacement);
+// rounded down to 1, 2 or 5 times a power of ten; never below true scale,
+// but for a mode, whose size is arbitrary.
+double autoDeform(double modelSize, double largestDisplacement, bool mode = false);
 
 // Whether the undeformed outline is drawn beside the shape: when the
 // shape has moved a visible distance from it, a two-hundredth of the

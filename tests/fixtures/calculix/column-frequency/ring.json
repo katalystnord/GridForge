@@ -1,0 +1,45 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3,
+          "Density": 7.85e-09
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "supports": [
+      {
+        "group": "Base",
+        "fixed": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Ring",
+        "kind": "frequency",
+        "modes": 6,
+        "output": [
+          "displacement"
+        ]
+      }
+    ]
+  }
+}

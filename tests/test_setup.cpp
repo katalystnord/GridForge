@@ -447,7 +447,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle and flow are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of displacement, force, pressure or gravity");
@@ -604,7 +604,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 3e9, )") + load + "}]").constData())
           == "steps[0].modes: 3000000000; a buckling step finds 1 or more modes, a whole number");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "modes": 2, )") + load + "}]").constData())
-          == "steps[0].modes: only a buckling step has modes");
+          == "steps[0].modes: only a buckling or a frequency step has modes");
     // Without a load yet: read (added, then loaded), refused by the deck.
     CHECK(refused(R"([{"name": "B", "kind": "buckle"}])").isEmpty());
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "increments": {"initial": 0.1}, )") + load + "}]").constData())
@@ -618,7 +618,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle and flow are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -628,6 +628,44 @@ CASE(a_buckling_step_is_read_and_checked)
           == "steps[0].preload: the loads of the steps before a buckling step; this one is the first");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "preload": true, )") + load + "}]").constData())
           == "steps[0].preload: only a buckling step takes a preload");
+}
+
+CASE(a_frequency_step_is_read_and_checked)
+{
+    // Kind "frequency" (study spec 4.5): the lowest natural frequencies
+    // and their shapes; 10 modes if not said, as FreeCAD's.
+    auto read = [](const char *steps, QString *e) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        return readSetup(x, e);
+    };
+    QString error;
+    Setup s = read(R"([{"name": "F", "kind": "frequency", "modes": 6, "output": ["displacement"]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].kind == "frequency" && s.steps[0].modes == 6);
+    s = read(R"([{"name": "F", "kind": "frequency"}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].modes == 10);
+    auto refused = [&](const char *steps) {
+        QString e;
+        read(steps, &e);
+        return e;
+    };
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "modes": 0}])")
+          == "steps[0].modes: 0; a frequency step finds 1 or more modes, a whole number");
+    // ccx leaves a load out of the frequencies (checked in 2.23), so one
+    // set here would be lost without a word.
+    CHECK(refused(R"([{"name": "F", "kind": "frequency",
+                       "loads": [{"group": "Pulled", "force": {"x": -1}}]}])")
+          == "steps[0].loads: a frequency step takes none; a load does not change the frequencies ccx finds");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "increments": {"initial": 0.1}}])")
+          == "steps[0].increments: a frequency step has none; ccx finds its frequencies in one go");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "nonlinear geometry": true}])")
+          == "steps[0].nonlinear geometry: a frequency step is linear; large displacements cannot be on");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "replace": true}])")
+          == "steps[0].replace: a frequency step takes no earlier load already");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "preload": true}])")
+          == "steps[0].preload: only a buckling step takes a preload");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency"}, {"name": "After", "kind": "static"}])")
+          == "steps[0]: a frequency step is the last step");
 }
 
 CASE(a_contact_pair_is_read_and_checked)

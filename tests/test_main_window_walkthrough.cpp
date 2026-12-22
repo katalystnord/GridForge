@@ -1597,6 +1597,78 @@ private slots:
         qunsetenv("FAKE_CCX_JOB");
     }
 
+    void natural_frequencies_are_asked_for_solved_and_named_in_hertz()
+    {
+        // The column of column-frequency: steel with its density, fixed at
+        // its base, meshed as the fixture was; no load at all.
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/column-frequency");
+        qputenv("FAKE_CCX_JOB", "ring");
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("column");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/column.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Column", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Base", {5}, &error));
+        QVERIFY(gf::core::addMaterial(study, "Steel",
+                                      {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}, {}, &error));
+        QVERIFY(gf::core::assignMaterial(study, "Column", "Steel", &error));
+        QVERIFY(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Base"}, {"fixed", true}}, &error).isEmpty());
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        QVERIFY(banner && banner->text().contains("load"));  // the static step made with the study needs one
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *kind = props->findChild<QComboBox *>("stepKind");
+        QVERIFY(kind);
+        kind->setCurrentText("Natural frequencies");
+        props->findChild<QLineEdit *>("stepName")->setText("Ring");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-frequency-step.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *item = findItem(tree, "Ring");
+        QVERIFY(item && tree->currentItem() == item);
+        QCOMPARE(item->text(1), QString("natural frequencies, 10 modes"));
+        // No load is asked for any more.
+        QVERIFY2(!banner->text().contains("load"), qPrintable(banner->text()));
+        props = w.findChild<QWidget *>("properties");
+        auto *modes = props->findChild<QLineEdit *>("edit:modes");
+        QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial") && !props->findChild<QComboBox *>("edit:preload"));
+        modes->setText("6");
+        emit modes->textEdited("6");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes"));
+        QVERIFY2(gf::core::deleteStep(study, 0, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        // The first mode shown, by its frequency; the table in the Job dock.
+        const QString label = w.findChild<QLabel *>("incrementLabel")->text().trimmed();
+        QVERIFY2(label.startsWith("mode 1, 209.2576 Hz (1 of 6), "), qPrintable(label));
+        // ccx gives the mode a tip 160 mm away, on a column 200 mm tall:
+        // drawn at about a tenth of the column instead.
+        QCOMPARE(w.findChild<QDoubleSpinBox *>("deformFactor")->value(), 0.1);
+        QVERIFY2(label.contains("a mode's size is arbitrary"), qPrintable(label));
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
+        QVERIFY2(job.contains("mode 1, 209.2576 Hz") && job.contains("mode 6, 3569.305 Hz"), qPrintable(job));
+        if (!screenshot.isEmpty()) {
+            w.resize(1500, 950);
+            QTest::qWait(500);
+            w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-frequency-mode.png");
+        }
+        qunsetenv("FAKE_CCX_JOB");
+    }
+
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
     {
         // box-tension's groups, signed on the box; the box then replaced by

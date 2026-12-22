@@ -231,11 +231,30 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
 
 int ResultsFile::firstShown() const
 {
+    // Natural frequencies, the last points of a run that asks for them.
+    int modesFrom = timeCount();
+    std::vector<double> frequencies;
+    while (modesFrom > 0 && name(modesFrom - 1).startsWith("mode "))
+        frequencies.insert(frequencies.begin(), time(--modesFrom));
+    if (!frequencies.empty())
+        return modesFrom + firstModeShown(frequencies);
     // Buckling: the first mode, the one that matters, rather than the last.
     for (int k = 0; k < timeCount(); ++k)
         if (name(k).startsWith("buckling mode 1,"))
             return k;
     return timeCount() - 1;
+}
+
+int firstModeShown(const std::vector<double> &frequencies)
+{
+    // A free movement comes out of ccx near 0, not at it (0.003 Hz beside
+    // 1317 Hz, the column unsupported); a mode that bends the part is never
+    // ten thousand times slower than the highest of a few asked for.
+    const double highest = frequencies.empty() ? 0 : frequencies.back();
+    for (size_t k = 0; k < frequencies.size(); ++k)
+        if (frequencies[k] > 1e-4 * highest)
+            return int(k);
+    return 0;
 }
 
 double sliceAt(const double bounds[6], int axis, double fraction)
