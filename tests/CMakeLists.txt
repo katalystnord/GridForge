@@ -1722,7 +1722,9 @@ elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
     set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
 else()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300)
+    # macOS: 174 s on CI's Apple silicon runner; the Intel runner had done
+    # 46 of the 78 cases, all passing, at 300 s (2026-12-22), so Windows's 1200.
+    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
 endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_
