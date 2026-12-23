@@ -208,7 +208,7 @@ jobs:
         run: |
           mv "$CONDA_PREFIX" "$CONDA_PREFIX.away"
           trap 'mv "$CONDA_PREFIX.away" "$CONDA_PREFIX"' EXIT
-          build-ccx/install/bin/ccx -v
+          build-ccx/install/bin/ccx -v || true  # ccx -v ends with 201, on Linux too
           /usr/bin/python3 tools/ccx-check-fixtures.py build-ccx/install/bin/ccx
 
       # GridForge.app (docs/macos-installer.md, step 2): installed with

@@ -143,5 +143,9 @@ no Apple silicon runner for the conda-forge ccx three times running.
    Netgen, the window open for 20 s, the plugins and licenses in place,
    the signature verified.
 
+   **On an Intel Mac, 2026-12-23**: nothing is signed by the linker
+   there, so the app's main program is signed last, with the app
+   (codesign refuses it while another program in the app is unsigned).
+
 Step 2 does not wait for the answers: GridForge.app without ccx on
 Apple Silicon first, ccx added by question 1, Intel by question 2.

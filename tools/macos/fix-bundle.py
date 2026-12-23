@@ -24,6 +24,7 @@
 # 63733266). Unsigned for distribution, as David decided (2026-12-14).
 
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -41,7 +42,10 @@ def is_macho(path):
 
 
 def run(*args):
-    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+    done = subprocess.run(args, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"fix-bundle.py: {' '.join(args)} failed ({done.returncode}):\n{done.stdout}{done.stderr}")
+    return done.stdout
 
 
 def load_commands(path):
@@ -113,8 +117,17 @@ def main():
         print("fix-bundle.py: these loads are not found in the app:\n  " + "\n  ".join(outside), file=sys.stderr)
         return 1
 
+    # Signing the app's main program signs the app, which codesign refuses
+    # while another program in it is unsigned, as they all are on an Intel
+    # Mac (on Apple silicon the linker signs). So it is signed with the app,
+    # last.
+    main_program = None
+    if len(sys.argv) == 2:
+        with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+            main_program = os.path.join(app, "Contents", "MacOS", plistlib.load(f)["CFBundleExecutable"])
     for path in files:
-        run("codesign", "--force", "--sign", "-", path)
+        if path != main_program:
+            run("codesign", "--force", "--sign", "-", path)
     if len(sys.argv) == 2:
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--strict", app)

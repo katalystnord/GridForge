@@ -1009,7 +1009,9 @@ private slots:
         // (tenet 7), never held up long. Counting its ticks alone missed the
         // 0.6 s the arriving mesh took on the window's thread (review
         // 2026-11-28); now the longest wait between two is measured.
-        auto measure = [](MainWindow &w, qint64 *longestOut) {
+        qint64 redraw = 0;  // one more drawing of the mesh, ms
+        bool appleSoftware = false;  // macOS drawing without a GPU
+        auto measure = [&redraw, &appleSoftware](MainWindow &w, qint64 *longestOut) {
             w.show();
             QVERIFY(QTest::qWaitForWindowExposed(&w));
             int ticks = 0;
@@ -1038,12 +1040,15 @@ private slots:
             // takes: a slow first drawing is then told from slow work.
             vtkRenderWindow *drawn = w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow();
             for (const QString &line : QString(drawn->ReportCapabilities()).split('\n'))
-                if (line.startsWith("OpenGL renderer") || line.startsWith("OpenGL version"))
+                if (line.startsWith("OpenGL renderer") || line.startsWith("OpenGL version")) {
                     qInfo("%s", qPrintable(line));
+                    appleSoftware = appleSoftware || line.contains("Apple Software Renderer");
+                }
             QElapsedTimer again;
             again.start();
             drawn->Render();
-            qInfo("drawn again in %lld ms", again.elapsed());
+            redraw = again.elapsed();
+            qInfo("drawn again in %lld ms", redraw);
             *longestOut = longest;
         };
         // About 70 ms here (drawing the mesh the first time), 614 before.
@@ -1065,7 +1070,16 @@ private slots:
         // sets GALLIUM_DRIVER): the mesh's first drawing alone held it about
         // 395 ms, after the mesh had arrived (2026-12-14), where a user's
         // GPU draws it at once. Allowed what a sanitized build is.
-        const qint64 allowed = qgetenv("GALLIUM_DRIVER") == "llvmpipe" ? std::max<qint64>(limit, 600) : limit;
+        // macOS's Intel runner has no GPU either and draws with Apple's
+        // software renderer, about ten times slower than llvmpipe here: held
+        // up 1390 and 1163 ms, 212 and 181 to draw the same mesh again
+        // (2026-12-23). That is 6.5 drawings, as here (117 and 18), so it is
+        // the drawing, not more work of the window's: allowed ten drawings,
+        // with that renderer only.
+        auto allowed = [&]() -> qint64 {
+            const qint64 most = qgetenv("GALLIUM_DRIVER") == "llvmpipe" ? std::max<qint64>(limit, 600) : limit;
+            return appleSoftware ? std::max<qint64>(most, 10 * redraw) : most;
+        };
         // A busy machine holds any program up now and then (319 ms here
         // with a load of 13, 2026-12-13); work of the window's own holds it
         // up every time. So a second try, in a new window, when the first
@@ -1076,14 +1090,15 @@ private slots:
         if (QTest::currentTestFailed())
             return;
         std::unique_ptr<MainWindow> second;
-        if (longest >= allowed) {
+        if (longest >= allowed()) {
             first->hide();
             second = std::make_unique<MainWindow>();
             measure(*second, &longest);
             if (QTest::currentTestFailed())
                 return;
         }
-        QVERIFY2(longest < allowed, qPrintable(QString("the window was held up %1 ms").arg(longest)));
+        QVERIFY2(longest < allowed(),
+                 qPrintable(QString("the window was held up %1 ms, %2 allowed").arg(longest).arg(allowed())));
         MainWindow &w = second ? *second : *first;
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *mesh = findItem(tree, "Mesh");

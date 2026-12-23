@@ -1564,6 +1564,15 @@ else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
     add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
 endif()
+# GridForge.app's signing order (tools/macos/fix-bundle.py), on every
+# platform with a Python: no Mac needed.
+# NEGATIVE CHECK, 2026-12-23: red with the main program signed before the
+# others, as codesign refused on macOS's Intel runner.
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME the_macos_app_is_signed_with_its_main_program_last
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_fix_bundle.py)
+endif()
 # NEGATIVE CHECK, 2026-12-23, the step chooser over the model only:
 # the_view_gets_most_of_the_window and a_flows_slice_and_arrows_are_shown_
 # and_moved red with it still shown over Results (on macOS's Intel runner
