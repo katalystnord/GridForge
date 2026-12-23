@@ -845,7 +845,7 @@ bool createStudy(const QString &folder, const QString &geometry, double maxSize,
                               {"steps", QJsonArray{QJsonObject{
                                             {"name", "Step 1"},
                                             {"kind", "static"},
-                                            {"output", QJsonArray{"displacement", "reaction", "stress"}}}}}}}};
+                                            {"output", QJsonArray{"displacement", "reaction", "stress", "stress error"}}}}}}}};
     QString why;
     if (!replaceFile(dir.filePath("study.json"), QJsonDocument(study).toJson(), &why))
         return fail(why);

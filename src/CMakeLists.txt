@@ -139,6 +139,7 @@ add_library(gf_gui STATIC
     gui/CurvePlot.cpp
     gui/SweepPanel.cpp
     gui/PredictPanel.cpp
+    gui/CameraFit.cpp
     gui/PlasticCurveView.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp

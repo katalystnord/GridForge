@@ -5,6 +5,7 @@
 //
 //   test_main_window_walkthrough [--screenshot FILE]   also saves the window
 
+#include "core/Convergence.h"
 #include "core/ProcessTree.h"
 #include "core/Study.h"
 #include "core/StudyEdit.h"
@@ -3908,6 +3909,88 @@ private slots:
         QVERIFY(QFile::exists(folder + "/steps/solve/runs/1/results/results.vtkhdf"));
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(w.findChild<QAction *>("openInParaView")->isEnabled());
+    }
+
+    // docs/first-study.md, each step as it tells a new user, in its order;
+    // --screenshot takes its pictures. The solve is real when GF_REAL_CCX
+    // names a ccx, and then held to the hand answer the guide gives.
+    void the_first_study_goes_as_its_guide_says()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto said = [&](const char *start) {
+            return QTest::qWaitFor([&] { return banner->text().startsWith(start); }, 120000);
+        };
+        auto picture = [&](const char *name) {
+            if (screenshot.isEmpty())
+                return;
+            QTest::qWait(400);
+            w.grab().save(screenshot.chopped(4) + "-first-" + name + ".png");
+        };
+        QTemporaryDir dir;
+        dir.setAutoRemove(screenshot.isEmpty());  // with pictures, the study is kept too
+        const QString folder = dir.filePath("first");
+        QVERIFY(w.newStudy(QString(GF_EXAMPLES) + "/first-study/plate.step", folder));
+        QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(banner->text()));
+        picture("1-meshed");
+        bool chose = false;
+        inMaterialWindow([&](gf::gui::MaterialWindow *mw) { chose = chooseCard(mw, "Steel-Generic", "Steel"); });
+        w.findChild<QAction *>("addMaterial")->trigger();
+        QVERIFY(chose);
+        picture("2-material");
+        QVERIFY2(said("Hold the part:"), qPrintable(banner->text() + "\n" + messages->toPlainText()));
+        // Its left end, seen from the left.
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        w.findChild<QAction *>("pqXPlus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 0, 6, 2));
+        auto *props = w.findChild<QWidget *>("properties");
+        QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
+        picture("3-held");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QVERIFY2(said("Load it:"), qPrintable(banner->text()));
+        QVERIFY(messages->toPlainText().endsWith("Added in study.json: Fixed: Face 1"));
+        w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(nullptr);
+        w.findChild<QAction *>("pqXMinus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 100, 6, 2));
+        props = w.findChild<QWidget *>("properties");
+        QTest::mouseClick(props->findChild<QToolButton *>("kind:force"), Qt::LeftButton);
+        QTest::mouseClick(props->findChild<QToolButton *>("dir:normal"), Qt::LeftButton);
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "5000");
+        QVERIFY2(props->findChild<QLabel *>("direction")->text().endsWith("x 1, y 0, z 0"),
+                 qPrintable(props->findChild<QLabel *>("direction")->text()));
+        picture("4-pulled");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(banner->text()));
+        if (!qEnvironmentVariableIsSet("GF_REAL_CCX"))
+            return;
+        const QByteArray was = qgetenv("GF_CCX");
+        qputenv("GF_CCX", qgetenv("GF_REAL_CCX"));
+        w.findChild<QAction *>("run")->trigger();
+        QVERIFY2(said("Run 1 solved."), qPrintable(banner->text() + "\n" + messages->toPlainText()));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        w.findChild<QAction *>("pqIsometricView")->trigger();
+        picture("5-solved");
+        // By hand: 5000 N over the 15 x 5 mm beside the hole, by Heywood's
+        // 2 + (1 - 5 / 20)^3 = 2.422: 161.5 MPa. The first mesh is short of
+        // it, as the guide says; refined by its error, within 1 %.
+        const double hand = 5000. / 75 * (2 + std::pow(0.75, 3));
+        const double first = gf::core::resultPeaks(folder + "/steps/solve/runs/1/results/results.vtkhdf").vonMises;
+        QVERIFY2(first > 0.92 * hand && first < 0.98 * hand, qPrintable(QString::number(first)));
+        QTimer::singleShot(0, &w, [&] {
+            if (auto *d = w.findChild<QInputDialog *>("refineTarget"))
+                d->accept();  // 5 %, as offered
+        });
+        w.findChild<QAction *>("refine")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("Refined: "), 180000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        qputenv("GF_CCX", was);
+        const double last =
+            gf::core::resultPeaks(folder + "/steps/refine-2-solve/runs/1/results/results.vtkhdf").vonMises;
+        QVERIFY2(std::abs(last / hand - 1) < 0.01, qPrintable(QString::number(last)));
+        picture("6-refined");
     }
 
     void a_drag_turns_the_view_and_picks_nothing()

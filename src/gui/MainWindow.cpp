@@ -10,6 +10,7 @@
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
 #include "gui/StudyProcess.h"
+#include "gui/CameraFit.h"
 #include "gui/PredictPanel.h"
 #include "gui/SweepPanel.h"
 #include "gui/Icon.h"
@@ -228,6 +229,12 @@ QDockWidget *dock(QMainWindow *w, const QString &title, const QString &name, QWi
     d->setObjectName(name);
     d->setWidget(content);
     return d;
+}
+
+// A tree item in words: its name, and its value when it has one.
+QString itemWords(const QTreeWidgetItem *item)
+{
+    return item->text(1).isEmpty() ? item->text(0) : item->text(0) + ", " + item->text(1);
 }
 
 } // namespace
@@ -782,7 +789,7 @@ void MainWindow::buildActions()
     m_viewBar->addStretch(1);
     m_resultsBar = results;
     results->setVisible(false);  // on the Results tab only (showLayer)
-    results->addWidget(new QLabel(tr(" Colour by: "), this));
+    results->addWidget(new QLabel(tr(" Color by: "), this));
     m_colourBy = new QComboBox(this);
     m_colourBy->setObjectName(QStringLiteral("colourBy"));
     m_colourBy->setMinimumContentsLength(22);
@@ -918,56 +925,20 @@ void MainWindow::fitCamera()
 {
     m_renderer->ResetCamera();
     const int *size = m_renderer->GetSize();
-    if (size[0] < 2 || size[1] < 2)
-        return;  // not drawn yet: VTK's reset alone
+    double b[6];
+    m_renderer->ComputeVisiblePropBounds(b);
+    if (size[0] < 2 || size[1] < 2 || b[0] > b[1])
+        return;  // not drawn yet, or nothing shown: VTK's reset alone
+    // VTK's own fits the ball round the part: small in the view when the
+    // part is long. Nearer, not a narrower lens: the view angle stays.
     vtkCamera *c = m_renderer->GetActiveCamera();
-    // A few times: in perspective the near side of the box grows more than
-    // the far as the camera nears, so its picture is centred and sized
-    // again, each pass closer.
-    for (int pass = 0; pass < 4; ++pass) {
-        double b[6];
-        m_renderer->ComputeVisiblePropBounds(b);
-        if (b[0] > b[1])
-            return;  // nothing shown
-        double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
-        for (int i = 0; i < 8; ++i) {
-            m_renderer->SetWorldPoint(b[i & 1], b[2 + ((i >> 1) & 1)], b[4 + ((i >> 2) & 1)], 1);
-            m_renderer->WorldToDisplay();
-            const double *d = m_renderer->GetDisplayPoint();
-            for (int k = 0; k < 2; ++k) {
-                lo[k] = std::min(lo[k], d[k]);
-                hi[k] = std::max(hi[k], d[k]);
-            }
-        }
-        const double share = std::max((hi[0] - lo[0]) / size[0], (hi[1] - lo[1]) / size[1]);
-        if (!(share > 0))
-            return;
-        // The picture's middle moved to the view's: the camera slid
-        // sideways, at the focal point's depth, by what that is in the world.
-        double focal[3], position[3], from[4], to[4];
-        c->GetFocalPoint(focal);
-        c->GetPosition(position);
-        m_renderer->SetWorldPoint(focal[0], focal[1], focal[2], 1);
-        m_renderer->WorldToDisplay();
-        const double depth = m_renderer->GetDisplayPoint()[2];
-        m_renderer->SetDisplayPoint((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, depth);
-        m_renderer->DisplayToWorld();
-        std::copy_n(m_renderer->GetWorldPoint(), 4, from);
-        m_renderer->SetDisplayPoint(size[0] / 2.0, size[1] / 2.0, depth);
-        m_renderer->DisplayToWorld();
-        std::copy_n(m_renderer->GetWorldPoint(), 4, to);
-        if (from[3] != 0 && to[3] != 0)
-            for (int k = 0; k < 3; ++k) {
-                const double slide = from[k] / from[3] - to[k] / to[3];
-                focal[k] += slide;
-                position[k] += slide;
-            }
-        c->SetFocalPoint(focal);
-        c->SetPosition(position);
-        // Nearer, not a narrower lens (Zoom): the view angle stays as set.
-        c->Dolly(0.9 / share);
-        m_renderer->ResetCameraClippingRange();
-    }
+    std::array<double, 3> ahead, up;
+    c->GetDirectionOfProjection(ahead.data());
+    c->GetViewUp(up.data());
+    const CameraPlace at = fitBox(b, ahead, up, c->GetViewAngle(), double(size[0]) / size[1]);
+    c->SetPosition(at.position.data());
+    c->SetFocalPoint(at.focal.data());
+    m_renderer->ResetCameraClippingRange();
 }
 
 void MainWindow::say(const QString &message, Tone tone)
@@ -2629,9 +2600,8 @@ void MainWindow::applyFlow(FlowForm *form, const QString &key)
     }
     openStudy(m_study.folder);
     if (selectKey(now))
-        say(tr("%1 in study.json: %2, %3")
-                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
-                     m_tree->currentItem()->text(1)),
+        say(tr("%1 in study.json: %2")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), itemWords(m_tree->currentItem())),
             Tone::Done);
 }
 
@@ -2760,9 +2730,8 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
     }
     openStudy(m_study.folder);
     if (selectKey(now))
-        say(tr("%1 in study.json: %2, %3")
-                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
-                     m_tree->currentItem()->text(1)),
+        say(tr("%1 in study.json: %2")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), itemWords(m_tree->currentItem())),
             Tone::Done);
 }
 

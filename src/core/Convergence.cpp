@@ -124,10 +124,13 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
             return head + QString("NOT converging: it moves more with each finer mesh %1. The meshes are still too "
                                   "coarse to tell where it settles: start from a finer one")
                               .arg(three);
-        return head + QString("NOT converging: it moves more with each finer mesh %1. A value that grows without "
-                              "end as the mesh is refined comes from a sharp corner, or a load or support on an "
-                              "edge or a point: it has no converged value; read the result away from there, or "
-                              "round the corner")
+        // Three values cannot tell these two apart: a round hole's peak,
+        // its meshes too coarse, moved 0.6 % and then 3.3 % towards the
+        // hand answer (examples/first-study).
+        return head + QString("NOT converging: it moves more with each finer mesh %1. Either the meshes are still "
+                              "too coarse where it peaks, as round a hole or a fillet: mesh finer there (Refine by "
+                              "Error does). Or it peaks at a sharp corner, or at a load or support on an edge or a "
+                              "point, and grows without end: read the result away from there, or round the corner")
                           .arg(three);
     case Convergence::Kind::Converging:
         if (std::isinf(c.order))

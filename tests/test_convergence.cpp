@@ -140,9 +140,10 @@ int main()
              "(100, 150, 250 N). The meshes are still too coarse to tell where it settles: start from a finer one");
     CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 250, 1.5, 1.5)
           == "peak von Mises stress: 250 MPa on the finest mesh; NOT converging: it moves more with each finer "
-             "mesh (100, 150, 250 MPa). A value that grows without end as the mesh is refined comes from a "
-             "sharp corner, or a load or support on an edge or a point: it has no converged value; read "
-             "the result away from there, or round the corner");
+             "mesh (100, 150, 250 MPa). Either the meshes are still too coarse where it peaks, as round a "
+             "hole or a fillet: mesh finer there (Refine by Error does). Or it peaks at a sharp corner, or at "
+             "a load or support on an edge or a point, and grows without end: read the result away from "
+             "there, or round the corner");
     CHECK(convergenceWords("largest displacement", "mm", 10, 12, 11, 1.5, 1.5)
           == "largest displacement: 11 mm on the finest mesh; oscillating (10, 12, 11 mm): no order to "
              "extrapolate with; the finest two differ by 9.1 %");

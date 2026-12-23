@@ -24,6 +24,11 @@ namespace gf::core {
 QJsonObject withRefinePass(const QJsonObject &study, const QString &solveId, double target, QString *meshId,
                            QString *newSolveId, QString *error);
 
+// The study with the output "stress error" asked of each analysis step that
+// asks for the stress, which a mesh sized by a solve needs; as it was where
+// each does already.
+QJsonObject withStressError(QJsonObject study);
+
 // What a pass's solve gave.
 struct RefinePass {
     QString solve;              // its step

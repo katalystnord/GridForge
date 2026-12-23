@@ -12,9 +12,9 @@
 //   GCI = 1.25 |(f2 - f1) / f1| / (r^p - 1)        the finest mesh's band
 //
 // 0 < R < 1 converges steadily, -1 < R < 0 oscillates, R > 1 (or R < -1)
-// moves away: a value that grows without end as the mesh is refined (a
-// peak stress at a sharp corner, or under a load on an edge or a point)
-// has no converged value to report. Unless both moves are under 0.5 % of
+// moves away: meshes too coarse yet to tell, or a value that grows without
+// end as the mesh is refined (a peak stress at a sharp corner, or under a
+// load on an edge or a point), which has no converged value. Unless both moves are under 0.5 % of
 // the value (Scattered, GridForge's own limit): a peak read at a node moves
 // that much with where the nodes fall, and such growth is far larger (at a
 // square inner corner about h^-0.45, 20 % for elements 1.5 times smaller).

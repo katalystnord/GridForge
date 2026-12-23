@@ -299,6 +299,9 @@ add_test(NAME a_measured_curve_is_set_beside_the_predicted_one COMMAND test_test
 add_executable(test_refine test_refine.cpp)
 target_link_libraries(test_refine PRIVATE gf_core)
 add_test(NAME a_study_is_meshed_by_its_error_until_its_peak_settles COMMAND test_refine)
+# NEGATIVE CHECK, 2026-12-23: before withStressError, gf-study refine on a
+# study made in the window solved it and stopped: "steps[3].inputs.sizeFrom:
+# the set-up's steps ask no "stress error"".
 add_executable(test_convergence test_convergence.cpp)
 target_link_libraries(test_convergence PRIVATE gf_core)
 add_test(NAME a_mesh_convergence_check_says_how_far_a_result_can_be_trusted COMMAND test_convergence)
@@ -1507,6 +1510,14 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
 add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
+# The camera outside the part however long it is along the view: the fit
+# before, stepping nearer the part's middle, went inside a plate seen end
+# on (2026-12-23, found by walking the first study).
+# NEGATIVE CHECK, 2026-12-23: with that fit, the first study's walkthrough
+# clicked face 4, the hole, through the plate's open end, and not face 6.
+add_executable(test_camera_fit test_camera_fit.cpp)
+target_link_libraries(test_camera_fit PRIVATE gf_gui)
+add_test(NAME the_camera_sees_the_whole_part_from_outside_it COMMAND test_camera_fit)
 
 add_executable(test_legend test_legend.cpp)
 target_link_libraries(test_legend PRIVATE gf_gui)

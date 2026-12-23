@@ -95,6 +95,22 @@ CASE(a_pass_adds_a_mesh_sized_by_the_solve_and_a_solve_on_it)
           && error == "the target error is a percentage above 0; not 0");
 }
 
+CASE(a_study_that_asks_for_no_stress_error_is_made_to)
+{
+    // As every study made before 2026-12-23 was: a mesh sized by the error
+    // was then refused, after the first solve.
+    QJsonObject s = study();
+    const QJsonObject pull{{"name", "Pull"}, {"kind", "static"}, {"output", QJsonArray{"displacement", "stress"}}};
+    const QJsonObject modes{{"name", "Modes"}, {"kind", "frequency"}, {"output", QJsonArray{"displacement"}}};
+    s["setup"] = QJsonObject{{"units", "mm-N-s"}, {"steps", QJsonArray{pull, modes}}};
+    const QJsonObject asked = withStressError(s);
+    const QJsonArray steps = asked.value("setup").toObject().value("steps").toArray();
+    CHECK(steps.at(0).toObject().value("output").toArray() == (QJsonArray{"displacement", "stress", "stress error"}));
+    CHECK(steps.at(1).toObject() == modes);  // no stress there, so no error of it
+    CHECK(asked.value("steps") == s.value("steps"));
+    CHECK(withStressError(asked) == asked);  // asked once
+}
+
 CASE(the_passes_stop_when_no_node_is_over_the_target)
 {
     const std::vector<RefinePass> passes{{"solve", 508, 210, 0, 3.2}};
