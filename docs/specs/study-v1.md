@@ -364,10 +364,9 @@ the share; each fault said with where.
 
 ## 3. Not in version 1
 
-- **Variants** (a parameter study): one step or branch run over a set of
-  parameter values, each run kept. Wanted for surrogate training
-  (toolkits-v1, section 6); to be specified when the first sweep is
-  built, on top of 2.1 and 2.2.
+- **Variants** (a parameter study): built 2026-12-23 beside the study
+  rather than in its graph, as a plan of its own and a whole study for
+  each case ([parameter studies](../parameter-studies.md)).
 - **Loops** (optimisation, mesh refinement until converged): outside the
   graph; a script or a toolkit that runs the study repeatedly, adding
   steps as it goes, so that every pass is kept as steps of the graph.

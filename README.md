@@ -75,6 +75,14 @@ meshes the study again by its last solve's stress error, a mesh step and
 a solve added each pass, until every node is under the target or the
 peak settles ([examples/plate-hole-refine](examples/plate-hole-refine/README.md):
 within 0.2 % of the hand answer in two passes).
+
+    gf-study sweep PLAN.json -o DIR
+
+solves a study many times, some of its values changed from case to case
+(a load, a material, a dimension of the part), keeps every case, and
+writes what each gave to a table
+([docs/parameter-studies.md](docs/parameter-studies.md)).
+
 ccx is found on PATH, or where `GF_CCX` names it (`tools/ccx-flatpak`
 runs FreeCAD's Flatpak ccx). The work done by hand:
 

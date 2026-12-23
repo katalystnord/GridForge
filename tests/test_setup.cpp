@@ -866,6 +866,18 @@ CASE(a_foams_terms_are_read_and_checked)
     CHECK(error.isEmpty());
 }
 
+// No such solid is stable, and ccx refuses it only once the part is meshed.
+CASE(elastic_constants_no_solid_can_have_are_refused)
+{
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": 0.7})")
+          == "materials.Steel.values.PoissonRatio: 0.7; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": 0.5})")
+          == "materials.Steel.values.PoissonRatio: 0.5; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 0, "PoissonRatio": 0.3})")
+          == "materials.Steel.values.YoungsModulus: 0; a Young's modulus is above 0");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": -0.2})").isEmpty());
+}
+
 CASE(a_loads_direction_is_read_and_checked_against_its_numbers)
 {
     QJsonObject o = json(example);

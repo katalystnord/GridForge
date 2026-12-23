@@ -79,6 +79,9 @@
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
 #include "core/Refine.h"
+#include "core/StudyEdit.h"
+#include "core/StudyOutline.h"
+#include "core/Sweep.h"
 #include "core/TestCurve.h"
 #include "core/Study.h"
 #include "core/StudyRun.h"
@@ -102,6 +105,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -112,7 +116,9 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QStandardPaths>
 
 #include <vtkCellData.h>
 #include <vtkDoubleArray.h>
@@ -123,6 +129,7 @@
 
 #include <csignal>
 #include <cstdio>
+#include <functional>
 
 namespace {
 
@@ -1182,6 +1189,39 @@ int refineStudy(const QString &path, const QString &from, const QString &targetT
     }
 }
 
+// What a study's solve is compared by, from its results: a flow's pressure
+// drop and the forces on its walls; a part's largest displacement and von
+// Mises stress; how far apart its temperatures are and the heat through
+// each held face. Empty, and *error, if they hold none of it, or a flow
+// that had not converged.
+std::vector<gf::core::FlowValue> solvedValues(const QString &results, bool mm, bool *flow, QString *error)
+{
+    QFile reportFile(QFileInfo(results).absoluteDir().filePath("results.json"));
+    const QJsonObject report =
+        reportFile.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(reportFile.readAll()).object() : QJsonObject{};
+    *flow = report.contains("flow");
+    if (*flow)
+        return gf::core::flowValues(report, error);
+    std::vector<gf::core::FlowValue> values;
+    const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
+    *error = peaks.error;
+    if (!error->isEmpty())
+        return values;
+    if (peaks.displacement >= 0)
+        values.push_back({"largest displacement", mm ? "mm" : "m", peaks.displacement});
+    if (peaks.vonMises >= 0)
+        values.push_back({"largest von Mises stress", mm ? "MPa" : "Pa", peaks.vonMises});
+    if (peaks.temperatures >= 0)
+        values.push_back({"hottest less coldest", "K", peaks.temperatures});
+    const QJsonObject heat = report["heat"].toObject();
+    for (const QJsonValue &h : heat["held"].toArray())
+        values.push_back({"heat in at " + h.toObject()["group"].toString(), heat["unit"].toString(),
+                          h.toObject()["heat in"].toDouble()});
+    if (values.empty())
+        *error = results + ": no displacement, stress or temperature to compare";
+    return values;
+}
+
 // How far a study's results can be trusted against its mesh: the study
 // copied three times into outDir, each finer than the last by `ratio`
 // (core::finerStudy), each run as gf-study run does, and its last solve
@@ -1263,33 +1303,9 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         if (!error.isEmpty() || grid.points.empty())
             return fail(QString("mesh %1's mesh: %2").arg(k + 1).arg(error));
         Solved s{finer, double(grid.points.front().grid->GetNumberOfCells()), {}};
-        QFile reportFile(QFileInfo(results).absoluteDir().filePath("results.json"));
-        const QJsonObject report =
-            reportFile.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(reportFile.readAll()).object() : QJsonObject{};
-        flow = report.contains("flow");
-        if (flow) {
-            s.values = gf::core::flowValues(report, &error);
-            if (!error.isEmpty())
-                return fail(QString("mesh %1: %2").arg(k + 1).arg(error));
-        } else {
-            const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
-            if (!peaks.error.isEmpty())
-                return fail(peaks.error);
-            if (peaks.displacement >= 0)
-                s.values.push_back({"largest displacement", mm ? "mm" : "m", peaks.displacement});
-            if (peaks.vonMises >= 0)
-                s.values.push_back({"largest von Mises stress", mm ? "MPa" : "Pa", peaks.vonMises});
-            // Heat (study spec 4.11): how far apart its temperatures are, and
-            // the heat through each held face.
-            if (peaks.temperatures >= 0)
-                s.values.push_back({"hottest less coldest", "K", peaks.temperatures});
-            const QJsonObject heat = report["heat"].toObject();
-            for (const QJsonValue &h : heat["held"].toArray())
-                s.values.push_back({"heat in at " + h.toObject()["group"].toString(), heat["unit"].toString(),
-                                    h.toObject()["heat in"].toDouble()});
-            if (s.values.empty())
-                return fail(results + ": no displacement, stress or temperature to compare");
-        }
+        s.values = solvedValues(results, mm, &flow, &error);
+        if (!error.isEmpty())
+            return fail(QString("mesh %1: %2").arg(k + 1).arg(error));
         solved.push_back(s);
     }
     std::printf("\nmesh convergence (ratio %s; Celik et al. 2008, grid convergence index):\n",
@@ -1333,6 +1349,392 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         return fail("cannot write " + report.fileName());
     std::printf("wrote %s\n", qPrintable(report.fileName()));
     return 0;
+}
+
+// What a parameter study may vary: every number of the study that the
+// window's Properties edit, as a plan names it.
+int studyParameters(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    std::printf("What a parameter study may vary (\"item\", \"field\"), and its value now:\n");
+    const std::function<void(const gf::core::OutlineItem &)> list = [&](const gf::core::OutlineItem &item) {
+        if (!item.key.isEmpty())
+            for (const gf::core::EditableField &f : gf::core::editableFields(study, item.key))
+                if (f.choices.isEmpty() && f.value)
+                    std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s\n", qPrintable(item.key),
+                                qPrintable(f.name), qPrintable(item.title), qPrintable(f.label),
+                                qPrintable(QString::number(*f.value, 'g', 12)),
+                                qPrintable(f.unit.isEmpty() ? QString() : " " + f.unit));
+        for (const gf::core::OutlineItem &child : item.children)
+            list(child);
+    };
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(study))
+        list(item);
+    return 0;
+}
+
+// A parameter study (core/Sweep, docs/parameter-studies.md): each case a
+// whole study of its own in DIR/cases/<n>, run by gf-study run in a
+// process of its own, `jobs` at once. A case that fails is said and the
+// others go on; a case already made is up to date and left. What each gave
+// is in DIR/table.csv for a spreadsheet, and in DIR/sweep.json with where
+// it came from. 1 if any case failed.
+int sweepStudy(const QString &planPath, const QString &outDir, const QString &jobsText)
+{
+    auto fail = [](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    if (outDir.isEmpty())
+        return fail("sweep needs -o DIR, the folder for its cases");
+    bool ok = true;
+    const int jobs = jobsText.isEmpty() ? 2 : jobsText.toInt(&ok);
+    if (!ok || jobs < 1)
+        return fail("--jobs is how many cases may run at once, 1 or more; not " + jobsText);
+    QFile planFile(planPath);
+    if (!planFile.open(QIODevice::ReadOnly))
+        return fail("cannot read " + planPath);
+    const QJsonDocument planJson = QJsonDocument::fromJson(planFile.readAll());
+    planFile.close();
+    if (!planJson.isObject())
+        return fail(planPath + " is not JSON");
+    QString error;
+    const gf::core::Sweep sweep = gf::core::readSweep(planJson.object(), &error);
+    if (!error.isEmpty())
+        return fail(planPath + ": " + error);
+    const QDir planDir = QFileInfo(planPath).absoluteDir();
+    const gf::core::Study study = gf::core::readStudy(planDir.absoluteFilePath(sweep.study), &error);
+    if (!error.isEmpty())
+        return fail(error);
+    const QDir from(QFileInfo(study.folder).absoluteFilePath());
+    const QDir to(QDir::cleanPath(QFileInfo(outDir).absoluteFilePath()));
+    if ((to.absolutePath() + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
+        return fail("sweep copies the study; -o is a folder outside it");
+    if (to.exists() && !to.isEmpty() && !to.exists("sweep.json"))
+        return fail(to.absolutePath() + " holds something else; -o is a new folder, or a sweep's own");
+    QString solve, mesh;
+    for (const gf::core::StudyStep &s : study.steps)
+        if (s.kind == "solve")
+            solve = s.id;  // the last
+        else if (s.kind == "mesh")
+            mesh = s.id;
+    if (solve.isEmpty() || mesh.isEmpty())
+        return fail("sweep needs a study with a mesh and a solve step");
+    QFile file(from.filePath("study.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        return fail("cannot read " + file.fileName());
+    const QJsonObject asked = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+
+    // A geometry drawn anew for each case, by Gmsh from the plan's script.
+    std::map<QString, QString> drawn;  // the geometry's file in the study, and its script
+    QString gmsh;
+    for (const gf::core::SweepParameter &p : sweep.parameters) {
+        if (p.geometry.isEmpty())
+            continue;
+        const gf::core::StudyStep *input = study.step(p.geometry);
+        if (!input || input->kind != "input")
+            return fail(QString("parameter \"%1\": the study has no input step %2").arg(p.name, p.geometry));
+        const QString name = from.relativeFilePath(from.absoluteFilePath(input->file));
+        const QString script = planDir.absoluteFilePath(p.script);
+        QFile text(script);
+        if (!text.open(QIODevice::ReadOnly))
+            return fail(QString("parameter \"%1\": cannot read %2").arg(p.name, script));
+        // Gmsh takes a value from outside only for a constant declared so;
+        // any other would keep its own, every case the same, unsaid.
+        static const QString declared = "DefineConstant\\s*\\[[^\\]]*\\b%1\\b";
+        if (!QRegularExpression(declared.arg(QRegularExpression::escape(p.constant)))
+                 .match(QString::fromUtf8(text.readAll()))
+                 .hasMatch())
+            return fail(QString("parameter \"%1\": %2 has no DefineConstant[ %3 = ... ], which is what lets it be set")
+                            .arg(p.name, p.script, p.constant));
+        if (drawn.count(name) && drawn[name] != script)
+            return fail(QString("%1 is drawn by two scripts").arg(name));
+        drawn[name] = script;
+        gmsh = qEnvironmentVariable("GF_GMSH");
+        if (gmsh.isEmpty())
+            gmsh = QStandardPaths::findExecutable("gmsh");
+        if (gmsh.isEmpty())
+            return fail(QString("parameter \"%1\" needs Gmsh to draw the geometry, and there is none on PATH").arg(p.name));
+    }
+
+    const std::vector<std::vector<double>> cases = gf::core::sweepCases(sweep);
+    // Every case's study made and read before any is run.
+    std::vector<QJsonObject> studies;
+    for (size_t k = 0; k < cases.size(); ++k) {
+        studies.push_back(gf::core::caseStudy(asked, sweep, cases[k], &error));
+        if (error.isEmpty())
+            gf::core::readStudyJson(studies.back(), from.absolutePath(), &error);
+        if (!error.isEmpty())
+            return fail(QString("case %1: %2").arg(k + 1).arg(error));
+    }
+    auto shown = [](double v) { return QString::number(v, 'g', 6); };
+    const auto exact = gf::core::tableNumber;
+    const int digits = std::max(3, int(QString::number(cases.size()).size()));
+    std::printf("%zu cases of %s, %d at once\n", cases.size(), qPrintable(from.dirName()), jobs);
+    std::fflush(stdout);
+
+    struct Made {
+        QString state = "not run", why;
+        std::vector<gf::core::FlowValue> values;
+        int faces = 0, solids = 0;
+        QString words;
+    };
+    std::vector<Made> made(cases.size());
+    const bool mm = study.setup.units == gf::core::Units::MillimetreNewtonSecond;
+    auto caseDir = [&](size_t k) { return QDir(to.filePath(QString("cases/%1").arg(k + 1, digits, 10, QChar('0')))); };
+
+    // A case's folder: the study's files without its runs, its own
+    // study.json, and its geometry drawn unless it is these values' already.
+    auto prepare = [&](size_t k, QString *why) {
+        const QDir dir = caseDir(k);
+        QDirIterator files(from.absolutePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString source = files.next(), name = from.relativeFilePath(source);
+            if (name.startsWith("steps/") || name == "study.json" || drawn.count(name))
+                continue;
+            const QString target = dir.filePath(name);
+            QDir().mkpath(QFileInfo(target).absolutePath());
+            QFile::remove(target);
+            if (!QFile::copy(source, target)) {
+                *why = "cannot copy " + source + " to " + target;
+                return false;
+            }
+        }
+        QDir().mkpath(dir.absolutePath());
+        for (const auto &[name, script] : drawn) {
+            QFile text(script);
+            if (!text.open(QIODevice::ReadOnly)) {
+                *why = "cannot read " + script;
+                return false;
+            }
+            const QByteArray lines = text.readAll();
+            QJsonObject constants;
+            QStringList arguments;
+            for (size_t p = 0; p < sweep.parameters.size(); ++p)
+                if (const gf::core::SweepParameter &of = sweep.parameters[p];
+                    !of.geometry.isEmpty() && planDir.absoluteFilePath(of.script) == script) {
+                    constants[of.constant] = cases[k][p];
+                    arguments << "-setnumber" << of.constant << exact(cases[k][p]);
+                }
+            const QString step = dir.filePath(name), kept = dir.filePath("geometry/" + QFileInfo(script).fileName());
+            const QJsonObject now{{"script sha256", QString::fromLatin1(
+                                                        QCryptographicHash::hash(lines, QCryptographicHash::Sha256).toHex())},
+                                  {"constants", constants}};
+            QFile was(kept + ".json");
+            if (QFile::exists(step) && was.open(QIODevice::ReadOnly)
+                && QJsonDocument::fromJson(was.readAll()).object() == now)
+                continue;  // drawn already: Gmsh writes the time into a STEP file, so again would be other bytes
+            was.close();
+            QDir().mkpath(QFileInfo(kept).absolutePath());
+            QDir().mkpath(QFileInfo(step).absolutePath());
+            QFile::remove(kept + ".json");
+            QFile::remove(step);
+            QFile copy(kept);
+            if (!copy.open(QIODevice::WriteOnly) || copy.write(lines) != lines.size()) {
+                *why = "cannot write " + kept;
+                return false;
+            }
+            copy.close();
+            QProcess draw;
+            gf::core::endsWithThisProcess(draw);
+            draw.setProcessChannelMode(QProcess::MergedChannels);
+            draw.start(gmsh, QStringList{kept, "-0", "-o", step} + arguments);
+            if (!draw.waitForFinished(120000) || draw.exitCode() != 0 || !QFile::exists(step)) {
+                *why = "Gmsh did not draw the geometry: " + QString::fromUtf8(draw.readAll()).trimmed().right(300);
+                return false;
+            }
+            QSaveFile record(kept + ".json");
+            if (!record.open(QIODevice::WriteOnly) || record.write(QJsonDocument(now).toJson()) < 0 || !record.commit()) {
+                *why = "cannot write " + record.fileName();
+                return false;
+            }
+        }
+        QSaveFile written(dir.filePath("study.json"));
+        if (!written.open(QIODevice::WriteOnly) || written.write(QJsonDocument(studies[k]).toJson()) < 0
+            || !written.commit()) {
+            *why = "cannot write " + written.fileName();
+            return false;
+        }
+        return true;
+    };
+    auto read = [&](size_t k) {
+        Made &m = made[k];
+        const gf::core::Study one = gf::core::readStudy(caseDir(k).absolutePath(), &m.why);
+        bool flow = false;
+        if (m.why.isEmpty())
+            m.values = solvedValues(gf::core::latestRun(one, solve).output("results"), mm, &flow, &m.why);
+        if (m.why.isEmpty()) {
+            const gf::core::ResultsSeries grid =
+                gf::core::readMeshFile(gf::core::latestRun(one, mesh).output("mesh"), &m.why);
+            for (const gf::core::NamedSet &set : grid.sets)
+                if (set.nodes) {
+                    static const QRegularExpression face("^Face[0-9]+$"), solid("^Solid[0-9]+$");
+                    m.faces += face.match(set.name).hasMatch() ? 1 : 0;
+                    m.solids += solid.match(set.name).hasMatch() ? 1 : 0;
+                }
+        }
+        m.state = m.why.isEmpty() ? "solved" : "failed";
+    };
+    auto write = [&]() {
+        QStringList columns;  // every quantity any case gave, in the order met
+        for (const Made &m : made)
+            for (const gf::core::FlowValue &v : m.values)
+                if (const QString c = QString("%1 (%2)").arg(v.quantity, v.unit); !columns.contains(c))
+                    columns << c;
+        QStringList head{"case"};
+        for (const gf::core::SweepParameter &p : sweep.parameters) {
+            QString unit;
+            if (!p.item.isEmpty())
+                for (const gf::core::EditableField &f : gf::core::editableFields(study, p.item))
+                    if (f.name == p.field)
+                        unit = f.unit;
+            head << (unit.isEmpty() ? p.name : QString("%1 (%2)").arg(p.name, unit));
+        }
+        QString table = gf::core::csvLine(head + QStringList{"state"} + columns + QStringList{"why"});
+        QJsonArray list;
+        for (size_t k = 0; k < cases.size(); ++k) {
+            const Made &m = made[k];
+            QStringList line{QString::number(k + 1)};
+            QJsonObject values, results;
+            for (size_t p = 0; p < cases[k].size(); ++p) {
+                line << exact(cases[k][p]);
+                values[sweep.parameters[p].name] = cases[k][p];
+            }
+            line << m.state;
+            for (const QString &c : columns) {
+                QString cell;
+                for (const gf::core::FlowValue &v : m.values)
+                    if (QString("%1 (%2)").arg(v.quantity, v.unit) == c) {
+                        cell = exact(v.value);
+                        results[v.quantity] = QJsonObject{{"value", v.value}, {"unit", v.unit}};
+                    }
+                line << cell;
+            }
+            table += gf::core::csvLine(line << m.why);
+            QJsonObject one{{"case", int(k + 1)}, {"folder", to.relativeFilePath(caseDir(k).absolutePath())},
+                            {"parameters", values}, {"state", m.state}};
+            if (!m.values.empty())
+                one["results"] = results;
+            if (!m.why.isEmpty())
+                one["why"] = m.why;
+            list.append(one);
+        }
+        const QJsonObject record{{"format", "gridforge-sweep"},
+                                 {"version", "1.0"},
+                                 {"plan", planJson.object()},
+                                 {"study", from.absolutePath()},
+                                 {"fingerprint", gf::core::studyFingerprint(from.absolutePath(), asked)},
+                                 {"made by", QString("%1 %2 (build %3)")
+                                                 .arg(gf::core::applicationName(), gf::core::applicationVersion(),
+                                                      gf::core::applicationBuild())},
+                                 {"cases", list}};
+        for (const auto &[name, bytes] : {std::pair{QString("table.csv"), table.toUtf8()},
+                                          std::pair{QString("sweep.json"), QJsonDocument(record).toJson()}}) {
+            QSaveFile out(to.filePath(name));
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+                error = "cannot write " + out.fileName();
+                return false;
+            }
+        }
+        return true;
+    };
+    QDir().mkpath(to.absolutePath());
+    if (!write())  // the folder is this sweep's from the start, and can be gone on with
+        return fail(error);
+
+    QEventLoop loop;
+    size_t next = 0, over = 0;
+    int running = 0;
+    std::function<void()> start;
+    auto ended = [&](size_t k) {
+        ++over;
+        QStringList words;
+        for (size_t p = 0; p < cases[k].size(); ++p)
+            words << sweep.parameters[p].name + " " + shown(cases[k][p]);
+        QStringList gave;
+        for (const gf::core::FlowValue &v : made[k].values)
+            gave << QString("%1 %2 %3").arg(v.quantity, shown(v.value), v.unit);
+        const bool failed = made[k].state != "solved";
+        std::fprintf(failed ? stderr : stdout, "case %zu (%zu of %zu): %s: %s\n", k + 1, over, cases.size(),
+                     qPrintable(words.join(", ")), qPrintable(failed ? "failed: " + made[k].why : gave.join(", ")));
+        std::fflush(failed ? stderr : stdout);
+        write();
+    };
+    start = [&]() {
+        while (running < jobs && next < cases.size()) {
+            const size_t k = next++;
+            if (!prepare(k, &made[k].why)) {
+                made[k].state = "failed";
+                ended(k);
+                continue;
+            }
+            auto *run = new QProcess;
+            gf::core::endsWithThisProcess(*run);
+            run->setProcessChannelMode(QProcess::MergedChannels);
+            run->setStandardOutputFile(caseDir(k).filePath("run.log"));
+            auto done = [&, k, run](bool good) {
+                run->deleteLater();
+                --running;
+                if (good) {
+                    read(k);
+                } else {
+                    // The run's own last words.
+                    QFile log(caseDir(k).filePath("run.log"));
+                    QString last;
+                    if (log.open(QIODevice::ReadOnly | QIODevice::Text))
+                        for (const QString &line : QString::fromUtf8(log.readAll()).split('\n', Qt::SkipEmptyParts))
+                            last = line.trimmed();
+                    made[k].state = "failed";
+                    made[k].why = last.isEmpty() ? QString("gf-study run said nothing") : last;
+                }
+                ended(k);
+                start();
+                if (running == 0 && next == cases.size())
+                    loop.quit();
+            };
+            QObject::connect(run, &QProcess::finished, run, [done](int code, QProcess::ExitStatus status) {
+                done(status == QProcess::NormalExit && code == 0);
+            });
+            QObject::connect(run, &QProcess::errorOccurred, run, [done](QProcess::ProcessError e) {
+                if (e == QProcess::FailedToStart)
+                    done(false);
+            });
+            ++running;
+            run->start(QCoreApplication::applicationFilePath(), {"run", caseDir(k).absolutePath()});
+        }
+    };
+    QTimer::singleShot(0, [&] {
+        start();
+        if (running == 0)
+            loop.quit();
+    });
+    loop.exec();
+    // A drawn geometry with other faces than the first solved case's has its
+    // faces numbered otherwise: a group may be on another face than was
+    // meant, and the case's numbers another problem's. (As many faces is no
+    // proof that they are the same ones: docs/parameter-studies.md.)
+    const auto first = std::find_if(made.begin(), made.end(), [](const Made &m) { return m.state == "solved"; });
+    if (first != made.end())
+        for (auto m = first + 1; m != made.end(); ++m)
+            if (m->state == "solved" && (m->faces != first->faces || m->solids != first->solids)) {
+                m->state = "failed";
+                m->why = QString("its geometry has %1 faces and %2 solids, case %3's %4 and %5, so its groups may not "
+                                 "be on the same faces")
+                             .arg(m->faces).arg(m->solids).arg(first - made.begin() + 1).arg(first->faces).arg(first->solids);
+                m->values.clear();
+                std::fprintf(stderr, "case %d: failed: %s\n", int(m - made.begin() + 1), qPrintable(m->why));
+            }
+    if (!write())
+        return fail(error);
+    const auto solved = std::count_if(made.begin(), made.end(), [](const Made &m) { return m.state == "solved"; });
+    std::printf("%d of %zu cases solved; wrote %s\n", int(solved), cases.size(), qPrintable(to.filePath("table.csv")));
+    return size_t(solved) == cases.size() ? 0 : 1;
 }
 
 // Each step's state (study spec 2.2): up to date and from which run, or
@@ -1472,6 +1874,9 @@ int main(int argc, char *argv[])
                                      "  converge STUDY -o DIR   the same for a study, copied and run three "
                                      "times: a flow's pressure drop and the forces on its walls, a part's "
                                      "displacement and stress\n"
+                                     "  parameters STUDY   what of a study a parameter study may vary\n"
+                                     "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
+                                     "changed from case to case: every case kept, and a table of what each gave\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "
@@ -1602,7 +2007,7 @@ int main(int argc, char *argv[])
                                       "N");
     parser.addOption(timesOpt);
     parser.addOption(gaugeOpt);
-    const QCommandLineOption jobsOpt("jobs", "run: how many steps may run at once, on separate branches "
+    const QCommandLineOption jobsOpt("jobs", "run: how many steps may run at once, on separate branches; sweep: how many cases "
                                              "(default 2).",
                                      "N");
     parser.addOption(jobsOpt);
@@ -1675,6 +2080,8 @@ int main(int argc, char *argv[])
             {"mesh-worker", out + QStringList{"recipe"}},
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
+            {"parameters", QStringList{}},
+            {"sweep", out + QStringList{"jobs"}},
             {"status", QStringList{}},
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
@@ -1725,6 +2132,10 @@ int main(int argc, char *argv[])
             }
         return convergeStudy(args[1], parser.value(outOpt), parser.value(ratioOpt));
     }
+    if (args.size() == 2 && args[0] == "parameters")
+        return studyParameters(args[1]);
+    if (args.size() == 2 && args[0] == "sweep")
+        return sweepStudy(args[1], parser.value(outOpt), parser.value(jobsOpt));
     if (args.size() == 3 && args[0] == "converge")
         return converge(args[1], args[2], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt),
                         parser.value(outOpt), parser.value(ratioOpt));

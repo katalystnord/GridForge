@@ -30,6 +30,7 @@ add_library(gf_core STATIC
     core/JobRunner.cpp
     core/MeshRun.cpp
     core/Convergence.cpp
+    core/Sweep.cpp
     core/Refine.cpp
     core/TestCurve.cpp
     core/StudyLengths.cpp

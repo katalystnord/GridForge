@@ -1,0 +1,189 @@
+// gf-study sweep and gf-study parameters, run as a user runs them, on the
+// box study with the stand-in ccx (which gives the same results for every
+// case: what is tested is that each case is made, kept and accounted for).
+
+#include "box_study.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QStandardPaths>
+
+#include <cstdio>
+
+namespace {
+int failures = 0;
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);              \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+struct Ran {
+    int code = -1;
+    QString said;
+};
+Ran gfStudy(const QStringList &arguments)
+{
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(GF_STUDY, arguments);
+    if (!p.waitForFinished(120000))
+        return {};
+    return {p.exitCode(), QString::fromUtf8(p.readAll()).replace("\r\n", "\n")};
+}
+
+void put(const QString &path, const QByteArray &text)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly))
+        f.write(text);
+}
+QByteArray text(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+QJsonObject json(const QString &path) { return QJsonDocument::fromJson(text(path)).object(); }
+
+QByteArray plan(const char *parameters)
+{
+    return QByteArray(R"({"format": "gridforge-parameter-study", "version": "1.0", "study": "box-tension",
+        "parameters": [)") + parameters + "]}";
+}
+const char *moduli = R"({"name": "stiffness", "item": "material:Steel", "field": "YoungsModulus",
+                         "values": [100000, 200000, 300000]})";
+
+void every_case_is_kept_and_a_second_go_leaves_them()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    const QByteArray before = text(box.folder + "/study.json");
+    put(dir.filePath("plan.json"), plan(moduli));
+    const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out"), "--jobs", "3"};
+    Ran r = gfStudy(sweep);
+    if (r.code != 0)
+        std::printf("%s\n", qPrintable(r.said));
+    CHECK(r.code == 0 && r.said.contains("3 of 3 cases solved"));
+    CHECK(text(box.folder + "/study.json") == before && !QFile::exists(box.folder + "/steps"));
+    const QStringList table = QString::fromUtf8(text(dir.filePath("out/table.csv"))).split('\n', Qt::SkipEmptyParts);
+    CHECK(table.size() == 4);
+    CHECK(table.value(0) == "case,stiffness (MPa),state,largest displacement (mm),largest von Mises stress (MPa),why");
+    CHECK(table.value(2).startsWith("2,200000,solved,"));
+    const QJsonObject kept = json(dir.filePath("out/sweep.json"));
+    CHECK(kept["cases"].toArray().size() == 3 && !kept["fingerprint"].toString().isEmpty());
+    const QJsonObject second = kept["cases"].toArray()[1].toObject();
+    CHECK(second["folder"].toString() == "cases/002" && second["state"].toString() == "solved");
+    CHECK(second["parameters"].toObject()["stiffness"].toDouble() == 200000);
+    CHECK(second["results"].toObject()["largest displacement"].toObject()["value"].toDouble() > 0);
+    CHECK(json(dir.filePath("out/cases/003/study.json"))["setup"].toObject()["materials"].toObject()["Steel"]
+              .toObject()["values"].toObject()["YoungsModulus"].toDouble() == 300000);
+    r = gfStudy(sweep);
+    CHECK(r.code == 0);
+    CHECK(QDir(dir.filePath("out/cases/001/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
+}
+
+// The second case cannot keep its runs: a file stands where their folder goes.
+void a_case_that_fails_is_said_and_the_others_go_on()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    put(dir.filePath("plan.json"), plan(moduli));
+    put(dir.filePath("out/sweep.json"), "{}");
+    put(dir.filePath("out/cases/002/steps"), "in the way");
+    const Ran r = gfStudy({"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out")});
+    CHECK(r.code == 1 && r.said.contains("2 of 3 cases solved"));
+    CHECK(r.said.contains("stiffness 200000: failed: "));
+    const QJsonArray cases = json(dir.filePath("out/sweep.json"))["cases"].toArray();
+    CHECK(cases.size() == 3 && cases[0].toObject()["state"].toString() == "solved");
+    CHECK(cases[1].toObject()["state"].toString() == "failed" && !cases[1].toObject()["why"].toString().isEmpty());
+    CHECK(!cases[1].toObject().contains("results"));
+    CHECK(cases[2].toObject()["state"].toString() == "solved");
+}
+
+void a_sweep_that_cannot_be_right_is_refused_before_anything_runs()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    auto refused = [&](const QByteArray &p, const QString &out, const QString &why) {
+        put(dir.filePath("plan.json"), p);
+        const Ran r = gfStudy({"sweep", dir.filePath("plan.json"), "-o", dir.filePath(out)});
+        if (r.code != 1 || !r.said.contains(why))
+            std::printf("  said: %s\n", qPrintable(r.said));
+        return r.code == 1 && r.said.contains(why) && !QFile::exists(dir.filePath(out + "/cases"));
+    };
+    CHECK(refused(plan(moduli), "box-tension/out", "sweep copies the study; -o is a folder outside it"));
+    put(dir.filePath("mine/letter.txt"), "kept");
+    CHECK(refused(plan(moduli), "mine", "holds something else"));
+    CHECK(refused(plan(R"({"name": "a", "item": "material:Wood", "field": "YoungsModulus", "values": [1]})"), "o",
+                  "case 1: parameter \"a\": "));
+    CHECK(refused(plan(R"({"name": "nu", "item": "material:Steel", "field": "PoissonRatio", "values": [0.3, 0.7]})"), "o",
+                  "case 2: "));
+    // A constant Gmsh would not take from outside: every case the same.
+    put(dir.filePath("box.geo"), "r = 2;\nBox(1) = {0, 0, 0, r, 20, 30};\n");
+    CHECK(refused(plan(R"({"name": "r", "geometry": "part", "script": "box.geo", "constant": "r", "values": [1, 2]})"), "o",
+                  "box.geo has no DefineConstant[ r = ... ]"));
+}
+
+// The box drawn 10, 12 and then 10 long with a hole through it, which has a
+// face more: that case's groups cannot be trusted.
+void a_geometry_is_drawn_for_each_case_and_other_faces_are_caught()
+{
+    if (QStandardPaths::findExecutable("gmsh").isEmpty() && !qEnvironmentVariableIsSet("GF_GMSH")) {
+        std::printf("  (skipped: no gmsh)\n");
+        return;
+    }
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    put(dir.filePath("box.geo"), "SetFactory(\"OpenCASCADE\");\nDefineConstant[ long = 10, hole = 0 ];\n"
+                                 "Box(1) = {0, 0, 0, long, 20, 30};\nIf (hole > 0)\n"
+                                 "  Cylinder(2) = {5, 10, -1, 0, 0, 32, hole};\n"
+                                 "  BooleanDifference{ Volume{1}; Delete; }{ Volume{2}; Delete; }\nEndIf\n");
+    const QByteArray p = QByteArray(plan(R"({"name": "long", "geometry": "part", "script": "box.geo", "constant": "long",
+         "values": [10, 12, 10]}, {"name": "hole", "geometry": "part", "script": "box.geo", "constant": "hole",
+         "values": [0, 0, 3]})")).replace("\"parameters\"", "\"cases\": \"listed\", \"parameters\"");
+    put(dir.filePath("plan.json"), p);
+    const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out"), "--jobs", "3"};
+    Ran r = gfStudy(sweep);
+    const QJsonArray cases = json(dir.filePath("out/sweep.json"))["cases"].toArray();
+    if (cases.size() != 3 || cases[1].toObject()["state"].toString() != "solved")
+        std::printf("%s\n", qPrintable(r.said));
+    CHECK(r.code == 1 && cases.size() == 3);
+    CHECK(cases[0].toObject()["state"].toString() == "solved" && cases[1].toObject()["state"].toString() == "solved");
+    CHECK(cases[2].toObject()["state"].toString() == "failed");
+    CHECK(cases[2].toObject()["why"].toString().startsWith("its geometry has 7 faces and 1 solids, case 1's 6 and 1"));
+    CHECK(json(dir.filePath("out/cases/002/geometry/box.geo.json"))["constants"].toObject()["long"].toDouble() == 12);
+    // Again: drawn already, so nothing is out of date.
+    const QByteArray drawn = text(dir.filePath("out/cases/002/box.step"));
+    CHECK(drawn != text(box.folder + "/box.step"));
+    gfStudy(sweep);
+    CHECK(text(dir.filePath("out/cases/002/box.step")) == drawn);
+    CHECK(QDir(dir.filePath("out/cases/002/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
+}
+
+void what_may_vary_is_listed_as_a_plan_names_it()
+{
+    BoxStudy box;
+    const Ran r = gfStudy({"parameters", box.folder});
+    CHECK(r.code == 0);
+    CHECK(r.said.contains("\"item\": \"material:Steel\", \"field\": \"YoungsModulus\""));
+}
+} // namespace
+
+int main()
+{
+    qputenv("GF_CCX", GF_FAKE_CCX);
+    qputenv("FAKE_CCX_FROM", GF_FIXTURES "/calculix/box-setup");
+    every_case_is_kept_and_a_second_go_leaves_them();
+    a_case_that_fails_is_said_and_the_others_go_on();
+    a_sweep_that_cannot_be_right_is_refused_before_anything_runs();
+    a_geometry_is_drawn_for_each_case_and_other_faces_are_caught();
+    what_may_vary_is_listed_as_a_plan_names_it();
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

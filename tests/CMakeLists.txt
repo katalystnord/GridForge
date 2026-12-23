@@ -296,7 +296,26 @@ add_test(NAME a_study_is_meshed_by_its_error_until_its_peak_settles COMMAND test
 add_executable(test_convergence test_convergence.cpp)
 target_link_libraries(test_convergence PRIVATE gf_core)
 add_test(NAME a_mesh_convergence_check_says_how_far_a_result_can_be_trusted COMMAND test_convergence)
-# NEGATIVE CHECKS, 2026-11-18, the convergence check: the cases written
+# A parameter study's plan and its cases (core/Sweep).
+add_executable(test_sweep test_sweep.cpp)
+target_link_libraries(test_sweep PRIVATE gf_core)
+add_test(NAME a_parameter_studys_plan_is_read_and_its_cases_made COMMAND test_sweep)
+# The running of it, through gf-study with the stand-in ccx.
+add_executable(test_sweep_run test_sweep_run.cpp)
+target_link_libraries(test_sweep_run PRIVATE gf_core)
+target_compile_definitions(test_sweep_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_STUDY="$<TARGET_FILE:gf-study>" GF_FAKE_CCX="$<TARGET_FILE:gf_fake_ccx>")
+add_dependencies(test_sweep_run gf-study gf-calculix gf_fake_ccx)
+add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_run)
+# NEGATIVE CHECKS, 2026-12-23, parameter studies, each broken in
+# gf-study sweep and put back, test_sweep_run red: a drawn geometry's faces
+# not compared with the first case's; a geometry drawn again though it was
+# drawn for the same values; a failed run called solved. The sampled cases'
+# first (test_sweep) was worked out by a Mersenne twister written apart, in
+# Python, itself checked by the C++ standard's own value for mt19937_64.
+# A Poisson's ratio of 0.7 or a Young's modulus of 0 went through to ccx,
+# found by this test: test_setup's elastic_constants_no_solid_can_have red
+# until core/Setup refused them.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign

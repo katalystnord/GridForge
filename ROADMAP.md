@@ -556,20 +556,20 @@ What 1.0 holds, and where each part stands:
    polyhedra and wall layers for OpenFOAM. The fluid region is the last
    piece flow needs (started 2026-12-13, Phase 6).
 3. Structure with CalculiX: static strength, contact, plasticity, foams
-   buckling and natural frequencies are in. Missing: heat with the
-   thermal stress it causes (ccx has both: deck writing, not new tools).
+   buckling, natural frequencies, and heat with the thermal stress it
+   causes ([docs/heat.md](docs/heat.md)) are in.
 4. Flow with OpenFOAM: steady flow of a liquid or slow gas, inside a
    pipe or around a body, set up as inlets, outlets and walls. A live
    plot of the residuals and of one quantity that matters (a pressure
-   drop, a force), and the result saying whether the solve converged.
-   Not started.
+   drop, a force), and the result saying whether the solve converged. On
+   Linux and Windows.
 5. A quick look: colours on the part and its deformed shape (done); for
    flow, arrows and one slice. Everything deeper goes to ParaView as
    files.
 6. How far to trust it: solver and version, what was derived, and a mesh
    convergence check, for structure and, since 2026-12-23, for flow (the
    pressure drop and the force on each group of walls: `gf-study converge
-   STUDY -o DIR`). Not in the window yet, for either.
+   STUDY -o DIR`), from the window too (Run, Check Against the Mesh).
 7. A study that runs again: the study folder and gf-study. Done.
 8. Packages: Linux now; Windows and macOS installers with the solvers
    inside.
@@ -668,11 +668,19 @@ In priority order:
 
 What waits until after 1.0, however tempting: the other toolkits
 (preCICE, SU2, slimmed-down Elmer, openCFS); Python as a toolkit (gf-study
-covers scripting until then); coupled flow and structure; optimisation and
-parameter sweeps; microstructure and homogenisation; flows that change
+covers scripting until then); coupled flow and structure; optimisation;
+microstructure and homogenisation; flows that change
 over time, several fluids, heat in flows; remote runs; GridForge's own
 icon set and a dark theme. Measured against predicted (Phase 5) keeps
 what it has and does not grow before both paths are done.
+
+**Brought forward (David, 2026-12-23): parameter studies, then one small
+model, before 1.0**, with Windows finished alongside. Parameter studies
+([docs/parameter-studies.md](docs/parameter-studies.md)): `gf-study
+sweep` solves a study over a range of values and keeps every case (built
+2026-12-23); the window next. The small model: the plate with a hole
+(docs/survey/surrogates.md, section 5). The rest of what follows stays
+after 1.0.
 
 **After 1.0: AI surrogates inside GridForge (David, 2026-12-13).** This
 reverses the 2026-12-12 decision to keep them out: surrogates come in,

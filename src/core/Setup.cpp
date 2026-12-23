@@ -391,6 +391,12 @@ Setup read(const QJsonObject &o)
             if (v.key() == "KinematicViscosity" && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(),
                       QString::number(v.value().toDouble()) + "; a viscosity is above 0");
+            if (const double nu = v.value().toDouble(); v.key() == "PoissonRatio" && !(nu > -1 && nu < 0.5))
+                fault(where + ".values." + v.key(),
+                      QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(nu));
+            if (v.key() == "YoungsModulus" && !(v.value().toDouble() > 0))
+                fault(where + ".values." + v.key(),
+                      QString::number(v.value().toDouble()) + "; a Young's modulus is above 0");
             material.values[v.key()] = v.value().toDouble();
         }
         // Where the values came from, in a job's resolved set-up.

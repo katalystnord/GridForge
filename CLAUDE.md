@@ -60,6 +60,8 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   manifest and a job folder (`docs/specs/toolkits-v1.md`, DRAFT). Every
   toolkit is optional and installable (David, 2026-11-16). AI surrogates
   come into GridForge after 1.0 (David, 2026-12-13, reversing 2026-12-12),
+  save one small model of the plate with a hole, brought forward with
+  parameter studies on 2026-12-23 (docs/parameter-studies.md);
   PhysicsNeMo first; trained in the Python toolkit, run without Python;
   their results labelled as predictions everywhere.
 - **Python (David, 2026-11-17):** GridForge runs without Python. Python
