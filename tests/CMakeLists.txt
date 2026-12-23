@@ -347,7 +347,7 @@ add_test(NAME a_job_folder_holds_everything_a_toolkit_needs COMMAND test_job)
 
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
-target_link_libraries(test_calculix_adapter PRIVATE gf_mesh)
+target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_calculix_adapter PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_ADAPTER="$<TARGET_FILE:gf-calculix>"
@@ -2279,3 +2279,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # and the heat walkthrough red; the results left in kelvin, the heat
 # walkthrough red (its range). The walkthrough was also red against the
 # load form as it was: "Film" cut off at the panel's edge.
+# NEGATIVE CHECK, 2026-12-23, the heat through held faces: a shared edge's
+# nodes counted with both faces, and the heat's sign turned, each broken in
+# calculix/HeatFlow and put back: test_calculix_adapter red in the edge
+# case, then in both.

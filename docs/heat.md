@@ -4,9 +4,10 @@ ROADMAP, Release 1.0, item 9. Plan, 2026-12-22. Built so far: the thermal
 values read from material cards; the two steps, their loads and the deck
 (study spec 4.11), held to hand answers; and the window: Heat and Thermal
 stress in Add Step, Temperature, Heat flux and Film on picked faces, the
-results in degrees Celsius. Still to do: a heat source on a solid from the
-window (study.json takes one), the heat through each held face in the
-results, and a worked example.
+results in degrees Celsius; the heat through each held face, in the Job
+log and results.json; and a worked example (examples/tube-heat: a thick
+tube, hot inside, its hoop stress within 0.1 % of the formula). Still to
+do: a heat source on a solid from the window (study.json takes one).
 
 ## How others do it (looked at 2026-12-22)
 

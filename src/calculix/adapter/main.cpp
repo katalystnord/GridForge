@@ -25,6 +25,7 @@
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
+#include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
 #include "calculix/InpWriter.h"
 #include "calculix/JobProgress.h"
@@ -262,6 +263,17 @@ int main(int argc, char *argv[])
                              {"provenance", provenance}};
     if (anyName)
         report["time point names"] = names;
+    // What each face held at a temperature gives the part, or takes.
+    const std::vector<gf::calculix::HeldHeat> held =
+        setup.steps.empty() ? std::vector<gf::calculix::HeldHeat>{}
+                            : gf::calculix::heatThroughHeld(results, setup.steps.front());
+    if (!held.empty()) {
+        QJsonArray faces;
+        for (const gf::calculix::HeldHeat &h : held)
+            faces.append(QJsonObject{{"group", h.group}, {"temperature", h.temperature}, {"heat in", h.flow}});
+        report["heat"] = QJsonObject{
+            {"held", faces}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
+    }
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
     if (cancelled)
@@ -270,6 +282,8 @@ int main(int argc, char *argv[])
     for (const gf::core::TimePoint &t : results.points)
         if (t.name.startsWith("mode "))
             say({{"type", "log"}, {"level", "info"}, {"text", t.name}});
+    for (const gf::calculix::HeldHeat &h : held)
+        say({{"type", "log"}, {"level", "info"}, {"text", gf::calculix::heldHeatWords(h, setup.units)}});
     for (const QString &note : notes)
         say({{"type", "log"}, {"level", "warning"}, {"text", note}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});

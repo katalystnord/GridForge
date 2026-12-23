@@ -5,6 +5,7 @@
 // what ccx 2.23 wrote for box-setup, so the test needs no ccx; the job is
 // box-setup's, so the replayed results fit its mesh.
 
+#include "calculix/HeatFlow.h"
 #include "core/Job.h"
 #include "core/MaterialCard.h"
 #include "core/Setup.h"
@@ -23,10 +24,14 @@
 #include <QThread>
 
 #include <vtkDataAssembly.h>
+#include <vtkDoubleArray.h>
 #include <vtkHDFReader.h>
 #include <vtkNew.h>
 #include <vtkPartitionedDataSetCollection.h>
+#include <vtkPointData.h>
+#include <vtkPoints.h>
 
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <functional>
@@ -339,6 +344,62 @@ CASE(a_frequency_run_lists_its_modes_in_hertz)
         if (o["type"].toString() == "log")
             said << o["text"].toString();
     CHECK(said.contains("mode 1, 209.2576 Hz") && said.contains("mode 6, 3569.305 Hz"));
+}
+
+// The column's base at 120 C, its top at 40 by a film: 2000 mW through it
+// (by hand: 100 K over 200 / 50 + 1 / 1 on 100 mm2).
+CASE(a_heat_run_says_the_heat_through_each_held_face)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-heat", {}, "heat", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-heat", "heat");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject heat = QJsonDocument::fromJson(f.readAll()).object()["heat"].toObject();
+    const QJsonArray held = heat["held"].toArray();
+    CHECK(heat["unit"] == "mW" && held.size() == 1);  // the film's face is not held
+    const QJsonObject base = held.at(0).toObject();
+    CHECK(base["group"] == "Base" && base["temperature"].toDouble() == 393.15);
+    CHECK(std::abs(base["heat in"].toDouble() - 2000) < 0.1);
+    QStringList said;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "log")
+            said << o["text"].toString();
+    CHECK(said.contains(QString::fromUtf8("Base, held at 120 \u00b0C: 2000 mW into the part")));
+}
+
+// Two faces with an edge between them: the edge's nodes counted once.
+CASE(heat_at_an_edge_two_held_faces_share_is_counted_once)
+{
+    ResultsSeries s;
+    auto g = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    vtkNew<vtkPoints> points;
+    vtkNew<vtkDoubleArray> rfl;
+    rfl->SetName("RFL");
+    for (double v : {1.0, 2.0, 4.0}) {
+        points->InsertNextPoint(v, 0, 0);
+        rfl->InsertNextValue(-v);
+    }
+    g->SetPoints(points);
+    g->GetPointData()->AddArray(rfl);
+    s.points.push_back({1, g, {}});
+    s.sets = {{"LEFT", true, {0, 1}}, {"Right", true, {1, 2}}};
+    AnalysisStep step;
+    step.kind = "heat";
+    for (const char *name : {"Left", "Right"}) {
+        Load l;
+        l.kind = Load::Kind::Temperature;
+        l.group = name;
+        l.temperature = 293.15;
+        step.loads.push_back(l);
+    }
+    const auto held = gf::calculix::heatThroughHeld(s, step);
+    CHECK(held.size() == 2 && held[0].flow == -3 && held[1].flow == -4 && held[1].shared == 1);
+    CHECK(gf::calculix::heldHeatWords(held[1], Units::MetreNewtonSecond)
+          == QString::fromUtf8("Right, held at 20 \u00b0C: 4 W out of the part (1 of its nodes counted with a face before it)"));
+    step.kind = "static";
+    CHECK(gf::calculix::heatThroughHeld(s, step).empty());
 }
 
 CASE(a_buckling_run_names_its_modes_in_its_report)

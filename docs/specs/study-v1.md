@@ -867,6 +867,9 @@ A face with none of these is insulated. Every material in use needs
 `ThermalConductivity`; for a thermal stress step `ThermalExpansionCoefficient`
 too (*EXPANSION, ZERO at the start temperature). Outputs: `temperature` (NT),
 `heat flux` (HFL), `heat flow` (RFL: the heat each held node gives the part).
+In results.json, under `"heat"`: `"held"`, each face held at a temperature with
+the heat it gives the part (below 0: takes), in `"unit"` (mW or W); a node
+two of them share is counted with the first. The Job log says the same.
 
 Refused by name: no temperature and no film (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
