@@ -751,6 +751,11 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 # netgen_recovers red on the fork without the release of fixed elements
 # (87.3 and 87.2 at most), green with it (72.9 and 68.0); the benchmark's
 # meshes the same either way.
+# The benchmark baseline written again, 2026-12-23, for the wedge rule in
+# measureWalls: bracket 33411 to 17248 cells (2.78 mm was measured into the
+# corner of the rib's slope and its side; its walls are 8), duct 34866 to
+# 29076 (4.57 into where the rod meets the pipe; the gap is 7). Smallest
+# mean ratios 0.418 to 0.452 and 0.495 to 0.499; the other three the same.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28):
 # the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares red
 # without the split in Surface's outerFaces (area 4500 drawn against the
@@ -1844,6 +1849,17 @@ endif()
 # named for theirs. With SIGINT not caught by the adapter, ctrl_c_reaching_
 # the_adapter_is_a_cancel red; with the old results left, an_earlier_solves_
 # results_are_not_left_in_the_job red.
+# NEGATIVE CHECKS, 2026-12-23, the review's mesher and flow parts, each red
+# against the code as reviewed: a_rod_through_the_water_..., a_sealed_cavity_
+# takes_no_fluid, a_cone_that_comes_to_a_point_..., faces_that_meet_in_a_
+# wedge_are_no_thin_wall (test_mesher did not end in 150 s), a_narrow_ducts_
+# dual_is_sound_with_layers (32 cells not closed), a size below 0 in sizes_
+# are_read_from_a_results_file_..., the pressure solved about in
+# the_pipe_becomes_a_flow_case_... and in each wall's force (mutated), a_turbulent_flow_that_no_longer_moves_has_settled (against
+# a stub), the turbulent layers in a_study_is_made_finer_with_its_wall_
+# layers; the pipe flow example in "openfoam pipe's water". In the core: two
+# forces of a kind in the step table, 273.15 added by an empty edit, a model
+# with no measured error said 0.00 % off, a damaged imports.json lost.
 # On Linux on the private X server; on Windows and macOS (CI's runners
 # only, no one's desktop) on the platform's own window system, as xcb is
 # Linux's alone.
@@ -2123,10 +2139,12 @@ target_compile_definitions(test_openfoam_flow PRIVATE GF_FIXTURES="${CMAKE_CURRE
 add_test(NAME openfoams_flow_solver_takes_a_flow_step_as_its_case COMMAND test_openfoam_flow)
 # The pipe flow example solved end to end by gf-study run through the
 # OpenFOAM toolkit, where OpenFOAM is installed (skipped elsewhere, as in
-# CI), held to Hagen-Poiseuille where the flow is developed.
+# CI), held to Hagen-Poiseuille where the flow is developed. In a folder
+# with a space and an apostrophe in its name, which OpenFOAM does not take:
+# red, 2026-12-23, until its case was reached by a plain path (review).
 add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
     COMMAND test_openfoam_flow --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
-            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
+            "${CMAKE_CURRENT_BINARY_DIR}/openfoam pipe's water")
 set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # A bent tube given hollow (examples/pipe-bend), its water found inside it,

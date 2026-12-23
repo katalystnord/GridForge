@@ -430,6 +430,7 @@ StepTable stepTable(const Study &study)
             rowFor(item.title);
             standing[item.title] = {supportText(st.supports[k]), QString("support:%1:%2").arg(i).arg(k), false};
         }
+        std::map<QString, int> met;  // the loads of a title in this step
         for (size_t k = 0; k < st.loads.size(); ++k) {
             const Load &l = st.loads[k];
             QString title, text;
@@ -458,6 +459,14 @@ StepTable stepTable(const Study &study)
                 text = heatDetail(l, u);
                 break;
             }
+            // Two of a kind on one group in one step add up: a row each. Given
+            // anew in a later step, they stand for all of the earlier ones.
+            const int nth = ++met[title];
+            if (nth == 1)
+                for (int more = 2; standing.erase(QString("%1 (%2)").arg(title).arg(more)); ++more) {
+                }
+            else
+                title = QString("%1 (%2)").arg(title).arg(nth);
             rowFor(title);
             standing[title] = {text, QString("load:%1:%2").arg(i).arg(k), false};
         }

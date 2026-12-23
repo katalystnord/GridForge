@@ -178,6 +178,12 @@ void its_prediction_is_set_against_its_own_solve_only()
     CHECK(againstSolve(r, t).isEmpty());
     const QStringList in = predictionWords(r);
     CHECK(in[0] == "PREDICTION, not solved, by the model \"plate with a hole\"");
+    // A model that says nothing of its error is not said to have none
+    // (review 2026-12-23: "0.00 % off").
+    QJsonObject unmeasured = r, inner = r["prediction"].toObject();
+    inner["measured error"] = QJsonObject{};
+    unmeasured["prediction"] = inner;
+    CHECK(predictionWords(unmeasured)[2] == "inside its range; how far off it is was never measured");
     CHECK(in[1].startsWith("radius 2.2 mm, thickness 4.4 mm") && in[2].startsWith("inside its range; peak von Mises 0."));
     CHECK(predictionWords(predictionReport(m, predict(m, {{"radius", 5.0}}, &error)))[2]
           == "OUTSIDE its range: radius 5 mm, trained over 1.5 to 3.5 mm; how far off is not known");

@@ -634,6 +634,31 @@ CASE(layers_ending_at_a_parts_sharp_edge_are_refused_by_name)
     std::printf("  (%s)\n", qPrintable(error));
 }
 
+// A duct meshed one element across: every corner of a triangle of the
+// layers' inner end lies on two walls, and the dual guessed which (32 cells
+// not closed, review 2026-12-23). Its mesher knows.
+CASE(a_narrow_ducts_dual_is_sound_with_layers)
+{
+    QString error;
+    Recipe recipe{5, 1};
+    recipe.throughWall = 0;
+    const ResultsSeries tets = meshStep(QString(GF_FIXTURES) + "/step/duct.step", recipe, &error);
+    CHECK(error.isEmpty() && !tets.points.empty());
+    LayerReport report;
+    LayerRecipe r;
+    r.walls = {3, 4, 5, 6};
+    r.layers = 3;
+    r.firstThickness = 0.3;
+    const ResultsSeries m = addLayers(tets, r, &report, &error);
+    CHECK(error.isEmpty() && !m.points.empty());
+    if (m.points.empty())
+        return;
+    const PolyQuality q = measure(dualWithLayers(m, &error));
+    CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 8000) < 1e-9 * 8000);
+    if (!q.sound() || !error.isEmpty() || std::abs(q.volume - 8000) >= 1e-9 * 8000)
+        std::printf("  (%s; volume %.12g; %s)\n", qPrintable(unsound(q).join("; ")), q.volume, qPrintable(error));
+}
+
 CASE(what_cannot_be_layered_is_refused_by_name)
 {
     QString error;

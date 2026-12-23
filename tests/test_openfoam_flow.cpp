@@ -131,13 +131,18 @@ CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
     CHECK(entry(u, "Face3") == "Face3 { type flowRateInletVelocity; meanVelocity 1e-04; value uniform (0 0 0);");
     CHECK(entry(u, "Face1") == "Face1 { type noSlip;");
     CHECK(entry(u, "Face2") == "Face2 { type zeroGradient;");
-    // The pressure, kinematic as the solver takes it: 0.001 MPa is 1000
-    // Pa, over 998 kg/m^3.
+    // The pressure, kinematic as the solver takes it: the outlet's 0.001
+    // MPa, 1000 Pa, is what it is solved about.
     const QString p = file(c, "0/p");
     CHECK(p.contains("dimensions      [0 2 -2 0 0 0 0];"));
-    CHECK(entry(p, "Face2") == "Face2 { type fixedValue; value uniform 1.002004008016032;");
+    CHECK(entry(p, "Face2") == "Face2 { type fixedValue; value uniform 0;");
     CHECK(entry(p, "Face1") == "Face1 { type zeroGradient;");
-    CHECK(entry(p, "Face3") == "Face3 { type zeroGradient;");
+    // 1000 Pa, over 998 kg/m^3, is the pressure the case is solved about: near
+    // 0 in the solver, added again to its results. An outlet at the air's
+    // own pressure started a step of 100 m^2/s^2 away and crawled; at
+    // 20 MPa the drop drowned in the digits (review 2026-12-23).
+    CHECK(p.contains("internalField   uniform 0;"));
+    CHECK(std::abs(c.referencePressure - 1000.0 / 998) < 1e-12);
     CHECK(c.patchTypes == (std::map<QString, QString>{{"Face1", "wall"}}));
     CHECK(c.inlets == QStringList{"Face3"} && c.outlets == QStringList{"Face2"} && c.walls == QStringList{"Face1"});
     CHECK(std::abs(c.density - 998) < 1e-9);
@@ -163,6 +168,7 @@ CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
         pipeDual(), &error);
     CHECK(error.isEmpty() && entry(file(si, "0/U"), "Face3") == entry(u, "Face3")
           && entry(file(si, "0/p"), "Face2") == entry(p, "Face2")
+          && std::abs(si.referencePressure - c.referencePressure) < 1e-12
           && file(si, "constant/physicalProperties").contains("viscosityModel  constant;\nnu              1.005e-06;")
           && file(si, "system/controlDict").contains("endTime         300;"));
 }
@@ -386,6 +392,24 @@ CASE(the_force_on_each_group_of_walls_is_asked_for)
           && std::abs(asked.section("rhoInf ", 1).section(";", 0, 0).toDouble() / 998 - 1) < 1e-12);
 }
 
+// The pressure a flow is solved about pushes on the walls too: 1000 Pa on
+// the pipe's far end, closed here, is 1000 Pa times its area along z, a
+// circle's of radius 5 mm less what its straight sides cut off.
+CASE(the_pressure_solved_about_is_in_each_walls_force)
+{
+    QString error;
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(
+        pipeSetup(R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
+                      "outlets": [{"group": "Wall", "pressure": 0.001}]})"),
+        pipeDual(), &error);
+    CHECK(error.isEmpty() && c.forces.size() == 1 && c.forces[0].group == "Outlet");
+    if (c.forces.size() != 1)
+        return;
+    const std::array<double, 3> f = c.forces[0].reference;
+    const double circle = 1000 * 3.14159265358979 * 0.005 * 0.005;
+    CHECK(std::abs(f[0]) < 1e-9 && std::abs(f[1]) < 1e-9 && f[2] < circle && f[2] > 0.95 * circle);
+}
+
 // A block on the ground: its underside has no fluid and so no patch. The
 // force on its other faces is asked for all the same; it was left out.
 CASE(a_group_with_a_dry_face_keeps_its_force)
@@ -444,6 +468,29 @@ CASE(a_surface_averages_file_is_read_iteration_by_iteration)
 // (the pressure is solved twice an iteration, with a non-orthogonal
 // correction; SIMPLE's control takes the first), and its own word that
 // it converged. Lines as OpenFOAM 14 wrote them for the pipe.
+// Review 2026-12-23: OpenCFD's turbulent flows stay just over the pressure's
+// residual with nothing moving any more, and were called not converged.
+CASE(a_turbulent_flow_that_no_longer_moves_has_settled)
+{
+    gf::openfoam::FlowCase c;
+    c.turbulence = "k-omega SST";
+    c.velocityResidual = gf::openfoam::kTurbulentVelocityResidual;
+    gf::openfoam::FlowProgress p;
+    p.iterations = 1000;
+    p.velocity = 2e-4;
+    p.pressure = 3e-5;  // 1e-5 asked
+    CHECK(gf::openfoam::settled(p, c, 1e-4));
+    CHECK(!gf::openfoam::settled(p, c, 2e-3));  // still moving
+    p.pressure = 2e-4;                          // too far from it
+    CHECK(!gf::openfoam::settled(p, c, 1e-4));
+    p.pressure = 3e-5;
+    p.iterations = 99;  // too soon to say
+    CHECK(!gf::openfoam::settled(p, c, 1e-4));
+    p.iterations = 1000;
+    c.turbulence.clear();  // a laminar flow reaches its residuals
+    CHECK(!gf::openfoam::settled(p, c, 1e-4));
+}
+
 CASE(the_flow_solvers_log_is_followed_iteration_by_iteration)
 {
     gf::openfoam::FlowProgress p;

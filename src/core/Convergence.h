@@ -73,7 +73,8 @@ ResultPeaks resultPeaks(const QString &path);
 // A study (study.json) meshed finer by `by` throughout, for a convergence
 // check: each mesh step's `finer` times it, and its wall layers' first
 // thickness over it (`finer` leaves the layers as asked, and a mesh
-// refined everywhere but in its layers is not evenly refined).
+// refined everywhere but in its layers is not evenly refined). A turbulent
+// flow's layers stay: its wall law wants the thickness they have.
 QJsonObject finerStudy(QJsonObject study, double by);
 
 // What a flow's convergence check compares, from its results.json: the

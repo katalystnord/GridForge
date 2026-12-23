@@ -54,6 +54,21 @@ void a_study_is_made_finer_with_its_wall_layers()
     CHECK(a["layers"].toObject()["count"].toInt() == 4);
     CHECK(b["finer"].toDouble() == 1.5 && !b.contains("layers"));
     CHECK(now[0] == was[0] && now[3] == was[3]);
+    // A turbulent flow's first layer stays: its thickness is what the wall
+    // law wants, and thinner it leaves the law's range (review 2026-12-23).
+    QJsonObject turbulent = study;
+    turbulent["setup"] = QJsonObject{
+        {"steps", QJsonArray{QJsonObject{{"name", "Flow"}, {"kind", "flow"}, {"turbulence", "k-omega SST"}}}}};
+    const QJsonArray kept = gf::core::finerStudy(turbulent, 1.5)["steps"].toArray();
+    int layered = 0;
+    for (int k = 0; k < kept.size(); ++k) {
+        const QJsonObject p = kept[k].toObject()["parameters"].toObject(), q = was[k].toObject()["parameters"].toObject();
+        if (!q.contains("layers"))
+            continue;
+        ++layered;
+        CHECK(p["layers"] == q["layers"] && p["finer"].toDouble() == 1.5 * q["finer"].toDouble(1));
+    }
+    CHECK(layered > 0);
     CHECK(gf::core::finerStudy(study, 1) == study);
 }
 

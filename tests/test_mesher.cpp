@@ -566,6 +566,64 @@ CASE(water_that_would_get_out_is_refused_saying_where)
           && error.contains("both inside flange.step and around it"));
 }
 
+// Review 2026-12-23: a rod as long as its pipe, its ends in the openings'
+// planes, was filled with water; only one corner of what lies loose was
+// looked at, and that lay on the water's own end.
+CASE(a_rod_through_the_water_is_never_taken_for_water)
+{
+    QString error;
+    for (const char *file : {"pipe-with-rod.step", "pipe-with-long-rod.step"}) {
+        CHECK(meshInside(file, 4, 4, {2, 3}, &error).points.empty());
+        CHECK(error.contains("something lies loose in it, with face "));
+    }
+}
+
+// A cavity closed inside a part has no way to the fluid around it: it was
+// filled, and OpenFOAM crashed on the space of its own (review 2026-12-23).
+CASE(a_sealed_cavity_takes_no_fluid)
+{
+    const ResultsSeries s = meshAround("hollow-box.step", 10, {-30, -30, -30, 30, 30, 30});
+    CHECK(!s.points.empty());
+    if (s.points.empty())
+        return;
+    CHECK(relative(enclosedVolume(grid(s)), 60.0 * 60 * 60 - 20.0 * 20 * 20) < 1e-12);
+    // The cavity's faces keep their numbers, with nothing on them.
+    int dry = 0;
+    for (int k = 1; k <= 12; ++k) {
+        const NamedSet *f = setOf(s, QString("Face%1").arg(k), true);
+        dry += !f || f->members.empty() ? 1 : 0;
+    }
+    CHECK(dry == 6);
+    bool said = false;
+    for (const QString &line : s.provenance)
+        said = said || line.startsWith("fluid: around hollow-box.step, in the box from (-30, -30, -30) to (30, 30, 30)");
+    CHECK(said);
+}
+
+// Two faces that meet at an edge are as near each other as one likes there,
+// and are no thin wall for it: a cone's end was meshed with 220762 elements,
+// where 420 do, and the fluid under a roller never came to an end (review
+// 2026-12-23).
+CASE(faces_that_meet_in_a_wedge_are_no_thin_wall)
+{
+    QString error;
+    const ResultsSeries cone = meshStep(QString(GF_FIXTURES) + "/step/frustum.step", {5, 1}, &error);
+    CHECK(error.isEmpty() && !cone.points.empty());
+    if (!cone.points.empty())
+        CHECK(grid(cone)->GetNumberOfCells() < 3000);
+    const ResultsSeries roller = meshAround("roller-sunk.step", 10, {-20, -10, 0, 20, 30, 30});
+    CHECK(!roller.points.empty());
+    if (!roller.points.empty())
+        CHECK(grid(roller)->GetNumberOfCells() < 60000);
+}
+
+CASE(a_cone_that_comes_to_a_point_says_why_it_is_not_meshed)
+{
+    QString error;
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/cone.step", {4, 1}, &error).points.empty());
+    CHECK(error.contains("comes to a point, which Netgen does not mesh; Gmsh's mesher does"));
+}
+
 CASE(a_ball_leaves_its_shape_in_the_fluid_around_it)
 {
     const ResultsSeries s = meshAround("ball.step", 4, {-20, -20, -20, 20, 20, 20});

@@ -57,6 +57,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <array>
@@ -69,6 +70,8 @@
 #include <cstdio>
 #include <optional>
 #include <vtkCellData.h>
+#include <vtkDataArray.h>
+#include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
 
 namespace {
@@ -182,8 +185,14 @@ std::optional<Runner> findOpenFoam(QString *looked)
             return x != y ? x < y : a < b;
         });
         for (qsizetype k = installs.size() - 1; k >= 0; --k)
-            if (const QString bashrc = root + installs[k] + "/etc/bashrc"; QFileInfo(bashrc).isFile())
-                return through(bashrc, line);
+            if (const QString bashrc = root + installs[k] + "/etc/bashrc"; QFileInfo(bashrc).isFile()) {
+                // Its solver there too: an older one has none of this name,
+                // and must not hide another line's.
+                const QDir platforms(root + installs[k] + "/platforms");
+                for (const QString &p : platforms.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+                    if (QFileInfo(platforms.filePath(p + "/bin/" + programOf(line))).isFile())
+                        return through(bashrc, line);
+            }
     }
     *looked = "neither foamRun nor OpenCFD's simpleFoam on PATH, and no /opt/openfoam*/etc/bashrc or "
               "/usr/lib/openfoam/openfoam*/etc/bashrc";
@@ -224,8 +233,11 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         return refuse(program + " wrote no solution (work/" + program + ".log)", 1);
     const int iterations = progress.converged ? progress.convergedAt : int(lastTime);
     const QString solver = solverOf(log, fluid.solver);
+    // The most any force or the drop moved over the last tenth, and by that
+    // whether a flow out of iterations has settled.
+    double movedMost = 0;
     say({{"type", "log"},
-         {"level", progress.converged ? "info" : "warning"},
+         {"level", "info"},
          {"text", progress.converged
                       ? QString(program + " converged in %1 iterations; reading its fields").arg(iterations)
                       : QString(program + " did not converge in its %1 iterations: the residuals %2 (velocity) and %3 "
@@ -250,6 +262,14 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         gf::openfoam::dualFlowResults(solve.mesh, dual, u, p, 1 / toMetres, toPressure, walls, &error);
     if (!error.isEmpty())
         return refuse("the results: " + error, 1);
+    // The pressure the case was solved about, on top again.
+    const double about = fluid.referencePressure * toPressure;
+    for (gf::core::TimePoint &t : results.points)
+        if (vtkDataArray *a = t.grid->GetPointData()->GetArray("pressure")) {
+            for (vtkIdType k = 0; k < a->GetNumberOfTuples(); ++k)
+                a->SetTuple1(k, a->GetTuple1(k) + about);
+            a->Modified();
+        }
 
     // OpenFOAM's own averages over the inlets and outlets, each iteration.
     auto values = [&](const char *name) {
@@ -267,6 +287,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     // How much the drop still moved over the last tenth of the iterations.
     const size_t tenth = n - 1 - std::min(n - 1, std::max<size_t>(1, n / 10));
     const double settled = pressureDrop != 0 ? std::abs(pressureDrop - drop(tenth)) / std::abs(pressureDrop) : 0;
+    movedMost = settled;
     const double inflow = -inQ.back().second * toVolume, outflow = outQ.back().second * toVolume;
     const bool millimetres = setup.units == gf::core::Units::MillimetreNewtonSecond;
     const QString pressureUnit = millimetres ? "MPa" : "Pa", flowUnit = millimetres ? "mm^3/s" : "m^3/s";
@@ -296,11 +317,18 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
             return f;
         };
         auto size = [](double x, double y, double z) { return std::sqrt(x * x + y * y + z * z); };
-        const std::array<double, 3> f = whole(v.size() - 1),
+        std::array<double, 3> f = whole(v.size() - 1);
+        const std::array<double, 3>
                                     before = whole(v.size() - 1 - std::min(v.size() - 1, std::max<size_t>(1, v.size() / 10)));
         const double all = size(f[0], f[1], f[2]);
         const double moved = all > 0 ? size(f[0] - before[0], f[1] - before[1], f[2] - before[2]) / all : 0;
-        const std::array<double, 3> &p3 = v.back().pressure, &v3 = v.back().friction;
+        movedMost = std::max(movedMost, moved);
+        std::array<double, 3> p3 = v.back().pressure;
+        for (int d = 0; d < 3; ++d) {  // the pressure solved about, after `moved`: that is the flow's own
+            f[d] += w.reference[d];
+            p3[d] += w.reference[d];
+        }
+        const std::array<double, 3> &v3 = v.back().friction;
         forces.append(QJsonObject{{"on", w.group},
                                   {"force", QJsonArray{f[0], f[1], f[2]}},
                                   {"pressure", QJsonArray{p3[0], p3[1], p3[2]}},
@@ -328,6 +356,21 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     if (!fits.text.isEmpty())
         say({{"type", "log"}, {"level", fits.warning ? "warning" : "info"}, {"text", fits.text}});
 
+    const bool still = !progress.converged && gf::openfoam::settled(progress, fluid, movedMost);
+    const QString stillWords =
+        still ? QString("settled: in the last tenth of its %1 iterations the pressure drop and the forces moved by %2 % at "
+                        "most, with the residuals at %3 (velocity) and %4 (pressure), where %5 and %6 were asked")
+                    .arg(iterations)
+                    .arg(movedMost * 100, 0, 'g', 2)
+                    .arg(progress.velocity, 0, 'g', 3)
+                    .arg(progress.pressure, 0, 'g', 3)
+                    .arg(fluid.velocityResidual)
+                    .arg(fluid.pressureResidual)
+              : QString();
+    if (!progress.converged)
+        say({{"type", "log"},
+             {"level", still ? "info" : "warning"},
+             {"text", still ? stillWords : QString("the flow is NOT converged: more iterations, or a better mesh")}});
     QStringList notes{
         "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
         "centre to the node by the cell's least-squares gradient (derived); on the walls the velocity is 0, as their "
@@ -343,6 +386,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                   .arg(iterations)
                   .arg(fluid.velocityResidual)
                   .arg(fluid.pressureResidual)
+        : still ? stillWords
             : QString("NOT converged: the %1 iterations ran out with the residuals at %2 (velocity) and %3 "
                       "(pressure); the last iteration is shown")
                   .arg(iterations)
@@ -361,12 +405,12 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     QJsonArray provenance;
     for (const QString &line : results.provenance)
         provenance.append(line);
-    QJsonObject summary{{"converged", progress.converged},
+    QJsonObject summary{{"converged", progress.converged || still},
                               {"iterations", iterations},
                               {"pressure drop", pressureDrop},
                               {"pressure drop moved over the last tenth", settled},
-                              {"inlet pressure", inP.back().second * toPressure},
-                              {"outlet pressure", outP.back().second * toPressure},
+                              {"inlet pressure", inP.back().second * toPressure + about},
+                              {"outlet pressure", outP.back().second * toPressure + about},
                               {"inflow", inflow},
                               {"outflow", outflow},
                               {"pressure unit", pressureUnit},
@@ -489,8 +533,23 @@ int main(int argc, char *argv[])
     // foamRun.
     if (!runner)
         return refuse("OpenFOAM not found: " + looked, 2);
+    // OpenFOAM takes no space, quote or other such letter in a case's path:
+    // where there is one, the case is reached by a link with a plain path.
+    QString reached = casePath;
+    QTemporaryDir plain;
+#ifndef Q_OS_WIN
+    static const QRegularExpression odd("[^A-Za-z0-9/._+-]");
+    if (casePath.contains(odd)) {
+        reached = plain.filePath("case");
+        if (!plain.isValid() || reached.contains(odd) || !QFile::link(casePath, reached))
+            return refuse(QString("OpenFOAM does not take the letters in the path %1, and no plain link to it could be "
+                                  "made in %2; move the study to a folder without spaces or quotes in its path")
+                              .arg(casePath, QDir::tempPath()),
+                          2);
+    }
+#endif
     QProcess process;
-    process.setWorkingDirectory(casePath);
+    process.setWorkingDirectory(reached == casePath ? casePath : plain.path());
     process.setStandardOutputFile(work.filePath(program + ".log"));
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.setStandardInputFile(QProcess::nullDevice());
@@ -498,7 +557,7 @@ int main(int argc, char *argv[])
     if (runner->native)
         process.setProcessEnvironment(gf::openfoam::nativeEnvironment(
             runner->program, QProcessEnvironment::systemEnvironment(), QDir::listSeparator()));
-    process.start(runner->program, runner->arguments + QStringList{casePath});
+    process.start(runner->program, runner->arguments + QStringList{reached});
     if (!process.waitForStarted(10000))
         return refuse(program + " did not start: " + runner->where, 2);
     say({{"type", "log"}, {"level", "info"}, {"text", program + " started: " + runner->where}});

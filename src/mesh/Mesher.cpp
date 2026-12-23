@@ -51,6 +51,7 @@
 #include <STEPControl_Reader.hxx>
 #include <Standard_Version.hxx>
 #include <GProp_GProps.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -88,41 +89,6 @@ constexpr int tet10[10] = {0, 1, 3, 2, 4, 8, 6, 5, 7, 9};
 QString plural(int n, const char *one, const char *many)
 {
     return QString("%1 %2").arg(n).arg(n == 1 ? one : many);
-}
-
-// Why Netgen failed, when it can be told: faces whose surface meshing
-// failed (Netgen keeps a status per face), or faces whose triangles pass
-// through each other, so that the volume between cannot be filled
-// (Netgen's own check of the surface, run again here). ": ..." to follow
-// "Netgen could not mesh X"; empty when neither.
-QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry)
-{
-    auto list = [](const std::set<int> &faces) {
-        QStringList n;
-        for (int f : faces)
-            n << QString::number(f);
-        const QString last = n.takeLast();
-        return n.isEmpty() ? last : n.join(", ") + " and " + last;
-    };
-    std::set<int> unmeshed;
-    for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
-        if (geometry.facemeshstatus[i] == -1)
-            unmeshed.insert(i + 1);
-    if (!unmeshed.empty())
-        return QString(": %1 %2 could not be covered with triangles")
-            .arg(unmeshed.size() == 1 ? "face" : "faces", list(unmeshed));
-    if (mesh.GetNSE() == 0 || !mesh.CheckOverlappingBoundary())
-        return {};
-    std::set<int> crossing;
-    for (netgen::SurfaceElementIndex si : mesh.SurfaceElements().Range())
-        if (mesh[si].Header().flags.badel)
-            crossing.insert(mesh.GetFaceDescriptor(mesh[si].GetIndex()).SurfNr());
-    if (crossing.empty())
-        return {};
-    return QString(": the triangles of %1 %2 pass through each other, where the part is thinner than they are "
-                   "wide; a smaller size there (refine, regions) or elements through thin walls (throughWall) keeps "
-                   "them apart")
-        .arg(crossing.size() == 1 ? "face" : "faces", list(crossing));
 }
 
 // A point by the exact bits of its coordinates, to keep a size field's
@@ -164,6 +130,52 @@ struct Joined {
     int faceCount(int walked) const { return faceNumber.empty() ? walked : int(whole.size()); }
     int numberOf(int walked) const { return faceNumber.empty() ? walked : faceNumber[size_t(walked - 1)]; }
 };
+
+// Why Netgen failed, when it can be told: faces whose surface meshing
+// failed (Netgen keeps a status per face), or faces whose triangles pass
+// through each other, so that the volume between cannot be filled
+// (Netgen's own check of the surface, run again here). ": ..." to follow
+// "Netgen could not mesh X"; empty when neither.
+QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry, const Joined &joined)
+{
+    auto list = [](const std::set<int> &faces) {
+        QStringList n;
+        for (int f : faces)
+            n << QString::number(f);
+        const QString last = n.takeLast();
+        return n.isEmpty() ? last : n.join(", ") + " and " + last;
+    };
+    std::set<int> unmeshed;
+    for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
+        if (geometry.facemeshstatus[i] == -1)
+            unmeshed.insert(joined.numberOf(i + 1));
+    // A cone's tip: Netgen has no way over a point the surface has no
+    // normal at.
+    bool tip = false;
+    for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
+        if (geometry.facemeshstatus[i] == -1
+            && BRepAdaptor_Surface(TopoDS::Face(geometry.fmap(i + 1))).GetType() == GeomAbs_Cone)
+            for (TopExp_Explorer e(geometry.fmap(i + 1), TopAbs_EDGE); e.More(); e.Next())
+                tip = tip || BRep_Tool::Degenerated(TopoDS::Edge(e.Current()));
+    if (!unmeshed.empty())
+        return QString(": %1 %2 could not be covered with triangles%3")
+            .arg(unmeshed.size() == 1 ? "face" : "faces", list(unmeshed),
+                 tip ? QString("; a cone there comes to a point, which Netgen does not mesh; Gmsh's mesher does, or cut "
+                               "the point off a little in the geometry")
+                     : QString());
+    if (mesh.GetNSE() == 0 || !mesh.CheckOverlappingBoundary())
+        return {};
+    std::set<int> crossing;
+    for (netgen::SurfaceElementIndex si : mesh.SurfaceElements().Range())
+        if (mesh[si].Header().flags.badel)
+            crossing.insert(joined.numberOf(mesh.GetFaceDescriptor(mesh[si].GetIndex()).SurfNr()));
+    if (crossing.empty())
+        return {};
+    return QString(": the triangles of %1 %2 pass through each other, where the part is thinner than they are "
+                   "wide; a smaller size there (refine, regions) or elements through thin walls (throughWall) keeps "
+                   "them apart")
+        .arg(crossing.size() == 1 ? "face" : "faces", list(crossing));
+}
 
 gf::core::FaceSignature signatureOf(const TopoDS_Face &face);
 
@@ -327,6 +339,8 @@ static Walls measureWalls(const TopoDS_Shape &shape, const TopTools_IndexedMapOf
     BRepMesh_IncrementalMesh coarse(shape, 0.01 * size, false, 0.5, false);
     IntCurvesFace_ShapeIntersector cast;
     cast.Load(shape, 1e-7);
+    TopTools_IndexedDataMapOfShapeListOfShape facesAt;
+    TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, facesAt);
     for (int f = 1; f <= faces.Extent(); ++f) {
         const TopoDS_Face face = TopoDS::Face(faces(f));
         TopLoc_Location where;
@@ -335,6 +349,17 @@ static Walls measureWalls(const TopoDS_Shape &shape, const TopTools_IndexedMapOf
             continue;
         BRepAdaptor_Surface surface(face);
         double nearest = 0;
+        // Faces that share an edge with this one come as near it as one
+        // likes there: a wedge, not a wall. What is met on them counts by
+        // its middle value over the face, not its least, and only if it is
+        // met from most of the face (a blade, two faces edge to edge).
+        TopTools_IndexedMapOfShape beside;
+        for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next())
+            for (TopTools_ListIteratorOfListOfShape n(facesAt.FindFromKey(e.Current())); n.More(); n.Next())
+                if (!n.Value().IsSame(face))
+                    beside.Add(n.Value());
+        std::vector<std::pair<double, double>> wedge;  // the distance, and the area it is met from
+        double seen = 0;                               // the area looked from
         for (int t = 1; t <= tri->NbTriangles(); ++t) {
             int a, b, c;
             tri->Triangle(t).Get(a, b, c);
@@ -350,12 +375,33 @@ static Walls measureWalls(const TopoDS_Shape &shape, const TopTools_IndexedMapOf
             cast.Perform(gp_Lin(at, inward), 0, 1e30);
             if (!cast.IsDone())
                 continue;
+            double first = 0;
+            bool across = false;
             for (int k = 1; k <= cast.NbPnt(); ++k) {
                 const double d = cast.WParameter(k) + 1e-6;
-                if (cast.WParameter(k) > 1e-9 && (nearest == 0 || d < nearest))
-                    nearest = d;
+                if (cast.WParameter(k) > 1e-9 && (first == 0 || d < first)) {
+                    first = d;
+                    across = !beside.Contains(cast.Face(k));
+                }
             }
+            const gp_Vec ab(tri->Node(a), tri->Node(b)), ac(tri->Node(a), tri->Node(c));
+            const double area = ab.Crossed(ac).Magnitude() / 2;
+            seen += area;
+            if (first > 0 && !across)
+                wedge.push_back({first, area});
+            else if (first > 0 && (nearest == 0 || first < nearest))
+                nearest = first;
         }
+        std::sort(wedge.begin(), wedge.end());
+        double met = 0, below = 0;
+        for (const auto &[d, area] : wedge)
+            met += area;
+        if (met > 0.5 * seen)
+            for (const auto &[d, area] : wedge)
+                if ((below += area) >= met / 2) {
+                    nearest = nearest > 0 ? std::min(nearest, d) : d;
+                    break;
+                }
         // Rounded to nine figures: the triangulation and the lines cast
         // through it differ in their last bits between processors (GitHub's
         // Xeon against a Ryzen, 2026-11-18, the first stage of the
@@ -662,6 +708,23 @@ Joined fluidCut(const Joined &part, const TopoDS_Shape &box, const std::array<To
     TopExp::MapShapes(cut.Shape(), TopAbs_SOLID, out.solids);
     if (out.solids.Extent() == 0)
         return fail("the part fills the box; there is no fluid");
+    // A cavity closed inside the part comes out as a space of its own, on
+    // none of the box's sides: no fluid gets there.
+    if (out.solids.Extent() > 1) {
+        TopTools_IndexedMapOfShape open;
+        for (int k = 1; k <= out.solids.Extent(); ++k) {
+            Bnd_Box extent;
+            BRepBndLib::AddOptimal(out.solids(k), extent, false, false);
+            double at[6];
+            extent.Get(at[0], at[1], at[2], at[3], at[4], at[5]);
+            bool touches = false;
+            for (size_t a = 0; a < 6; ++a)
+                touches = touches || std::abs(at[a] - around[a]) <= 1e-6 * (around[a % 3 + 3] - around[a % 3]);
+            if (touches)
+                open.Add(out.solids(k));
+        }
+        out.solids = open;
+    }
     if (out.solids.Extent() > 1)
         return fail(QString("the part splits the fluid in %1; one flow is one space").arg(out.solids.Extent()));
     out.shape = out.solids(1);
@@ -770,7 +833,16 @@ Joined fluidAround(const Joined &part, const std::vector<double> &around, const 
                 sides[size_t(2 * a + 1)] = e.Current();
         }
     }
-    if (!clear)
+    // Clear of the box, but with a cavity in it: cut, which tells the
+    // cavity's space from the fluid's.
+    bool hollow = false;
+    for (int k = 1; k <= part.solids.Extent(); ++k) {
+        int shells = 0;
+        for (TopExp_Explorer e(part.solids(k), TopAbs_SHELL); e.More(); e.Next())
+            ++shells;
+        hollow = hollow || shells > 1;
+    }
+    if (!clear || hollow)
         return fluidCut(part, box, sides, around, lo, hi, file);
     BRep_Builder builder;
     TopoDS_Shell outside;
@@ -1554,7 +1626,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
                 staged.perfstepsstart = stage.start;
                 staged.perfstepsend = stage.end;
                 if (geometry->GenerateMesh(mesh, staged) != 0)
-                    return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry));
+                    return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry, joined));
                 QCryptographicHash h(QCryptographicHash::Sha256);
                 for (netgen::PointIndex pi : mesh->Points().Range()) {
                     const netgen::Point<3> &p = (*mesh)[pi];
@@ -1568,7 +1640,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         } else if (recipe.hexCore > 0) {
             parameters.perfstepsend = netgen::MESHCONST_OPTSURFACE;
             if (geometry->GenerateMesh(mesh, parameters) != 0)
-                return fail("Netgen could not mesh the surface of " + file + whyNetgenFailed(*mesh, *geometry));
+                return fail("Netgen could not mesh the surface of " + file + whyNetgenFailed(*mesh, *geometry, joined));
             std::vector<TopoDS_Shape> domains;  // Netgen's domain d is the geometry's solid d
             for (int d = 1; d <= geometry->somap.Extent(); ++d)
                 domains.push_back(geometry->somap(d));
@@ -1576,7 +1648,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
             if (!why.isEmpty())
                 return fail(why + " (" + file + ")");
         } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
-            return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry));
+            return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry, joined));
         }
         if (recipe.order == 2) {
             geometry->GetRefinement().MakeSecondOrder(*mesh);
@@ -1817,8 +1889,21 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (int f = 0; f < faces; ++f)
             if (faceNodes[size_t(f)].empty())
                 dry << QString::number(f + 1);
-        series.provenance << QString("fluid: the part reaches its box and is cut out of it%1")
+        series.provenance << QString("fluid: cut out of its box, which the part reaches or has a cavity in%1")
                                  .arg(dry.isEmpty() ? QString() : "; no fluid on face " + dry.join(", "));
+    }
+    if (recipe.around.size() == 6)
+        series.provenance << QString("fluid: around %1, in the box from (%2, %3, %4) to (%5, %6, %7)")
+                                 .arg(file)
+                                 .arg(recipe.around[0]).arg(recipe.around[1]).arg(recipe.around[2])
+                                 .arg(recipe.around[3]).arg(recipe.around[4]).arg(recipe.around[5]);
+    if (recipe.insideWet > 0) {
+        QStringList openings;
+        for (int f : recipe.insideOpenings)
+            openings << QString::number(f);
+        series.provenance << QString("fluid: inside %1, the space at its face %2, open at %3; the faces above are the "
+                                     "fluid's own, its wetted ones in the part's order and then the openings")
+                                 .arg(file).arg(recipe.insideWet).arg(openings.join(", "));
     }
     if (!recipe.solidSizes.empty()) {
         QStringList asked;

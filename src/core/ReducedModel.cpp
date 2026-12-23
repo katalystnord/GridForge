@@ -480,6 +480,8 @@ QStringList predictionWords(const QJsonObject &report)
         return lines << "OUTSIDE its range: " + out.join("; ") + "; how far off is not known";
     }
     const QJsonObject held = p["measured error"].toObject()["held out"].toObject();
+    if (!held["peak von Mises, mean %"].isDouble() || !held["peak von Mises, worst %"].isDouble() || held["cases"].toInt() < 1)
+        return lines << "inside its range; how far off it is was never measured";
     return lines << QString("inside its range; peak von Mises %1 % off on average, %2 % at worst, on %3 solves it had not seen")
                         .arg(held["peak von Mises, mean %"].toDouble(), 0, 'f', 2)
                         .arg(held["peak von Mises, worst %"].toDouble(), 0, 'f', 2)

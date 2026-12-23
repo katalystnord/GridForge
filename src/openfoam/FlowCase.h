@@ -64,10 +64,15 @@ struct FlowCase {
     // The fluid's density, kg/m^3: the solver's pressure times it is the
     // pressure in pascals.
     double density = 0;
+    // The pressure the case is solved about, over the density (m^2/s^2):
+    // taken off the outlets', to be added to the pressures the solver gives,
+    // so that a drop of a pascal keeps its digits beside megapascals.
+    double referencePressure = 0;
     // The force on each named group of walls: OpenFOAM's `forces` function
     // of this name in the case.
     struct WallForce {
         QString group, function;
+        std::array<double, 3> reference{};  // the referencePressure's part of it, newtons
     };
     std::vector<WallForce> forces;
     // Its turbulence model, empty if laminar, and the residuals its SIMPLE
@@ -133,6 +138,14 @@ struct FlowProgress {
     int convergedAt = 0;
     bool pressureSeen = false;  // this iteration's first pressure read
 };
+
+// Whether a turbulent flow that ran out of iterations has settled all the
+// same: its residuals within ten times what was asked, and what it was solved
+// for (the pressure drop, the forces) moved by no more than kSettledMove of
+// itself over the last tenth of the iterations (`moved`, the most of them).
+// Residuals of a turbulent flow may hover just over their mark for good.
+constexpr double kSettledMove = 1e-3;
+bool settled(const FlowProgress &p, const FlowCase &c, double moved);
 
 // `p` brought on by `lines`, whole lines of the log in order.
 void followFlow(FlowProgress &p, const QString &lines);

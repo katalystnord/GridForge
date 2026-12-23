@@ -1,20 +1,20 @@
 {
     "format": "gridforge-mesh-benchmark",
-    "mesher": "Netgen 6.2.2608-134-g84ac2ee3 (github.com/katalystnord/netgen at 84ac2ee3a81fc6c3296f7c25dd09ee387d0434c5)",
+    "mesher": "Netgen 6.2.2608-135-g9da790fb (github.com/katalystnord/netgen at 9da790fb2729a7a9be579a3db60d959e0b682c47)",
     "models": {
         "bracket": {
-            "average mean ratio": 0.8503124163251936,
-            "cells": 33411,
-            "mesh hash": "d35ca65391881f67331bb2df5ec887e442f3cfcbb655a26b2668c8acc7d69e92",
-            "min dihedral": 16.45086811093867,
-            "min mean ratio": 0.4181821778495381,
-            "nodes": 54770,
+            "average mean ratio": 0.8535376862279929,
+            "cells": 17248,
+            "mesh hash": "6d2abb64b4feb375e8faf88ef146ab5263bcfdc4259f1eacb69e382ed3d27750",
+            "min dihedral": 17.04496860677449,
+            "min mean ratio": 0.45237940357334777,
+            "nodes": 29444,
             "order": 2,
-            "outside error": 0.0008379535524574155,
-            "seconds": 2.467,
+            "outside error": 0.000767818543669696,
+            "seconds": 1.318,
             "size": 3,
             "solver ready": true,
-            "volume error": 6.3385469140087025e-06
+            "volume error": 6.508725856058106e-06
         },
         "dogbone": {
             "average mean ratio": 0.8664942472811679,
@@ -25,24 +25,24 @@
             "nodes": 39273,
             "order": 2,
             "outside error": 0.00012025082708078116,
-            "seconds": 1.727,
+            "seconds": 1.644,
             "size": 2,
             "solver ready": true,
             "volume error": 4.848091483822259e-09
         },
         "duct": {
-            "average mean ratio": 0.8586617839469838,
-            "cells": 34866,
-            "mesh hash": "a4d06d3cf6bbd3a84104bb910b54cb7b6e7d6a739f0c37b8a16af52b457b0bf1",
-            "min dihedral": 17.7198411201515,
-            "min mean ratio": 0.49506532608609055,
-            "nodes": 56196,
+            "average mean ratio": 0.8563585243344144,
+            "cells": 29076,
+            "mesh hash": "0903369fc796e5fadf39a74db9804f3755d8af5d31dcaeece6a837efe2c85636",
+            "min dihedral": 19.362328591301292,
+            "min mean ratio": 0.49894751487165395,
+            "nodes": 46959,
             "order": 2,
-            "outside error": -0.0014338190644829218,
-            "seconds": 2.808,
+            "outside error": -0.0016478995725268675,
+            "seconds": 2.321,
             "size": 2,
             "solver ready": true,
-            "volume error": -8.043844640370779e-07
+            "volume error": -1.392725045401555e-06
         },
         "thinwall": {
             "average mean ratio": 0.805752063734672,
@@ -53,7 +53,7 @@
             "nodes": 1200713,
             "order": 2,
             "outside error": -7.327471962526033e-15,
-            "seconds": 108.334,
+            "seconds": 97.191,
             "size": 1.5,
             "solver ready": true,
             "volume error": 6.861178292183467e-14
@@ -67,7 +67,7 @@
             "nodes": 12733,
             "order": 2,
             "outside error": -0.0005366523037336757,
-            "seconds": 0.581,
+            "seconds": 0.538,
             "size": 3,
             "solver ready": true,
             "volume error": -1.5136220243849863e-06

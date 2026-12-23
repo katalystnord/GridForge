@@ -200,6 +200,11 @@ QJsonObject finerStudy(QJsonObject study, double by)
 {
     if (by == 1)
         return study;
+    // A turbulent flow's layers stay as they are: the wall law holds at a
+    // certain first thickness, and the meshes are compared by the same law.
+    bool turbulent = false;
+    for (const QJsonValue &s : study["setup"].toObject()["steps"].toArray())
+        turbulent = turbulent || s.toObject().contains("turbulence");
     QJsonArray steps = study["steps"].toArray();
     for (int k = 0; k < steps.size(); ++k) {
         QJsonObject step = steps[k].toObject();
@@ -207,7 +212,7 @@ QJsonObject finerStudy(QJsonObject study, double by)
             continue;
         QJsonObject p = step["parameters"].toObject();
         p["finer"] = p.value("finer").toDouble(1) * by;
-        if (QJsonObject layers = p.value("layers").toObject(); layers.contains("firstThickness")) {
+        if (QJsonObject layers = p.value("layers").toObject(); !turbulent && layers.contains("firstThickness")) {
             layers["firstThickness"] = layers["firstThickness"].toDouble() / by;
             p["layers"] = layers;
         }

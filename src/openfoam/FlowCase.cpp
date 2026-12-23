@@ -146,6 +146,14 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                             .arg(in.group, foamNumber(100 * in.turbulenceIntensity), foamNumber(in.viscosityRatio))
                             .arg(k, 0, 'g', 4).arg(omega, 0, 'g', 4);
     }
+    // The pressure solved about: the outlets' own, or halfway between the
+    // least and the most of them.
+    double least = INFINITY, most = -INFINITY;
+    for (const gf::core::Outlet &o : step.outlets) {
+        least = std::min(least, o.pressure * toPascals / out.density);
+        most = std::max(most, o.pressure * toPascals / out.density);
+    }
+    out.referencePressure = least > most ? 0 : least == most ? least : least + (most - least) / 2;
     for (const gf::core::Outlet &o : step.outlets) {
         const gf::core::Group *g = setup.group(o.group);
         if (!g)
@@ -154,7 +162,8 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         for (int f : g->faces) {
             velocity[patchOf(f)] = "        type            zeroGradient;\n";
             pressure[patchOf(f)] =
-                QString("        type            fixedValue;\n        value           uniform %1;\n").arg(foamNumber(kinematic));
+                QString("        type            fixedValue;\n        value           uniform %1;\n")
+                    .arg(foamNumber(kinematic - out.referencePressure));
             out.outlets << patchOf(f);
             kinetic[patchOf(f)] = returning(k0);
             rate[patchOf(f)] = returning(omega0);
@@ -218,6 +227,24 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         if (patches.isEmpty() || patches.size() != std::count_if(g.faces.begin(), g.faces.end(), wet))
             continue;
         out.forces.push_back({g.name, QString("force%1").arg(out.forces.size() + 1)});
+        // What the pressure solved about does to it: that times the area,
+        // out of the fluid.
+        for (const gf::core::PolyPatch &x : mesh.patches) {
+            if (!patches.contains(x.name))
+                continue;
+            for (int k = x.start; k < x.start + x.size; ++k) {
+                const std::vector<int> &loop = mesh.faces[size_t(k)];
+                const std::array<double, 3> &o = mesh.points[size_t(loop[0])];
+                for (size_t n = 1; n + 1 < loop.size(); ++n) {
+                    const std::array<double, 3> &a = mesh.points[size_t(loop[n])], &b = mesh.points[size_t(loop[n + 1])];
+                    for (int d = 0; d < 3; ++d) {
+                        const int e = (d + 1) % 3, h = (d + 2) % 3;
+                        out.forces.back().reference[d] += 0.5 * ((a[e] - o[e]) * (b[h] - o[h]) - (a[h] - o[h]) * (b[e] - o[e]))
+                                                          * toMetres * toMetres * out.referencePressure * out.density;
+                    }
+                }
+            }
+        }
         forces += forceOn(out.forces.back().function, patches, out.density);
     }
 
@@ -225,7 +252,9 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                        + "dimensions      [0 1 -1 0 0 0 0];\n\ninternalField   uniform (0 0 0);\n\nboundaryField\n{\n" + u
                        + "}\n";
     out.files["0/p"] = foamHeader("volScalarField", "0", "p",
-                                  "the pressure over the density, m^2/s^2, as the incompressible solver takes it")
+                                  QString("the pressure over the density, m^2/s^2, as the incompressible solver takes it, "
+                                          "less %1 (added to the results)")
+                                      .arg(foamNumber(out.referencePressure)))
                        + "dimensions      [0 2 -2 0 0 0 0];\n\ninternalField   uniform 0;\n\nboundaryField\n{\n" + p
                        + "}\n";
     const QString properties = openCfd ? "transportProperties" : "physicalProperties";
@@ -410,6 +439,12 @@ WallWords wallWords(const std::vector<WallDistance> &walls)
         out.text += QString("too coarse, over the %1 the wall law holds to: the friction and the drag are not to be trusted; "
                             "add wall layers, or a thinner first one").arg(n(kWallLawTo));
     return out;
+}
+
+bool settled(const FlowProgress &p, const FlowCase &c, double moved)
+{
+    return !c.turbulence.isEmpty() && p.iterations >= 100 && moved <= kSettledMove
+           && p.velocity <= 10 * c.velocityResidual && p.pressure <= 10 * c.pressureResidual;
 }
 
 void followFlow(FlowProgress &p, const QString &lines)

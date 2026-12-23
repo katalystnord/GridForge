@@ -91,6 +91,17 @@ void setStep(QJsonObject &o, int i, const QJsonObject &s)
 
 } // namespace
 
+// study.json changed by hand, as an editor would.
+bool changeStudy(const QString &folder, const std::function<QJsonObject(const QJsonObject &)> &change)
+{
+    QFile f(folder + "/study.json");
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject root = change(QJsonDocument::fromJson(f.readAll()).object());
+    f.close();
+    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(root).toJson()) > 0;
+}
+
 CASE(the_dogbone_study_is_read_as_written)
 {
     QString error;
@@ -586,17 +597,6 @@ CASE(a_material_given_a_group_that_would_split_another_is_refused)
 // Change card...: the new card in place of the old, copied into inputs/;
 // values typed over the old card are dropped, as COMSOL and ANSYS replace
 // a material whole, and said.
-// study.json changed by hand, as an editor would.
-bool changeStudy(const QString &folder, const std::function<QJsonObject(const QJsonObject &)> &change)
-{
-    QFile f(folder + "/study.json");
-    if (!f.open(QIODevice::ReadOnly))
-        return false;
-    const QJsonObject root = change(QJsonDocument::fromJson(f.readAll()).object());
-    f.close();
-    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(root).toJson()) > 0;
-}
-
 CASE(a_group_is_renamed_wherever_it_is_used)
 {
     // Review 2026-12-23: wall layers and a flow's openings kept the old
@@ -1349,6 +1349,10 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     CHECK(editStudy(folder, "load:0:3", {{"power", 6000.0}}, &error));
     s = readStudy(folder, &error);
     CHECK(s.setup.steps[0].loads[3].total && s.setup.steps[0].loads[3].heat == 6000);
+    // Nothing given, nothing changed: 273.15 was added again (review
+    // 2026-12-23).
+    CHECK(editStudy(folder, "load:0:0", {}, &error)
+          && readStudy(folder, &error).setup.steps[0].loads[0].temperature == toKelvin(80));
     CHECK(!editStudy(folder, "load:0:0", {{"temperature", -300.0}}, &error)
           && error.contains("a temperature in kelvin, above 0"));
 }
@@ -1416,6 +1420,33 @@ CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)
                        && !r.cells[1].kept;
     }
     CHECK(supportHolds && pullGone && ownForce);
+
+    // Two forces on one group in one step add up, so both are shown, not
+    // the last alone; given anew in the next step, one stands for them
+    // (review 2026-12-23).
+    {
+        QTemporaryDir other;
+        const QString twice = copyDogbone(other);
+        CHECK(changeStudy(twice, [](const QJsonObject &o) {
+            QJsonObject root = o, setup = o["setup"].toObject();
+            auto force = [](double x) {
+                return QJsonObject{{"group", "Pulled grip"}, {"force", QJsonObject{{"x", x}}}};
+            };
+            setup["steps"] = QJsonArray{
+                QJsonObject{{"name", "A"}, {"kind", "static"}, {"loads", QJsonArray{force(10), force(20)}}},
+                QJsonObject{{"name", "B"}, {"kind", "static"}, {"loads", QJsonArray{force(5)}}}};
+            root["setup"] = setup;
+            return root;
+        }));
+        const StepTable both = stepTable(readStudy(twice, &error));
+        QStringList shown;
+        for (const StepTable::Row &r : both.rows)
+            if (r.title.startsWith("Force: "))
+                shown << r.title + "|" + r.cells[0].text + "|" + r.cells[1].text;
+        CHECK(shown == QStringList({"Force: Pulled grip|x 10 N|x 5 N", "Force: Pulled grip (2)|x 20 N|"}));
+        if (shown.size() != 2 || shown[0] != "Force: Pulled grip|x 10 N|x 5 N")
+            std::printf("  (%s)\n", qPrintable(shown.join(" ; ")));
+    }
 
     // Preloaded: Pull's displacement stands in it, as its preload.
     const auto fields = editableFields(s, "step:1");

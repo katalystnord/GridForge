@@ -667,7 +667,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (!changed)
                 return {};
             load = *changed;
-            if (what == "temperature" && load.contains(what))
+            if (what == "temperature" && edit.count(what) && load.contains(what))
                 load[what] = toKelvin(load.value(what).toDouble());
         } else if (load.contains("film")) {
             const auto changed = apply(load.value("film").toObject(), {"coefficient", "temperature"});

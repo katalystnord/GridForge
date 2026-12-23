@@ -1,5 +1,6 @@
 #include "mesh/Dual.h"
 
+#include "core/SideFaces.h"
 #include "mesh/Boundary.h"
 
 #include <vtkCell.h>
@@ -659,6 +660,28 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
     }
     std::sort(inner.members.begin(), inner.members.end());
     tetrahedra.sets.push_back(inner);
+    // Which face each side is on, as the mesher said it: by its nodes alone
+    // a side in a narrow channel lies on two.
+    {
+        std::map<gf::core::SideKey, int> said;
+        for (const auto &[key, face] : gf::core::sideFaces(grid)) {
+            std::vector<vtkIdType> corners;
+            for (vtkIdType v : key)
+                if (v >= 0 && subOf[size_t(v)] >= 0)
+                    corners.push_back(subOf[size_t(v)]);
+            if (corners.size() == 3 && key[3] < 0)
+                said[gf::core::sideKey(corners)] = face;
+        }
+        if (!said.empty()) {
+            for (const Wall &t : wall) {
+                std::vector<vtkIdType> corners;
+                for (vtkIdType v : t.corners)
+                    corners.push_back(subOf[size_t(column[v].back())]);
+                said[gf::core::sideKey(corners)] = split;
+            }
+            gf::core::setSideFaces(subGrid, said);
+        }
+    }
     DualBuild b;
     if (const QString why = buildDual(tetrahedra, split, b); !why.isEmpty())
         return fail(why);

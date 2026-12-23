@@ -2,6 +2,7 @@
 
 #include <QStringList>
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepGProp.hxx>
@@ -14,11 +15,11 @@
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
-#include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 
 #include <algorithm>
@@ -159,15 +160,26 @@ TopoDS_Shape fluidInside(const TopoDS_Shape &part, const TopTools_IndexedMapOfSh
     // Something loose in it (a ball in a valve) would be taken for fluid.
     BRepClass3d_SolidClassifier inside(fluid);
     for (TopExp_Explorer s(part, TopAbs_SHELL); s.More(); s.Next()) {
-        TopExp_Explorer f(s.Current(), TopAbs_FACE), v(s.Current(), TopAbs_VERTEX);
-        if (!f.More() || !v.More())
+        TopExp_Explorer f(s.Current(), TopAbs_FACE);
+        if (!f.More())
             continue;
         const int number = faces.FindIndex(f.Current());
         if (reached.count(number) || stops.count(number))
             continue;
-        inside.Perform(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())), 1e-7);
-        if (inside.State() == TopAbs_IN)
-            return fail(QString("something lies loose in it, with face %1; that is not done yet").arg(number));
+        // Along every edge, not one corner: a rod's ends may lie in the
+        // openings' own planes, or beyond them.
+        for (TopExp_Explorer e(s.Current(), TopAbs_EDGE); e.More(); e.Next()) {
+            const TopoDS_Edge edge = TopoDS::Edge(e.Current());
+            if (BRep_Tool::Degenerated(edge))
+                continue;
+            const BRepAdaptor_Curve curve(edge);
+            const double from = curve.FirstParameter(), to = curve.LastParameter();
+            for (int k = 0; k <= 16; ++k) {
+                inside.Perform(curve.Value(from + (to - from) * k / 16), 1e-7);
+                if (inside.State() == TopAbs_IN)
+                    return fail(QString("something lies loose in it, with face %1; that is not done yet").arg(number));
+            }
+        }
     }
     return fluid;
 }
