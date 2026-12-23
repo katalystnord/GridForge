@@ -499,7 +499,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             }
             if (!(params->value("maxSize").toDouble() > 0))
                 return fail("the largest element must be above 0");
-            const int order = params->value("order").toInt(1);
+            const double order = params->value("order").toDouble(1);
             if (order != 1 && order != 2)
                 return fail("the order is 1 or 2");
             if (params->contains("layers") && order != 1)

@@ -610,8 +610,15 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
+A word in a step that this table does not have is refused, as is a list
+(`loads`, `supports`, ...) written without its brackets: such a load was
+dropped without a word before 2026-12-23.
+
 What a step changes **stays** for the following steps, as in CalculiX,
-unless the step says `"replace": true` (ccx's `OP=NEW`).
+unless the step says `"replace": true` (ccx's `OP=NEW`). A force on
+another group that shares nodes with an earlier step's adds to it there
+(ccx alone would replace it, so the deck writes the sum); a force on the
+same group given again replaces the earlier one.
 A replacing step ends what earlier steps set (their loads and their
 supports); the supports from the start hold in every step, replacing or
 not. In ccx 2.23 `*BOUNDARY, OP=NEW` drops the start's supports too, and

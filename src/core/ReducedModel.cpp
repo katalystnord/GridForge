@@ -163,7 +163,14 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
             m.cases.push_back(numbers(c, "cases", m.parameters.size()));
         if (m.cases.empty())
             fault("model.json: no cases it was trained on");
-        m.peakScatter = o["peak scatter"].toDouble();
+        // A number the prediction or its uncertainty is made of: missing,
+        // it is said, never read as 0.
+        auto needed = [](const QJsonObject &of, const QString &where, const char *key) {
+            if (!of[key].isDouble())
+                fault(QString("%1: no \"%2\"").arg(where, key));
+            return of[key].toDouble();
+        };
+        m.peakScatter = needed(o, "model.json", "peak scatter");
 
         if (!fields)
             return m;
@@ -189,6 +196,13 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
         };
         for (size_t k = 0; k <= m.parameters.size(); ++k)
             m.positions.push_back(take(3 * n));
+        for (const char *name : {"DISP", "STRESS"}) {
+            bool given = false;
+            for (const QJsonValue &v : o["fields"].toArray())
+                given = given || v.toObject()["name"].toString() == name;
+            if (!given)
+                fault(QString("model.json: no field %1").arg(name));
+        }
         for (const QJsonValue &v : o["fields"].toArray()) {
             const QJsonObject q = v.toObject();
             ReducedModel::Field field;
@@ -204,9 +218,9 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
             for (const QJsonValue &g : q["processes"].toArray()) {
                 const QJsonObject r = g.toObject();
                 ReducedModel::Process p;
-                p.variance = r["variance"].toDouble();
-                p.noise = r["noise"].toDouble();
-                p.scale = r["scale"].toDouble();
+                p.variance = needed(r, "fields.processes", "variance");
+                p.noise = needed(r, "fields.processes", "noise");
+                p.scale = needed(r, "fields.processes", "scale");
                 p.lengths = numbers(r["lengths"], "lengths", m.parameters.size());
                 p.targets = numbers(r["targets"], "targets", m.cases.size());
                 prepare(p, m.cases);

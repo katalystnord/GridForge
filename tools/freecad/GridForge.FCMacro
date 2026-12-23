@@ -110,7 +110,7 @@ def _keep(obj, groups):
 
 def _panel():
     import FreeCADGui as Gui
-    from PySide import QtGui
+    from PySide import QtCore, QtGui
 
     class Panel(QtGui.QDialog):
         def __init__(self):
@@ -165,7 +165,9 @@ def _panel():
                 return
             self.part.setText("Part: %s" % self.obj.Label)
             for name, elements in _groups_of(self.obj).items():
-                self.list.addItem("%s: %s" % (name, ", ".join(elements)))
+                item = QtGui.QListWidgetItem("%s: %s" % (name, ", ".join(elements)))
+                item.setData(QtCore.Qt.UserRole, name)  # a name may hold a colon
+                self.list.addItem(item)
 
         def add(self):
             try:
@@ -192,7 +194,7 @@ def _panel():
             if self.obj is None or item is None:
                 return
             groups = _groups_of(self.obj)
-            groups.pop(item.text().split(":")[0], None)
+            groups.pop(item.data(QtCore.Qt.UserRole), None)
             _keep(self.obj, groups)
             self.refresh()
 

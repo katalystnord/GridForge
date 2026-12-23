@@ -6,6 +6,7 @@
 
 #include "core/ResultsSeries.h"
 
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -205,6 +206,32 @@ void a_damaged_model_is_refused()
     put(d.filePath("arrays.bin"), whole + "more");
     readReducedModel(dir.path(), &error);
     CHECK(error == "the model cannot be read: arrays.bin is longer than model.json says");
+    // What is missing is said, not read as 0: a peak of 0 give or take 0
+    // was predicted (review 2026-12-23).
+    const QJsonObject good = QJsonDocument::fromJson(bytes(folder + "/model.json")).object();
+    put(d.filePath("arrays.bin"), whole);
+    auto without = [&](const std::function<void(QJsonObject &)> &change) {
+        QJsonObject o = good;
+        change(o);
+        put(d.filePath("model.json"), QJsonDocument(o).toJson());
+        readReducedModel(dir.path(), &error);
+        return error;
+    };
+    CHECK(without([](QJsonObject &) {}).isEmpty());
+    CHECK(without([](QJsonObject &o) { o.remove("peak scatter"); })
+          == "the model cannot be read: model.json: no \"peak scatter\"");
+    CHECK(without([](QJsonObject &o) { o["fields"] = QJsonArray{}; }).contains("DISP"));
+    CHECK(without([](QJsonObject &o) {
+              QJsonArray fields = o["fields"].toArray();
+              QJsonObject f = fields[0].toObject();
+              QJsonArray processes = f["processes"].toArray();
+              QJsonObject p = processes[0].toObject();
+              p.remove("variance");
+              processes[0] = p;
+              f["processes"] = processes;
+              fields[0] = f;
+              o["fields"] = fields;
+          }).contains("\"variance\""));
     put(d.filePath("model.json"), "{}");
     readReducedModel(dir.path(), &error);
     CHECK(error.contains("\"format\""));

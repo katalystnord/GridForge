@@ -1603,6 +1603,7 @@ CASE(an_edit_the_study_cannot_take_is_refused_and_the_file_kept)
     CHECK(!editStudy(folder, "mesh:mesh", {{"maxSize", -1.0}}, &error));
     CHECK(error == "the largest element must be above 0");
     CHECK(!editStudy(folder, "mesh:mesh", {{"order", 3.0}}, &error));
+    CHECK(!editStudy(folder, "mesh:mesh", {{"order", 1.5}}, &error));  // taken, and refused by the mesher only
     CHECK(error == "the order is 1 or 2");
     CHECK(!editStudy(folder, "mesh:mesh", {{"throughWall", -1.0}}, &error));
     CHECK(error == "the elements through a wall are a whole number, 0 or more (0: none added)");
