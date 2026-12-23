@@ -54,6 +54,12 @@ target_compile_definitions(test_toolkits PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
 add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
+add_executable(test_toolkit_install test_toolkit_install.cpp)
+target_link_libraries(test_toolkit_install PRIVATE gf_core)
+target_compile_definitions(test_toolkit_install PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
+add_test(NAME an_installer_is_opened_only_if_it_is_the_one_checked COMMAND test_toolkit_install)
+# NEGATIVE CHECK, 2026-12-23: with the file's sha256 not compared,
+# test_toolkit_install red (4 checks: another file opened, a broken one kept).
 # NEGATIVE CHECK, 2026-11-28, the job's log and results: a_toolkits_standard_
 # error_is_kept_as_its_log red before the fix (the traceback printed by the
 # test program itself), results_named_outside_the_job_folder_are_not_taken

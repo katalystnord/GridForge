@@ -110,6 +110,13 @@ Each toolkit is a folder holding `toolkit.json`:
   They are looked in, in order, when no program is named or on PATH; of
   several versions the latest is taken, and the adapter is started with
   `GF_<PROGRAM>` naming it.
+  A manifest may say where the maker's own installer of it is (added
+  2026-12-23): `"install": [{"platform": "windows", "name": ..., "url":
+  "https://...", "sha256": ..., "bytes": ..., "note": ...}]`. When the
+  program is missing the window offers to download that file and open it,
+  only if it is the very file the manifest names. `GF_INSTALL_FROM` names
+  a copy elsewhere (`file:///...`, for a computer with no network),
+  checked the same. GridForge carries none of it.
   A requirement may say how to ask the program its version (added
   2026-12-10): `"version": {"arguments": ["-v"], "pattern": "Version
   ([0-9][0-9.]*)"}`, run with those arguments and the version read as

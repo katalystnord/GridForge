@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/ToolkitInstall.h"
 #include "core/MaterialLibrary.h"
 
 // The application window: layout A of docs/survey/gui-layouts.md (David,
@@ -338,6 +339,10 @@ private:
     class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
     bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
     void sweepStudy(const QString &plan, const QString &folder, int jobs);
+    // What a toolkit lacks, fetched from its maker (core/ToolkitInstall):
+    // asked first; `missing`: said to be, as when a run needs it.
+    void offerInstall(const core::Toolkit &toolkit, bool missing);
+    core::ToolkitInstaller *m_installer = nullptr;
     class PredictPanel *m_predict = nullptr;  // the Prediction dock
     enum class Predicting { No, Asked, Solving } m_restPredict = Predicting::No;  // it is that dock's
     void runForPrediction(Predicting what, const QStringList &arguments);

@@ -38,12 +38,24 @@ struct ToolkitRequirement {
     QString versionPattern;
 };
 
+// Where the maker's own installer of what the toolkit needs is, for one
+// platform ("windows", "macos", "linux"); core/ToolkitInstall fetches it.
+struct ToolkitInstall {
+    QString platform;
+    QString name;    // "OpenFOAM v2512 for Windows, by OpenCFD"
+    QString url;     // https only
+    QString sha256;  // of the file checked with GridForge: any other is not opened
+    qint64 bytes = 0;
+    QString note;    // what to do in it, and after
+};
+
 struct Toolkit {
     QString folder;  // absolute
     QString id, name, toolkitVersion, licence, homepage;
     std::vector<ToolkitStage> stages;
     QStringList command;  // "{job}" stands for the job folder
     std::vector<ToolkitRequirement> requirements;  // "requires" in the manifest
+    std::vector<ToolkitInstall> installs;          // "install" in the manifest
     QStringList notices;  // to be shown wherever the toolkit is described
 };
 

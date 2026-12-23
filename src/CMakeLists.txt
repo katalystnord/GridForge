@@ -37,11 +37,12 @@ add_library(gf_core STATIC
     core/StudyLengths.cpp
     core/Hdf5.cpp
     core/SideFaces.cpp
+    core/ToolkitInstall.cpp
 )
 target_include_directories(gf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_core PUBLIC Qt6::Core VTK::CommonCore VTK::CommonDataModel
     VTK::CommonExecutionModel VTK::IOXML VTK::IOHDF PRIVATE yaml-cpp::yaml-cpp
-    VTK::hdf5)  # the HDF5 VTK's writer uses, to clear its objects' times (core/Hdf5)
+    VTK::hdf5 $<$<PLATFORM_ID:Windows>:shell32>)  # the HDF5 VTK's writer uses, to clear its objects' times (core/Hdf5)
 
 # The build stamp (git describe) is taken at every build, not at configure
 # time: the files GridForge writes carry it as provenance.

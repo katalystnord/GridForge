@@ -234,6 +234,17 @@ Toolkit readToolkit(const QString &folder, QString *error)
         if (!r.oneOf.isEmpty())
             t.requirements.push_back(r);
     }
+    for (const QJsonValue &iv : o.value("install").toArray()) {
+        const QJsonObject io = iv.toObject();
+        const ToolkitInstall i{io.value("platform").toString(), io.value("name").toString(), io.value("url").toString(),
+                               io.value("sha256").toString(), io.value("bytes").toInteger(), io.value("note").toString()};
+        static const QRegularExpression sum("^[0-9a-f]{64}$");
+        if (!i.url.startsWith("https://"))
+            return fail(who + ": what it installs is fetched over https only, not from " + i.url);
+        if (!sum.match(i.sha256).hasMatch() || i.bytes <= 0)
+            return fail(who + ": what it installs is named with its sha256 and its bytes");
+        t.installs.push_back(i);
+    }
     return t;
 }
 

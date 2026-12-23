@@ -36,6 +36,16 @@
       ]
     }
   ],
+  "install": [
+    {
+      "platform": "windows",
+      "name": "OpenFOAM® v2512 for Windows, OpenCFD's own installer",
+      "url": "https://dl.openfoam.com/source/v2512/OpenFOAM-v2512-windows-mingw.exe",
+      "sha256": "5fd48b65b77efffa3a773b9cba4160e0a9edabc592ead83264252126f88751eb",
+      "bytes": 206030706,
+      "note": "Let it install Microsoft MPI too: OpenFOAM does not start without it. It takes about 1.2 GB."
+    }
+  ],
   "notices": [
     "This offering is not approved or endorsed by OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM® and OpenCFD® trade marks.",
     "OPENFOAM® is a registered trade mark of OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com."

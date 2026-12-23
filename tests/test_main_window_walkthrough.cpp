@@ -4255,6 +4255,61 @@ private slots:
         stand_in_ccx(false);
     }
 
+    // A study for a solver that is not here: its maker's installer is
+    // offered, and opened only when it is the one the manifest names.
+    void a_missing_solver_is_offered_from_its_maker()
+    {
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QFile f(study + "/study.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QByteArray text = f.readAll();
+        f.close();
+        QVERIFY(text.contains("calculix"));
+        text.replace("calculix", "openfoam");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(text);
+        f.close();
+        for (const char *v : {"GF_FOAMRUN", "GF_SIMPLEFOAM"})
+            qputenv(v, "/no/such/solver");
+        qputenv("GF_INSTALL_PLATFORM", "windows");
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toLocal8Bit());
+        QFile other(dir.filePath("other.exe"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.write("not OpenFOAM");
+        other.close();
+        qputenv("GF_INSTALL_FROM", QUrl::fromLocalFile(other.fileName()).toEncoded());
+        MainWindow w;
+        w.show();
+        auto *installer = w.findChild<gf::core::ToolkitInstaller *>();
+        bool opened = false;
+        installer->open = [&](const QString &, QString *) { return opened = true; };
+        QVERIFY(w.findChild<QAction *>("install-openfoam") && !w.findChild<QAction *>("install-calculix"));
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QString asked;
+        auto run = [&](QMessageBox::StandardButton b) {
+            asked.clear();
+            QTimer::singleShot(0, &w, [&w, &asked, b] {
+                if (auto *box = w.findChild<QMessageBox *>("installToolkit")) {
+                    asked = box->text() + box->informativeText();
+                    box->button(b)->click();
+                }
+            });
+            w.findChild<QAction *>("run")->trigger();
+        };
+        run(QMessageBox::Cancel);
+        QVERIFY2(asked.contains("is not on this computer") && asked.contains("206 MB, from dl.openfoam.com")
+                     && asked.contains("Microsoft MPI") && asked.contains("not approved or endorsed by OpenCFD"), qPrintable(asked));
+        QVERIFY(!installer->running());
+        run(QMessageBox::Ok);
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("was not installed: what was fetched is not the installer"), 30000);
+        QVERIFY(!opened && !installer->running());
+        for (const char *v : {"GF_FOAMRUN", "GF_SIMPLEFOAM", "GF_INSTALL_PLATFORM", "GF_INSTALL_FROM", "XDG_CACHE_HOME"})
+            qunsetenv(v);
+    }
+
     void messages_are_coloured_by_what_they_mean()
     {
         MainWindow w;

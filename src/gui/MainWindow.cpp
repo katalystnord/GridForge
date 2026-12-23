@@ -679,11 +679,26 @@ void MainWindow::buildActions()
     ask->setToolTip(tr("What a model trained on this study's solves says at other values, in place of a solve; always "
                        "said to be a prediction (gf-study predict)"));
     connect(ask, &QAction::triggered, this, [raised] { raised("predictDock"); });
+    m_installer = new core::ToolkitInstaller(this);
+    connect(m_installer, &core::ToolkitInstaller::progress, this, [this](qint64 done, qint64 total) {
+        statusBar()->showMessage(tr("Downloading: %1 of %2 MB").arg(done / 1000000).arg(total / 1000000));
+    });
+    // One for each toolkit with an installer for this system.
+    for (const core::Toolkit &t :
+         core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS)).toolkits)
+        if (const core::ToolkitInstall *i = core::installFor(t)) {
+            QAction *get = run->addAction(tr("Install %1...").arg(t.name));
+            get->setObjectName("install-" + t.id);
+            get->setToolTip(i->name);
+            connect(get, &QAction::triggered, this, [this, t] { offerInstall(t, false); });
+        }
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
     m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
     connect(m_stopAction, &QAction::triggered, this, [this] {
-        if (m_meshRun.running()) {
+        if (m_installer->running()) {
+            m_installer->stop();
+        } else if (m_meshRun.running()) {
             m_meshRun.stop();
         } else if (m_studyRun.running()) {
             // gf-study asks its toolkit to stop, as the window's own run does.
@@ -1726,7 +1741,7 @@ void MainWindow::updateActions()
     m_addContact->setEnabled(!m_study.folder.isEmpty());
     m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
-    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_studyRun.running());
+    m_stopAction->setEnabled(m_installer->running() || m_runner.running() || m_meshRun.running() || m_studyRun.running());
     m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_studyRun.running());
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
                          && !m_meshRun.running() && !m_studyRun.running());
@@ -1787,6 +1802,9 @@ void MainWindow::run()
         toolkits, step.by, "solve", step.parameters["kind"].toString("structural.static"), &why);
     if (!toolkit) {
         say(tr("Cannot run: %1").arg(why), Tone::Problem);
+        if (const core::Toolkit *named = toolkits.find(step.by);
+            named && core::installFor(*named) && !core::availability(*named).ready)
+            offerInstall(*named, true);
         return;
     }
 
@@ -1911,6 +1929,46 @@ void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs
     m_restPredict = Predicting::No;
     // Of the study varied, which need not be the one open (a case of it).
     m_studyRun.start(studyProgram(), {"sweep", plan, "-o", folder, "--jobs", QString::number(jobs)}, m_sweep->study());
+    updateActions();
+}
+
+void MainWindow::offerInstall(const core::Toolkit &toolkit, bool missing)
+{
+    if (m_installer->running()) {
+        say(tr("An installer is being downloaded already; Stop ends it"), Tone::Warning);
+        return;
+    }
+    const core::ToolkitInstall what = *core::installFor(toolkit);
+    const bool here = core::availability(toolkit).ready;
+    QMessageBox ask(QMessageBox::Question, tr("Install %1").arg(toolkit.name),
+                    (missing ? tr("This study is solved by %1, which is not on this computer.").arg(toolkit.name)
+                     : here  ? tr("%1 is on this computer already.").arg(toolkit.name)
+                             : tr("%1 is not on this computer.").arg(toolkit.name))
+                        + "\n\n"
+                        + tr("Download %1 (%2 MB, from %3) and open it?")
+                              .arg(what.name).arg(what.bytes / 1000000).arg(QUrl(what.url).host())
+                        + "\n\n" + what.note,
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    ask.setObjectName(QStringLiteral("installToolkit"));
+    ask.button(QMessageBox::Ok)->setText(tr("Download"));
+    ask.setInformativeText(toolkit.notices.join("\n"));
+    if (ask.exec() != QMessageBox::Ok)
+        return;
+    connect(m_installer, &core::ToolkitInstaller::finished, this,
+            [this, name = toolkit.name, what](const QString &path, const QString &why) {
+                statusBar()->clearMessage();
+                if (why.isEmpty())
+                    say(tr("The installer of %1 is open (%2). %3 When it is done, press Run (F5).").arg(name, path, what.note),
+                        Tone::Done);
+                else if (why == "stopped")
+                    say(tr("The download was stopped"), Tone::Warning);
+                else
+                    say(tr("%1 was not installed: %2").arg(name, why), Tone::Problem);
+                updateActions();
+            },
+            Qt::SingleShotConnection);
+    say(tr("Downloading %1 from %2...").arg(what.name, what.url));
+    m_installer->start(what, QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/installers");
     updateActions();
 }
 
