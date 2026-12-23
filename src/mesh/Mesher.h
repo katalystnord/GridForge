@@ -96,6 +96,14 @@ struct Recipe {
     // FaceN+6, in the order x0, x1, y0, y1, z0, z1. The part must lie
     // wholly inside the box, clear of its sides. Empty: the part itself.
     std::vector<double> around;
+    // The fluid inside the part, for a flow through it ("inside"): the
+    // space reached from face `insideWet` (one the fluid touches; 0: the
+    // part itself), closed at the openings, each given by the flat face
+    // around it (the ring at a pipe's end). What is meshed is that space,
+    // one solid with face numbers of its own: the wetted faces in the
+    // part's order, then a flat cap per opening, in the order given.
+    int insideWet = 0;
+    std::vector<int> insideOpenings;
     // Touching solids kept apart, for contact: each meshed as it is, the
     // face where two touch a face of each, with nodes of its own. Solids
     // that overlap are refused all the same.

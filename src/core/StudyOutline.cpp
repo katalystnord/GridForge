@@ -168,6 +168,15 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                               .arg(number(box[0].toDouble()), number(box[1].toDouble()), number(box[2].toDouble()),
                                    number(box[3].toDouble()), number(box[4].toDouble()), number(box[5].toDouble()),
                                    u.length);
+            if (const QJsonObject inside = m->parameters["inside"].toObject(); !inside.isEmpty()) {
+                const QJsonArray at = inside["openings"].toArray();
+                QStringList rings;
+                for (const QJsonValue &v : at)
+                    rings << QString::number(v.toInt());
+                detail += QString(", the fluid inside it, from face %1, closed at %2 %3")
+                              .arg(inside["wet"].toInt())
+                              .arg(rings.size() == 1 ? "face" : "faces", rings.join(", "));
+            }
             if (const QString fv = m->parameters["finiteVolume"].toString(); fv == "dual")
                 detail += ", its polyhedral dual as a finite-volume case";
             else if (fv == "cells")

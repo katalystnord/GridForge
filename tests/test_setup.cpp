@@ -199,6 +199,13 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(given("around", QJsonArray{20, -10, -10, -10, 30, 40}) == aroundFault);
     CHECK(given("around", QJsonArray{-10, -10, -10, 20, 30, "40"}) == aroundFault);
     CHECK(given("around", 5) == aroundFault);
+    // The fluid inside it: a wetted face and the openings' (2026-12-23).
+    CHECK(given("inside", QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 3}}}).isEmpty());
+    CHECK(given("inside", QJsonObject{{"openings", QJsonArray{10, 3}}})
+          == "the mesh's inside: wet is the number of a face the fluid touches");
+    CHECK(given("inside", QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 2.5}}})
+          == "the mesh's inside: openings are the numbers of the flat faces around the openings, one or more");
+    CHECK(given("inside", QJsonObject{{"wet", 12}}).contains("one or more"));
 }
 
 // Wall layers in a study (study spec 2.1, "layers"): a mesh step names

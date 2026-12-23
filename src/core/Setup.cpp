@@ -823,6 +823,26 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             return {};
         }
     }
+    // The fluid inside the part (mesh::Recipe::insideWet).
+    if (given.contains("inside")) {
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's inside: " + why;
+            return QJsonObject();
+        };
+        auto face = [](const QJsonValue &v) { return v.isDouble() && v.toDouble() >= 1 && v.toDouble() == v.toInt(); };
+        const QJsonObject inside = given.value("inside").toObject();
+        for (const QString &key : inside.keys())
+            if (key != "wet" && key != "openings")
+                return fail(QString("unknown %1; it takes wet and openings").arg(key));
+        if (!face(inside.value("wet")))
+            return fail("wet is the number of a face the fluid touches");
+        const QJsonArray openings = inside.value("openings").toArray();
+        if (openings.isEmpty() || !std::all_of(openings.begin(), openings.end(), face))
+            return fail("openings are the numbers of the flat faces around the openings, one or more");
+        if (given.contains("around"))
+            return fail("the fluid is inside the part or around it, not both");
+    }
     if (given.contains("refine")) {
         auto fail = [&](const QString &why) {
             if (error)

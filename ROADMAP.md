@@ -520,10 +520,13 @@ fitted to. Steps seen so far:
   then 1.007e-5 with (not held to a published value). Layers that would
   end at such an edge are refused by name: they drew the face beyond it
   out into a fin round the part, which checkMesh passed.
-  To do next: the fluid in a study's mesh step
-  (study.json) and in the window; the fluid inside a part (a pipe's
-  water, its ends capped as inlet and outlet); a part touching the box
-  (a car on the road, a half model on a symmetry plane).
+  The fluid inside a part, 2026-12-23 (a mesh step's "inside", study spec
+  2.1; gf-study mesh --inside, --openings): from a face the fluid touches,
+  each opening closed by a flat cap, as SimScale's flow volume is picked;
+  a leak is refused with the faces it may be at. A hollow pipe gives the
+  very mesh and pressure drop of examples/pipe-flow, whose water is drawn.
+  To do next: the fluid inside picked in the window; a part touching the
+  box (a car on the road, a half model on a symmetry plane).
 
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 

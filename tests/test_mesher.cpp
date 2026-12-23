@@ -394,6 +394,8 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.targetError = 5;
     r.sizeFromScale = 1000;
     r.around = {-1, -2, -3, 4, 5, 6};
+    r.insideWet = 12;
+    r.insideOpenings = {10, 3};
     const QJsonObject j = recipeJson(r);
     const Recipe back = recipeFrom(j);
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
@@ -403,6 +405,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
     CHECK(back.regions == r.regions);
     CHECK(back.around == r.around);
+    CHECK(back.insideWet == 12 && back.insideOpenings == r.insideOpenings);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
     // The defaults stay out, as study.json keeps them.
     const QJsonObject plain = recipeJson(Recipe{5, 1});
@@ -489,6 +492,78 @@ CASE(the_space_around_a_part_is_meshed_as_its_fluid)
     // One solid: the fluid.
     CHECK(setOf(s, "Solid1", false) && setOf(s, "Solid1", false)->members.size() == size_t(g->GetNumberOfCells()));
     CHECK(!setOf(s, "Solid2", false));
+}
+
+// The fluid inside a part (Recipe::insideWet): flange.step is a pipe with
+// a stepped bore (radius 5 to z = 25, then 3, to 40) on a flange with four
+// bolt holes. Face 12 is the wide bore, 11 the step, 9 the narrow bore, 10
+// the flange's underside with its bolt holes, 3 the far end's ring.
+ResultsSeries meshInside(const char *file, double size, int wet, std::vector<int> openings, QString *error)
+{
+    Recipe r{size, 1};
+    r.throughWall = 0;
+    r.insideWet = wet;
+    r.insideOpenings = std::move(openings);
+    return meshStep(QString(GF_FIXTURES) + "/step/" + file, r, error);
+}
+
+CASE(the_water_in_a_flanged_pipe_is_meshed_and_its_bolt_holes_are_not)
+{
+    QString error;
+    const ResultsSeries s = meshInside("flange.step", 1, 12, {10, 3}, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    vtkUnstructuredGrid *g = s.points.empty() ? nullptr : grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    CHECK(misplacedCells(g) == 0);
+    // By hand pi (25 x 25 + 9 x 15) = 2387.61; the flat triangles of the
+    // mesh lie inside the bore, so a little less.
+    const double v = enclosedVolume(g), exact = 3.14159265358979 * 760;
+    CHECK(v < exact && relative(v, exact) < 0.02);
+    // The wetted faces in the part's order (9, 11, 12), then the caps in
+    // the order asked: at z = 0, radius 5, and at z = 40, radius 3.
+    const double bounds[5][3] = {{25, 40, 3}, {25, 25, 5}, {0, 25, 5}, {0, 0, 5}, {40, 40, 3}};
+    for (int k = 1; k <= 5; ++k) {
+        const auto b = boundsOf(s, QString("Face%1").arg(k));
+        CHECK(std::abs(b[4] - bounds[k - 1][0]) < 1e-6 && std::abs(b[5] - bounds[k - 1][1]) < 1e-6);
+        CHECK(std::abs(b[1] - bounds[k - 1][2]) < 0.05);
+    }
+    CHECK(!setOf(s, "Face6", true));
+    // The same water whichever wetted face is named.
+    const ResultsSeries other = meshInside("flange.step", 1, 11, {10, 3}, &error);
+    CHECK(error.isEmpty() && !other.points.empty() && relative(enclosedVolume(grid(other)), v) < 1e-12);
+}
+
+CASE(water_that_would_get_out_is_refused_saying_where)
+{
+    QString error;
+    auto refused = [&](const char *file, int wet, std::vector<int> openings) {
+        CHECK(meshInside(file, 2, wet, std::move(openings), &error).points.empty());
+        return error;
+    };
+    // The far end not given: out over its ring and down the outside.
+    CHECK(refused("flange.step", 12, {10}).contains("the fluid inside flange.step: it would get out of the part; is an opening not given, at one of faces 2, 3 and 11?"));
+    // None given: all of the part's faces, inside out.
+    CHECK(refused("flange.step", 12, {}).contains("it would get out of the part"));
+    // Started on the outside.
+    CHECK(refused("flange.step", 1, {10, 3}).contains("it would get out of the part"));
+    CHECK(refused("flange.step", 12, {10, 3, 4}).contains("the opening at face 4 is not flat"));
+    CHECK(refused("flange.step", 12, {10, 12}).contains("face 12 is given both as wetted and as an opening"));
+    CHECK(refused("flange.step", 12, {10, 30}).contains("there is no face 30; the part has faces 1 to 12"));
+    CHECK(refused("box.step", 1, {2}).contains("face 2 has no hole in it"));
+    // From a bolt hole, the pipe's end is no opening of it: said, not
+    // passed over.
+    CHECK(refused("flange.step", 5, {2, 10, 3}).contains("face 3 has no opening onto the space at face 5"));
+    // Both at once.
+    Recipe r{2, 1};
+    r.insideWet = 12;
+    r.insideOpenings = {10, 3};
+    r.around = {-30, -30, -30, 30, 30, 60};
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/flange.step", r, &error).points.empty()
+          && error.contains("both inside flange.step and around it"));
 }
 
 CASE(a_ball_leaves_its_shape_in_the_fluid_around_it)

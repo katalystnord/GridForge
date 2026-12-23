@@ -347,6 +347,8 @@ bool caseOption = false;
 QString hexCoreOption;
 // --around X0,Y0,Z0,X1,Y1,Z1: the fluid around the part, in that box.
 QString aroundOption;
+// --inside F, --openings F,F: the fluid inside the part.
+QString insideOption, openingsOption;
 // --layers FACES (and --layer-count, --first-layer, --growth): wall layers.
 QString layersOption, layerCountOption, firstLayerOption, growthOption;
 
@@ -425,6 +427,24 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
                          qPrintable(aroundOption));
             return 1;
         }
+    }
+    if (!insideOption.isEmpty()) {
+        bool ok = false;
+        recipe.insideWet = insideOption.toInt(&ok);
+        for (const QString &x : openingsOption.split(',', Qt::SkipEmptyParts)) {
+            bool one = false;
+            recipe.insideOpenings.push_back(x.trimmed().toInt(&one));
+            ok = ok && one;
+        }
+        if (!ok || recipe.insideWet < 1 || recipe.insideOpenings.empty()) {
+            std::fprintf(stderr, "gf-study: --inside is a face the fluid touches, --openings the flat faces around "
+                                 "the openings, as 3,10; not %s and %s\n",
+                         qPrintable(insideOption), openingsOption.isEmpty() ? "none" : qPrintable(openingsOption));
+            return 1;
+        }
+    } else if (!openingsOption.isEmpty()) {
+        std::fprintf(stderr, "gf-study: --openings goes with --inside, a face the fluid touches\n");
+        return 1;
     }
     if (!hexCoreOption.isEmpty()) {
         bool ok = false;
@@ -1518,6 +1538,15 @@ int main(int argc, char *argv[])
                                                  "follow, x0, x1, y0, y1, z0, z1.",
                                        "BOX");
     parser.addOption(aroundOpt);
+    const QCommandLineOption insideOpt("inside", "mesh: the fluid inside the part instead of the part: the space "
+                                                 "reached from this face, one the fluid touches; with --openings.",
+                                       "FACE");
+    parser.addOption(insideOpt);
+    const QCommandLineOption openingsOpt("openings", "mesh: the flat faces around the openings (their numbers, as "
+                                                     "3,10), each closed by a flat cap. The fluid's faces are the "
+                                                     "wetted ones, then the caps.",
+                                         "FACES");
+    parser.addOption(openingsOpt);
     const QCommandLineOption layersOpt("layers", "mesh: wall layers on these faces (their numbers, as 3,4,5): linear "
                                                  "tetrahedra only; with --first-layer.", "FACES");
     parser.addOption(layersOpt);
@@ -1609,6 +1638,8 @@ int main(int argc, char *argv[])
     caseOption = parser.isSet(caseOpt);
     hexCoreOption = parser.value(hexCoreOpt);
     aroundOption = parser.value(aroundOpt);
+    insideOption = parser.value(insideOpt);
+    openingsOption = parser.value(openingsOpt);
     layersOption = parser.value(layersOpt);
     layerCountOption = parser.value(layerCountOpt);
     firstLayerOption = parser.value(firstLayerOpt);
@@ -1628,7 +1659,7 @@ int main(int argc, char *argv[])
             {"convert", out + QStringList{"deck", "pvd", "inp"}},
             {"mesh", out + QStringList{"size", "order", "through-wall", "pvd", "inp", "apart", "mesher", "dual", "case",
                                        "hex-core", "layers", "layer-count", "first-layer", "growth", "elements",
-                                       "size-from", "target-error", "around"}},
+                                       "size-from", "target-error", "around", "inside", "openings"}},
             {"deck", out + recipe + QStringList{"size-from", "target-error"}},
             {"solve", out + recipe + QStringList{"verbose", "size-from", "target-error"}},
             {"converge", out + recipe + QStringList{"verbose", "ratio"}},

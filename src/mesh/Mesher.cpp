@@ -1,4 +1,5 @@
 #include "mesh/Mesher.h"
+#include "mesh/FluidInside.h"
 #include "mesh/ResultsSizes.h"
 #include "core/Setup.h"
 #include "core/SideFaces.h"
@@ -509,6 +510,10 @@ Recipe recipeFrom(const QJsonObject &parameters)
     }
     for (const QJsonValue &x : parameters["around"].toArray())
         r.around.push_back(x.toDouble());
+    const QJsonObject inside = parameters["inside"].toObject();
+    r.insideWet = inside["wet"].toInt();
+    for (const QJsonValue &f : inside["openings"].toArray())
+        r.insideOpenings.push_back(f.toInt());
     return r;
 }
 
@@ -593,6 +598,12 @@ QJsonObject recipeJson(const Recipe &recipe)
         for (double x : recipe.around)
             around.append(x);
         o["around"] = around;
+    }
+    if (recipe.insideWet != 0) {
+        QJsonArray openings;
+        for (int f : recipe.insideOpenings)
+            openings.append(f);
+        o["inside"] = QJsonObject{{"wet", recipe.insideWet}, {"openings", openings}};
     }
     return o;
 }
@@ -744,12 +755,21 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
             for (int k = 1; k <= joined.solids.Extent(); ++k)
                 joined.origin.push_back(k);
         }
-        if (!recipe.around.empty()) {
+        if (!recipe.around.empty() || recipe.insideWet != 0) {
+            const bool inside = recipe.insideWet != 0;
+            if (inside && !recipe.around.empty())
+                return failed(QString("the fluid is asked for both inside %1 and around it; one or the other").arg(file));
             if (recipe.apart)
-                return failed(QString("the fluid around %1 is one solid; solids kept apart are for contact "
-                                      "between them").arg(file));
+                return failed(QString("the fluid %1 %2 is one solid; solids kept apart are for contact "
+                                      "between them").arg(inside ? "inside" : "around", file));
+            if (inside && joined.sharedFaces > 0)
+                return failed(QString("solids of %1 touch; the fluid inside touching solids is not made yet").arg(file));
             QString why;
-            const TopoDS_Shape fluid = fluidAround(joined, recipe.around, file, &why);
+            TopTools_IndexedMapOfShape partFaces;
+            TopExp::MapShapes(joined.shape, TopAbs_FACE, partFaces);
+            const TopoDS_Shape fluid =
+                inside ? fluidInside(joined.shape, partFaces, recipe.insideWet, recipe.insideOpenings, file, &why)
+                       : fluidAround(joined, recipe.around, file, &why);
             if (fluid.IsNull())
                 return failed(why);
             joined = Joined{};

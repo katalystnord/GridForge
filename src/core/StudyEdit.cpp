@@ -461,6 +461,14 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 if (s.value("by").toString() != "gridforge")
                     return fail("the fluid around the part is GridForge's mesher's; Gmsh does not make it");
             }
+            if (given.contains("inside")) {
+                if (given.contains("around"))
+                    return fail("the fluid is inside the part or around it, not both");
+                if (given.value("apart").toBool())
+                    return fail("the fluid inside the part takes its solids joined, not kept apart");
+                if (s.value("by").toString() != "gridforge")
+                    return fail("the fluid inside the part is GridForge's mesher's; Gmsh does not make it");
+            }
             if (const auto f = rest.find("finiteVolume"); f != rest.end()) {
                 const double k = f->second.value_or(0);
                 if (k != 0 && k != 1 && k != 2)

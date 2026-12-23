@@ -2283,3 +2283,8 @@ add_test(NAME the_build_reported_is_the_source_built
 # nodes counted with both faces, and the heat's sign turned, each broken in
 # calculix/HeatFlow and put back: test_calculix_adapter red in the edge
 # case, then in both.
+# NEGATIVE CHECKS, 2026-12-23, the fluid inside a part (mesh/FluidInside),
+# each broken and put back, test_mesher red: every hole of an opening's
+# face capped (the bolt holes' too); an opening whose outer border the
+# fluid reaches let through; the space's volume not looked at (first green,
+# until the case with no openings given was written).

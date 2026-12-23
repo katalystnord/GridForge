@@ -108,6 +108,7 @@ target_link_libraries(gf_openfoam PUBLIC gf_core)
 add_library(gf_mesh STATIC
     mesh/Boundary.cpp
     mesh/Dual.cpp
+    mesh/FluidInside.cpp
     mesh/Layers.cpp
     mesh/Mesher.cpp
     mesh/Quality.cpp
