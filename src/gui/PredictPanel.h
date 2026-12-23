@@ -21,8 +21,12 @@ class QPushButton;
 
 namespace gf::gui {
 
-// "<study>-prediction" beside it.
+// "<study>-prediction" beside it: each prediction kept in a folder of its
+// own, 1, 2, ..., as runs are (and on Windows a file the window shows
+// cannot be written over).
 QString predictionFolder(const QString &studyFolder);
+// The latest one's results; empty before any.
+QString latestPrediction(const QString &studyFolder);
 
 class PredictPanel : public QWidget
 {
@@ -43,8 +47,8 @@ public:
     QString checked() const { return m_checked; }
 
 signals:
-    // To be run by gf-study predict; its results in `folder`/results.
-    void predictAsked(const QStringList &arguments, const QString &folder);
+    // To be run by gf-study predict; its results in a new folder.
+    void predictAsked(const QStringList &arguments);
     // To be run by gf-study sweep: the same values, one case.
     void solveAsked(const QString &plan, const QString &folder);
     void openAsked(const QString &study);

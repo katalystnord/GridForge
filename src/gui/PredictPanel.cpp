@@ -18,6 +18,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace gf::gui {
@@ -42,6 +43,26 @@ void tint(QLabel *label, Tone tone)
 QString predictionFolder(const QString &studyFolder)
 {
     return QDir::cleanPath(QFileInfo(studyFolder).absoluteFilePath()) + "-prediction";
+}
+
+namespace {
+int lastPrediction(const QString &studyFolder)
+{
+    int last = 0;
+    for (const QString &n : QDir(predictionFolder(studyFolder)).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        last = std::max(last, n.toInt());
+    return last;
+}
+} // namespace
+
+QString latestPrediction(const QString &studyFolder)
+{
+    // results.json is written last: without it one was cut short.
+    for (int n = lastPrediction(studyFolder); n > 0; --n)
+        if (const QString at = QString("%1/%2/results/results").arg(predictionFolder(studyFolder)).arg(n);
+            QFile::exists(at + ".json"))
+            return at + ".vtkhdf";
+    return {};
 }
 
 PredictPanel::PredictPanel(QWidget *parent) : QWidget(parent)
@@ -306,7 +327,8 @@ void PredictPanel::changed()
 void PredictPanel::reload()
 {
     const QDir folder(predictionFolder(m_study.folder));
-    m_report = m_study.folder.isEmpty() || !m_fits ? QJsonObject() : object(folder.filePath("results/results.json"));
+    const QString latest = m_study.folder.isEmpty() || !m_fits ? QString() : latestPrediction(m_study.folder);
+    m_report = latest.isEmpty() ? QJsonObject() : object(QFileInfo(latest).dir().filePath("results.json"));
     m_checked = m_report.isEmpty() ? QString() : core::againstSolve(m_report, core::readSweepTable(folder.filePath("solved")));
     const QJsonObject p = m_report.value("prediction").toObject();
     QStringList said;
@@ -337,11 +359,11 @@ void PredictPanel::predict()
 {
     QString error;
     const auto values = inputs(&error);
-    const QString folder = predictionFolder(m_study.folder);
-    QStringList arguments{"predict", m_folder, "-o", folder};
+    QStringList arguments{"predict", m_folder, "-o",
+                          QString("%1/%2").arg(predictionFolder(m_study.folder)).arg(lastPrediction(m_study.folder) + 1)};
     for (const auto &[name, v] : values)
         arguments << "--set" << name + "=" + core::tableNumber(v);
-    emit predictAsked(arguments, folder);
+    emit predictAsked(arguments);
 }
 
 // The values of the prediction shown, not what was typed since.

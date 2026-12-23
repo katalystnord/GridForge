@@ -3002,6 +3002,10 @@ private slots:
         clickLaidOut(ask);
         QTRY_VERIFY_WITH_TIMEOUT(said->text().contains("OUTSIDE its range: radius 5 mm"), 30000);
         QVERIFY(!said->text().contains("give or take"));
+        // Each kept, the first not written over: the window shows it still,
+        // and Windows refuses (its CI found this, 2026-12-23).
+        for (const char *n : {"1", "2"})
+            QVERIFY(QFile::exists(study + "-prediction/" + n + "/results/results.vtkhdf"));
         value["radius"]->setText("2.2");
         QTRY_VERIFY_WITH_TIMEOUT(ask->isEnabled(), 30000);
         clickLaidOut(ask);

@@ -109,6 +109,7 @@ In the window: Run, Predict. The Prediction dock takes up the model kept
 for the study, or one in a folder `model` beside it, or one chosen. Type
 the values and press Predict; Solve This One solves the same values, in
 `<study>-prediction/solved`, and says how far off the prediction was.
+Every prediction is kept, in `<study>-prediction/1`, `2`, and so on.
 Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
 
 - A prediction is said to be one wherever it is shown: over the part in

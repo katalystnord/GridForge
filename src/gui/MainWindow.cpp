@@ -499,7 +499,7 @@ void MainWindow::buildDocks()
     m_predict = new PredictPanel(this);
     QDockWidget *predict = dock(this, tr("Prediction"), "predictDock", m_predict);
     tabifyDockWidget(sweep, predict);
-    connect(m_predict, &PredictPanel::predictAsked, this, [this](const QStringList &arguments, const QString &) {
+    connect(m_predict, &PredictPanel::predictAsked, this, [this](const QStringList &arguments) {
         say(tr("Asking the model..."));
         runForPrediction(Predicting::Asked, arguments);
     });
@@ -2113,7 +2113,7 @@ void MainWindow::onRestFinished(int exitCode)
             say(m_predict->checked(), Tone::Done);
         else if (m_predict->study() == m_study.folder) {
             say(tr("Predicted, not solved: see the Prediction dock"), Tone::Warning);
-            showPrediction(predictionFolder(m_study.folder) + "/results/results.vtkhdf");
+            showPrediction(latestPrediction(m_study.folder));
         }
         updateActions();
         updateBanner();
