@@ -1,0 +1,36 @@
+{
+    "format": "gridforge-parameter-study",
+    "version": "1.0",
+    "study": "study",
+    "parameters": [
+        {
+            "name": "radius",
+            "geometry": "part",
+            "script": "plate.geo",
+            "constant": "r",
+            "values": [
+                1,
+                4,
+                5,
+                2.5,
+                2.5,
+                4.5
+            ]
+        },
+        {
+            "name": "thickness",
+            "geometry": "part",
+            "script": "plate.geo",
+            "constant": "t",
+            "values": [
+                5,
+                5,
+                5,
+                2,
+                10,
+                10
+            ]
+        }
+    ],
+    "cases": "listed"
+}

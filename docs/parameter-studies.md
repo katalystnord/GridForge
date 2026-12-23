@@ -100,5 +100,7 @@ the first is run.
 
 ## Next
 
-1. The small model of the plate with a hole.
+1. The small model of the plate with a hole: trained and measured
+   ([examples/plate-hole-model](../examples/plate-hole-model/README.md)); to be
+   run inside GridForge, without Python, as a toolkit.
 2. A dimension from a FreeCAD file, as well as from a Gmsh script.

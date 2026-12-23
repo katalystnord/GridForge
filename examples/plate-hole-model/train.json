@@ -1,0 +1,27 @@
+{
+    "format": "gridforge-parameter-study",
+    "version": "1.0",
+    "study": "study",
+    "parameters": [
+        {
+            "name": "radius",
+            "geometry": "part",
+            "script": "plate.geo",
+            "constant": "r",
+            "from": 1.5,
+            "to": 3.5
+        },
+        {
+            "name": "thickness",
+            "geometry": "part",
+            "script": "plate.geo",
+            "constant": "t",
+            "from": 3,
+            "to": 8
+        }
+    ],
+    "cases": {
+        "sample": 120,
+        "seed": 1
+    }
+}
