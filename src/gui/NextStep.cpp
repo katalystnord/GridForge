@@ -5,6 +5,12 @@ namespace gf::gui {
 QString nextStep(const WindowState &s)
 {
     using O = WindowState::Outcome;
+    // Said where Run is next, but waits.
+    auto ready = [&](const QString &words) {
+        return s.elsewhere.isEmpty()
+                   ? words
+                   : QStringLiteral("Ready to run, once %1 is done: it is being worked on now.").arg(s.elsewhere);
+    };
     if (!s.studyOpen)
         return QStringLiteral("Open a study: File, Open Study, or make one from a part's geometry: File, New Study from Geometry.");
     if (s.meshing)
@@ -18,12 +24,19 @@ QString nextStep(const WindowState &s)
         return QStringLiteral("Group %1's faces have changed with the geometry: select it in the Study tree to keep "
                               "them as they are now, or pick them again.")
             .arg(s.changedGroup);
+    if (s.running && s.steps)
+        return QStringLiteral("At work on the study: %1. Stop ends it and keeps what was made.")
+            .arg(s.progress.isEmpty() ? QStringLiteral("starting") : s.progress);
     if (s.running)
         return QStringLiteral("Solving with %1, run %2: %3 (%4%). Stop cancels and keeps its files.")
             .arg(s.toolkit)
             .arg(s.run)
             .arg(s.progress.isEmpty() ? QStringLiteral("starting") : s.progress)
             .arg(s.percent);
+    if (s.outcome == O::Solved && s.resultsOld)
+        return ready(QStringLiteral("The study has changed since run %1 was solved: its results are the old ones. "
+                                    "Press Run (F5) to solve it as it is now.")
+                         .arg(s.run));
     if (s.outcome == O::Solved)
         return QStringLiteral("Run %1 solved. Step through the increments in Results, or Open in ParaView.").arg(s.run);
     if (s.outcome == O::Unrecorded)
@@ -54,7 +67,7 @@ QString nextStep(const WindowState &s)
         if (s.flow && !s.hasOutlet)
             return QStringLiteral("Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties.");
         if (s.flow)
-            return QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit);
+            return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit));
         if (!s.hasMaterial)
             return QStringLiteral("Give the part a material: Study, Add Material.");
         if (s.needsSupport && !s.hasSupport)
@@ -65,7 +78,7 @@ QString nextStep(const WindowState &s)
         if (!s.hasLoad)
             return QStringLiteral(
                 "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
-        return QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit);
+        return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit));
     }
     if (s.meshed)
         return QStringLiteral("Mesh ready. The study has no solve step to run.");

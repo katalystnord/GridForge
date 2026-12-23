@@ -6,6 +6,7 @@
 #include "gui/Style.h"
 #include "gui/Tone.h"
 
+#include <QEvent>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -352,7 +353,14 @@ SweepPanel::SweepPanel(QWidget *parent) : QWidget(parent)
 
     connect(m_add, &QPushButton::clicked, this, [this] { addRow(); });
     connect(m_remove, &QPushButton::clicked, this, [this] {
-        const int row = m_rows->currentRow() >= 0 ? m_rows->currentRow() : m_rows->rowCount() - 1;
+        // The row last clicked or typed in: its cells are widgets, which a
+        // click does not make the table's current row.
+        int row = -1;
+        for (int r = 0; r < m_rows->rowCount(); ++r)
+            if (m_touched && (m_rows->cellWidget(r, What) == m_touched || m_rows->cellWidget(r, Values) == m_touched))
+                row = r;
+        if (row < 0)
+            row = m_rows->currentRow() >= 0 ? m_rows->currentRow() : m_rows->rowCount() - 1;
         if (row >= 0)
             m_rows->removeRow(row);
         changed();
@@ -490,6 +498,13 @@ void SweepPanel::fillChoices()
     m_filling = false;
 }
 
+bool SweepPanel::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::FocusIn || event->type() == QEvent::MouseButtonPress)
+        m_touched = qobject_cast<QWidget *>(watched);
+    return QWidget::eventFilter(watched, event);
+}
+
 void SweepPanel::addRow(const core::SweepParameter *parameter)
 {
     const int row = m_rows->rowCount();
@@ -537,6 +552,8 @@ void SweepPanel::addRow(const core::SweepParameter *parameter)
     m_rows->setItem(row, Now, cell({}));
     m_rows->setCellWidget(row, Values, values);
     m_filling = false;
+    what->installEventFilter(this);
+    values->installEventFilter(this);
     connect(what, &QComboBox::currentIndexChanged, this, &SweepPanel::changed);
     connect(values, &QLineEdit::textChanged, this, &SweepPanel::changed);
     changed();

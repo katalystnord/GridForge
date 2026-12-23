@@ -149,6 +149,26 @@ int main()
         std::printf("FAIL tone colours\n");
         ++failures;
     }
+    // Review 2026-12-23: results older than the study are not called solved;
+    // another study's work is named, not taken for this one's run 0.
+    {
+        WindowState o;
+        o.studyOpen = o.meshed = o.canSolve = o.hasMaterial = o.hasSupport = o.hasLoad = true;
+        o.geometry = "dogbone.step";
+        o.toolkit = "CalculiX";
+        o.elsewhere = "bracket";
+        check(o, "Ready to run, once bracket is done: it is being worked on now.");
+        o.elsewhere.clear();
+        o.outcome = WindowState::Outcome::Solved;
+        o.run = 1;
+        o.resultsOld = true;
+        check(o, "The study has changed since run 1 was solved: its results are the old ones. Press Run (F5) to solve "
+                 "it as it is now.");
+        o.running = o.steps = true;
+        check(o, "At work on the study: starting. Stop ends it and keeps what was made.");
+        o.progress = "mesh: made";
+        check(o, "At work on the study: mesh: made. Stop ends it and keeps what was made.");
+    }
     // The measured-against-predicted plot's ticks: 1, 2 or 5 times a power
     // of ten, covering the range from 0.
     using gf::gui::niceTicks;

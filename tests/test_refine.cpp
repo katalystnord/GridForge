@@ -111,6 +111,26 @@ CASE(a_study_that_asks_for_no_stress_error_is_made_to)
     CHECK(withStressError(asked) == asked);  // asked once
 }
 
+CASE(a_study_without_a_stress_is_not_refined)
+{
+    // Before, it was solved whole first, and then refused (review 2026-12-23).
+    Setup s;
+    CHECK(whyNotRefined(s).isEmpty());
+    AnalysisStep step;
+    step.name = "Pull";
+    step.kind = "static";
+    s.steps = {step};
+    CHECK(whyNotRefined(s).isEmpty());
+    step.name = "Water";
+    for (const char *kind : {"flow", "heat", "frequency", "buckle"}) {
+        step.kind = kind;
+        s.steps = {step};
+        CHECK(whyNotRefined(s)
+              == QString("refining goes by the stress, and the study's last step, Water (%1), gives none to go by")
+                     .arg(kind));
+    }
+}
+
 CASE(the_passes_stop_when_no_node_is_over_the_target)
 {
     const std::vector<RefinePass> passes{{"solve", 508, 210, 0, 3.2}};

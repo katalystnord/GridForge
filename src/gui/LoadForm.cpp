@@ -338,7 +338,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         connect(e, &QLineEdit::returnPressed, this, [this] {
             if (m_apply->isEnabled())
                 emit applyClicked();
-        });
+        }, Qt::QueuedConnection);  // the form goes with it
     for (QComboBox *c : findChildren<QComboBox *>())
         connect(c, &QComboBox::activated, this, [this] {
             showKind();

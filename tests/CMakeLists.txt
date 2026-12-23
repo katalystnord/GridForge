@@ -1780,6 +1780,17 @@ endif()
 # NEGATIVE CHECK, 2026-11-18, the mesh's settings and kernel in its
 # provenance: before they were written, the provenance case red at both;
 # the committed meshes then differed at the new header lines only.
+# NEGATIVE CHECKS, 2026-12-23, the window's part of the review
+# (docs/review/2026-12-23.md), each case first run against the window as
+# reviewed and red: return_in_a_properties_field_applies_it (a crash),
+# a_mesh_still_being_made_is_not_taken_for_another_study, a_geometry_
+# replaced_on_disk_is_meshed_on_reload, a_pasted_plastic_curve_keeps_its_
+# units (301 MPa read as 0.000301), what_is_typed_stays_when_another_part_
+# is_applied, a_group_left_unnamed_takes_the_name_shown, a_study_changed_
+# since_its_solve_is_not_called_solved, the_last_studys_mesh_report_goes_
+# with_it, refining_is_offered_only_where_there_is_a_stress. remove_takes_
+# the_parameter_studys_chosen_row red with the cell last clicked not looked
+# at (the last row went, not the one clicked).
 # On Linux on the private X server; on Windows and macOS (CI's runners
 # only, no one's desktop) on the platform's own window system, as xcb is
 # Linux's alone.

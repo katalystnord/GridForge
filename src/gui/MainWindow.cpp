@@ -633,6 +633,7 @@ void MainWindow::buildActions()
     m_refine->setToolTip(tr("Mesh the study again by its last solve's stress error, a finer mesh and a solve on it "
                             "added each pass, until every node is under the target or the peak settles "
                             "(gf-study refine)"));
+    m_refineTip = m_refine->toolTip();
     connect(m_refine, &QAction::triggered, this, [this] {
         QInputDialog d(this);
         d.setObjectName(QStringLiteral("refineTarget"));
@@ -984,11 +985,14 @@ bool MainWindow::openStudy(const QString &path)
             for (const auto &[name, links] : m->inputs)
                 for (const QString &link : links)
                     if (const core::StudyStep *i = s.step(link.section('.', 0, 0)); i && i->kind == "input")
-                        o["input:" + i->id] = i->file;
+                        o["input:" + i->id] =
+                            i->file + ' ' + fileStamp(QDir(s.folder).filePath(i->file));  // replaced on disk, perhaps
         }
         return o;
     };
-    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && meshInputs(study) == meshInputs(m_study);
+    const QJsonObject madeFrom = meshInputs(study);
+    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && madeFrom == m_meshInputs;
+    m_meshInputs = madeFrom;
     const core::ResultsSeries keptMesh = m_mesh;
     const bool sameStudy = study.folder == m_study.folder;
     m_study = study;
@@ -1005,6 +1009,8 @@ bool MainWindow::openStudy(const QString &path)
         m_toolkitName.clear();
     }
     m_outcome = WindowState::Outcome::None;
+    if (!sameStudy)
+        m_resultsOld = false;
     m_mesh = {};
     endEdgePick();
     m_geometryEdges = nullptr;
@@ -1127,6 +1133,7 @@ bool MainWindow::openStudy(const QString &path)
         refreshMarkers();
         showLayer(m_layouts->currentIndex());
     } else {
+        m_information->clear();  // the last mesh's
         startMeshing();
     }
     if (m_runner.running() && jobIsThisStudys())
@@ -1264,7 +1271,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         edit->setPlaceholderText(f.hint);
         edit->setProperty("given", edit->text());
         connect(edit, &QLineEdit::textEdited, this, changed);
-        connect(edit, &QLineEdit::returnPressed, this, &MainWindow::applyEdits);
+        connect(edit, &QLineEdit::returnPressed, this, &MainWindow::applyEdits, Qt::QueuedConnection);  // the form goes with it
         m_propertyForm->addRow(label, edit);
     }
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyEdits);
@@ -1345,6 +1352,10 @@ void MainWindow::showStepEditing(int index)
 
 void MainWindow::startMeshing()
 {
+    // One still being made, for a study or a recipe since left, is not
+    // wanted: its end would be taken for this one's (review 2026-12-23).
+    m_meshRun.drop();
+    m_meshPending = false;
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
     // GridForge's own mesher, or the Gmsh toolkit through the same worker
     // (gf-study mesh-worker runs it on a job folder beside the mesh file).
@@ -1649,9 +1660,66 @@ void MainWindow::applyEdits()
         return;
     }
     say(tr("Applied to study.json: %1").arg(key));
+    Typed rest = typed();  // in the form's other parts
+    std::erase_if(rest.lines, [](const auto &l) { return l.first.startsWith("edit:"); });
+    rest.choices.clear();
     openStudy(m_study.folder);
     // The same item selected again.
     selectKey(key);
+    typeAgain(rest);
+}
+
+MainWindow::Typed MainWindow::typed() const
+{
+    Typed t;
+    for (const QLineEdit *e : m_properties->findChildren<QLineEdit *>()) {
+        const QVariant given = e->property("given");
+        if (!e->objectName().isEmpty() && (given.isValid() ? e->text() != given.toString() : e->isModified()))
+            t.lines[e->objectName()] = e->text();
+    }
+    for (const QComboBox *b : m_properties->findChildren<QComboBox *>())
+        if (const QVariant given = b->property("given"); given.isValid() && b->currentIndex() != given.toInt())
+            t.choices[b->objectName()] = b->currentIndex();
+    if (m_plasticTable && (m_plasticRead || m_plasticTyped)) {
+        t.plastic = true;
+        t.plasticRead = m_plasticRead;
+        t.plasticTyped = m_plasticTyped;
+        t.notes = m_plasticNotes;
+        for (int r = 0; r < m_plasticTable->rowCount(); ++r) {
+            const auto *a = m_plasticTable->item(r, 0), *b = m_plasticTable->item(r, 1);
+            t.rows.emplace_back(a ? a->text() : QString(), b ? b->text() : QString());
+        }
+    }
+    return t;
+}
+
+void MainWindow::typeAgain(const Typed &t)
+{
+    for (const auto &[name, text] : t.lines)
+        if (auto *e = m_properties->findChild<QLineEdit *>(name)) {
+            e->setText(text);
+            e->setModified(true);
+            emit e->textEdited(text);  // as typed: Apply is lit
+        }
+    for (const auto &[name, index] : t.choices)
+        if (auto *b = m_properties->findChild<QComboBox *>(name); b && index < b->count()) {
+            b->setCurrentIndex(index);
+            emit b->activated(index);
+        }
+    if (t.plastic && m_plasticTable) {
+        {
+            const QSignalBlocker quiet(m_plasticTable);
+            m_plasticTable->setRowCount(int(t.rows.size()));
+            for (size_t i = 0; i < t.rows.size(); ++i) {
+                m_plasticTable->setItem(int(i), 0, new QTableWidgetItem(t.rows[i].first));
+                m_plasticTable->setItem(int(i), 1, new QTableWidgetItem(t.rows[i].second));
+            }
+        }
+        m_plasticNotes = t.notes;
+        m_plasticRead = t.plasticRead;
+        m_plasticTyped = t.plasticTyped;
+        plasticRowsChanged();
+    }
 }
 
 void MainWindow::updateBanner()
@@ -1693,7 +1761,13 @@ void MainWindow::updateBanner()
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
                                                        : solves.front()->by;
-    s.running = m_runner.running() || (m_studyRun.running() && m_studyRun.folder() == m_study.folder);
+    const bool solving = m_runner.running() && jobIsThisStudys();
+    const bool steps = m_studyRun.running() && m_studyRun.folder() == m_study.folder;
+    s.running = solving || steps;
+    s.steps = steps && !solving;
+    if (!s.running && (m_runner.running() || m_studyRun.running()))
+        s.elsewhere = QDir(m_runner.running() ? m_jobStudy : m_studyRun.folder()).dirName();
+    s.resultsOld = m_resultsOld;
     s.run = m_runNumber;
     s.progress = m_progressText;
     s.percent = m_percent;
@@ -1717,6 +1791,10 @@ void MainWindow::updateActions()
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
                          && !m_meshRun.running() && !m_studyRun.running());
     m_checkMesh->setEnabled(m_refine->isEnabled());
+    // Refined by the stress error: not where there is no stress.
+    const QString noStress = core::whyNotRefined(m_study.setup);
+    m_refine->setEnabled(m_refine->isEnabled() && noStress.isEmpty());
+    m_refine->setToolTip(noStress.isEmpty() ? m_refineTip : tr("Not for this study: %1").arg(noStress));
     m_sweep->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
     m_predict->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
@@ -1949,6 +2027,7 @@ void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
     m_restRefine = m_restCheck = m_restSweep = false;
     m_restPredict = what;
     // Of the study asked about, which need not be the one open.
+    m_progressText.clear();
     m_studyRun.start(studyProgram(), arguments, m_predict->study());
     updateActions();
 }
@@ -2006,6 +2085,7 @@ void MainWindow::startStudyProcess(const QStringList &arguments)
 {
     // In a process, so the window keeps answering (tenet 7), its lines in
     // the Job dock (gui/StudyProcess).
+    m_progressText.clear();  // the last solve's
     m_studyRun.start(studyProgram(), arguments, m_study.folder);
     updateActions();
 }
@@ -2035,6 +2115,13 @@ void MainWindow::onStatus(const QString &folder, const std::map<QString, QString
 {
     if (folder != m_study.folder)
         return;
+    {
+        // The step whose results are the latest: "steps/<id>/runs/...".
+        const QString of = QDir(folder).relativeFilePath(latestResults()).section('/', 1, 1);
+        const auto found = said.find(of);
+        m_resultsOld = found != said.end() && runMark(found->second) == RunMark::Pending;
+        updateBanner();
+    }
     QTreeWidgetItem *runs = nullptr;
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
         if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == "runs")
@@ -2080,11 +2167,17 @@ void MainWindow::onRestFinished(int exitCode)
             say(asked ? tr("The model could not be asked (exit code %1): see the Job dock").arg(exitCode)
                       : tr("What was predicted could not be solved (exit code %1): see the Job dock").arg(exitCode),
                 Tone::Problem);
+        else if (m_predict->study() != m_studyRun.folder())
+            // Another study was opened meanwhile, and is what is shown.
+            say((asked ? tr("The prediction for %1 is made; open that study to see it")
+                       : tr("What was predicted for %1 is solved; open that study to compare them"))
+                    .arg(m_studyRun.folder()),
+                Tone::Done);
         else if (!asked)
             say(m_predict->checked(), Tone::Done);
-        else if (m_predict->study() == m_study.folder) {
+        else if (const QString made = latestPrediction(m_study.folder); here && !made.isEmpty()) {
             say(tr("Predicted, not solved: see the Prediction dock"), Tone::Warning);
-            showPrediction(latestPrediction(m_study.folder));
+            showPrediction(made);
         }
         updateActions();
         updateBanner();
@@ -2129,8 +2222,13 @@ void MainWindow::onRestFinished(int exitCode)
     if (m_restRefine) {
         // Its passes are steps of study.json now: the study read again
         // (the mesh kept when what it is made from is unchanged).
-        if (here)
+        if (here) {
+            const QString key = selectedKey();
+            const Typed rest = typed();
             openStudy(m_study.folder);
+            if (!key.isEmpty() && selectKey(key))
+                typeAgain(rest);
+        }
         if (m_studyRun.stopped())
             say(tr("Refining stopped; the passes made are kept"), Tone::Warning);
         else if (exitCode != 0)
@@ -2250,6 +2348,7 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         say(tr("Run %1 failed (exit code %2): see the Job dock").arg(m_runNumber).arg(exitCode), Tone::Problem);
     } else {
         setJobState(tr("solved (run %1)").arg(m_runNumber));
+        m_resultsOld = false;
         say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
         showResults(results);
         if (hasMoreSteps())
@@ -2483,7 +2582,7 @@ void MainWindow::showPicked()
     hint->setWordWrap(true);
     m_propertyForm->addRow(hint);
     connect(make, &QPushButton::clicked, this, &MainWindow::makeGroup);
-    connect(name, &QLineEdit::returnPressed, this, &MainWindow::makeGroup);
+    connect(name, &QLineEdit::returnPressed, this, &MainWindow::makeGroup, Qt::QueuedConnection);
     showLoadForm({}, {});
 }
 
@@ -3329,6 +3428,7 @@ void MainWindow::showPlasticCurve(const QString &material)
 
     m_plasticTable = new PlasticTable(m_properties);
     m_plasticTable->setObjectName(QStringLiteral("plasticTable"));
+    m_plasticTable->setUnits(m_study.setup.units);
     m_plasticTable->setHorizontalHeaderLabels({tr("Yield stress (%1)").arg(unit), tr("Plastic strain")});
     m_plasticTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_plasticTable->verticalHeader()->setDefaultSectionSize(m_plasticTable->fontMetrics().height() + 6);
@@ -3441,7 +3541,10 @@ void MainWindow::showPlasticCurve(const QString &material)
             return;
         }
         say(tr("%1 is plastic: its curve of %2 rows kept in the study").arg(material).arg(rows.size()), Tone::Done);
+        Typed rest = typed();  // in the form's other parts
+        rest.plastic = false;
         reopenAt("material:" + material);
+        typeAgain(rest);
     });
     plasticRowsChanged();
     if (!fault.isEmpty())
@@ -3721,8 +3824,16 @@ void MainWindow::meshFluidInside(const std::vector<int> &faces)
 void MainWindow::makeGroup()
 {
     auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
-    const QString named = name ? name->text().trimmed() : QString();
     const std::vector<int> faces = m_picked;
+    QString named = name ? name->text().trimmed() : QString();
+    if (named.isEmpty() && !faces.empty()) {
+        named = groupFor(faces);  // the name shown in the empty field
+        if (m_study.setup.group(named)) {
+            say(tr("These faces are the group %1 already").arg(named));
+            selectKey("group:" + named);
+            return;
+        }
+    }
     QString error;
     if (!core::addFaceGroup(m_study.folder, named, faces, &error, signaturesOf(faces))) {
         say(tr("Cannot make the group: %1").arg(error), Tone::Problem);

@@ -19,6 +19,7 @@
 
 #include "core/JobRunner.h"
 #include "core/MeshRun.h"
+#include "core/Refine.h"
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
 #include "gui/ResultsView.h"
@@ -247,6 +248,17 @@ private:
     void reopenAt(const QString &key);
     // The tree's row with this key selected; false if there is none.
     bool selectKey(const QString &key);
+    // What is typed in Properties and not applied yet, by its fields' names:
+    // taken before the form is built anew, and put back in the new one.
+    struct Typed {
+        std::map<QString, QString> lines;
+        std::map<QString, int> choices;
+        bool plastic = false, plasticRead = false, plasticTyped = false;
+        std::vector<std::pair<QString, QString>> rows;
+        QStringList notes;
+    };
+    Typed typed() const;
+    void typeAgain(const Typed &t);
     // A Properties form's edits said, and the study opened again at the
     // row the form names (gui/GroupForm, ContactForm, StepForms).
     template <class Form> void connectEdits(Form *form)
@@ -392,6 +404,7 @@ private:
     // The mesh in `file` read on a worker, as a made one is.
     void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from
+    QJsonObject m_meshInputs;     // what the mesh was made from, its geometry's file stamped
     int m_meshOpening = 0;        // the opening the running meshing is for
     QString m_meshStepId;         // the mesh step the window meshes (the study's first)
     bool m_meshStopped = false;
@@ -435,6 +448,7 @@ private:
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
     QString m_meshDetail;    // the mesh in words, as the tree says it (MeshDone::detail)
+    bool m_resultsOld = false;  // the study has changed since they were solved (onStatus)
     QString m_resultsStamp;  // the size and time of the results file m_results read
     std::vector<int> m_picked;  // faces picked in the view, in order
     std::vector<int> m_lit;     // faces lit in ember now
@@ -474,6 +488,7 @@ private:
     QAction *m_runAction = nullptr;
     QAction *m_runAgain = nullptr;  // the step chosen under Runs, run again
     QAction *m_refine = nullptr;    // Refine by Error: gf-study refine
+    QString m_refineTip;
     QAction *m_stopAction = nullptr;
     QComboBox *m_colourBy = nullptr;
     QDoubleSpinBox *m_deform = nullptr;

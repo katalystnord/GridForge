@@ -56,6 +56,8 @@ public:
     // `out`. A run already going is stopped first, and its end not said.
     void start(const QString &program, const QString &geometry, const QJsonObject &parameters,
                const QString &out);
+    // Ends a run at once and says nothing of it: its mesh is no longer wanted.
+    void drop();
     // Ends the worker at once; finished() says Stopped.
     void stop();
     bool running() const { return m_process.state() != QProcess::NotRunning; }

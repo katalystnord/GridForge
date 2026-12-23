@@ -28,6 +28,9 @@ struct WindowState {
     bool needsSupport = true; // not in a heat step: temperatures need nothing held
     QString toolkit;          // the solve toolkit's name
     bool running = false;
+    bool steps = false;       // running, by gf-study: its steps, a refinement, a check
+    QString elsewhere;        // another study being worked on, which Run waits for
+    bool resultsOld = false;  // the study has changed since the run solved
     int run = 0;              // the run running, or the last
     QString progress;         // "step 1, increment 7"
     int percent = 0;

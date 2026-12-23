@@ -10,6 +10,7 @@
 #include "core/Sweep.h"
 
 #include <QTimer>
+#include <QPointer>
 #include <QWidget>
 
 #include <vector>
@@ -112,6 +113,8 @@ private:
     QTableWidget *m_rows = nullptr, *m_cases = nullptr;
     QComboBox *m_kind = nullptr, *m_x = nullptr, *m_y = nullptr;
     QSpinBox *m_sample = nullptr, *m_jobs = nullptr;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    QPointer<QWidget> m_touched;  // the plan's cell last clicked or typed in
     QPushButton *m_run = nullptr, *m_remove = nullptr, *m_add = nullptr, *m_script = nullptr, *m_open = nullptr,
                 *m_back = nullptr;
     SweepPlot *m_plot = nullptr;

@@ -22,11 +22,12 @@ void PlasticTable::keyPressEvent(QKeyEvent *event)
         return;
     }
     QString why;
-    const auto rows = gf::core::readPlasticText(QApplication::clipboard()->text(), &why);
+    auto rows = gf::core::readPlasticText(QApplication::clipboard()->text(), &why);
     if (!rows) {
         emit pasteRefused(why);
         return;
     }
+    *rows = gf::core::inStudyUnits(*rows, m_units);
     const int from = currentRow() < 0 ? rowCount() : currentRow();
     QSignalBlocker quiet(this);  // one change said, below, not one per cell
     if (rowCount() < from + int(rows->points.size()))

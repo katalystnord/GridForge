@@ -104,7 +104,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             emit edited(tr("Step %1 added, after the last").arg(named), key);
     };
     connect(apply, &QPushButton::clicked, this, add);
-    connect(name, &QLineEdit::returnPressed, this, add);
+    connect(name, &QLineEdit::returnPressed, this, add, Qt::QueuedConnection);  // the form goes with it
     name->setFocus();
     name->selectAll();
 }
@@ -155,7 +155,7 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
         emit edited(tr("Step %1 renamed %2").arg(m_context.name, to), QString("step:%1").arg(m_context.index));
     };
     connect(rename, &QPushButton::clicked, this, doRename);
-    connect(name, &QLineEdit::returnPressed, this, doRename);
+    connect(name, &QLineEdit::returnPressed, this, doRename, Qt::QueuedConnection);
     auto doMove = [this](int to) {
         QString error;
         if (!core::moveStep(m_context.folder, m_context.index, to, &error)) {

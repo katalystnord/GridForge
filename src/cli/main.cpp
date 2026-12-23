@@ -1141,6 +1141,8 @@ int refineStudy(const QString &path, const QString &from, const QString &targetT
     if (named->kind != "solve")
         return fail(QString("%1 is a%2 %3 step; refine starts from a solve")
                         .arg(solve, !named->kind.isEmpty() && QString("aeiou").contains(named->kind.front()) ? "n" : "", named->kind));
+    if (const QString why = gf::core::whyNotRefined(study.setup); !why.isEmpty())
+        return fail(why);
     {
         // What the next mesh is sized by, asked for if the study does not.
         QFile file(QDir(study.folder).filePath("study.json"));

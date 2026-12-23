@@ -15,6 +15,17 @@ QString n(double x, int digits) { return QString::number(x, 'g', digits); }
 
 } // namespace
 
+QString whyNotRefined(const Setup &setup)
+{
+    if (setup.steps.empty())
+        return {};
+    const AnalysisStep &last = setup.steps.back();
+    if (last.kind == "static" || last.kind == "thermal stress")
+        return {};
+    return QString("refining goes by the stress, and the study's last step, %1 (%2), gives none to go by")
+        .arg(last.name, last.kind);
+}
+
 QJsonObject withStressError(QJsonObject study)
 {
     QJsonObject setup = study.value("setup").toObject();
