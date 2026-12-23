@@ -369,6 +369,78 @@ CASE(an_output_not_known_is_refused)
 // (*EL FILE ERR; its results hold ERROR, "STR(%)"), which a later mesh
 // step can be sized by (mesh/ResultsSizes). ccx 2.23 writes it beside the
 // stresses (checked 2026-12-10 on the box-setup deck).
+// Review 2026-12-23: ccx reads a set name of digits as a node's number.
+CASE(a_group_named_by_a_number_is_not_taken_for_a_node)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        QJsonObject groups = o["groups"].toObject();
+        groups["7"] = groups.take("Pulled");
+        groups["-12"] = groups.take("Back");
+        o["groups"] = groups;
+        QJsonArray supports = o["supports"].toArray();
+        supports[0] = QJsonObject{{"group", "-12"}, {"symmetry", true}};
+        o["supports"] = supports;
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject st = steps[0].toObject();
+        st["loads"] = QJsonArray{QJsonObject{{"group", "7"}, {"displacement", QJsonObject{{"x", 0.01}}}}};
+        steps[0] = st;
+        o["steps"] = steps;
+    }, &error);
+    CHECK(error.isEmpty());
+    CHECK(deck.contains("\nSET_7, 1, 1, 0.01\n"));
+    CHECK(deck.contains("\nSET_-12, 1, 1\n") || deck.contains("\nSET_-12, 1, 1, 0\n"));
+    CHECK(!deck.contains("\n7, ") && !deck.contains("\n-12, "));
+}
+
+// Review 2026-12-23: *CLOAD on a node in a later step replaces what an
+// earlier step put there, so two groups sharing an edge lost force. What
+// ccx holds at the end is worked out here by its rule (forcadd.f, 2.23):
+// added in one step, replaced over steps.
+CASE(a_later_steps_force_leaves_the_earlier_ones_whole)
+{
+    auto held = [&](const QJsonArray &steps, int axis) {
+        QString error;
+        const QString deck = deckWith([&](QJsonObject &o) { o["steps"] = steps; }, &error);
+        CHECK(error.isEmpty());
+        std::map<int, double> total, inStep;
+        bool cload = false;
+        for (const QString &line : deck.split('\n')) {
+            if (line.startsWith("**"))
+                continue;
+            if (line.startsWith("*")) {
+                cload = line.startsWith("*CLOAD");
+                if (line.startsWith("*STEP"))
+                    inStep.clear();
+                continue;
+            }
+            const QStringList f = line.split(',');
+            if (!cload || f.size() != 3 || f[1].toInt() != axis)
+                continue;
+            inStep[f[0].toInt()] += f[2].toDouble();
+            total[f[0].toInt()] = inStep[f[0].toInt()];
+        }
+        double sum = 0;
+        for (const auto &[n, v] : total)
+            sum += v;
+        return sum;
+    };
+    auto step = [](const char *name, const char *group, double x) {
+        return QJsonObject{{"name", name}, {"kind", "static"},
+                           {"loads", QJsonArray{QJsonObject{{"group", group}, {"force", QJsonObject{{"x", x}}}}}}};
+    };
+    const QJsonObject one = step("One", "Pulled", 1000), two = step("Two", "Side", 500);
+    CHECK(std::abs(held({one, two}, 1) - 1500) < 1e-9);
+    // The same group again: its new force in place of the old.
+    CHECK(std::abs(held({one, two, step("Three", "Pulled", 200)}, 1) - 700) < 1e-9);
+    // Taken off by 0.
+    CHECK(std::abs(held({one, two, step("Three", "Pulled", 0)}, 1) - 500) < 1e-9);
+    // Replacing: what came before is gone.
+    QJsonObject alone = step("Three", "Side", 300);
+    alone["replace"] = true;
+    CHECK(std::abs(held({one, two, alone, step("Four", "Pulled", 50)}, 1) - 350) < 1e-9);
+}
+
 CASE(a_step_can_ask_for_the_stress_error)
 {
     QString error;

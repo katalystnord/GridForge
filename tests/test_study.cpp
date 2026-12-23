@@ -586,6 +586,61 @@ CASE(a_material_given_a_group_that_would_split_another_is_refused)
 // Change card...: the new card in place of the old, copied into inputs/;
 // values typed over the old card are dropped, as COMSOL and ANSYS replace
 // a material whole, and said.
+// study.json changed by hand, as an editor would.
+bool changeStudy(const QString &folder, const std::function<QJsonObject(const QJsonObject &)> &change)
+{
+    QFile f(folder + "/study.json");
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject root = change(QJsonDocument::fromJson(f.readAll()).object());
+    f.close();
+    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(root).toJson()) > 0;
+}
+
+CASE(a_group_is_renamed_wherever_it_is_used)
+{
+    // Review 2026-12-23: wall layers and a flow's openings kept the old
+    // name, and the study could no longer be read.
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("tube");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    CHECK(addFaceGroup(folder, "Skin", {1}, &error) && addFaceGroup(folder, "In", {2}, &error)
+          && addFaceGroup(folder, "Out", {3}, &error) && addFaceGroup(folder, "Middle", {4}, &error));
+    CHECK(changeStudy(folder, [](const QJsonObject &o) {
+        QJsonObject root = o, setup = o["setup"].toObject();
+        setup["steps"] = QJsonArray{QJsonObject{
+            {"name", "Water"}, {"kind", "flow"},
+            {"inlets", QJsonArray{QJsonObject{{"group", "In"}, {"speed", 1}}}},
+            {"outlets", QJsonArray{QJsonObject{{"group", "Out"}}}},
+            {"symmetry", QJsonArray{QJsonObject{{"group", "Middle"}}}}}};
+        root["setup"] = setup;
+        QJsonArray steps = root["steps"].toArray();
+        for (int i = 0; i < steps.size(); ++i) {
+            QJsonObject s = steps[i].toObject();
+            if (s["kind"].toString() != "mesh")
+                continue;
+            QJsonObject p = s["parameters"].toObject();
+            p["order"] = 1;
+            p["layers"] = QJsonObject{{"on", QJsonArray{"Skin"}}, {"firstThickness", 0.1}};
+            s["parameters"] = p;
+            steps[i] = s;
+        }
+        root["steps"] = steps;
+        return root;
+    }));
+    CHECK(error.isEmpty());
+    for (const auto &[name, use] : std::map<QString, QString>{{"Skin", "the mesh's wall layers"}, {"In", "step Water's inlets"},
+                                                              {"Out", "step Water's outlets"}, {"Middle", "step Water's symmetry"}}) {
+        CHECK(!deleteGroup(folder, name, &error) && error == QString("%1 is used by %2; take that out first").arg(name, use));
+        CHECK(renameGroup(folder, name, name + " new", &error) && error.isEmpty());
+    }
+    const Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1);
+    CHECK(s.setup.steps[0].inlets[0].group == "In new" && s.setup.steps[0].outlets[0].group == "Out new");
+    CHECK(s.setup.steps[0].symmetryPlanes == QStringList({"Middle new"}));
+}
+
 CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
 {
     QTemporaryDir dir;
@@ -598,6 +653,18 @@ CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
     CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error)
           && error.isEmpty());
     CHECK(dropped == QStringList({"YoungsModulus"}));
+    // The old card's plastic curve goes with it (review 2026-12-23).
+    CHECK(changeStudy(folder, [](const QJsonObject &o) {
+        QJsonObject root = o, setup = o["setup"].toObject(), all = setup["materials"].toObject(), m = all["Generic"].toObject();
+        m["plastic"] = "inputs/old.inp";
+        all["Generic"] = m;
+        setup["materials"] = all;
+        root["setup"] = setup;
+        return root;
+    }));
+    CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error));
+    CHECK(dropped == QStringList({"plastic curve"}));
+    CHECK(readStudy(folder, &error).setup.material("Generic")->plastic.isEmpty());
     CHECK(QFile::exists(folder + "/inputs/Steel-S235JR.FCMat"));
     const Study s = readStudy(folder, &error);
     const Material *m = s.setup.material("Generic");
@@ -1384,6 +1451,10 @@ CASE(a_groups_faces_follow_to_their_new_numbers_signatures_and_all)
     CHECK(g && g->signatures.size() == 2 && g->signatures.count(6) && g->signatures.at(6).area == 600
           && g->signatures.count(2) && g->signatures.at(2).area == 300);
     CHECK(!moveGroupFaces(folder, "Pulled", {{9, 1}}, &error) && error == "group Pulled has no face 9");
+    // One face found at the number of another not found: that one would be
+    // lost from the group (review 2026-12-23).
+    CHECK(!moveGroupFaces(folder, "Pulled", {{2, 6}}, &error)
+          && error == "face 2 is face 6 now, and face 6 of the group is not found on this geometry: pick the group's faces anew");
     CHECK(!moveGroupFaces(folder, "Nobody", {{2, 1}}, &error) && error == "there is no group named Nobody");
 }
 

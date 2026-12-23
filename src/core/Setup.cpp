@@ -394,6 +394,9 @@ Setup read(const QJsonObject &o)
             if (const double nu = v.value().toDouble(); v.key() == "PoissonRatio" && !(nu > -1 && nu < 0.5))
                 fault(where + ".values." + v.key(),
                       QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(nu));
+            if ((v.key() == "Density" || v.key() == "ThermalConductivity" || v.key() == "SpecificHeat")
+                && !(v.value().toDouble() > 0))
+                fault(where + ".values." + v.key(), QString::number(v.value().toDouble()) + "; it is above 0");
             if (v.key() == "YoungsModulus" && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(),
                       QString::number(v.value().toDouble()) + "; a Young's modulus is above 0");
@@ -448,6 +451,9 @@ Setup read(const QJsonObject &o)
         s.assign[it.key()] = material;
     }
 
+    for (const char *key : {"supports", "steps"})
+        if (o.contains(key) && !o[key].isArray())
+            fault(key, "not a list");
     const QJsonArray supports = o["supports"].toArray();
     for (int i = 0; i < supports.size(); ++i)
         s.supports.push_back(support(s, supports[i].toObject(), QString("supports[%1]").arg(i)));
@@ -458,6 +464,17 @@ Setup read(const QJsonObject &o)
     for (int i = 0; i < steps.size(); ++i) {
         const QString where = QString("steps[%1]").arg(i);
         const QJsonObject st = steps[i].toObject();
+        // A word misread is a load lost: "load" for "loads", or one load not
+        // in a list (review 2026-12-23).
+        static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
+                                       "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
+                                       "symmetry", "iterations", "turbulence"};
+        for (const QString &key : st.keys())
+            if (!words.contains(key))
+                fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
+        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry"})
+            if (st.contains(key) && !st[key].isArray())
+                fault(where + "." + key, "not a list");
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
@@ -662,6 +679,13 @@ Setup read(const QJsonObject &o)
                                 fault(at, QString("face %1 is held at a temperature in \"%2\" already")
                                               .arg(f)
                                               .arg(other.group));
+            // Two films on a face: the same, the last alone.
+            if (load.kind == Load::Kind::Film)
+                for (const Load &other : step.loads)
+                    if (other.kind == Load::Kind::Film)
+                        for (int f : s.group(other.group)->faces)
+                            if (std::count(g->faces.begin(), g->faces.end(), f))
+                                fault(at, QString("face %1 has a film in \"%2\" already").arg(f).arg(other.group));
             step.loads.push_back(load);
         }
         for (const QJsonValue &v : st["output"].toArray())

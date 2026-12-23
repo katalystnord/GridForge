@@ -610,7 +610,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // ccx's estimate of the stress error at each node, in percent
         // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
         {"stress error", {false, "ERR"}}};
+    // The forces in effect, each group's share at each node and direction.
+    // ccx adds what one step gives a node twice, but a later step's replaces
+    // an earlier one's (forcadd.f, 2.23): so where a step's force meets
+    // another group's at a shared edge, that one's share is written again.
+    using NodeForces = std::map<std::pair<long long, int>, double>;
+    std::map<QString, NodeForces> acting;
     for (const gf::core::AnalysisStep &step : setup.steps) {
+        if (step.replace)
+            acting.clear();
+        std::map<QString, NodeForces> set;  // by this step
         deck += QString("** step %1\n").arg(step.name);
         if (step.replace)
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
@@ -760,8 +769,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 const std::optional<double> by[3] = {l.vector.x, l.vector.y, l.vector.z};
                 for (const auto &[id, p] : byId)
                     for (int d = 0; d < 3; ++d)
-                        if (by[d] && *by[d] != 0)
-                            cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(*by[d] * weight[p] / total));
+                        if (by[d] && (*by[d] != 0 || acting[l.group].count({id, d + 1}))) {
+                            const double share = *by[d] * weight[p] / total;
+                            cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
+                            set[l.group][{id, d + 1}] += share;
+                        }
             } else {
                 const double x = l.vector.x.value_or(0), y = l.vector.y.value_or(0), z = l.vector.z.value_or(0);
                 const double size = std::sqrt(x * x + y * y + z * z);
@@ -782,6 +794,33 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(size),
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
+        }
+        // A buckling step's forces are its own, scaled alone; no step is
+        // after it.
+        if (!buckle) {
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    acting[group].erase(at);  // the group's new force, not the old
+            NodeForces again;
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    for (const auto &[other, held] : acting)
+                        if (const auto kept = held.find(at); kept != held.end())
+                            again[at] = 0;
+            for (auto &[at, sum] : again)
+                for (const auto &[other, held] : acting)
+                    if (const auto kept = held.find(at); kept != held.end())
+                        sum += kept->second;
+            for (const auto &[at, sum] : again)
+                cloads += QString("%1, %2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(sum));
+            if (!again.empty())
+                deck += QString("** step %1: at %2 of its nodes' directions the force of an earlier step is written "
+                                "again, which ccx would drop\n")
+                            .arg(step.name)
+                            .arg(again.size());
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    acting[group][at] = share;
         }
         // A replacing step writes each card, empty or not, with OP=NEW: on
         // the step's first card of its kind, the only one ccx reads it on.

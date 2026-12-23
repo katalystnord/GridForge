@@ -533,6 +533,24 @@ CASE(a_solve_is_cancelled_by_sigterm_and_says_so)
     CHECK(d.exists("work/job.inp") && d.exists("work/job.sta"));  // kept
 }
 
+// Ctrl+C in a terminal reaches every program of it, the adapter too: a
+// cancel, not a failed solve (review 2026-12-23).
+CASE(ctrl_c_reaching_the_adapter_is_a_cancel)
+{
+#ifdef _WIN32
+    std::printf("  (not on Windows: no SIGINT to another process)\n");
+#else
+    QTemporaryDir dir;
+    makeJob(dir.path());
+    Slow s;
+    CHECK(s.start(GF_ADAPTER, {dir.path()}, "step 1, increment 1"));
+    ::kill(static_cast<pid_t>(s.p.processId()), SIGINT);
+    s.finish(15000);
+    CHECK(s.p.exitStatus() == QProcess::NormalExit && s.p.exitCode() == 3);
+    CHECK(s.out.contains(R"("text":"cancelled: ccx stopped after step 1, increment 1")"));
+#endif
+}
+
 // Review 2026-11-28: a Stop that came as the solver ended was lost. ccx
 // done, the adapter read and wrote the results, and ended 0 with them
 // offered, as if no Stop had been asked for.

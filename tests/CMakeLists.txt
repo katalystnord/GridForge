@@ -1260,6 +1260,49 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
     ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/column-heat;FAKE_CCX_JOB=heat"
     PASS_REGULAR_EXPRESSION "\n  hottest less coldest: 80 K on the finest mesh. the same on all three meshes\n"
     FAIL_REGULAR_EXPRESSION "displacement")
+# A mode's size is arbitrary, so its largest movement is no result to compare:
+# the frequencies are, and the buckling factors. Red, 2026-12-23, as "largest
+# displacement" (review).
+foreach(gf_kind ring buckle)
+    if(gf_kind STREQUAL ring)
+        set(gf_from column-frequency)
+        set(gf_said "natural frequency 1: 209\\.26 Hz on the finest mesh. the same on all three meshes\n.*natural frequency 3: 1296\\.7 Hz")
+    else()
+        set(gf_from column-buckle)
+        set(gf_said "buckling factor 1: 10814  on the finest mesh. the same on all three meshes\n")
+    endif()
+    add_test(NAME cli_checks_a_${gf_kind}_study_by_its_modes
+        COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-${gf_kind}
+                -o ${CMAKE_CURRENT_BINARY_DIR}/converge-${gf_kind}-out)
+    set_tests_properties(cli_checks_a_${gf_kind}_study_by_its_modes PROPERTIES
+        ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/${gf_from};FAKE_CCX_JOB=${gf_kind}"
+        PASS_REGULAR_EXPRESSION "${gf_said}"
+        FAIL_REGULAR_EXPRESSION "displacement")
+endforeach()
+# Faults of the command line found in review, each red first (2026-12-23):
+# a ratio of inf meshed at size 0; the study under -o, whose own inputs were
+# then deleted (here a copy made for this test); run called no
+# command when its study was not given.
+add_test(NAME cli_refuses_an_infinite_convergence_ratio
+    COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat --ratio inf
+            -o ${CMAKE_CURRENT_BINARY_DIR}/converge-inf)
+set_tests_properties(cli_refuses_an_infinite_convergence_ratio PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: --ratio is 1.3 or more, not inf")
+add_test(NAME cli_says_what_a_command_takes
+    COMMAND gf-study run)
+set_tests_properties(cli_says_what_a_command_takes PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: run takes other arguments than were given"
+    FAIL_REGULAR_EXPRESSION "not a command")
+set(gf_nested ${CMAKE_CURRENT_BINARY_DIR}/converge-nested)
+add_test(NAME cli_nested_study_copied
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat ${gf_nested}/mesh-1)
+set_tests_properties(cli_nested_study_copied PROPERTIES FIXTURES_SETUP gf_nested_study)
+add_test(NAME cli_refuses_a_convergence_check_over_its_own_study
+    COMMAND gf-study converge ${gf_nested}/mesh-1 -o ${gf_nested})
+set_tests_properties(cli_refuses_a_convergence_check_over_its_own_study PROPERTIES
+    FIXTURES_REQUIRED gf_nested_study
+    PASS_REGULAR_EXPRESSION "gf-study: converge writes its studies there. -o is a folder the study does not lie in")
+
 add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
     COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
@@ -1791,6 +1834,16 @@ endif()
 # with_it, refining_is_offered_only_where_there_is_a_stress. remove_takes_
 # the_parameter_studys_chosen_row red with the cell last clicked not looked
 # at (the last row went, not the one clicked).
+# NEGATIVE CHECKS, 2026-12-23, the rest of the review's first two parts, each
+# red against the code as reviewed: a_group_named_by_a_number_..., a_later_
+# steps_force_leaves_the_earlier_ones_whole (1000 of 1500 N kept, less the
+# shared edge; against ccx 2.23 1875 N of 1958, and 1958 since), what_a_step_
+# cannot_take_is_refused_not_dropped, a_step_whose_output_is_gone_..., a_group_
+# is_renamed_wherever_it_is_used, the plastic curve in changing_a_materials_
+# card_..., the lost face in a_groups_faces_follow_..., the five cli_ tests
+# named for theirs. With SIGINT not caught by the adapter, ctrl_c_reaching_
+# the_adapter_is_a_cancel red; with the old results left, an_earlier_solves_
+# results_are_not_left_in_the_job red.
 # On Linux on the private X server; on Windows and macOS (CI's runners
 # only, no one's desktop) on the platform's own window system, as xcb is
 # Linux's alone.

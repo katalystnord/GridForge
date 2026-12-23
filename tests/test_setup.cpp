@@ -743,6 +743,46 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
     CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);
 }
 
+// Review 2026-12-23: what would have been dropped, or solved as another
+// problem, without a word.
+CASE(what_a_step_cannot_take_is_refused_not_dropped)
+{
+    auto refused = [](const char *steps) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        QString e;
+        readSetup(x, &e);
+        return e;
+    };
+    CHECK(refused(R"([{"name": "P", "loads": {"group": "Pulled", "pressure": 5}}])") == "steps[0].loads: not a list");
+    CHECK(refused(R"([{"name": "P", "supports": {"group": "Back", "fixed": true}}])") == "steps[0].supports: not a list");
+    CHECK(refused(R"([{"name": "P", "load": [{"group": "Pulled", "pressure": 5}]}])").startsWith(
+        "steps[0].load: not a word of a step's"));
+    CHECK(refused(R"([{"name": "W", "kind": "flow", "inlet": []}])").startsWith("steps[0].inlet: not a word of a step's"));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [
+        {"group": "Pulled", "film": {"coefficient": 10, "temperature": 300}},
+        {"group": "Pulled", "film": {"coefficient": 20, "temperature": 300}}]}])")
+          == "steps[0].loads[1]: face 2 has a film in \"Pulled\" already");
+    QJsonObject x = json(example);
+    x["supports"] = QJsonObject{};
+    QString e;
+    readSetup(x, &e);
+    CHECK(e == "supports: not a list");
+    for (const char *key : {"Density", "ThermalConductivity", "SpecificHeat"}) {
+        x = json(example);
+        QJsonObject materials = x["materials"].toObject();
+        QJsonObject m = materials.begin().value().toObject();
+        const QString name = materials.begin().key();
+        QJsonObject v = m["values"].toObject();
+        v[key] = -1;
+        m["values"] = v;
+        materials[name] = m;
+        x["materials"] = materials;
+        readSetup(x, &e);
+        CHECK(e == QString("materials.%1.values.%2: -1; it is above 0").arg(name, key));
+    }
+}
+
 CASE(a_contact_pair_is_read_and_checked)
 {
     // Two groups of faces that may touch (study spec 4.9): the first the

@@ -410,7 +410,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     gf::core::endChildrenWithThisProcess();
-    gf::core::catchSignals({SIGTERM}, onTerm);
+    gf::core::catchSignals({SIGTERM, SIGINT}, onTerm);  // SIGINT: Ctrl+C in a terminal, which reaches this too
     if (argc != 2)
         return refuse("usage: gf-openfoam JOB", 2);
     const QDir job(QString::fromLocal8Bit(argv[1]));

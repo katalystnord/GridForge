@@ -1366,7 +1366,7 @@ bool replaceGeometry(const QString &folder, const QString &geometry, QString *er
     const QString suffix = part.suffix().toLower();
     if (!part.isFile())
         return refuse("cannot read " + geometry);
-    if (suffix != "step" && suffix != "stp" && suffix != "brep")
+    if (suffix != "step" && suffix != "stp" && suffix != "brep" && suffix != "brp")
         return refuse(part.fileName() + " is not a geometry GridForge meshes (STEP or a FreeCAD .brep)");
     // Into inputs/: the same file is taken as it is; another of that name
     // goes beside it, numbered, so nothing is written over (tenet 10).
@@ -1436,6 +1436,12 @@ bool moveGroupFaces(const QString &folder, const QString &name, const std::map<i
             for (const auto &[from, to] : moved)
                 if (!faces.count(from))
                     return fail(QString("group %1 has no face %2").arg(name).arg(from));
+            for (const auto &[from, to] : moved)
+                if (faces.count(to) && !moved.count(to))
+                    return fail(QString("face %1 is face %2 now, and face %2 of the group is not found on this "
+                                        "geometry: pick the group's faces anew")
+                                    .arg(from)
+                                    .arg(to));
             // Each face to its new number, its signature with it: the same
             // face, numbered anew.
             const QJsonObject was = group.value("signatures").toObject();
@@ -1532,7 +1538,7 @@ void eachUse(QJsonObject &setup, const QString &group,
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
         const QString name = step.value("name").toString();
-        for (const char *list : {"supports", "loads"}) {
+        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry"}) {
             QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();
@@ -1573,6 +1579,25 @@ static void eachRefine(QJsonObject &root, const std::function<void(QJsonObject &
             parameters.remove("refine");
         else
             parameters["refine"] = refine;
+        step["parameters"] = parameters;
+        steps[i] = step;
+    }
+    root["steps"] = steps;
+}
+
+// The mesh steps' wall layers: `change` given the names they go on.
+static void eachLayers(QJsonObject &root, const std::function<void(QJsonArray &on)> &change)
+{
+    QJsonArray steps = root.value("steps").toArray();
+    for (int i = 0; i < steps.size(); ++i) {
+        QJsonObject step = steps[i].toObject(), parameters = step.value("parameters").toObject();
+        QJsonObject layers = parameters.value("layers").toObject();
+        if (step.value("kind").toString() != "mesh" || !layers.contains("on"))
+            continue;
+        QJsonArray on = layers.value("on").toArray();
+        change(on);
+        layers["on"] = on;
+        parameters["layers"] = layers;
         step["parameters"] = parameters;
         steps[i] = step;
     }
@@ -1625,6 +1650,11 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 if (refine.contains(from))
                     refine[named] = refine.take(from);
             });
+            eachLayers(root, [&](QJsonArray &on) {
+                for (int k = 0; k < on.size(); ++k)
+                    if (on[k].toString() == from)
+                        on[k] = named;
+            });
             // A comparison's force acts on a group too.
             QJsonArray steps = root.value("steps").toArray();
             for (int i = 0; i < steps.size(); ++i) {
@@ -1667,6 +1697,10 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
             eachRefine(probeRoot, [&](QJsonObject &refine) {
                 if (usedBy.isEmpty() && refine.contains(name))
                     usedBy = "the mesh's finer size";
+            });
+            eachLayers(probeRoot, [&](QJsonArray &on) {
+                if (usedBy.isEmpty() && on.contains(name))
+                    usedBy = "the mesh's wall layers";
             });
             const QJsonArray pairs = setup.value("contact").toArray();
             for (int i = 0; usedBy.isEmpty() && i < pairs.size(); ++i)
@@ -2292,6 +2326,12 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
             QJsonObject m = materials.value(name).toObject();
             gone = m.value("values").toObject().keys();
             m.remove("values");
+            // The old card's curve or foam is the old material's too.
+            for (const auto &[key, words] : {std::pair{"plastic", "plastic curve"}, std::pair{"hyperfoam", "foam terms"}})
+                if (m.contains(key)) {
+                    m.remove(key);
+                    gone << words;
+                }
             m["card"] = kept;
             if (library.isEmpty())
                 m.remove("library");

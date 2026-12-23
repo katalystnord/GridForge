@@ -915,7 +915,7 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
     }
     bool ratioOk = true;
     const double ratio = ratioText.isEmpty() ? 1.5 : ratioText.toDouble(&ratioOk);
-    if (!ratioOk || !(ratio >= 1.3)) {
+    if (!ratioOk || !std::isfinite(ratio) || !(ratio >= 1.3)) {
         // Celik et al. (2008): a ratio of at least 1.3, for the meshes'
         // differences to stand clear of other errors.
         std::fprintf(stderr, "gf-study: --ratio is 1.3 or more, not %s\n", qPrintable(ratioText));
@@ -942,6 +942,11 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
         if (const int code = solvePrepared(QFileInfo(setupFile).absolutePath(), "structural.static", setup, setupJson, mesh,
                                                  job, &results); code != 0)
             return code;
+        if (const QString &kind = setup.steps.back().kind; kind == "frequency" || kind == "buckle") {
+            std::fprintf(stderr, "gf-study: a mode's shape has no size of its own to compare; check it as a study, by "
+                                 "its modes: gf-study converge STUDY -o DIR\n");
+            return 1;
+        }
         const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
         if (!peaks.error.isEmpty()) {
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(peaks.error));
@@ -1209,9 +1214,11 @@ int refineStudy(const QString &path, const QString &from, const QString &targetT
 // What a study's solve is compared by, from its results: a flow's pressure
 // drop and the forces on its walls; a part's largest displacement and von
 // Mises stress; how far apart its temperatures are and the heat through
-// each held face. Empty, and *error, if they hold none of it, or a flow
-// that had not converged.
-std::vector<gf::core::FlowValue> solvedValues(const QString &results, bool mm, bool *flow, QString *error)
+// each held face; a natural frequency or a buckling step's first three modes
+// (their shapes have no size of their own to compare). Empty, and *error, if
+// they hold none of it, or a flow that had not converged.
+std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::core::Setup &setup, bool *flow,
+                                              QString *error)
 {
     QFile reportFile(QFileInfo(results).absoluteDir().filePath("results.json"));
     const QJsonObject report =
@@ -1219,7 +1226,22 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, bool mm, b
     *flow = report.contains("flow");
     if (*flow)
         return gf::core::flowValues(report, error);
+    const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
     std::vector<gf::core::FlowValue> values;
+    if (const gf::core::AnalysisStep &last = setup.steps.back(); last.kind == "frequency" || last.kind == "buckle") {
+        error->clear();
+        // The last time points are the modes, each one's time its frequency
+        // or its factor.
+        const QJsonArray times = report["time points"].toArray();
+        const bool ring = last.kind == "frequency";
+        for (int k = 0; k < std::min(last.modes, 3); ++k)
+            if (const int at = int(times.size()) - last.modes + k; at >= 0)
+                values.push_back({QString(ring ? "natural frequency %1" : "buckling factor %1").arg(k + 1),
+                                  ring ? "Hz" : "", times[at].toDouble()});
+        if (values.empty())
+            *error = results + ": no modes to compare";
+        return values;
+    }
     const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
     *error = peaks.error;
     if (!error->isEmpty())
@@ -1255,7 +1277,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         return fail("converge needs -o DIR, the folder for its three studies");
     bool ratioOk = true;
     const double ratio = ratioText.isEmpty() ? 1.5 : ratioText.toDouble(&ratioOk);
-    if (!ratioOk || !(ratio >= 1.3))
+    if (!ratioOk || !std::isfinite(ratio) || !(ratio >= 1.3))
         return fail(QString("--ratio is 1.3 or more, not %1").arg(ratioText));
     QString error;
     const gf::core::Study study = gf::core::readStudy(path, &error);
@@ -1265,6 +1287,9 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
     const QString to = QDir::cleanPath(QFileInfo(outDir).absoluteFilePath());
     if ((to + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
         return fail("converge copies the study; -o is a folder outside it");
+    if ((QDir::cleanPath(from.absolutePath()) + "/").startsWith(to + "/"))
+        // Its copies would be made over the study's own files.
+        return fail("converge writes its studies there; -o is a folder the study does not lie in");
     QString solve, mesh;
     for (const gf::core::StudyStep &s : study.steps)
         if (s.kind == "solve")
@@ -1320,7 +1345,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         if (!error.isEmpty() || grid.points.empty())
             return fail(QString("mesh %1's mesh: %2").arg(k + 1).arg(error));
         Solved s{finer, double(grid.points.front().grid->GetNumberOfCells()), {}};
-        s.values = solvedValues(results, mm, &flow, &error);
+        s.values = solvedValues(results, study.setup, &flow, &error);
         if (!error.isEmpty())
             return fail(QString("mesh %1: %2").arg(k + 1).arg(error));
         solved.push_back(s);
@@ -1471,6 +1496,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     const QDir to(QDir::cleanPath(QFileInfo(outDir).absoluteFilePath()));
     if ((to.absolutePath() + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
         return fail("sweep copies the study; -o is a folder outside it");
+    if ((QDir::cleanPath(from.absolutePath()) + "/").startsWith(to.absolutePath() + "/"))
+        return fail("sweep writes its cases there; -o is a folder the study does not lie in");
     // The plan itself may lie in it, as the window keeps it.
     const QStringList there = to.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
     const bool planOnly = there.size() == 1 && QFileInfo(to.filePath(there[0])) == QFileInfo(planPath);
@@ -1625,7 +1652,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         const gf::core::Study one = gf::core::readStudy(caseDir(k).absolutePath(), &m.why);
         bool flow = false;
         if (m.why.isEmpty())
-            m.values = solvedValues(gf::core::latestRun(one, solve).output("results"), mm, &flow, &m.why);
+            m.values = solvedValues(gf::core::latestRun(one, solve).output("results"), study.setup, &flow, &m.why);
         if (m.why.isEmpty()) {
             const gf::core::ResultsSeries grid =
                 gf::core::readMeshFile(gf::core::latestRun(one, mesh).output("mesh"), &m.why);
@@ -2162,6 +2189,7 @@ int main(int argc, char *argv[])
 
     // Each command's options; any other is refused by name, never dropped
     // (review 2026-11-28: --refine on mesh, --apart on deck went unseen).
+    bool known = false;  // the command, whatever its arguments
     if (!args.isEmpty()) {
         const QStringList out{"o", "out"}, recipe{"size", "order", "through-wall", "mesher", "elements", "refine",
                                                   "apart"};
@@ -2185,6 +2213,7 @@ int main(int argc, char *argv[])
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
+        known = command != takes.end();
         if (command != takes.end())
             for (const QString &option : parser.optionNames())
                 if (!command->second.contains(option)) {
@@ -2289,7 +2318,10 @@ int main(int argc, char *argv[])
     if (args.size() == 2 && args[0] == "convert")
         return convert(args[1], parser.value(outOpt), parser.value(deckOpt),
                        parser.isSet(pvdOpt));
-    if (!args.isEmpty())
+    if (known)
+        std::fprintf(stderr, "gf-study: %s takes other arguments than were given; it is one of these:\n\n",
+                     qPrintable(args[0]));
+    else if (!args.isEmpty())
         std::fprintf(stderr, "gf-study: not a command: %s\n\n", qPrintable(args.join(' ')));
     parser.showHelp(1);
 }

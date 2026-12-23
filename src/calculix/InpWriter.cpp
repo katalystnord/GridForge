@@ -2,6 +2,8 @@
 
 #include "core/ApplicationInfo.h"
 
+#include <QRegularExpression>
+
 #include <QSaveFile>
 
 #include <vtkCellData.h>
@@ -108,6 +110,11 @@ QString inpName(const QString &name)
     QString out = name;
     out.replace(' ', '_');
     out.replace(',', '_');
+    // ccx reads a set's name as a number first, by its first ten letters:
+    // a group "7" was node 7 (review 2026-12-23).
+    static const QRegularExpression number("^[+-]?[0-9]+$");
+    if (number.match(out.left(10)).hasMatch())
+        out.prepend("SET_");
     return out;
 }
 
