@@ -941,6 +941,33 @@ CASE(a_flow_step_is_read_with_its_inlets_and_outlets)
     const Setup t = readSetup(o, &error);
     CHECK(error.isEmpty() && t.steps[0].outlets[0].pressure == 0 && t.steps[0].symmetryPlanes == QStringList{"Middle"}
           && t.steps[0].iterations == 500);
+    CHECK(t.steps[0].turbulence.isEmpty());  // laminar unless said
+}
+
+CASE(a_turbulent_flow_names_its_model_and_what_comes_in)
+{
+    QString error;
+    auto with = [&](const QByteArray &step) {
+        QJsonObject o = json(pipeFlow);
+        o["steps"] = json("{\"s\": [" + step + "]}")["s"];
+        return readSetup(o, &error);
+    };
+    const QByteArray rest = R"("outlets": [{"group": "Outlet"}], "turbulence": "k-omega SST"})";
+    const Setup plain = with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2}], )" + rest);
+    CHECK(error.isEmpty() && plain.steps.size() == 1 && plain.steps[0].turbulence == kOmegaSst
+          && plain.steps[0].inlets[0].turbulenceIntensity == 0.05 && plain.steps[0].inlets[0].viscosityRatio == 10);
+    const Setup given = with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2,
+                                 "turbulence intensity": 0.01, "viscosity ratio": 2}], )" + rest);
+    CHECK(error.isEmpty() && given.steps.size() == 1 && given.steps[0].inlets[0].turbulenceIntensity == 0.01
+          && given.steps[0].inlets[0].viscosityRatio == 2);
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "turbulence intensity": 5}], )" + rest);
+    CHECK(error == "steps[0].inlets[0].turbulence intensity: 5; a number above 0 and at most 1 (0.05: 5 %)");
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "viscosity ratio": 0}], )" + rest);
+    CHECK(error == "steps[0].inlets[0].viscosity ratio: 0; a number above 0 (absent: 10)");
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "turbulence intensity": 0.05}]})");
+    CHECK(error == "steps[0].inlets[0].turbulence intensity: a laminar flow has none; the step names no turbulence model");
+    with(R"({"name": "F", "kind": "flow", "turbulence": "k-epsilon"})");
+    CHECK(error == "steps[0].turbulence: \"k-epsilon\" is not a turbulence model here; \"k-omega SST\" is, and absent is laminar");
 }
 
 CASE(a_flow_steps_faults_are_refused_saying_what_and_where)

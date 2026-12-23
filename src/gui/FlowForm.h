@@ -30,6 +30,9 @@ public:
         double value = 0;
         bool editing = false;
         QString length = "mm", stress = "MPa";
+        bool turbulent = false;  // the step has a turbulence model
+        double intensity = 0.05;
+        QJsonObject was;  // the entry, for what the form does not show
     };
     FlowForm(const Start &start, QWidget *parent = nullptr);
 
@@ -48,7 +51,9 @@ private:
     QButtonGroup *m_kinds = nullptr;
     QLabel *m_valueLabel = nullptr, *m_unit = nullptr, *m_note = nullptr;
     QLineEdit *m_value = nullptr;
-    QWidget *m_valueRow = nullptr;
+    QWidget *m_valueRow = nullptr, *m_intensityRow = nullptr;
+    QLabel *m_intensityLabel = nullptr;
+    QLineEdit *m_intensity = nullptr;
     QPushButton *m_apply = nullptr;
 };
 

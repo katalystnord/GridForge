@@ -103,6 +103,10 @@ struct Increments {
 struct Inlet {
     QString group;
     double speed = 0;
+    // With a turbulence model, what turbulence it brings: the size of its
+    // fluctuations over the speed, and its eddy viscosity over the fluid's.
+    double turbulenceIntensity = 0.05;
+    double viscosityRatio = 10;
 };
 
 // Where a flow leaves: through a group's faces, held at a static
@@ -112,12 +116,14 @@ struct Outlet {
     double pressure = 0;
 };
 
+inline const QString kOmegaSst = QStringLiteral("k-omega SST");
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
                    // its own loads are multiplied by to buckle; "frequency":
                    // the lowest natural frequencies and their shapes; "flow":
-                   // steady, incompressible, laminar flow of the fluid
+                   // steady, incompressible flow of the fluid
                    // that fills the solids (study spec 4.10); "heat": the
                    // steady temperatures; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11)
@@ -140,6 +146,9 @@ struct AnalysisStep {
     std::vector<Outlet> outlets;
     QStringList symmetryPlanes;
     int iterations = 2000;
+    // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
+    // SST with a wall function that holds from the wall outwards.
+    QString turbulence;
     // "heat", "thermal stress": the part's one temperature before, where it
     // is free of thermal stress, K.
     double startTemperature = kRoomTemperature;

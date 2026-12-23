@@ -2366,11 +2366,13 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     start.stress = metres ? "Pa" : "MPa";
     start.editing = !key.isEmpty();
     if (key.startsWith("inlet:"))
-        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble();
+        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble(), start.was = entry;
     else if (key.startsWith("outlet:"))
         start.kind = FlowForm::Outlet, start.value = entry["pressure"].toDouble();
     else if (key.startsWith("symmetry:"))
         start.kind = FlowForm::Symmetry;
+    start.turbulent = !m_study.setup.steps.front().turbulence.isEmpty();
+    start.intensity = entry["turbulence intensity"].toDouble(start.intensity);
     auto *form = new FlowForm(start, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &FlowForm::applyClicked, this, [this, form, key] { applyFlow(form, key); });

@@ -166,6 +166,62 @@ CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
           && file(si, "system/controlDict").contains("endTime         300;"));
 }
 
+CASE(a_turbulent_flow_has_its_models_fields_as_worked_by_hand)
+{
+    // 100 mm/s, 5 %: k = 1.5 (0.1 x 0.05)^2 = 3.75e-5 m^2/s^2; omega = k
+    // over ten times 1.005e-6 = 3.731343283582 1/s.
+    QString error;
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(
+        pipeSetup(R"({"name": "Flow", "kind": "flow", "turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "speed": 100}],
+                      "outlets": [{"group": "Outlet"}]})"),
+        pipeDual(), &error);
+    CHECK(error.isEmpty());
+    CHECK(file(c, "constant/momentumTransport").contains("simulationType  RAS;") && file(c, "constant/momentumTransport").contains("kOmegaSST;"));
+    auto last = [](const QString &e) { return e.section("uniform ", -1).section(';', 0, 0).toDouble(); };
+    const QString k = file(c, "0/k"), omega = file(c, "0/omega"), nut = file(c, "0/nut");
+    CHECK(k.contains("dimensions      [0 2 -2 0 0 0 0];") && omega.contains("dimensions      [0 0 -1 0 0 0 0];")
+          && nut.contains("dimensions      [0 2 -1 0 0 0 0];"));
+    CHECK(entry(k, "Face3").contains("fixedValue") && std::abs(last(entry(k, "Face3")) - 3.75e-5) < 1e-15);
+    CHECK(entry(omega, "Face3").contains("fixedValue") && std::abs(last(entry(omega, "Face3")) - 3.731343283582) < 1e-9);
+    CHECK(entry(k, "Face2").contains("inletOutlet") && entry(omega, "Face2").contains("inletOutlet"));
+    CHECK(entry(k, "Face1").contains("kqRWallFunction") && entry(omega, "Face1").contains("omegaWallFunction")
+          && entry(nut, "Face1").contains("nutUSpaldingWallFunction") && entry(nut, "Face3").contains("calculated"));
+    CHECK(file(c, "system/controlDict").contains("type            yPlus;"));
+    CHECK(file(c, "system/fvSchemes").contains("grad(U)         leastSquares;\n    limited         cellLimited leastSquares 1;")
+          && file(c, "system/fvSchemes").contains("div(phi,U)      bounded Gauss linearUpwind limited;")
+          && file(c, "system/fvSchemes").contains("div(phi,omega)") && file(c, "system/fvSchemes").contains("meshWave"));
+    CHECK(file(c, "system/fvSolution").contains("\"(U|k|omega)\"\n") && c.velocityResidual == 1e-3 && c.pressureResidual == 1e-5);
+    // A laminar flow's files have none of it.
+    const gf::openfoam::FlowCase still = gf::openfoam::flowCase(pipeSetup(flowStep), pipeDual(), &error);
+    CHECK(!still.files.count("0/k") && !file(still, "system/controlDict").contains("yPlus")
+          && !file(still, "system/fvSchemes").contains("omega") && !file(still, "system/fvSolution").contains("omega")
+          && still.velocityResidual == 1e-6);
+}
+
+CASE(how_the_mesh_fits_the_wall_law_is_said_in_words)
+{
+    // As OpenFOAM 14 writes it; the last time's lines count.
+    const QByteArray text = "# y+ ()\n# Time \tpatch\tmin\tmax\taverage\n"
+                            "100\tFace1\t1\t2\t1.5\n519\tFace1\t2.4e+01\t5.5e+01\t3.4e+01\n519\tFace4\t2\t4\t3\n519\tFace5\t1\n";
+    const std::vector<gf::openfoam::WallDistance> w = gf::openfoam::wallDistances(text);
+    CHECK(w.size() == 2 && w[0].patch == "Face1" && w[0].least == 24 && w[0].most == 55 && w[0].average == 34
+          && w[1].patch == "Face4");
+    using gf::openfoam::wallWords;
+    CHECK(wallWords({w[0]}).text == "the mesh at the walls: y+ 34 on average on Face1 (24 to 55), right for the wall law, which "
+                               "stands in for the flow closest to the wall (30 to 300)" && !wallWords({w[0]}).warning);
+    CHECK(wallWords({{"Face1", 0.05, 0.3, 0.1}}).text.endsWith("fine enough to resolve the flow at the wall")
+          && !wallWords({{"Face1", 0.05, 0.3, 0.1}}).warning);
+    // y+ 1 is the usual advice, and 8 % low in a pipe: said.
+    CHECK(wallWords({{"Face1", 0.5, 4, 1}}).warning
+          && wallWords({{"Face1", 0.5, 4, 1}}).text.contains("up to 10 % low, as it does in a straight pipe; a first layer about 40 times"));
+    CHECK(wallWords({{"Face1", 5, 20, 10}}).warning
+          && wallWords({{"Face1", 5, 20, 10}}).text.contains("up to 30 % high, as it does in a straight pipe; a first layer about 4 times"));
+    // The wall that fits worst speaks, not the one furthest out.
+    CHECK(wallWords({{"Face1", 30, 60, 40}, {"Face2", 5, 20, 10}}).text.contains("on Face2"));
+    CHECK(wallWords({{"Face1", 5, 900, 400}}).warning && wallWords({{"Face1", 5, 900, 400}}).text.contains("not to be trusted"));
+    CHECK(wallWords({}).text.isEmpty());
+}
+
 CASE(a_symmetry_plane_slides_and_more_faces_share_one_average)
 {
     // The wall a plane of symmetry instead (as if half a channel), and the
@@ -446,6 +502,70 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
     return failures == 0 ? 0 : 1;
 }
 
+// The turbulent pipe example (examples/pipe-turbulent), the same way: Re
+// 1e5, k-omega SST, the wall law. Its pressure's fall over the last nine
+// diameters (z = 500 to 590 mm), where the flow has all but settled, held
+// to Prandtl's law for smooth pipes, 1 / sqrt(f) = 2 log10(Re sqrt(f)) -
+// 0.8: f = 0.017994, so f rho U^2 / (2 D) = 9.069e-5 MPa per mm.
+int solveTheTurbulentPipe(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "pipe.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-turbulent/" + f, out + "/" + f));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    const QString said = QString::fromUtf8(run.readAll());
+    std::printf("%s", qPrintable(said));
+    CHECK(run.exitCode() == 0);
+    CHECK(said.contains("right for the wall law"));
+
+    const QString runDir = out + "/steps/solve/runs/1/";
+    QFile reportFile(runDir + "results/results.json");
+    CHECK(reportFile.open(QIODevice::ReadOnly));
+    const QJsonObject flow = QJsonDocument::fromJson(reportFile.readAll()).object()["flow"].toObject();
+    const double y = flow["y+"].toArray().at(0).toObject()["average"].toDouble();
+    CHECK(flow["converged"].toBool() && flow["turbulence"] == "k-omega SST" && y > 30 && y < 40);
+    CHECK(flow["pressure drop moved over the last tenth"].toDouble() < 1e-3);
+
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
+    reader->Update();
+    auto *pdc = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    vtkDataAssembly *a = pdc ? pdc->GetDataAssembly() : nullptr;
+    const int node = a ? a->GetFirstNodeByPath((QString("/") + a->GetRootNodeName() + "/Model").toUtf8().constData()) : -1;
+    const std::vector<unsigned int> model = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
+    vtkUnstructuredGrid *g = model.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(model[0], 0)) : nullptr;
+    vtkDataArray *p = g ? g->GetPointData()->GetArray("pressure") : nullptr;
+    CHECK(p);
+    if (!p)
+        return 1;
+    double sz = 0, sp = 0, szz = 0, szp = 0;
+    int n = 0;
+    for (vtkIdType k = 0; k < g->GetNumberOfPoints(); ++k) {
+        double x[3];
+        g->GetPoint(k, x);
+        if (x[2] < 500 || x[2] > 590)
+            continue;
+        const double pk = p->GetComponent(k, 0);
+        sz += x[2], sp += pk, szz += x[2] * x[2], szp += x[2] * pk, ++n;
+    }
+    const double slope = (n * szp - sz * sp) / (n * szz - sz * sz);
+    const double want = 0.017994 * 9.98e-10 * 10050 * 10050 / (2 * 10);  // MPa per mm
+    std::printf("  (the turbulent pipe: %d nodes; the pressure falls %.5g MPa/mm, Prandtl's law %.5g (%+.2f%%))\n", n, -slope,
+                want, (-slope / want - 1) * 100);
+    CHECK(n > 500);
+    CHECK(std::abs(-slope / want - 1) < 0.04);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 // The sphere example (examples/sphere-flow) run the same way: water at
 // 5.025 mm/s past a sphere of 20 mm, Re = U D / nu = 100. Its drag is held
 // to Schiller and Naumann's correlation, Cd = 24 / Re (1 + 0.15 Re^0.687)
@@ -582,6 +702,8 @@ int main(int argc, char *argv[])
 {
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--solve-turbulent-pipe")
+        return solveTheTurbulentPipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere")
         return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], false);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere-layers")

@@ -275,7 +275,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         QString detail = st.kind;
         if (st.kind == "flow")
-            detail = "steady flow, laminar";
+            detail = "steady flow, " + (st.turbulence.isEmpty() ? QString("laminar") : "turbulent, " + st.turbulence);
         else if (st.kind == "buckle")
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
@@ -294,7 +294,11 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             item.children.push_back(support(st.supports[k], u, QString("support:%1:%2").arg(i).arg(k)));
         for (size_t k = 0; k < st.inlets.size(); ++k)
             item.children.push_back({"Inlet: " + st.inlets[k].group,
-                                     QString("%1 %2/s in").arg(number(st.inlets[k].speed), u.length), "inlet",
+                                     QString("%1 %2/s in").arg(number(st.inlets[k].speed), u.length)
+                                         + (st.turbulence.isEmpty()
+                                                ? QString()
+                                                : QString(", turbulence %1 %").arg(number(100 * st.inlets[k].turbulenceIntensity))),
+                                     "inlet",
                                      QString("inlet:%1:%2").arg(i).arg(k), {}});
         for (size_t k = 0; k < st.outlets.size(); ++k)
             item.children.push_back({"Outlet: " + st.outlets[k].group,

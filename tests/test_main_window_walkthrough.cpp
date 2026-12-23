@@ -779,6 +779,37 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(QString::fromUtf8(f.readAll()).contains("\"speed\": 20"));
 
+        // Made turbulent in the step's Properties; the inlet then has a
+        // turbulence of its own, 5 % offered.
+        QVERIFY(!props->findChild<QLineEdit *>("turbulenceIntensity")->isVisibleTo(props));
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        auto *model = props->findChild<QComboBox *>("edit:turbulence");
+        QVERIFY(model && !props->findChild<QLineEdit *>("edit:initial"));
+        model->setCurrentText("k-omega SST");
+        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("steady flow, turbulent, k-omega SST"));
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        auto *swirl = props->findChild<QLineEdit *>("turbulenceIntensity");
+        QVERIFY(swirl);
+        QTRY_VERIFY(swirl->isVisibleTo(props));
+        // Every choice whole in the panel ("Symmetry" was cut at its edge).
+        auto *plane = props->findChild<QToolButton *>("flow:symmetry");
+        auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
+        // Laid out first, its full height, or the check is of nothing.
+        QTRY_VERIFY(plane->height() >= plane->sizeHint().height());
+        QVERIFY(plane->mapTo(panel, QPoint(plane->width(), 0)).x() <= panel->width());
+        QCOMPARE(swirl->text(), QString("5"));
+        swirl->selectAll();
+        QTest::keyClicks(swirl, "10");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-turbulence.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in, turbulence 10 %"));
+
         // Add Step offers Flow, beside Static and Buckling.
         w.findChild<QAction *>("addStep")->trigger();
         auto *kind = w.findChild<QWidget *>("properties")->findChild<QComboBox *>("stepKind");

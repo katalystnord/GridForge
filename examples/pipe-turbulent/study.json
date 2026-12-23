@@ -1,0 +1,97 @@
+{
+    "format": "gridforge-study",
+    "version": "1.0",
+    "setup": {
+        "units": "mm-N-s",
+        "groups": {
+            "Water": {
+                "solids": [
+                    1
+                ]
+            },
+            "Wall": {
+                "faces": [
+                    1
+                ]
+            },
+            "Outlet": {
+                "faces": [
+                    2
+                ]
+            },
+            "Inlet": {
+                "faces": [
+                    3
+                ]
+            }
+        },
+        "materials": {
+            "Water": {
+                "card": "Water.FCMat"
+            }
+        },
+        "assign": {
+            "Water": "Water"
+        },
+        "steps": [
+            {
+                "name": "Flow",
+                "kind": "flow",
+                "inlets": [
+                    {
+                        "group": "Inlet",
+                        "speed": 10050
+                    }
+                ],
+                "outlets": [
+                    {
+                        "group": "Outlet",
+                        "pressure": 0
+                    }
+                ],
+                "turbulence": "k-omega SST"
+            }
+        ]
+    },
+    "steps": [
+        {
+            "id": "pipe",
+            "kind": "input",
+            "file": "pipe.step"
+        },
+        {
+            "id": "mesh",
+            "kind": "mesh",
+            "by": "gridforge",
+            "inputs": {
+                "geometry": "pipe.file"
+            },
+            "parameters": {
+                "maxSize": 1.5,
+                "order": 1,
+                "throughWall": 0,
+                "layers": {
+                    "on": [
+                        "Wall"
+                    ],
+                    "firstThickness": 0.15,
+                    "count": 5,
+                    "growth": 1.3
+                }
+            }
+        },
+        {
+            "id": "solve",
+            "kind": "solve",
+            "by": {
+                "toolkit": "openfoam"
+            },
+            "inputs": {
+                "mesh": "mesh.mesh"
+            },
+            "parameters": {
+                "kind": "fluid.incompressible.steady"
+            }
+        }
+    ]
+}

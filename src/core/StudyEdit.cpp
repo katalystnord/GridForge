@@ -213,6 +213,12 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"start temperature", "Temperature before", kCelsius, toCelsius(st.startTemperature), {}});
                 return out;
             }
+            if (st.kind == "flow") {
+                out.push_back({"turbulence", "Turbulence", {}, st.turbulence.isEmpty() ? 0.0 : 1.0, {},
+                               {"laminar", kOmegaSst}});
+                out.push_back({"iterations", "Iterations at most", {}, double(st.iterations), "2000"});
+                return out;
+            }
             if (st.kind == "frequency") {
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
                 return out;
@@ -522,6 +528,34 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         const bool buckle = kind == "buckle", frequency = kind == "frequency";
         const bool heat = kind == "heat" || kind == "thermal stress";
         for (const auto &[name, value] : edit) {
+            if (kind == "flow") {
+                if (name == "turbulence") {
+                    if (!value || (*value != 0 && *value != 1))
+                        return fail("turbulence is one of 0 (laminar), 1 (k-omega SST)");
+                    if (*value == 1) {
+                        step["turbulence"] = kOmegaSst;
+                        continue;
+                    }
+                    step.remove("turbulence");  // laminar is the default
+                    QJsonArray inlets = step["inlets"].toArray();
+                    for (qsizetype k = 0; k < inlets.size(); ++k) {
+                        QJsonObject inlet = inlets[k].toObject();
+                        inlet.remove("turbulence intensity");
+                        inlet.remove("viscosity ratio");
+                        inlets[k] = inlet;
+                    }
+                    if (!inlets.isEmpty())
+                        step["inlets"] = inlets;
+                } else if (name == "iterations") {
+                    if (value)
+                        step[name] = *value;
+                    else
+                        step.remove(name);
+                } else {
+                    return fail(QString("%1 has no %2 to edit").arg(key, name));
+                }
+                continue;
+            }
             if (heat != (name == "start temperature"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (heat) {

@@ -1999,6 +1999,20 @@ add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
 set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# The turbulent pipe (examples/pipe-turbulent) by k-omega SST, held to
+# Prandtl's law.
+# NEGATIVE CHECKS, 2026-12-23, each seen red: k without its 1.5; no warning
+# from y+ 0.2 to 30; the convection's gradient unlimited; an inlet's
+# turbulence taken on a laminar step, or over 1 (test_setup); left behind
+# when the step is made laminar, and "First increment" offered on a flow
+# (test_study); the inlet's field hidden, and "Symmetry" cut at the panel's
+# edge (the walkthrough; that last one green at first, asked before the
+# form was laid out).
+add_test(NAME openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
+    COMMAND test_openfoam_flow --solve-turbulent-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-turbulent)
+set_tests_properties(openfoam_solves_the_turbulent_pipe_example_to_prandtls_law PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The sphere's drag (examples/sphere-flow) the same way. NEGATIVE CHECKS,
 # 2026-12-22: the force's cases and the sphere red before the code; the run
 # with OpenFOAM's environment read red as first found (the case given
@@ -2042,6 +2056,7 @@ set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_ans
 if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
+        openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
         openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag

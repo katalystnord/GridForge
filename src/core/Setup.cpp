@@ -1,6 +1,7 @@
 #include "core/Setup.h"
 #include "core/JsonNumber.h"
 
+#include <tuple>
 #include <cmath>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -250,6 +251,12 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
                                  .arg(at->second, said));
         }
     };
+    if (st.contains("turbulence")) {
+        step.turbulence = st["turbulence"].toString();
+        if (step.turbulence != kOmegaSst)
+            fault(where + ".turbulence", QString("\"%1\" is not a turbulence model here; \"%2\" is, and absent is "
+                                                 "laminar").arg(st["turbulence"].toVariant().toString(), kOmegaSst));
+    }
     const QString speedWants = "a speed above 0, into the fluid across the face";
     const QJsonArray inlets = st["inlets"].toArray();
     for (int k = 0; k < inlets.size(); ++k) {
@@ -262,6 +269,18 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
         if (!o["speed"].isDouble() || !(o["speed"].toDouble() > 0) || !std::isfinite(o["speed"].toDouble()))
             fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
         inlet.speed = o["speed"].toDouble();
+        for (const auto &[key, into, wants] :
+             {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
+              std::tuple{"viscosity ratio", &inlet.viscosityRatio, "above 0 (absent: 10)"}}) {
+            if (!o.contains(key))
+                continue;
+            const double v = o[key].toDouble(-1);
+            if (step.turbulence.isEmpty())
+                fault(at + "." + key, "a laminar flow has none; the step names no turbulence model");
+            if (!(v > 0) || !std::isfinite(v) || (into == &inlet.turbulenceIntensity && v > 1))
+                fault(at + "." + key, o[key].toVariant().toString() + "; a number " + wants);
+            *into = v;
+        }
         take(g, "inlet");
         step.inlets.push_back(inlet);
     }
@@ -457,7 +476,7 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
         if (step.kind != "flow")
-            for (const char *key : {"inlets", "outlets", "symmetry", "iterations"})
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
         if (step.kind == "flow") {

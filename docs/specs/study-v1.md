@@ -791,7 +791,7 @@ an overclosure of 0.001 mm, by hand.
 A step of kind `flow` is the steady, incompressible flow of a fluid
 through the meshed solid, which is the fluid itself: a pipe's water given
 as a solid, or the fluid around a part (a mesh step's `around`, 2.1).
-Version 1 is laminar; a turbulence model follows.
+Laminar, or turbulent by one model, k-omega SST (added 2026-12-23).
 
 The fluid is a material (4.3) with a `Density` and a `KinematicViscosity`
 (FreeCAD's names, its Fluid model), from its card or given in the study
@@ -804,6 +804,23 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `outlets` | `[{"group": "<faces>", "pressure": p}]`: the fluid leaves through these faces, held at the static pressure `p` (the study's pressure, absent: 0); the velocity there free (zero gradient) |
 | `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
 | `iterations` | the most iterations of the solver; absent: 2000 |
+| `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
+
+An inlet of a turbulent flow may also say what turbulence comes in with
+the fluid; on a laminar step either is refused:
+
+| field | meaning |
+|---|---|
+| `turbulence intensity` | I, the size of the swirls over the speed, above 0 and at most 1; absent: 0.05 (5 %) |
+| `viscosity ratio` | the eddy viscosity over the fluid's own, above 0; absent: 10 |
+
+From them k = 1.5 (U I)^2 and omega = k / (ratio nu). The walls take
+Spalding's law, which stands in for the flow closest to the wall. It is
+made for a first cell whose centre is at y+ 30 to 300. The solve says each
+run's y+, and warns where the mesh does not fit: over 300; and from 0.2 to
+30, where the friction came out up to 10 % low (under 5) or 30 % high (over
+it) in a straight pipe. y+ 1, the usual advice for resolving the wall, is
+among them (`examples/pipe-turbulent`, with the measurements).
 
 Every face that is neither an inlet, an outlet nor a symmetry plane is a
 wall: the fluid does not slip on it (velocity 0). A face takes one of
@@ -826,7 +843,9 @@ many iterations, and how much the drop moved over the last tenth of
 them; and `"forces"` (added 2026-12-22), the force of the fluid on each
 group whose faces are all walls, in newtons along x, y and z, with the
 pressure's and the friction's parts and how much it moved likewise
-(OpenFOAM's `forces`, at the fluid's density).
+(OpenFOAM's `forces`, at the fluid's density). A turbulent flow's also
+has `"turbulence"`, the model, and `"y+"`, for each wall patch the least,
+the most and the average.
 
 Converged means: OpenFOAM's SIMPLE loop stopped on its residual control
 (the initial residuals of the pressure under 1e-5 and of each velocity

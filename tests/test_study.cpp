@@ -1827,6 +1827,29 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     // An outlet made an inlet moves to the inlets.
     CHECK(replaceItem(folder, "outlet:0:0", QJsonObject{{"group", "Outlet"}, {"speed", 5}}, &error) == "inlet:0:1");
 
+    // Made turbulent, and laminar again, from its own settings: a step in
+    // time has no place in a steady flow (it offered "First increment").
+    s = readStudy(folder, &error);
+    QStringList offered;
+    for (const EditableField &f : editableFields(s, "step:0"))
+        offered << f.name;
+    CHECK(offered == (QStringList{"turbulence", "iterations"}));
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 1.0}, {"iterations", 500.0}}, &error));
+    CHECK(replaceItem(folder, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 20}, {"turbulence intensity", 0.1}}, &error)
+          == "inlet:0:0");
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].turbulence == kOmegaSst && s.setup.steps[0].iterations == 500
+          && s.setup.steps[0].inlets[0].turbulenceIntensity == 0.1);
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Flow | steady flow, turbulent, k-omega SST\n"
+                                                    "    Inlet: Inlet | 20 mm/s in, turbulence 10 %\n"));
+    CHECK(!editStudy(folder, "step:0", {{"period", 1.0}}, &error) && error == "step:0 has no period to edit");
+    CHECK(!editStudy(folder, "step:0", {{"turbulence", 2.0}}, &error)
+          && error == "turbulence is one of 0 (laminar), 1 (k-omega SST)");
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 0.0}, {"iterations", std::nullopt}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].turbulence.isEmpty() && s.setup.steps[0].iterations == 2000
+          && itemEntry(s.setupJson, "inlet:0:0") == (QJsonObject{{"group", "Inlet"}, {"speed", 20}}));
+
     // What a flow does not take.
     CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Wall"}, {"fixed", true}}, &error).isEmpty()
           && error == "a flow step takes inlets, outlets and planes of symmetry, not supports or loads");

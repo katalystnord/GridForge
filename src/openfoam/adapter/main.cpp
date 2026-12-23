@@ -190,8 +190,8 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                             .arg(iterations)
                             .arg(progress.velocity, 0, 'g', 3)
                             .arg(progress.pressure, 0, 'g', 3)
-                            .arg(gf::openfoam::kFlowVelocityResidual)
-                            .arg(gf::openfoam::kFlowPressureResidual)}});
+                            .arg(fluid.velocityResidual)
+                            .arg(fluid.pressureResidual)}});
     const gf::openfoam::FieldFile u = gf::openfoam::readField(caseDir.filePath(last + "/U"));
     if (!u.ok())
         return refuse(u.error, 1);
@@ -274,23 +274,39 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                           .arg(moved * 100, 0, 'g', 2)}});
     }
 
+    // How the mesh fits the turbulence model's wall law (y+).
+    const std::vector<gf::openfoam::WallDistance> atWalls =
+        fluid.turbulence.isEmpty()
+            ? std::vector<gf::openfoam::WallDistance>{}
+            : gf::openfoam::wallDistances(readAll(caseDir.filePath("postProcessing/yPlus/0/yPlus.dat")));
+    if (!fluid.turbulence.isEmpty() && !fluid.walls.isEmpty() && atWalls.empty())
+        return refuse("foamRun wrote no y+ at the walls (work/case/postProcessing/yPlus)", 1);
+    const gf::openfoam::WallWords fits = gf::openfoam::wallWords(atWalls);
+    if (!fits.text.isEmpty())
+        say({{"type", "log"}, {"level", fits.warning ? "warning" : "info"}, {"text", fits.text}});
+
     QStringList notes{
         "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
         "centre to the node by the cell's least-squares gradient (derived); on the walls the velocity is 0, as their "
         "condition says",
-        QString("steady, incompressible and laminar; the pressure is the solver's pressure over the density times "
-                "the fluid's density, %1 kg/m^3")
+        QString("steady, incompressible and %1; the pressure is the solver's pressure over the density times "
+                "the fluid's density, %2 kg/m^3")
+            .arg(fluid.turbulence.isEmpty() ? QString("laminar")
+                                            : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
+                                                  .arg(fluid.turbulence))
             .arg(fluid.density),
         progress.converged
             ? QString("converged in %1 iterations: every residual under SIMPLE's control (velocity %2, pressure %3)")
                   .arg(iterations)
-                  .arg(gf::openfoam::kFlowVelocityResidual)
-                  .arg(gf::openfoam::kFlowPressureResidual)
+                  .arg(fluid.velocityResidual)
+                  .arg(fluid.pressureResidual)
             : QString("NOT converged: the %1 iterations ran out with the residuals at %2 (velocity) and %3 "
                       "(pressure); the last iteration is shown")
                   .arg(iterations)
                   .arg(progress.velocity, 0, 'g', 3)
                   .arg(progress.pressure, 0, 'g', 3)};
+    if (!fits.text.isEmpty())
+        notes << fits.text;
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
@@ -302,7 +318,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     QJsonArray provenance;
     for (const QString &line : results.provenance)
         provenance.append(line);
-    const QJsonObject summary{{"converged", progress.converged},
+    QJsonObject summary{{"converged", progress.converged},
                               {"iterations", iterations},
                               {"pressure drop", pressureDrop},
                               {"pressure drop moved over the last tenth", settled},
@@ -315,6 +331,13 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               {"forces", forces},
                               {"force unit", "N"},
                               {"density", fluid.density}};
+    if (!fluid.turbulence.isEmpty()) {
+        QJsonArray yPlus;
+        for (const gf::openfoam::WallDistance &w : atWalls)
+            yPlus.append(QJsonObject{{"on", w.patch}, {"least", w.least}, {"most", w.most}, {"average", w.average}});
+        summary["turbulence"] = fluid.turbulence;
+        summary["y+"] = yPlus;
+    }
     const QJsonObject report{{"format", "gridforge-results"},
                              {"version", "1.0"},
                              {"toolkit", "openfoam"},
@@ -443,8 +466,8 @@ int main(int argc, char *argv[])
         if (flowProgress.iterations == flowSaid || !flowProgress.pressureSeen)
             return;
         flowSaid = flowProgress.iterations;
-        const double over = std::max(flowProgress.velocity / gf::openfoam::kFlowVelocityResidual,
-                                     flowProgress.pressure / gf::openfoam::kFlowPressureResidual);
+        const double over = std::max(flowProgress.velocity / fluid.velocityResidual,
+                                     flowProgress.pressure / fluid.pressureResidual);
         if (flowFirst == 0)
             flowFirst = over;
         const double byResidual =
@@ -453,12 +476,12 @@ int main(int argc, char *argv[])
         say({{"type", "metric"},
              {"name", "velocity residual"},
              {"value", flowProgress.velocity},
-             {"target", gf::openfoam::kFlowVelocityResidual},
+             {"target", fluid.velocityResidual},
              {"text", QString("iteration %1").arg(flowSaid)}});
         say({{"type", "metric"},
              {"name", "pressure residual"},
              {"value", flowProgress.pressure},
-             {"target", gf::openfoam::kFlowPressureResidual},
+             {"target", fluid.pressureResidual},
              {"text", QString("iteration %1").arg(flowSaid)}});
         say({{"type", "progress"},
              {"fraction", std::min(fraction, 1.0)},
@@ -466,9 +489,9 @@ int main(int argc, char *argv[])
                           .arg(flowSaid)
                           .arg(maxIterations)
                           .arg(flowProgress.velocity, 0, 'g', 3)
-                          .arg(gf::openfoam::kFlowVelocityResidual)
+                          .arg(fluid.velocityResidual)
                           .arg(flowProgress.pressure, 0, 'g', 3)
-                          .arg(gf::openfoam::kFlowPressureResidual)}});
+                          .arg(fluid.pressureResidual)}});
     };
     auto follow = [&] {
         const QByteArray log = readAll(work.filePath("foamRun.log"));

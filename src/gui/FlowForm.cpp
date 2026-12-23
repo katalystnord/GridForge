@@ -1,6 +1,7 @@
 #include "gui/FlowForm.h"
 
 #include "gui/Style.h"
+#include "gui/WrapLayout.h"
 
 #include <QButtonGroup>
 #include <QFormLayout>
@@ -32,9 +33,7 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
     auto *kinds = new QWidget(this);
-    auto *h = new QHBoxLayout(kinds);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(2);
+    auto *h = new WrapLayout(kinds, 2);
     const char *names[3] = {"inlet", "outlet", "symmetry"};
     const QString texts[3] = {tr("Inlet"), tr("Outlet"), tr("Symmetry")};
     const QString tips[3] = {tr("The fluid comes in through these faces at a speed"),
@@ -49,7 +48,6 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
         m_kinds->addButton(b, k);
         h->addWidget(b);
     }
-    h->addStretch();
     form->addRow(tr("Flow"), kinds);
 
     m_valueRow = new QWidget(this);
@@ -64,6 +62,20 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
     v->addStretch();
     m_valueLabel = new QLabel(this);
     form->addRow(m_valueLabel, m_valueRow);
+
+    m_intensityRow = new QWidget(this);
+    auto *t = new QHBoxLayout(m_intensityRow);
+    t->setContentsMargins(0, 0, 0, 0);
+    m_intensity = new QLineEdit(QString::number(100 * m_start.intensity, 'g', 12), m_intensityRow);
+    m_intensity->setObjectName(QStringLiteral("turbulenceIntensity"));
+    m_intensity->setMaximumWidth(110);
+    m_intensity->setToolTip(tr("How strongly the incoming fluid swirls: the size of its fluctuations over its speed. "
+                               "About 1 % in a quiet stream, 5 % in a pipe, 10 % or more behind a fan or a bend"));
+    t->addWidget(m_intensity);
+    t->addWidget(new QLabel(QStringLiteral("%"), m_intensityRow));
+    t->addStretch();
+    m_intensityLabel = new QLabel(tr("Turbulence"), this);
+    form->addRow(m_intensityLabel, m_intensityRow);
 
     m_note = new QLabel(this);
     m_note->setWordWrap(true);
@@ -99,6 +111,8 @@ void FlowForm::showKind()
     const int k = m_kinds->checkedId();
     m_valueRow->setVisible(k == Inlet || k == Outlet);
     m_valueLabel->setVisible(k == Inlet || k == Outlet);
+    m_intensityRow->setVisible(k == Inlet && m_start.turbulent);
+    m_intensityLabel->setVisible(k == Inlet && m_start.turbulent);
     if (k == Inlet) {
         m_valueLabel->setText(tr("Speed"));
         m_unit->setText(m_start.length + "/s");
@@ -138,9 +152,18 @@ QJsonObject FlowForm::entry(const QString &group, QString *problem) const
         return fail(tr("the value is not a number"));
     if (k == Inlet && !(value > 0))
         return fail(tr("the speed is to be above 0"));
+    QJsonObject out = k == Inlet ? m_start.was : QJsonObject();
+    out["group"] = group;
+    out[k == Inlet ? "speed" : "pressure"] = value;
+    if (k == Inlet && m_start.turbulent) {
+        const double percent = m_intensity->text().trimmed().toDouble(&ok);
+        if (!ok || !(percent > 0) || percent > 100)
+            return fail(tr("the turbulence is a percentage of the speed, above 0 and at most 100"));
+        out["turbulence intensity"] = percent / 100;
+    }
     if (problem)
         problem->clear();
-    return k == Inlet ? QJsonObject{{"group", group}, {"speed", value}} : QJsonObject{{"group", group}, {"pressure", value}};
+    return out;
 }
 
 } // namespace gf::gui
