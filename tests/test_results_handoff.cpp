@@ -9,6 +9,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QXmlStreamReader>
@@ -557,6 +558,43 @@ CASE(the_same_results_written_twice_are_the_same_bytes)
     reader->SetFileName(qPrintable(second));
     reader->UpdateInformation();
     CHECK(reader->GetOutputInformation(0)->Length(vtkStreamingDemandDrivenPipeline::TIME_STEPS()) == 4);
+}
+
+// Small sets cost what they hold: room is kept for a block of values at a
+// time, and one of 25000 (VTK's own) for each field of each face made the
+// plate with a hole 174 MB of results for ccx's 11.
+CASE(small_sets_do_not_fill_the_file_with_room_they_do_not_use)
+{
+    ResultsSeries series;
+    vtkNew<vtkUnstructuredGrid> grid;
+    vtkNew<vtkPoints> points;
+    const int n = 2000;
+    for (int i = 0; i < n; ++i)
+        points->InsertNextPoint(i, 0, 0);
+    grid->SetPoints(points);
+    for (vtkIdType i = 0; i + 1 < n; ++i) {
+        const vtkIdType line[2] = {i, i + 1};
+        grid->InsertNextCell(VTK_LINE, 2, line);
+    }
+    for (const char *name : {"DISP", "STRESS"}) {
+        vtkNew<vtkDoubleArray> field;
+        field->SetName(name);
+        field->SetNumberOfComponents(6);
+        field->SetNumberOfTuples(n);
+        field->Fill(1.5);
+        grid->GetPointData()->AddArray(field);
+    }
+    series.points.push_back({1.0, grid.GetPointer()});
+    for (int k = 0; k < 20; ++k)
+        series.sets.push_back({QString("Face%1").arg(k + 1), true, {5 * k, 5 * k + 1, 5 * k + 2}});
+    QTemporaryDir dir;
+    const QString path = QDir(dir.path()).filePath("results.vtkhdf");
+    QString error;
+    CHECK(gf::core::writeVtkHdf(series, path, &error));
+    // 102 MB with blocks of 25000, 5.7 with 1000.
+    const double mb = double(QFileInfo(path).size()) / 1e6;
+    std::printf("  (%.1f MB)\n", mb);
+    CHECK(mb < 10);
 }
 
 CASE(every_time_point_is_kept_when_the_times_do_not_increase)

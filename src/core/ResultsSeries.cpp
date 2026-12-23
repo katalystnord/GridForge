@@ -353,6 +353,12 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     // against 198; single-precision fields compress poorly). Measured
     // 2026-11-19, examples/crm661-tension; larger chunks were worse still.
     writer->SetCompressionLevel(0);
+    // Room is kept a block at a time, for each field of each set: at VTK's
+    // 25000 values most of a file with many faces was empty (174 MB of a
+    // plate's results for 35 used; 2026-12-23). Of 25000, 4000, 1000 and
+    // 250, 1000 gave the smallest file of crm661-tension's 52 steps too, and
+    // quicker than 25000 to write (2.4 s for 3.3) and read (1.1 for 1.4).
+    writer->SetChunkSize(1000);
     written = writer->Write() == 1 && failure.isEmpty();
     }  // the writer gone, its file closed
     // The same results, the same bytes (study spec 2.3): HDF5's times in

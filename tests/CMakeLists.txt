@@ -321,6 +321,9 @@ add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_ru
 # test_sweep_run red; a script's comments read as its constants, test_sweep
 # red; a plan's own names dropped for the script's, and the open case's
 # ring lost from the plot, the walkthrough red in its two cases.
+# NEGATIVE CHECK, 2026-12-23, results files mostly of empty room:
+# test_results_handoff's small_sets_do_not_fill_the_file red (102 MB)
+# before the writer's blocks were made smaller.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign
