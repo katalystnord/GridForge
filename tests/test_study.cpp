@@ -1273,6 +1273,15 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     const auto &l = s.setup.steps[0].loads;
     CHECK(l.size() == 4 && l[0].temperature == toKelvin(80) && l[1].heat == 2 && l[1].temperature == toKelvin(30)
           && l[2].heat == -3 && l[3].heat == 0.2);
+    rewrite([](QJsonObject &step) {
+        QJsonArray loads = step["loads"].toArray();
+        loads[3] = QJsonObject{{"heat source", QJsonObject{{"power", 5000}}}};
+        step["loads"] = loads;
+    });
+    CHECK(lines(studyOutline(readStudy(folder, &error))).contains("    Heat source: every solid | 5000 mW in all"));
+    CHECK(editStudy(folder, "load:0:3", {{"power", 6000.0}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].loads[3].total && s.setup.steps[0].loads[3].heat == 6000);
     CHECK(!editStudy(folder, "load:0:0", {{"temperature", -300.0}}, &error)
           && error.contains("a temperature in kelvin, above 0"));
 }

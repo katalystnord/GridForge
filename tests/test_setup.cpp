@@ -702,6 +702,12 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
         CHECK(l[2].kind == Kind::HeatFlux && l[2].heat == -5);
         CHECK(l[3].kind == Kind::HeatSource && l[3].heat == 0.1 && l[3].group.isEmpty());
     }
+    CHECK(!s.steps.empty() && !s.steps[0].loads.back().total);
+    // The heat a solid makes in all, as a component's power is known.
+    s = read(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15},
+        {"group": "Steel part", "heat source": {"power": 5000}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].loads.size() == 2 && s.steps[0].loads[1].total
+          && s.steps[0].loads[1].heat == 5000 && s.steps[0].loads[1].group == "Steel part");
     s = read(R"([{"name": "T", "kind": "thermal stress", "loads": [
         {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "force": {"x": 10}}]}])", &error);
     CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].startTemperature == 293.15);
@@ -710,6 +716,8 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
         read(steps, &e);
         return e;
     };
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"heat source": {"watts": 5}}]}])")
+          == "steps[0].loads[0].heat source: a number, per volume, or {\"power\": the heat in all}");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": -20}]}])")
           == "steps[0].loads[0].temperature: -20; a temperature in kelvin, above 0");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 0, "temperature": 300}}]}])")

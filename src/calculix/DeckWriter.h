@@ -47,9 +47,17 @@
 
 #include <QString>
 
+#include <vector>
+
 namespace gf::calculix {
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error);
+
+// The heat a step's sources, fluxes and films put in at each point of the
+// mesh, summed as ccx sums it (mW or W); a film's by the temperature found
+// there, in kelvin, one for each point.
+std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature);
 
 } // namespace gf::calculix

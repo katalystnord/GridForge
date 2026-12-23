@@ -499,6 +499,11 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch()
           && b.contains("EALL, BF, 0.1"));
     CHECK(b.value(b.indexOf("*NODE FILE") + 1) == "NT, RFL" && b.value(b.indexOf("*EL FILE") + 1) == "HFL");
+    // A power is spread over its solids' volume (the box's, 6000 mm3).
+    b = body(deckWith(with(R"({"ThermalConductivity": 50})", R"({"name": "H", "kind": "heat", "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Steel part", "heat source": {"power": 3000}}]})"), &error));
+    const QStringList made = b.value(b.indexOf("*DFLUX") + 1).split(", ");
+    CHECK(error.isEmpty() && made.size() == 3 && made[1] == "BF" && std::abs(made[2].toDouble() - 0.5) < 1e-9);
     // With the stress: expansion from the start temperature, supports held.
     b = body(deckWith(with(all, R"({"name": "T", "kind": "thermal stress", "start temperature": 300, "loads": [
         {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "force": {"x": 10}}],
@@ -931,6 +936,25 @@ CASE(gravity_on_a_material_without_density_is_refused)
     CHECK(error == "step Pull: gravity, but material Steel has no Density");
     deckWithLoad(R"({"gravity": {"z": 0}})", &error, "7.9e-9");
     CHECK(error == "step Pull: gravity of size 0");
+}
+
+CASE(a_face_says_which_solids_it_bounds)
+{
+    // Two boxes joined at x = 10: that face bounds both, every other one.
+    const ResultsSeries m = mesh("twoboxes.step");
+    int shared = 0, alone = 0;
+    for (int f = 1; setOf(m, QString("Face%1").arg(f), true); ++f) {
+        const std::vector<int> of = gf::mesh::solidsOfFace(m, f);
+        shared += of == std::vector<int>{1, 2} ? 1 : 0;
+        alone += of.size() == 1 ? 1 : 0;
+        for (int v : of) {
+            const std::vector<int> faces = gf::mesh::facesOfSolid(m, v);
+            CHECK(std::find(faces.begin(), faces.end(), f) != faces.end());
+        }
+    }
+    CHECK(shared == 1 && alone == 10);
+    CHECK(gf::mesh::facesOfSolid(m, 1).size() == 6 && gf::mesh::facesOfSolid(m, 2).size() == 6);
+    CHECK(gf::mesh::solidsOfFace(m, 99).empty() && gf::mesh::facesOfSolid(m, 3).empty());
 }
 
 CASE(a_load_on_a_face_inside_the_mesh_is_refused)

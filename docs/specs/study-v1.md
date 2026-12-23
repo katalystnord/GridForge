@@ -888,14 +888,16 @@ part's before, where it is free of thermal stress; 293.15 if absent.
 | `"heat flux": 5` | heat into the group's faces, per area (mW/mm2 or W/m2); negative: out | `*DFLUX`, `Sn` |
 | `"film": {"coefficient": 1, "temperature": 293.15}` | a fluid moving past the faces: the coefficient times the difference to its temperature (mW/(mm2 K), 1 of them 1000 W/(m2 K); or W/(m2 K)) | `*FILM`, `Fn` |
 | `"heat source": 0.1` | heat made in the group's solids, or in every solid without a group, per volume (mW/mm3 or W/m3) | `*DFLUX`, `BF` |
+| `"heat source": {"power": 5000}` | the same, given as the heat they make in all (mW or W); spread evenly over their volume in the mesh, which the deck's comments say | `*DFLUX`, `BF` |
 
 A face with none of these is insulated. Every material in use needs
 `ThermalConductivity`; for a thermal stress step `ThermalExpansionCoefficient`
 too (*EXPANSION, ZERO at the start temperature). Outputs: `temperature` (NT),
 `heat flux` (HFL), `heat flow` (RFL: the heat each held node gives the part).
 In results.json, under `"heat"`: `"held"`, each face held at a temperature with
-the heat it gives the part (below 0: takes), in `"unit"` (mW or W); a node
-two of them share is counted with the first. The Job log says the same.
+the heat it gives the part (below 0: takes), in `"unit"` (mW or W): ccx's
+RFL over the face's nodes, less the heat that sources, fluxes and films put
+in at those nodes. A node two of them share is counted with the first. The Job log says the same.
 
 Refused by name: no temperature and no film (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a

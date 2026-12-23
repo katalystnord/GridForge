@@ -1,0 +1,11 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {"Ball": {"solids": [1]}, "Skin": {"faces": [1]}},
+    "materials": {"M": {"values": {"ThermalConductivity": 50}}},
+    "assign": {"Ball": "M"},
+    "steps": [{"name": "Heat", "kind": "heat",
+      "loads": [{"group": "Skin", "temperature": 393.15}, {"group": "Ball", "heat source": {"power": 2000}}],
+      "output": ["temperature", "heat flux", "heat flow"]}]
+  }
+}

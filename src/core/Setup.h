@@ -88,6 +88,7 @@ struct Load {
     double heat = 0;        // HeatFlux: per area, positive into the part;
                             // HeatSource: per volume; Film: the coefficient,
                             // per area and kelvin
+    bool total = false;     // HeatSource: in all, spread over the solids' volume
     std::optional<Direction> direction;  // Displacement, Force: how it was given, if not by components
 };
 

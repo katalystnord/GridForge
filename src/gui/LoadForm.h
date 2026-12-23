@@ -50,6 +50,9 @@ public:
         // The group's faces' outward normal, measured on the mesh; none,
         // with *problem, if they have no one normal.
         std::function<std::optional<gf::core::Vec3>(QString *problem)> normal;
+        // The solids the faces are of, in words ("solid 1"), for a heat
+        // source; empty if the mesh does not say.
+        QString solids;
         int firstFace = 0;  // named in "outward normal of face <n>"
         // A straight edge's direction, measured on the mesh; none, with
         // *problem, if it is curved or not there.
@@ -99,6 +102,7 @@ private:
     QLabel *m_sizeLabel = nullptr;
     QLineEdit *m_size = nullptr;
     QLabel *m_unit = nullptr;
+    QComboBox *m_per = nullptr;  // a heat source: in all, or per volume
     QWidget *m_aroundRow = nullptr;
     QLineEdit *m_around = nullptr;  // a film: the temperature around it, degrees C
     QWidget *m_othersRow = nullptr;

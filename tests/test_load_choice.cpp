@@ -152,7 +152,17 @@ CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
     c.kind = LoadChoice::Kind::HeatFlux;
     c.magnitude = -5;
     CHECK(entryOf(c, &error)["heat flux"].toDouble() == -5);
-    for (const char *text : {R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
+    c.kind = LoadChoice::Kind::HeatSource;
+    c.magnitude = 5000;
+    CHECK(entryOf(c, &error)["heat source"].toObject()["power"].toDouble() == 5000);  // in all, unless said
+    c.total = false;
+    c.magnitude = 0.1;
+    CHECK(entryOf(c, &error)["heat source"].toDouble() == 0.1);
+    c.magnitude = 0;
+    CHECK(entryOf(c, &error).isEmpty() && error == "a heat source of 0 does nothing");
+    for (const char *text : {R"({"group": "G", "heat source": 0.1})", R"({"group": "G", "heat source": {"power": 5000}})",
+                             R"({"heat source": 0.1})",
+                             R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
                              R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})"})
         CHECK(entryOf(choiceOf(json(text)), &error) == json(text));
     CHECK(choiceOf(json(R"({"group": "G", "temperature": 393.15})")).magnitude == 120);

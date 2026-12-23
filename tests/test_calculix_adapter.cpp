@@ -5,7 +5,10 @@
 // what ccx 2.23 wrote for box-setup, so the test needs no ccx; the job is
 // box-setup's, so the replayed results fit its mesh.
 
+#include "calculix/FrdReader.h"
+#include "calculix/FrdToVtk.h"
 #include "calculix/HeatFlow.h"
+#include "calculix/InpSets.h"
 #include "core/Job.h"
 #include "core/MaterialCard.h"
 #include "core/Setup.h"
@@ -369,6 +372,23 @@ CASE(a_heat_run_says_the_heat_through_each_held_face)
     CHECK(said.contains(QString::fromUtf8("Base, held at 120 \u00b0C: 2000 mW into the part")));
 }
 
+// A ball held at 120 C all over, 2000 mW made inside it: 2000 mW out. ccx's
+// own sum at the held nodes is 1558, the heat made at them left out.
+CASE(heat_made_inside_leaves_whole_through_the_held_face)
+{
+    QFile f(fixtures + "/calculix/ball-source/source.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    QString error;
+    const Setup setup = readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), &error);
+    ResultsSeries s = gf::calculix::toSeries(
+        gf::calculix::readFrd(fixtures + "/calculix/ball-source/source.frd"), "source.frd", &error);
+    gf::calculix::addSets(s, gf::calculix::readInpSets(fixtures + "/calculix/ball-source/mesh.inp"), "mesh.inp");
+    const auto held = gf::calculix::heatThroughHeld(s, setup, s);  // the results hold the mesh too
+    CHECK(held.size() == 1 && std::abs(held[0].flow + 2000) < 0.5);
+    if (held.size() == 1)
+        std::printf("  (the ball: %.3f mW)\n", held[0].flow);
+}
+
 // Two faces with an edge between them: the edge's nodes counted once.
 CASE(heat_at_an_edge_two_held_faces_share_is_counted_once)
 {
@@ -394,12 +414,14 @@ CASE(heat_at_an_edge_two_held_faces_share_is_counted_once)
         l.temperature = 293.15;
         step.loads.push_back(l);
     }
-    const auto held = gf::calculix::heatThroughHeld(s, step);
+    Setup setup;
+    setup.steps = {step};
+    const auto held = gf::calculix::heatThroughHeld(s, setup, s);
     CHECK(held.size() == 2 && held[0].flow == -3 && held[1].flow == -4 && held[1].shared == 1);
     CHECK(gf::calculix::heldHeatWords(held[1], Units::MetreNewtonSecond)
           == QString::fromUtf8("Right, held at 20 \u00b0C: 4 W out of the part (1 of its nodes counted with a face before it)"));
-    step.kind = "static";
-    CHECK(gf::calculix::heatThroughHeld(s, step).empty());
+    setup.steps.front().kind = "static";
+    CHECK(gf::calculix::heatThroughHeld(s, setup, s).empty());
 }
 
 CASE(a_buckling_run_names_its_modes_in_its_report)

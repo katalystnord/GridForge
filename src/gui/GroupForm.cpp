@@ -21,6 +21,14 @@ QString facesText(const std::vector<int> &faces)
     return (faces.size() == 1 ? QStringLiteral("face ") : QStringLiteral("faces ")) + n.join(", ");
 }
 
+QString solidsText(const std::vector<int> &solids)
+{
+    QStringList n;
+    for (int v : solids)
+        n << QString::number(v);
+    return (solids.size() == 1 ? QStringLiteral("solid ") : QStringLiteral("solids ")) + n.join(", ");
+}
+
 GroupForm::GroupForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {

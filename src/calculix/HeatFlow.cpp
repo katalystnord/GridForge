@@ -1,5 +1,6 @@
 #include "calculix/HeatFlow.h"
 
+#include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
 #include "core/Temperature.h"
 
@@ -8,18 +9,43 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 namespace gf::calculix {
 
-std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::AnalysisStep &step)
+std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                      const gf::core::ResultsSeries &mesh)
 {
     std::vector<HeldHeat> out;
-    if (!gf::core::isHeat(step) || series.points.empty())
+    if (setup.steps.empty() || !gf::core::isHeat(setup.steps.front()) || series.points.empty() || mesh.points.empty())
         return out;
+    const gf::core::AnalysisStep &step = setup.steps.front();
     vtkDataArray *rfl = series.points.back().grid->GetPointData()->GetArray("RFL");
     if (!rfl)
         return out;
+    // The results' nodes are the mesh's by their numbers in the deck.
+    vtkPointData *found = series.points.back().grid->GetPointData();
+    vtkDataArray *ids = found->GetArray("node id"), *temperature = found->GetArray("NDTEMP");
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkDataArray *meshIds = grid->GetPointData()->GetArray("node id");
+    std::map<long long, vtkIdType> byId;
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        byId[meshIds ? static_cast<long long>(meshIds->GetTuple1(p)) : p + 1] = p;
+    std::vector<vtkIdType> onMesh(size_t(rfl->GetNumberOfTuples()), -1);
+    std::vector<double> kelvins(size_t(grid->GetNumberOfPoints()), 0);
+    for (vtkIdType p = 0; p < rfl->GetNumberOfTuples(); ++p)
+        if (const auto at = byId.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); at != byId.end()) {
+            onMesh[size_t(p)] = at->second;
+            if (temperature)
+                kelvins[size_t(at->second)] = temperature->GetTuple1(p);
+        }
+    // A film's heat is by the temperature: without it, nothing true to say.
+    if (!temperature && std::any_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
+            return l.kind == gf::core::Load::Kind::Film;
+        }))
+        return out;
+    const std::vector<double> given = heatAtNodes(setup, step, mesh, kelvins);
     std::set<vtkIdType> counted;
     for (const gf::core::Load &l : step.loads) {
         if (l.kind != gf::core::Load::Kind::Temperature)
@@ -33,7 +59,7 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
         HeldHeat h{l.group, l.temperature, 0, 0};
         for (vtkIdType p : set->members) {
             if (counted.insert(p).second)
-                h.flow += rfl->GetTuple1(p);
+                h.flow += rfl->GetTuple1(p) - (onMesh[size_t(p)] >= 0 ? given[size_t(onMesh[size_t(p)])] : 0);
             else
                 ++h.shared;
         }

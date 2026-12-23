@@ -1192,6 +1192,10 @@ add_test(NAME cli_checks_the_results_against_the_mesh
 set_tests_properties(cli_checks_the_results_against_the_mesh PROPERTIES
     ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "mesh 1 of 3: every size over 1\n.*mesh 2 of 3: every size over 1\\.5\n.*mesh 3 of 3: every size over 2\\.25\n.*mesh convergence \\(ratio 1\\.5; Celik et al\\. 2008, grid convergence index\\):\n.*  largest displacement: [0-9.e-]+ mm on the finest mesh; the same on all three meshes\n.*wrote [^\n]*converge-out/convergence\\.json")
+# NEGATIVE CHECKS, 2026-12-23, heat made inside: test_calculix_adapter's
+# heat_made_inside_leaves_whole_through_the_held_face red with ccx's RFL
+# alone (-1557.6 mW for the ball's 2000). test_deck_writer's power and
+# test_load_choice's heat source written first, red until each was right.
 # A heat study has no displacement: its temperatures and the heat through
 # its held faces are compared (the stand-in gives column-heat's, 120 to 40
 # degrees C, on every mesh). Red, 2026-12-23, as "largest displacement -1 mm".

@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include <vtkCell.h>
 #include <vtkCellData.h>
 #include <vtkCellType.h>
 #include <vtkDataArray.h>
@@ -101,24 +102,138 @@ const std::vector<FaceTable> &facesOf(int cell)
     return none;
 }
 
-// A quadrilateral face's area and each node's share of it under an even
-// load: the shape functions of a 4-node face (corners) or an 8-node one
-// (corners, then the middles of sides 1-2, 2-3, 3-4, 4-1) integrated over
-// the face, 3 x 3 Gauss points. On a flat rectangle: a quarter at each
-// corner of a 4-node face; -1/12 at each corner and 1/3 at each middle of
-// an 8-node one.
-void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
+// One point of a sum over a face or an element: how much of its area or
+// volume it stands for, and each node's shape function there.
+struct GaussPoint {
+    double size = 0;
+    std::vector<std::pair<vtkIdType, double>> shape;
+};
+
+// An element's Gauss points: ccx's own 1 and 4 of a 4 and a 10-node
+// tetrahedron; 3 along each side of the others, enough for their volume.
+std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, vtkIdType c)
+{
+    std::vector<std::array<double, 4>> at;  // where, and the weight
+    const double g[3] = {0.5 - std::sqrt(0.15), 0.5, 0.5 + std::sqrt(0.15)}, w[3] = {5.0 / 18, 8.0 / 18, 5.0 / 18};
+    switch (grid->GetCellType(c)) {
+    case VTK_TETRA:
+        at = {{0.25, 0.25, 0.25, 1.0 / 6}};
+        break;
+    case VTK_QUADRATIC_TETRA: {
+        const double near = 0.585410196624969, far = 0.138196601125011;
+        for (int k = 0; k < 4; ++k)
+            at.push_back({k == 1 ? near : far, k == 2 ? near : far, k == 3 ? near : far, 1.0 / 24});
+        break;
+    }
+    case VTK_WEDGE:
+    case VTK_QUADRATIC_WEDGE:
+        for (const auto &[r, t] : {std::pair{1.0 / 6, 1.0 / 6}, std::pair{2.0 / 3, 1.0 / 6}, std::pair{1.0 / 6, 2.0 / 3}})
+            for (int k = 0; k < 3; ++k)
+                at.push_back({r, t, g[k], w[k] / 6});
+        break;
+    case VTK_HEXAHEDRON:
+    case VTK_QUADRATIC_HEXAHEDRON:
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k)
+                    at.push_back({g[i], g[j], g[k], w[i] * w[j] * w[k]});
+        break;
+    default:
+        return {};
+    }
+    vtkCell *cell = grid->GetCell(c);
+    const int n = int(cell->GetNumberOfPoints());
+    std::vector<GaussPoint> out;
+    for (const std::array<double, 4> &a : at) {
+        std::vector<double> N(size_t(n), 0), d(size_t(3 * n), 0);
+        cell->InterpolateFunctions(a.data(), N.data());
+        cell->InterpolateDerivs(a.data(), d.data());
+        double j[3][3] = {};
+        GaussPoint p;
+        for (int k = 0; k < n; ++k) {
+            double x[3];
+            cell->GetPoints()->GetPoint(k, x);
+            for (int r = 0; r < 3; ++r)
+                for (int m = 0; m < 3; ++m)
+                    j[r][m] += d[size_t(n * r + k)] * x[m];
+            p.shape.push_back({cell->GetPointId(k), N[size_t(k)]});
+        }
+        p.size = a[3]
+                 * std::abs(j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1])
+                            - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0])
+                            + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0]));
+        out.push_back(p);
+    }
+    return out;
+}
+
+// The cells a heat source is in: its group's, or every one.
+std::vector<vtkIdType> cellsOf(const gf::core::ResultsSeries &mesh, const QString &group)
+{
+    if (const gf::core::NamedSet *cells = group.isEmpty() ? nullptr : find(mesh, group, false))
+        return cells->members;
+    std::vector<vtkIdType> all;
+    if (group.isEmpty())
+        for (vtkIdType c = 0; c < mesh.points.front().grid->GetNumberOfCells(); ++c)
+            all.push_back(c);
+    return all;
+}
+
+double volumeOf(const gf::core::ResultsSeries &mesh, const QString &group)
+{
+    double volume = 0;
+    for (vtkIdType c : cellsOf(mesh, group))
+        for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c))
+            volume += p.size;
+    return volume;
+}
+
+// A face's Gauss points on its own shape, curved where its middles are off
+// the line: 1 on a 3-node triangle and 3 on a 6-node one, as ccx has them;
+// 3 x 3 on a quadrilateral of 4 or 8 (corners, then the middles of sides
+// 1-2, 2-3, ...).
+std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &face)
 {
     std::vector<vtkIdType> nodes = face.corners;
     nodes.insert(nodes.end(), face.middles.begin(), face.middles.end());
-    const bool eight = nodes.size() == 8;
-    static const double a[8] = {-1, 1, 1, -1, 0, 1, 0, -1}, b[8] = {-1, -1, 1, 1, -1, 0, 1, 0};
-    static const double g[3] = {-std::sqrt(0.6), 0, std::sqrt(0.6)}, w[3] = {5.0 / 9, 8.0 / 9, 5.0 / 9};
     std::vector<std::array<double, 3>> x(nodes.size());
     for (size_t k = 0; k < nodes.size(); ++k)
         grid->GetPoint(nodes[k], x[k].data());
-    std::vector<double> share(nodes.size(), 0);
-    face.area = 0;
+    std::vector<GaussPoint> out;
+    auto add = [&](const std::vector<double> &N, const std::vector<double> &dXi, const std::vector<double> &dEta,
+                   double w1, double w2) {
+        double u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
+        for (size_t k = 0; k < nodes.size(); ++k)
+            for (int d = 0; d < 3; ++d) {
+                u[d] += dXi[k] * x[k][d];
+                v[d] += dEta[k] * x[k][d];
+            }
+        GaussPoint p;
+        // In this order: the committed decks hold it to the last digit.
+        p.size = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                           + std::pow(u[0] * v[1] - u[1] * v[0], 2))
+                 * w1 * w2;
+        for (size_t k = 0; k < nodes.size(); ++k)
+            p.shape.push_back({nodes[k], N[k]});
+        out.push_back(p);
+    };
+    if (nodes.size() == 3) {
+        add({1.0 / 3, 1.0 / 3, 1.0 / 3}, {-1, 1, 0}, {-1, 0, 1}, 0.5, 1);
+        return out;
+    }
+    if (nodes.size() == 6) {
+        static const double at[3][2] = {{1.0 / 6, 1.0 / 6}, {2.0 / 3, 1.0 / 6}, {1.0 / 6, 2.0 / 3}};
+        for (const auto &[r, t] : at) {
+            const double o = 1 - r - t;
+            add({o * (2 * o - 1), r * (2 * r - 1), t * (2 * t - 1), 4 * o * r, 4 * r * t, 4 * t * o},
+                {1 - 4 * o, 4 * r - 1, 0, 4 * (o - r), 4 * t, -4 * t},
+                {1 - 4 * o, 0, 4 * t - 1, -4 * r, 4 * r, 4 * (o - t)}, 1.0 / 6, 1);
+        }
+        return out;
+    }
+    const bool eight = nodes.size() == 8;
+    static const double a[8] = {-1, 1, 1, -1, 0, 1, 0, -1}, b[8] = {-1, -1, 1, 1, -1, 0, 1, 0};
+    static const double g[3] = {-std::sqrt(0.6), 0, std::sqrt(0.6)}, w[3] = {5.0 / 9, 8.0 / 9, 5.0 / 9};
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) {
             const double xi = g[i], eta = g[j];
@@ -143,21 +258,23 @@ void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
                     dEta[k] = -eta * (1 + xi * p);
                 }
             }
-            double u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
-            for (size_t k = 0; k < nodes.size(); ++k)
-                for (int d = 0; d < 3; ++d) {
-                    u[d] += dXi[k] * x[k][d];
-                    v[d] += dEta[k] * x[k][d];
-                }
-            const double dA = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
-                                        + std::pow(u[0] * v[1] - u[1] * v[0], 2))
-                              * w[i] * w[j];
-            face.area += dA;
-            for (size_t k = 0; k < nodes.size(); ++k)
-                share[k] += N[k] * dA;
+            add(N, dXi, dEta, w[i], w[j]);
         }
-    for (size_t k = 0; k < nodes.size(); ++k)
-        face.shares.push_back({nodes[k], share[k]});
+    return out;
+}
+
+// A quadrilateral face's area and each node's share of it under an even
+// load. On a flat rectangle: a quarter at each corner of a 4-node face;
+// -1/12 at each corner and 1/3 at each middle of an 8-node one.
+void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
+{
+    face.area = 0;
+    for (const GaussPoint &p : pointsOf(grid, face)) {
+        face.area += p.size;
+        face.shares.resize(p.shape.size());
+        for (size_t k = 0; k < p.shape.size(); ++k)
+            face.shares[k] = {p.shape[k].first, face.shares[k].second + p.shape[k].second * p.size};
+    }
 }
 
 // The sides a group's faces are, on the outside of the mesh. Where the
@@ -609,8 +726,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     fluxes += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
             } else if (l.kind == Kind::HeatSource) {
+                double heat = l.heat;
+                if (l.total) {
+                    // A power, spread evenly over the volume of its solids.
+                    const double volume = volumeOf(mesh, l.group);
+                    if (!(volume > 0))
+                        fault(QString("step %1: group \"%2\" has no solid in the mesh to make heat in")
+                                  .arg(step.name, l.group));
+                    heat = l.heat / volume;
+                    deck += QString("** step %1: %2 in all made in %3, over its volume of %4\n")
+                                .arg(step.name, inpNumber(l.heat),
+                                     l.group.isEmpty() ? QString("every solid") : l.group, inpNumber(volume));
+                }
                 fluxes += QString("%1, BF, %2\n")
-                              .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(l.heat));
+                              .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
@@ -722,6 +851,39 @@ QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries 
             *error = f.text;
         return {};
     }
+}
+
+std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature)
+{
+    using Kind = gf::core::Load::Kind;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    std::vector<double> out(size_t(grid->GetNumberOfPoints()), 0);
+    const auto sides = gf::core::sideFaces(mesh.points.front().grid);
+    for (const gf::core::Load &l : step.loads) {
+        if (l.kind == Kind::HeatSource) {
+            const double volume = l.total ? volumeOf(mesh, l.group) : 1, heat = volume > 0 ? l.heat / volume : 0;
+            for (vtkIdType c : cellsOf(mesh, l.group))
+                for (const GaussPoint &p : pointsOf(grid, c))
+                    for (const auto &[node, share] : p.shape)
+                        out[size_t(node)] += heat * p.size * share;
+        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film) {
+            bool byNodes = false;
+            for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                for (const GaussPoint &p : pointsOf(grid, f)) {
+                    double heat = l.heat;
+                    if (l.kind == Kind::Film) {
+                        double here = 0;
+                        for (const auto &[node, share] : p.shape)
+                            here += share * temperature.at(size_t(node));
+                        heat *= l.temperature - here;
+                    }
+                    for (const auto &[node, share] : p.shape)
+                        out[size_t(node)] += heat * p.size * share;
+                }
+        }
+    }
+    return out;
 }
 
 } // namespace gf::calculix

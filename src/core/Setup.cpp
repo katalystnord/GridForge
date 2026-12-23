@@ -627,10 +627,14 @@ Setup read(const QJsonObject &o)
             } else if (l.contains("heat source")) {
                 if (g && g->solids.empty())
                     fault(at, QString("a heat source is in solids; group \"%1\" has none").arg(load.group));
-                if (!l["heat source"].isDouble())
-                    fault(at + ".heat source", "not a number");
+                QJsonValue source = l["heat source"];
+                load.total = source.isObject();
+                if (load.total)
+                    source = source.toObject()["power"];
+                if (!source.isDouble())
+                    fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
                 load.kind = Load::Kind::HeatSource;
-                load.heat = l["heat source"].toDouble();
+                load.heat = source.toDouble();
             } else {
                 if (g && g->solids.empty())
                     fault(at, QString("gravity acts on solids; group \"%1\" has none").arg(load.group));

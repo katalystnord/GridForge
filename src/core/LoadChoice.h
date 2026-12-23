@@ -39,6 +39,7 @@ struct LoadChoice {
         Temperature,  // held at one
         HeatFlux,     // per area, positive into the part
         Film,         // a coefficient, to a temperature around it
+        HeatSource,   // made inside the solids, in all or per volume
     };
     Kind kind = Kind::Fixed;
     QString group;
@@ -47,6 +48,7 @@ struct LoadChoice {
                              // or the edge's own way, as measured on the geometry
     double magnitude = 0;    // Move: a length; Force: N; Pressure: a stress;
                              // Temperature: degrees C; HeatFlux; Film: the coefficient
+    bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
     double around = 20;      // Film: the temperature around it, degrees C
     bool othersHeld = false; // Move in a direction: the other directions held, else free
     AxisState axes[3];       // Axes, and Move given by components

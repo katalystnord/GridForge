@@ -265,8 +265,7 @@ int main(int argc, char *argv[])
         report["time point names"] = names;
     // What each face held at a temperature gives the part, or takes.
     const std::vector<gf::calculix::HeldHeat> held =
-        setup.steps.empty() ? std::vector<gf::calculix::HeldHeat>{}
-                            : gf::calculix::heatThroughHeld(results, setup.steps.front());
+        gf::calculix::heatThroughHeld(results, setup, solve.mesh);
     if (!held.empty()) {
         QJsonArray faces;
         for (const gf::calculix::HeldHeat &h : held)

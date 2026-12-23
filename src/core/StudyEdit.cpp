@@ -194,7 +194,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
                 break;
             case Load::Kind::HeatSource:
-                out.push_back({"heat source", "Heat made inside", power + "/" + u.length + "3", l.heat, {}});
+                if (l.total)
+                    out.push_back({"power", "Heat made inside, in all", power, l.heat, {}});
+                else
+                    out.push_back({"heat source", "Heat made inside", power + "/" + u.length + "3", l.heat, {}});
                 break;
             }
         }
@@ -651,6 +654,11 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (!changed)
                 return {};
             load = *changed;
+        } else if (load.value("heat source").isObject()) {
+            const auto changed = apply(load.value("heat source").toObject(), {"power"});
+            if (!changed)
+                return {};
+            load["heat source"] = *changed;
         } else if (load.contains("temperature") || load.contains("heat flux") || load.contains("heat source")) {
             const QString what = load.contains("temperature") ? "temperature"
                                  : load.contains("heat flux") ? "heat flux"

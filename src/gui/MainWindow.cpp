@@ -81,6 +81,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <set>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
@@ -1172,7 +1173,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showFlowForm(m_editKey, entry);
         return;
     }
-    if (!entry.isEmpty() && !entry.contains("gravity") && !entry.contains("heat source")) {
+    if (!entry.isEmpty() && !entry.contains("gravity")) {
         showLoadForm(m_editKey, entry);
         return;
     }
@@ -2350,6 +2351,28 @@ QString MainWindow::groupFor(const std::vector<int> &faces) const
     return name;
 }
 
+std::vector<int> MainWindow::solidsOf(const std::vector<int> &faces) const
+{
+    std::set<int> all;
+    for (int f : faces)
+        for (int v : mesh::solidsOfFace(m_mesh, f))
+            all.insert(v);
+    return {all.begin(), all.end()};
+}
+
+QString MainWindow::groupForSolids(const std::vector<int> &solids) const
+{
+    for (const core::Group &g : m_study.setup.groups)
+        if (g.faces.empty() && std::set<int>(g.solids.begin(), g.solids.end()) == std::set<int>(solids.begin(), solids.end()))
+            return g.name;
+    const QString words = solidsText(solids);
+    const QString plain = words.left(1).toUpper() + words.mid(1);
+    QString name = plain;
+    for (int n = 2; m_study.setup.group(name); ++n)
+        name = QString("%1 (%2)").arg(plain).arg(n);
+    return name;
+}
+
 bool MainWindow::isFlow() const
 {
     return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == "flow";
@@ -2440,10 +2463,18 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     if (!key.isEmpty()) {
         const core::Group *g = m_study.setup.group(entry["group"].toString());
         faces = g ? g->faces : std::vector<int>{};
+        // A heat source is in solids: lit by the faces around them.
+        if (entry.contains("heat source"))
+            for (int v = 1; mesh::solidSignature(m_mesh, v); ++v)
+                if (!g || std::count(g->solids.begin(), g->solids.end(), v))
+                    for (int f : mesh::facesOfSolid(m_mesh, v))
+                        faces.push_back(f);
         lightFaces(faces);
     }
     std::sort(faces.begin(), faces.end());
     LoadForm::Context context;
+    if (const std::vector<int> solids = solidsOf(faces); !solids.empty())
+        context.solids = solidsText(solids);
     const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
     context.length = metres ? "m" : "mm";
     context.stress = metres ? "Pa" : "MPa";
@@ -2506,11 +2537,16 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
         return;
     }
     core::LoadChoice choice = form->choice();
+    // Heat made inside: in the solids the picked faces are of.
+    const bool inSolids = choice.kind == core::LoadChoice::Kind::HeatSource;
+    const std::vector<int> solids = inSolids ? solidsOf(m_picked) : std::vector<int>{};
     QString error, made;
     if (key.isEmpty()) {
         // New, on the picked faces: their group, made first if need be.
         auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
-        choice.group = name && !name->text().trimmed().isEmpty() ? name->text().trimmed() : groupFor(m_picked);
+        choice.group = name && !name->text().trimmed().isEmpty() ? name->text().trimmed()
+                       : inSolids                                ? groupForSolids(solids)
+                                                                 : groupFor(m_picked);
     }
     const QJsonObject entry = core::entryOf(choice, &error);
     if (entry.isEmpty()) {
@@ -2518,13 +2554,17 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
         return;
     }
     if (key.isEmpty() && !m_study.setup.group(choice.group)) {
-        if (!core::addFaceGroup(m_study.folder, choice.group, m_picked, &error, signaturesOf(m_picked))) {
+        if (inSolids ? !core::addGroup(m_study.folder, core::Group{choice.group, {}, solids, {}}, &error)
+                     : !core::addFaceGroup(m_study.folder, choice.group, m_picked, &error, signaturesOf(m_picked))) {
             say(tr("Cannot make the group: %1").arg(error), Tone::Problem);
             return;
         }
         made = choice.group;
-    } else if (key.isEmpty() && groupFor(m_picked) != choice.group) {
-        say(tr("Cannot apply: there is a group named %1 already, of other faces").arg(choice.group), Tone::Problem);
+    } else if (key.isEmpty() && (inSolids ? groupForSolids(solids) : groupFor(m_picked)) != choice.group) {
+        say((inSolids ? tr("Cannot apply: there is a group named %1 already, not of %2 alone")
+                            .arg(choice.group, solidsText(solids))
+                      : tr("Cannot apply: there is a group named %1 already, of other faces").arg(choice.group)),
+            Tone::Problem);
         return;
     }
     const QString now = key.isEmpty() ? core::addItem(m_study.folder, form->place(), entry, &error)

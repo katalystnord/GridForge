@@ -46,6 +46,8 @@ QString heatDetail(const Load &l, const UnitNames &u)
             .arg(number(l.heat), power, u.length, number(toCelsius(l.temperature)), celsius);
     if (l.kind == Load::Kind::HeatFlux)
         return QString("%1 %2/%3^2 in").arg(number(l.heat), power, u.length);
+    if (l.total)
+        return QString("%1 %2 in all").arg(number(l.heat), power);
     return QString("%1 %2/%3^3").arg(number(l.heat), power, u.length);
 }
 

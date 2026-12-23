@@ -1865,6 +1865,67 @@ private slots:
         }
     }
 
+    void heat_made_inside_a_solid_is_set_on_a_face_of_it()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/hot";
+        QVERIFY(QDir().mkpath(study));
+        for (const char *f : {"study.json", "column.step"})
+            QVERIFY(QFile::copy(QString(GF_FIXTURES) + "/studies/column-heat/" + f, study + "/" + f));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QString error;
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        const int before = int(s.setup.steps[0].loads.size());
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 6"));
+        // Laid out first: the last of its row goes on to a second line.
+        auto *source = props->findChild<QToolButton *>("kind:heatsource");
+        QTRY_VERIFY2(source->height() >= source->sizeHint().height() && source->parentWidget()->rect().contains(source->geometry()),
+                     qPrintable(QString("%1 high at %2, in %3").arg(source->height()).arg(source->y()).arg(source->parentWidget()->height())));
+        QTest::mouseClick(source, Qt::LeftButton);
+        QVERIFY(source->isChecked());
+        auto *per = props->findChild<QComboBox *>("per");
+        QVERIFY(per && per->isVisibleTo(props));
+        QCOMPARE(per->currentText(), QString("mW in all"));
+        auto *applyLoad = props->findChild<QPushButton *>("applyLoad");
+        QTRY_VERIFY(applyLoad->height() >= applyLoad->minimumSizeHint().height());
+        auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
+        for (QWidget *b : QList<QWidget *>{props->findChild<QToolButton *>("kind:heatsource"), per})
+            QVERIFY2(b->mapTo(panel, QPoint(b->width(), 0)).x() <= panel->width(), qPrintable(b->objectName()));
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "2000");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-heat-source.png");
+        }
+        QTest::mouseClick(applyLoad, Qt::LeftButton);
+        // On the group that is that solid already, not one of the face.
+        s = gf::core::readStudy(study, &error);
+        QCOMPARE(int(s.setup.steps[0].loads.size()), before + 1);
+        const gf::core::Load &made = s.setup.steps[0].loads.back();
+        QVERIFY(made.kind == gf::core::Load::Kind::HeatSource && made.total && made.heat == 2000);
+        QVERIFY(s.setup.group(made.group) && s.setup.group(made.group)->solids == std::vector<int>{1}
+                && s.setup.group(made.group)->faces.empty());
+        // Shown again as typed, and changed to per volume.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(nullptr);
+        tree->setCurrentItem(findItem(tree, "Heat source: " + made.group));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QToolButton *>("kind:heatsource")->isChecked());
+        auto *size = props->findChild<QLineEdit *>("magnitude");
+        QCOMPARE(size->text(), QString("2000"));
+        size->selectAll();
+        QTest::keyClicks(size, "0.1");
+        props->findChild<QComboBox *>("per")->setCurrentIndex(1);
+        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        QTRY_COMPARE(findItem(tree, "Heat source: " + made.group)->text(1), QString("0.1 mW/mm^3"));
+    }
+
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
     {
         // box-tension's groups, signed on the box; the box then replaced by

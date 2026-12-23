@@ -84,24 +84,27 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[9] = {"fixed", "axes", "symmetry", "move", "force", "pressure", "temperature", "heatflux", "film"};
-    const QString kindTexts[9] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"),
-                                  tr("Temperature"), tr("Heat flux"), tr("Film")};
-    const QString kindTips[9] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const char *const kindNames[10] = {"fixed",    "axes",        "symmetry", "move", "force",
+                                       "pressure", "temperature", "heatflux", "film", "heatsource"};
+    const QString kindTexts[10] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"),
+                                  tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source")};
+    const QString kindTips[10] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
                                  tr("Normal to the faces; positive pushes into them"),
                                  tr("The faces held at a temperature"), tr("Heat into the faces, per area"),
-                                 tr("Air or a liquid moving past the faces, at a temperature of its own")};
+                                 tr("Air or a liquid moving past the faces, at a temperature of its own"),
+                                 tr("Heat made throughout the solid the faces are of, as in a component that uses power")};
     QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
     for (QWidget *r : rows)
         new WrapLayout(r);
-    for (int k = 0; k < 9; ++k) {
-        QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], rows[k / 3]);
+    for (int k = 0; k < 10; ++k) {
+        QWidget *in = rows[std::min(k / 3, 2)];
+        QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
         m_kinds->addButton(b, k);
-        rows[k / 3]->layout()->addWidget(b);
+        in->layout()->addWidget(b);
     }
     form->addRow(tr("Support"), rows[0]);
     form->addRow(tr("Load"), rows[1]);
@@ -167,6 +170,12 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     m_unit->setWordWrap(true);
     sizes->addWidget(m_size);
     sizes->addWidget(m_unit, 1);
+    m_per = new QComboBox(sizeRow);
+    m_per->setObjectName(QStringLiteral("per"));
+    m_per->addItems({tr("%1 in all").arg(m_context.power), tr("%1/%2^3").arg(m_context.power, m_context.length)});
+    m_per->setToolTip(tr("The heat it makes in all, spread evenly over its volume; or the heat per volume"));
+    m_per->setCurrentIndex(start.total ? 0 : 1);
+    sizes->addWidget(m_per, 1);
     m_sizeLabel = new QLabel(tr("Size"), this);
     form->addRow(m_sizeLabel, sizeRow);
 
@@ -356,7 +365,10 @@ void LoadForm::showKind()
     form->setRowVisible(m_directionText, directed);
     form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k));
     form->setRowVisible(m_aroundRow, k == int(Kind::Film));
-    m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient") : tr("Size"));
+    m_per->setVisible(k == int(Kind::HeatSource));
+    m_unit->setVisible(k != int(Kind::HeatSource));
+    m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient")
+                         : k == int(Kind::HeatSource) ? tr("Makes") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
     form->setRowVisible(m_forceBox, k == int(Kind::Force) && byComponents);
@@ -377,8 +389,11 @@ void LoadForm::showKind()
     QString note;
     if (!chosen)
         note = m_context.mechanical ? tr("Choose a support or a load for these faces.")
-                                    : tr("Choose a temperature, a heat flux or a film for these faces; a face with none is "
-                                         "insulated.");
+                                    : tr("Choose a temperature, a heat flux or a film for these faces, or heat made in their "
+                                         "solid; a face with none is insulated.");
+    else if (k == int(Kind::HeatSource))
+        note = m_context.solids.isEmpty() ? tr("The mesh does not say which solid these faces are of.")
+                                          : tr("Made evenly throughout %1.").arg(m_context.solids);
     else if (k == int(Kind::Fixed))
         note = tr("Held in x, y and z.");
     else if (k == int(Kind::Symmetry))
@@ -498,6 +513,7 @@ core::LoadChoice LoadForm::choice() const
     }
     c.magnitude = m_size->text().trimmed().toDouble();
     c.around = m_around->text().trimmed().toDouble();
+    c.total = m_per->currentIndex() == 0;
     c.othersHeld = m_others->currentIndex() == 1;
     for (int i = 0; i < 3; ++i)
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
@@ -510,7 +526,7 @@ QString LoadForm::problem() const
 {
     const int k = m_kinds->checkedId();
     if (k < 0)
-        return m_context.mechanical ? tr("choose a support or a load") : tr("choose a temperature, a heat flux or a film");
+        return m_context.mechanical ? tr("choose a support or a load") : tr("choose a temperature, a heat flux, a film or a heat source");
     auto number = [](const QLineEdit *e, bool blankIsZero) {
         bool ok = false;
         const QString t = e->text().trimmed();
@@ -533,6 +549,8 @@ QString LoadForm::problem() const
             return why;
     }
     const bool byComponents = directed && m_lastDirection == Components;
+    if (k == int(Kind::HeatSource) && m_context.solids.isEmpty())
+        return tr("the mesh does not say which solid these faces are of");
     if (k == int(Kind::Film) && !number(m_around, false))
         return tr("the temperature around it is not a number");
     if ((directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k)) {

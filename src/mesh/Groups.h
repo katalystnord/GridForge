@@ -30,6 +30,12 @@ struct FaceFollowing {
 };
 FaceFollowing followFaces(const gf::core::Group &group, const gf::core::ResultsSeries &mesh);
 
+// The solids a face bounds, in order: one for a face on the outside, two
+// where solids are joined; none for a face the mesh does not have. And the
+// faces that bound a solid.
+std::vector<int> solidsOfFace(const gf::core::ResultsSeries &mesh, int face);
+std::vector<int> facesOfSolid(const gf::core::ResultsSeries &mesh, int solid);
+
 // Adds the groups' sets to the mesh. False with *error set if a group
 // names a face or solid the mesh does not have, or a face that is not the
 // one it was made on (faceChange).

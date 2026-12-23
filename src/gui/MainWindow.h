@@ -227,6 +227,10 @@ private:
     void meshFluidInside(const std::vector<int> &faces);
     // The group the faces are already, or a free name for a new one ("Face 6").
     QString groupFor(const std::vector<int> &faces) const;
+    // The solids the faces are of, in the mesh shown; and the group that is
+    // these solids already, or a name for a new one.
+    std::vector<int> solidsOf(const std::vector<int> &faces) const;
+    QString groupForSolids(const std::vector<int> &solids) const;
     // The support and load form: for the picked faces (no key), or for the
     // item at `key` as study.json holds it.
     void showLoadForm(const QString &key, const QJsonObject &entry);
