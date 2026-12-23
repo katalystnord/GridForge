@@ -476,6 +476,75 @@ bool openFoamHere()
     return here;
 }
 
+// The mesh solved, with its fields, from a run's results file; null if it
+// has none.
+vtkSmartPointer<vtkUnstructuredGrid> solvedModel(const QString &runDir)
+{
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
+    reader->Update();
+    auto *pdc = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    vtkDataAssembly *a = pdc ? pdc->GetDataAssembly() : nullptr;
+    const int node = a ? a->GetFirstNodeByPath((QString("/") + a->GetRootNodeName() + "/Model").toUtf8().constData()) : -1;
+    const std::vector<unsigned int> model = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
+    return model.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(model[0], 0)) : nullptr;
+}
+
+// The bent tube example (examples/pipe-bend): the part given hollow, its
+// water found inside it. Re 199 round a bend of d / D = 0.0625, De 49.75:
+// White's correlation (1929) makes the friction 1.2443 times a straight
+// pipe's, 8 rho nu U / R^2 = 6.4191e-9 MPa per mm. Fitted over 100 to 170
+// degrees of the bend, along its middle's 80 mm radius.
+int solveTheBentTube(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "tube.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-bend/" + f, out + "/" + f));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    std::printf("%s", run.readAll().constData());
+    CHECK(run.exitCode() == 0);
+
+    const QString runDir = out + "/steps/solve/runs/1/";
+    QFile reportFile(runDir + "results/results.json");
+    CHECK(reportFile.open(QIODevice::ReadOnly));
+    const QJsonObject flow = QJsonDocument::fromJson(reportFile.readAll()).object()["flow"].toObject();
+    // The bore's area, a little under pi R^2 for its facets, times 20 mm/s.
+    const double in = flow["inflow"].toDouble(), outflow = flow["outflow"].toDouble();
+    CHECK(flow["converged"].toBool() && std::abs(in - outflow) <= 1e-6 * in && in > 0.99 * 1570.796 && in < 1570.796);
+
+    const vtkSmartPointer<vtkUnstructuredGrid> g = solvedModel(runDir);
+    vtkDataArray *p = g ? g->GetPointData()->GetArray("pressure") : nullptr;
+    CHECK(p);
+    if (!p)
+        return 1;
+    double ss = 0, sp = 0, sss = 0, ssp = 0;
+    int n = 0;
+    for (vtkIdType k = 0; k < g->GetNumberOfPoints(); ++k) {
+        double x[3];
+        g->GetPoint(k, x);
+        const double angle = std::atan2(-x[2], x[0]) * 180 / 3.14159265358979323846;
+        if (angle < 100 || angle > 170)
+            continue;
+        const double along = 80 * angle * 3.14159265358979323846 / 180, pk = p->GetComponent(k, 0);
+        ss += along, sp += pk, sss += along * along, ssp += along * pk, ++n;
+    }
+    CHECK(n > 10000);
+    const double ratio = -(n * ssp - ss * sp) / (n * sss - ss * ss) / (8 * 9.98e-10 * 1.005 * 20 / 25);
+    std::printf("  (the bent tube: %d nodes; its friction %.4f times a straight pipe's, White's 1.2443 (%+.2f%%))\n", n, ratio,
+                (ratio / 1.2443 - 1) * 100);
+    CHECK(std::abs(ratio / 1.2443 - 1) < 0.02);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 // The pipe flow example (examples/pipe-flow) run end to end by gf-study
 // through the OpenFOAM toolkit, its results file read back and held to
 // Hagen-Poiseuille where the flow is developed: water at 10 mm/s in a
@@ -518,14 +587,7 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
     CHECK(std::abs(in - outflow) <= 1e-6 * in && in > 0.99 * 785.398 && in < 785.398);
     CHECK(flow["pressure drop moved over the last tenth"].toDouble() < 1e-3);
 
-    vtkNew<vtkHDFReader> reader;
-    reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
-    reader->Update();
-    auto *pdc = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
-    vtkDataAssembly *a = pdc ? pdc->GetDataAssembly() : nullptr;
-    const int node = a ? a->GetFirstNodeByPath((QString("/") + a->GetRootNodeName() + "/Model").toUtf8().constData()) : -1;
-    const std::vector<unsigned int> model = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
-    vtkUnstructuredGrid *g = model.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(model[0], 0)) : nullptr;
+    const vtkSmartPointer<vtkUnstructuredGrid> g = solvedModel(runDir);
     vtkDataArray *u = g ? g->GetPointData()->GetArray("velocity") : nullptr;
     vtkDataArray *p = g ? g->GetPointData()->GetArray("pressure") : nullptr;
     CHECK(u && p);
@@ -593,14 +655,7 @@ int solveTheTurbulentPipe(const QString &gfStudy, const QString &examples, const
     CHECK(flow["converged"].toBool() && flow["turbulence"] == "k-omega SST" && y > 30 && y < 40);
     CHECK(flow["pressure drop moved over the last tenth"].toDouble() < 1e-3);
 
-    vtkNew<vtkHDFReader> reader;
-    reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
-    reader->Update();
-    auto *pdc = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
-    vtkDataAssembly *a = pdc ? pdc->GetDataAssembly() : nullptr;
-    const int node = a ? a->GetFirstNodeByPath((QString("/") + a->GetRootNodeName() + "/Model").toUtf8().constData()) : -1;
-    const std::vector<unsigned int> model = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
-    vtkUnstructuredGrid *g = model.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(model[0], 0)) : nullptr;
+    const vtkSmartPointer<vtkUnstructuredGrid> g = solvedModel(runDir);
     vtkDataArray *p = g ? g->GetPointData()->GetArray("pressure") : nullptr;
     CHECK(p);
     if (!p)
@@ -761,6 +816,8 @@ int main(int argc, char *argv[])
 {
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")
+        return solveTheBentTube(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-turbulent-pipe")
         return solveTheTurbulentPipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere")

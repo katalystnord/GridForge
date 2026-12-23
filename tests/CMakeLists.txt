@@ -1999,6 +1999,14 @@ add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
 set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# A bent tube given hollow (examples/pipe-bend), its water found inside it,
+# held to White's friction in curved pipes. NEGATIVE CHECK, 2026-12-23: red
+# at 0.8 mm (-7.7 %).
+add_test(NAME openfoam_solves_the_bent_tube_to_whites_friction
+    COMMAND test_openfoam_flow --solve-bent-tube $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-bend)
+set_tests_properties(openfoam_solves_the_bent_tube_to_whites_friction PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The turbulent pipe (examples/pipe-turbulent) by k-omega SST, held to
 # Prandtl's law.
 # NEGATIVE CHECKS, 2026-12-23, each seen red: k without its 1.5; no warning
@@ -2063,6 +2071,7 @@ if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
         openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
+        openfoam_solves_the_bent_tube_to_whites_friction
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
         openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag

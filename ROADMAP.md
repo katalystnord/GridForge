@@ -622,8 +622,10 @@ In priority order:
    2026-12-23, laminar and turbulent within 0.3 % of the Foundation's, its
    official Linux build here; its Windows build is found where its
    installer puts it and tried in CI (tools/windows/openfoam-test.ps1); it
-   needs Microsoft MPI even on one processor. Left: macOS. The
-   turbulence model is in since 2026-12-23: k-omega SST with Spalding's
+   needs Microsoft MPI even on one processor. Left: macOS. A
+   flow through a hollow part is checked too since 2026-12-23
+   (`examples/pipe-bend`, a bent tube within 0.3 % of White's friction).
+   A turbulence model is in since 2026-12-23: k-omega SST with Spalding's
    wall law, `examples/pipe-turbulent` within 3 % of Prandtl's law at Re
    1e5, each run's y+ said and judged. Left there: resolving the flow at
    the wall, where y+ 1 comes out 8 % low (omega's cells closest to it). The
