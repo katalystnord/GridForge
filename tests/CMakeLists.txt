@@ -300,6 +300,16 @@ add_test(NAME a_mesh_convergence_check_says_how_far_a_result_can_be_trusted COMM
 add_executable(test_sweep test_sweep.cpp)
 target_link_libraries(test_sweep PRIVATE gf_core)
 add_test(NAME a_parameter_studys_plan_is_read_and_its_cases_made COMMAND test_sweep)
+# A trained model run without Python, against the Python that trained it.
+add_executable(test_reduced_model test_reduced_model.cpp)
+target_link_libraries(test_reduced_model PRIVATE gf_core)
+target_compile_definitions(test_reduced_model PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_trained_model_predicts_as_the_python_that_trained_it COMMAND test_reduced_model)
+add_test(NAME cli_predicts_and_says_it_is_a_prediction
+    COMMAND gf-study predict ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/models/plate-hole --set radius=5
+            -o ${CMAKE_CURRENT_BINARY_DIR}/predict-out)
+set_tests_properties(cli_predicts_and_says_it_is_a_prediction PROPERTIES
+    PASS_REGULAR_EXPRESSION "PREDICTION, not solved.*OUTSIDE the range it was trained over: radius 5 mm.*how far off is not known")
 # The running of it, through gf-study with the stand-in ccx.
 add_executable(test_sweep_run test_sweep_run.cpp)
 target_link_libraries(test_sweep_run PRIVATE gf_core)
@@ -324,6 +334,10 @@ add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_ru
 # NEGATIVE CHECK, 2026-12-23, results files mostly of empty room:
 # test_results_handoff's small_sets_do_not_fill_the_file red (102 MB)
 # before the writer's blocks were made smaller.
+# NEGATIVE CHECKS, 2026-12-23, a trained model without Python, each broken
+# in core/ReducedModel and put back, test_reduced_model red: how sure it is
+# worked out wrong (against scikit-learn's); a case outside the range not
+# said; a mesh turned inside out let through; an array file too long.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign

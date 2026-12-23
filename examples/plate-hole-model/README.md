@@ -23,6 +23,16 @@ outside. 24 of them, every fifth, were held out: the model never saw them.
   deviations in 24 of the 24 held out. **Outside the range it is not to be
   believed on that**: a 5 mm hole's peak was 4.2 % low where it said 0.74 %.
   So whoever runs it must say when a plate is outside the range.
+- Three plates predicted first and solved after, by the finished model:
+
+  | radius, thickness | predicted peak | CalculiX | apart |
+  |---|---|---|---|
+  | 2.2 mm, 4.4 mm | 359.3 MPa, give or take 3.8 | 361.1 MPa | -0.5 % |
+  | 1.62 mm, 7.3 mm | 205.7 MPa, give or take 2.2 | 206.7 MPa | -0.5 % |
+  | 3.1 mm, 3.35 mm | 510.8 MPa, give or take 5.4 | 511.5 MPa | -0.1 % |
+
+  A prediction takes about a second, most of it writing the file; the
+  solve some ten. The gain is for parts that take long to solve.
 - Only this plate: another width, shape, support or load is another model.
 
 ## How it works
@@ -45,9 +55,18 @@ for that, so the outside cases are a demonstration, not a blind test.
     gf-study run study
     gf-study sweep train.json -o DIR/train --jobs 8      (120 solves)
     gf-study sweep outside.json -o DIR/outside --jobs 6  (6)
-    train.py study/steps/solve/runs/1/results/results.vtkhdf \
-        DIR/train DIR/outside -o DIR/model
+    train.py study/steps/mesh/runs/1/mesh.vtu DIR/train DIR/outside -o DIR
 
-`train.py` needs Python with NumPy, scikit-learn and VTK; about a minute.
-It measures the model so far; writing it out for GridForge to run without
-Python comes next.
+`train.py` needs Python with NumPy, scikit-learn and VTK; about a minute
+once it has read the solves. It leaves the model in `DIR/model`.
+
+## Asked
+
+    gf-study predict DIR/model --set radius=2.2 --set thickness=5 \
+        --set force=1000 -o OUT
+
+No Python: GridForge reads the model itself (core/ReducedModel). It writes
+`OUT/results/results.vtkhdf`, opened like any result, with how sure it is
+at every point as a field of its own, and `OUT/results.json`; both say that
+it is a prediction, what it was trained on, and whether the plate is
+outside the range. Outside, no give or take is said: it is not known.

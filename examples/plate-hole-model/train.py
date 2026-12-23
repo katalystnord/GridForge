@@ -3,8 +3,8 @@
 
     train.py REFERENCE TRAIN OUTSIDE -o DIR
 
-REFERENCE: the study's own results.vtkhdf (r = 2.5, t = 5), whose mesh every
-plate is brought onto (fields.py). TRAIN and OUTSIDE: the folders gf-study
+REFERENCE: the study's own mesh.vtu (r = 2.5, t = 5), the mesh every plate is
+brought onto (fields.py). TRAIN and OUTSIDE: the folders gf-study
 sweep made of train.json and outside.json. Every fifth training case is held
 out: never shown to the model, and what its error is measured on.
 
@@ -17,8 +17,10 @@ is, which also says how sure it is. After MMGP (Casenave et al., NeurIPS
 2023), with the shapes of the part known here instead of learnt.
 """
 import argparse
+import json
 import multiprocessing
 import os
+import shutil
 import warnings
 
 import numpy as np
@@ -113,13 +115,51 @@ def errors(name, field_u, field_s, q, u, s, peak, scatter=0.0):
     return rows
 
 
+def export(folder, reference, x, q, fields, scatter, held, outside):
+    """The model as GridForge runs it without Python (core/ReducedModel)."""
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy(reference, os.path.join(folder, "mesh.vtu"))
+    arrays = list(F.moves(x))  # the constant, then r's and t's
+    out = []
+    for f, name, powers in fields:
+        processes = []
+        for k, g in enumerate(f.gp):
+            amount, noise = g.kernel_.k1, g.kernel_.k2
+            processes.append({"variance": amount.k1.constant_value, "lengths": list(map(float, amount.k2.length_scale)),
+                              "noise": noise.noise_level, "scale": float(f.scale[k]), "targets": g.y_train_.tolist()})
+        # Over sigma = force / (10 mm x t / 2), the quarter model's end.
+        out.append({"name": name, "components": f.shape[1], "constant": 2 / F.W, "powers": powers, "processes": processes})
+        arrays += [f.mean, *f.modes]
+    with open(os.path.join(folder, "arrays.bin"), "wb") as b:
+        for y in arrays:
+            b.write(np.asarray(y, dtype="<f4").tobytes())
+
+    def said(rows):
+        return {"cases": len(rows), "peak von Mises, mean %": 100 * np.abs(rows[:, 2]).mean(),
+                "peak von Mises, worst %": 100 * np.abs(rows[:, 2]).max(),
+                "von Mises, mean %": 100 * rows[:, 1].mean(), "displacement, mean %": 100 * rows[:, 0].mean()}
+
+    (r0, t0), (r1, t1) = BOX
+    json.dump({"format": "gridforge-reduced-model", "version": "1.0", "name": "plate with a hole",
+               "parameters": [{"name": "radius", "unit": "mm", "range": [r0, r1], "usual": F.R0},
+                              {"name": "thickness", "unit": "mm", "range": [t0, t1], "usual": F.T0}],
+               "factors": [{"name": "force", "unit": "N", "usual": F.FORCE},
+                           {"name": "Young's modulus", "unit": "MPa", "usual": F.E}],
+               "fixed": "a quarter of a plate 20 mm wide and 100 mm long, half its thickness; the force on the quarter; "
+                        "linear elastic, Poisson's ratio 0.3",
+               "trained on": f"{len(q)} CalculiX 2.23 solves made by GridForge (examples/plate-hole-model/train.json)",
+               "measured error": {"held out": said(held), "outside the range": said(outside)},
+               "peak scatter": scatter, "cases": q.tolist(), "fields": out},
+              open(os.path.join(folder, "model.json"), "w"), indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("reference"), ap.add_argument("train"), ap.add_argument("outside"), ap.add_argument("-o", required=True)
+    ap.add_argument("--check", help="a file for a few of its predictions, for the test of GridForge's own")
     a = ap.parse_args()
     os.makedirs(a.o, exist_ok=True)
-    grid = F.model_block(a.reference)
-    x = F.points(grid)
+    x = F.mesh_points(a.reference)
     p, u, s, peak = gather(a.train, x, os.path.join(a.o, "train"))
     po, uo, so, peako = gather(a.outside, x, os.path.join(a.o, "outside"))
     lo, hi = BOX
@@ -153,6 +193,21 @@ def main():
     for (r, t), row in zip(po, o):
         print(f"  r {r:g}, t {t:g}: von Mises {100*row[1]:.2f} %, peak {100*row[2]:+.2f} %, "
               f"its own standard deviation {100*row[3]:.2f} %")
+    export(os.path.join(a.o, "model"), a.reference, x, q,
+           [(fu, "DISP", {"force": 1, "thickness": -1, "Young's modulus": -1}), (fs, "STRESS", {"force": 1, "thickness": -1})],
+           scatter, h, o)
+    if a.check:
+        check = []
+        for r, t, force in ((2.2, 5.0, 2500.0), (3.4, 3.1, 100.0), (5.0, 5.0, 2500.0)):
+            v, sigma = unit(np.array([[r, t]])), force / (F.W * t / 2)
+            (d, _), (st, ds) = fu(v), fs(v)
+            row = errors("", fu, fs, v, d, st, np.array([1.0]), 0.0)[0]
+            vm = F.von_mises(st[0])
+            check.append({"radius": r, "thickness": t, "force": force, "peak": float(vm.max() * sigma),
+                          "peak deviation": float(np.hypot(row[3], scatter * vm.max()) * sigma),
+                          "displacement": float(np.linalg.norm(d[0], axis=1).max() * sigma / F.E),
+                          "point 100": (st[0][100] * sigma).tolist()})
+        json.dump(check, open(a.check, "w"), indent=1)
     # What is measured first: how closely the reference's points alone hold a peak.
     held_peak = np.array([F.von_mises(f).max() for f in s[held]]) / peak[held] - 1
     print(f"the solver's own fields on the reference's points: peak {100*np.abs(held_peak).mean():.3f} % "

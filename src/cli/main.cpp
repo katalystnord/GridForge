@@ -79,6 +79,7 @@
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
 #include "core/FileWrite.h"
+#include "core/ReducedModel.h"
 #include "core/Refine.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
@@ -1370,6 +1371,54 @@ int studyParameters(const QString &path)
     return 0;
 }
 
+// What a trained model (core/ReducedModel) predicts at these inputs, in
+// place of a solve: DIR/results/results.vtkhdf and DIR/results.json, both
+// saying that it is a prediction, and whether it is one the model was
+// trained for.
+int predictWith(const QString &folder, const QStringList &set, const QString &outDir)
+{
+    auto fail = [](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    if (outDir.isEmpty())
+        return fail("predict needs -o DIR, the folder for what it gives");
+    std::map<QString, double> inputs;
+    for (const QString &one : set) {
+        const qsizetype eq = one.lastIndexOf('=');
+        bool ok = false;
+        const double v = eq > 0 ? one.mid(eq + 1).toDouble(&ok) : 0;
+        if (!ok)
+            return fail("--set is NAME=VALUE, not " + one);
+        inputs[one.left(eq).trimmed()] = v;
+    }
+    QString error;
+    const gf::core::ReducedModel model = gf::core::readReducedModel(folder, &error);
+    if (!error.isEmpty())
+        return fail(error);
+    const gf::core::Prediction p = gf::core::predict(model, inputs, &error);
+    if (!error.isEmpty())
+        return fail(error);
+    const QDir out(outDir);
+    if (!out.mkpath("results"))
+        return fail("cannot make " + out.filePath("results"));
+    if (!gf::core::writeVtkHdf(p.series, out.filePath("results/results.vtkhdf"), &error)
+        || !gf::core::replaceFile(out.filePath("results.json"),
+                                  QJsonDocument(gf::core::predictionReport(model, p)).toJson(), &error))
+        return fail(error);
+    for (const QString &line : p.series.provenance)
+        std::printf("%s\n", qPrintable(line));
+    // One standard deviation is the model's own word, which holds inside
+    // its range only.
+    std::printf("largest von Mises stress: %s MPa%s\n", qPrintable(QString::number(p.peak, 'g', 5)),
+                qPrintable(p.inside ? QString(", give or take %1 (two standard deviations)")
+                                          .arg(QString::number(2 * p.peakDeviation, 'g', 2))
+                                    : QString(", how far off is not known")));
+    std::printf("largest displacement: %s mm\nwrote %s\n", qPrintable(QString::number(p.displacement, 'g', 5)),
+                qPrintable(out.filePath("results/results.vtkhdf")));
+    return 0;
+}
+
 // A parameter study (core/Sweep, docs/parameter-studies.md): each case a
 // whole study of its own in DIR/cases/<n>, run by gf-study run in a
 // process of its own, `jobs` at once. A case that fails is said and the
@@ -1905,6 +1954,8 @@ int main(int argc, char *argv[])
                                      "  parameters STUDY   what of a study a parameter study may vary\n"
                                      "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
                                      "changed from case to case: every case kept, and a table of what each gave\n"
+                                     "  predict MODEL -o DIR   what a trained model predicts in place of a "
+                                     "solve, at --set NAME=VALUE; labelled a prediction\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "
@@ -2052,6 +2103,10 @@ int main(int argc, char *argv[])
                                                "run's bytes.",
                                       "STEPS");
     parser.addOption(againOpt);
+    const QCommandLineOption setOpt("set", "predict: an input of the model and its value; given again for each. One "
+                                           "not given takes the model's usual value.",
+                                    "NAME=VALUE");
+    parser.addOption(setOpt);
     parser.addPositionalArgument("command", "convert, mesh, deck or solve");
     parser.addPositionalArgument("file", "The input file.");
     parser.process(app);
@@ -2110,6 +2165,7 @@ int main(int argc, char *argv[])
             {"check", QStringList{}},
             {"parameters", QStringList{}},
             {"sweep", out + QStringList{"jobs"}},
+            {"predict", out + QStringList{"set"}},
             {"status", QStringList{}},
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
@@ -2162,6 +2218,8 @@ int main(int argc, char *argv[])
     }
     if (args.size() == 2 && args[0] == "parameters")
         return studyParameters(args[1]);
+    if (args.size() == 2 && args[0] == "predict")
+        return predictWith(args[1], parser.values(setOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "sweep")
         return sweepStudy(args[1], parser.value(outOpt), parser.value(jobsOpt));
     if (args.size() == 3 && args[0] == "converge")

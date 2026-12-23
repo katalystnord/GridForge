@@ -44,6 +44,13 @@ def model_block(path):
     return c.GetPartition(a.GetDataSetIndices(node, False)[0], 0)
 
 
+def mesh_points(path):
+    r = vtk.vtkXMLUnstructuredGridReader()
+    r.SetFileName(path)
+    r.Update()
+    return points(r.GetOutput())
+
+
 def points(grid):
     return vtk_to_numpy(grid.GetPoints().GetData()).astype(float)
 
