@@ -408,6 +408,16 @@ Setup read(const QJsonObject &o)
             material.source[v.key()] = v.value().toString();
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
+        // The cards the card inherits from (spec 4.3).
+        if (m.contains("parents")) {
+            if (!m["parents"].isArray() || material.card.isEmpty())
+                fault(where + ".parents", "a list of the cards that \"card\" inherits from");
+            for (const QJsonValue &p : m["parents"].toArray()) {
+                if (p.toString().isEmpty())
+                    fault(where + ".parents", "a list of card files");
+                material.parents << p.toString();
+            }
+        }
         // The library card the study's copy came from (spec 4.3).
         if (m.contains("library")) {
             material.library = m["library"].toString();

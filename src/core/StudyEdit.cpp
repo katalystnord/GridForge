@@ -938,10 +938,31 @@ bool keepCard(const QString &folder, const QString &card, QString *kept, QString
     return true;
 }
 
+// The cards a card inherits values from, copied as it is, into *kept as the
+// material's "parents".
+bool keepParents(const QString &folder, const QStringList &parents, QJsonArray *kept, QString *error)
+{
+    for (const QString &parent : parents) {
+        QString copy;
+        if (!keepCard(folder, parent, &copy, error, true))
+            return false;
+        kept->append(copy);
+    }
+    return true;
+}
+
+void nameParents(QJsonObject &material, const QJsonArray &parents)
+{
+    if (parents.isEmpty())
+        material.remove("parents");
+    else
+        material["parents"] = parents;
+}
+
 } // namespace
 
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error, const QString &library)
+                 const QString &card, QString *error, const QString &library, const QStringList &parents)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -958,7 +979,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
         return refuse(QString("there is a material named %1 already").arg(named));
     // The card copied into inputs/, so the study stays whole (spec 4.3).
     QString kept;
-    if (!card.isEmpty() && !keepCard(folder, card, &kept, error))
+    QJsonArray above;
+    if (!card.isEmpty() && (!keepCard(folder, card, &kept, error) || !keepParents(folder, parents, &above, error)))
         return false;
     return rewriteStudy(
         folder,
@@ -969,6 +991,7 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
             QJsonObject m;
             if (!kept.isEmpty())
                 m["card"] = kept;
+            nameParents(m, above);
             if (!kept.isEmpty() && !library.isEmpty())
                 m["library"] = library;
             QJsonObject v;
@@ -2304,7 +2327,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 }
 
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error, const QString &library)
+                     QString *error, const QString &library, const QStringList &parents)
 {
     QString readError;
     const Study before = readStudy(folder, &readError);
@@ -2314,7 +2337,8 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
         return false;
     }
     QString kept;
-    if (!keepCard(folder, card, &kept, error))
+    QJsonArray above;
+    if (!keepCard(folder, card, &kept, error) || !keepParents(folder, parents, &above, error))
         return false;
     QStringList gone;
     const bool done = rewriteStudy(
@@ -2333,6 +2357,7 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
                     gone << words;
                 }
             m["card"] = kept;
+            nameParents(m, above);
             if (library.isEmpty())
                 m.remove("library");
             else
@@ -2383,7 +2408,7 @@ bool changeMaterial(const QString &folder, const QString &name, const std::funct
 } // namespace
 
 bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
-                        QString *error)
+                        QString *error, const QStringList &parents)
 {
     QString readError;
     if (!readStudy(folder, &readError).setup.material(name)) {
@@ -2392,9 +2417,13 @@ bool updateMaterialCard(const QString &folder, const QString &name, const QStrin
         return false;
     }
     QString copy;
-    if (!keepCard(folder, libraryCard, &copy, error, true))
+    QJsonArray above;
+    if (!keepCard(folder, libraryCard, &copy, error, true) || !keepParents(folder, parents, &above, error))
         return false;
-    const bool done = changeMaterial(folder, name, [&](QJsonObject &m) { m["card"] = copy; }, error);
+    const bool done = changeMaterial(folder, name, [&](QJsonObject &m) {
+        m["card"] = copy;
+        nameParents(m, above);
+    }, error);
     if (kept)
         *kept = done ? copy : QString();
     return done;

@@ -3165,7 +3165,8 @@ void MainWindow::addMaterialFromWindow()
         return;
     const QString name = core::freeMaterialName(m_study.setup, chosen->card.name);
     QString error;
-    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen))) {
+    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen),
+                           core::parentCards(materialLibraries(), chosen->path))) {
         say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
         return;
     }
@@ -3268,7 +3269,8 @@ void MainWindow::showMaterialEditing(const QString &material)
                 linkLayout->addWidget(update);
                 connect(update, &QPushButton::clicked, this, [this, material, libraryPath] {
                     QString kept, error;
-                    if (!core::updateMaterialCard(m_study.folder, material, libraryPath, &kept, &error)) {
+                    if (!core::updateMaterialCard(m_study.folder, material, libraryPath, &kept, &error,
+                                                  core::parentCards(materialLibraries(), libraryPath))) {
                         say(tr("Cannot update the card: %1").arg(error), Tone::Problem);
                         return;
                     }
@@ -3300,7 +3302,7 @@ void MainWindow::showMaterialEditing(const QString &material)
             QStringList dropped;
             QString error;
             if (!core::setMaterialCard(m_study.folder, material, chosen->path, &dropped, &error,
-                                       core::cardKey(*chosen))) {
+                                       core::cardKey(*chosen), core::parentCards(materialLibraries(), chosen->path))) {
                 say(tr("Cannot change the card: %1").arg(error), Tone::Problem);
                 return;
             }

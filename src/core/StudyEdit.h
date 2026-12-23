@@ -82,9 +82,10 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 // for a name taken or a material with no card, Young's modulus or thermal
 // conductivity (all a heat step needs).
 // `library` is the card's key in its library (core::cardKey), kept as
-// the material's link to it, or empty.
+// the material's link to it, or empty. `parents`: the cards it takes values
+// from (core::parentCards), copied into inputs/ too.
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error, const QString &library = {});
+                 const QString &card, QString *error, const QString &library = {}, const QStringList &parents = {});
 
 // Adds an analysis step after the last (study spec 4.5), static,
 // "buckle" or "frequency", with no loads and the last step's outputs (a
@@ -152,7 +153,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 // card there, or inputs/ holding another card of that file name.
 // The link becomes `library`, the new card's key, or none.
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error, const QString &library = {});
+                     QString *error, const QString &library = {}, const QStringList &parents = {});
 
 // The library's card, changed since it was chosen, in place of the
 // study's copy: copied into inputs/ beside the old copy, which stays
@@ -160,7 +161,7 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
 // in *kept); the typed values and the link kept. False with *error for
 // no such material or no card there.
 bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
-                        QString *error);
+                        QString *error, const QStringList &parents = {});
 
 // The material's link to its library card dropped; its card stays.
 bool unlinkMaterial(const QString &folder, const QString &name, QString *error);

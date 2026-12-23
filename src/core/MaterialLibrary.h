@@ -36,12 +36,18 @@ struct LibraryCard {
     QString libraryId;     // LibraryFolder::id, or its name when it has none
     QString path;          // the card's file
     QString group;         // its folder below the library's, "Standard/Metal/Steel"; "" at the top
+    QStringList parents;   // the files of the cards it inherits from, the nearest first
     QString parentMissing; // the parent's UUID, when the card names one no folder holds
 };
 
 // Folder by folder as given, then by group and file name. A folder that
 // does not exist gives no cards.
 std::vector<LibraryCard> readLibrary(const std::vector<LibraryFolder> &folders, Units units);
+
+// The files of the cards the card at `path` takes values from, the nearest
+// first: what a study needs beside it. None for a card that gives all its
+// own, or in none of the folders.
+QStringList parentCards(const std::vector<LibraryFolder> &folders, const QString &path);
 
 // Where a value came from: "210000 MPa, Steel-S235JR.FCMat line 28", with
 // ", inherited" when the parent gave it. Empty for a value not read.

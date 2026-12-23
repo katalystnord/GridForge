@@ -544,6 +544,17 @@ and the units). A value the analysis needs and the card lacks is
 refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.
+**A card that inherits** (`"parents"`, added 2026-12-24): FreeCAD's cards
+may take values from another card. The cards it takes values from are
+copied into `inputs/` beside it and named, the nearest first; what the
+card does not give is read from them, and the deck says from which. A
+parent that gives no value a solver reads (FreeCAD's colors) is not
+taken along:
+
+```json
+"My-S235": {"card": "inputs/My-S235.FCMat", "parents": ["inputs/Steel-S235JR.FCMat"]}
+```
+
 **A link to the library card** (added 2026-12-20, David choosing to
 keep one): a card chosen in the material window names, in `"library"`,
 the card it was copied from, as `<library>:<card>`, the library by its

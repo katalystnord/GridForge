@@ -199,6 +199,22 @@ bool fillFromCards(Setup &setup, const QString &studyDir, QString *error)
                 m.values[key] = value.value;
                 m.source[key] = QString("%1 in %2").arg(value.asWritten, QFileInfo(m.card).fileName());
             }
+        // What the card leaves to the cards it inherits from; not a value
+        // it gives that could not be read.
+        for (const QString &file : m.parents) {
+            const MaterialCard parent = readMaterialCard(QDir(studyDir).filePath(file), setup.units);
+            if (!parent.ok()) {
+                if (error)
+                    *error = QString("material %1: %2").arg(m.name, parent.error);
+                return false;
+            }
+            for (const auto &[key, value] : parent.values)
+                if (!m.values.count(key) && !card.unread.count(key)) {
+                    m.values[key] = value.value;
+                    m.source[key] = QString("%1 in %2, which %3 inherits")
+                                        .arg(value.asWritten, QFileInfo(file).fileName(), QFileInfo(m.card).fileName());
+                }
+        }
     }
     if (error)
         error->clear();

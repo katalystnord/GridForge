@@ -60,6 +60,8 @@ struct Material {
     // The library card `card` is a copy of, as core::cardKey names it
     // ("gridforge:Standard/Metal/Steel/Steel-Generic.FCMat"), or empty.
     QString library;
+    // The cards `card` inherits values from, in the study, nearest first.
+    QStringList parents;
 };
 
 // A given movement of some directions (the others free), or none.

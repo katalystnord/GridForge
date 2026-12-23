@@ -1,6 +1,7 @@
 // A study read from study.json (study spec, sections 1 and 2): the dogbone
 // example as written, then each fault refused, saying what and where.
 
+#include "core/MaterialLibrary.h"
 #include "core/Study.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
@@ -1589,6 +1590,37 @@ CASE(a_foams_terms_are_offered_and_edited)
           && error == "material:Measured steel has no YoungsModulus to edit");
     CHECK(!editStudy(folder, "material:Measured steel", {{"nu1", 0.5}}, &error)
           && error == "setup.materials.Measured steel.hyperfoam[0].nu: 0.5; a Poisson's ratio lies above -1 and below 0.5");
+}
+
+// A card that inherits takes its parent into the study with it: its density
+// and Poisson's ratio were lost, and the solve stopped (review 2026-12-23).
+CASE(a_card_that_inherits_brings_its_parent_into_the_study)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir), root = QString(GF_FIXTURES) + "/material-library";
+    const std::vector<LibraryFolder> folders{{"Built-in", root + "/builtin"}, {"Mine", root + "/user"}};
+    const QString child = root + "/user/Mine/My-S235.FCMat";
+    // Only the parent that gives values: S235JR's own gives colors.
+    const QStringList parents = parentCards(folders, child);
+    CHECK(parents.size() == 1 && parents.value(0).endsWith("/Steel-S235JR.FCMat"));
+    CHECK(parentCards(folders, parents.value(0)).isEmpty());
+    QString error;
+    CHECK(addMaterial(folder, "Mine", {}, child, &error, {}, parents) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Mine");
+    CHECK(m && m->parents == QStringList{"inputs/Steel-S235JR.FCMat"});
+    CHECK(fillFromCards(s.setup, folder, &error) && error.isEmpty());
+    m = s.setup.material("Mine");
+    CHECK(m && m->values.count("Density") && std::abs(m->values.at("Density") - 7.8e-9) < 1e-20);
+    CHECK(m && m->values.count("YoungsModulus") && m->values.at("YoungsModulus") == 205000);  // its own
+    CHECK(m && m->source.count("Density")
+          && m->source.at("Density") == "7800 kg/m^3 in Steel-S235JR.FCMat, which My-S235.FCMat inherits");
+    // Another card in its place leaves no parent behind; and back again.
+    QStringList dropped;
+    CHECK(setMaterialCard(folder, "Mine", parents.value(0), &dropped, &error)
+          && readStudy(folder, &error).setup.material("Mine")->parents.isEmpty());
+    CHECK(setMaterialCard(folder, "Mine", child, &dropped, &error, {}, parents)
+          && readStudy(folder, &error).setup.material("Mine")->parents.size() == 1);
 }
 
 CASE(an_edit_the_study_cannot_take_is_refused_and_the_file_kept)
