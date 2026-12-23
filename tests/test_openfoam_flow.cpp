@@ -10,6 +10,7 @@
 #include "mesh/Mesher.h"
 #include "openfoam/DualResults.h"
 #include "openfoam/FlowCase.h"
+#include "openfoam/Install.h"
 
 #include <QDir>
 #include <QFile>
@@ -198,6 +199,51 @@ CASE(a_turbulent_flow_has_its_models_fields_as_worked_by_hand)
           && still.velocityResidual == 1e-6);
 }
 
+// OpenCFD's OpenFOAM (v2512) solves the same case by simpleFoam: other
+// names for the same things, the same numbers (its tutorials' pitzDaily,
+// its surfaceNormalFixedValue's and surfaceFieldValue's own headers).
+CASE(the_same_flow_is_written_for_opencfds_solver)
+{
+    QString error;
+    const gf::core::Setup turbulent = pipeSetup(
+        R"({"name": "Flow", "kind": "flow", "turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "speed": 100}],
+            "outlets": [{"group": "Outlet"}]})");
+    const gf::openfoam::FlowCase a = gf::openfoam::flowCase(turbulent, pipeDual(), &error);
+    const gf::openfoam::FlowCase b = gf::openfoam::flowCase(turbulent, pipeDual(), &error, gf::openfoam::Line::OpenCfd);
+    CHECK(error.isEmpty() && a.solver == "incompressibleFluid" && b.solver == "simpleFoam");
+    // Into the fluid is against the face's outward normal.
+    CHECK(entry(file(b, "0/U"), "Face3") == "Face3 { type surfaceNormalFixedValue; refValue uniform -0.1; value uniform (0 0 0);");
+    CHECK(file(b, "constant/transportProperties").contains("transportModel  Newtonian;\nnu              1.005e-06;"));
+    CHECK(file(b, "constant/turbulenceProperties").contains("    RASModel        kOmegaSST;"));
+    CHECK(!b.files.count("constant/physicalProperties") && !b.files.count("constant/momentumTransport"));
+    const QString control = file(b, "system/controlDict");
+    CHECK(control.contains("application     simpleFoam;") && !control.contains("incompressibleFluid"));
+    CHECK(entry(control, "inletPressure").contains("regionType patch; names (Face3); operation areaAverage;"));
+    CHECK(entry(control, "force1").contains("patches (Face1);"));
+    CHECK(a.forceFile == "forces.dat" && b.forceFile == "force.dat");
+    // All else the same.
+    for (const char *path : {"0/p", "0/k", "0/omega", "0/nut", "system/fvSchemes", "system/fvSolution"})
+        CHECK(!file(a, path).isEmpty() && file(a, path) == file(b, path));
+    CHECK(a.files.size() == b.files.size());
+    const gf::openfoam::FlowCase still =
+        gf::openfoam::flowCase(pipeSetup(flowStep), pipeDual(), &error, gf::openfoam::Line::OpenCfd);
+    CHECK(file(still, "constant/turbulenceProperties").contains("simulationType  laminar;"));
+}
+
+// OpenCFD's for Windows, started without its shell: v2512's own .bat names
+// v2506's folder, so the folder the program is in says it.
+CASE(opencfds_windows_build_is_given_its_environment)
+{
+    const QString bin = QDir::rootPath() + "ESI/v2512/OpenFOAM-v2512/platforms/win64MingwDPInt32Opt/bin";
+    QProcessEnvironment base;
+    base.insert("PATH", "before");
+    base.insert("KEPT", "yes");
+    const QProcessEnvironment e = gf::openfoam::nativeEnvironment(bin + "/simpleFoam.exe", base, ';');
+    CHECK(e.value("PATH") == QDir::toNativeSeparators(bin) + ";before" && e.value("KEPT") == "yes");
+    CHECK(e.value("WM_PROJECT_DIR") == QDir::rootPath() + "ESI/v2512/OpenFOAM-v2512");
+    CHECK(e.value("WM_PROJECT_VERSION") == "v2512");
+}
+
 CASE(how_the_mesh_fits_the_wall_law_is_said_in_words)
 {
     // As OpenFOAM 14 writes it; the last time's lines count.
@@ -370,6 +416,14 @@ CASE(a_forces_file_is_read_iteration_by_iteration)
     CHECK(v.size() == 2 && v[0].time == 137 && v[0].pressure[0] == 1e-06 && v[0].friction[2] == 6e-09);
     CHECK(v.size() == 2 && v[1].pressure[1] == -9.76152636721809736e-09 && v[1].friction[0] == 2.27216568742980418e-06);
     CHECK(gf::openfoam::forceValues("# Time\n12 ((1 2\n").empty());
+    // OpenCFD's force.dat (v2512, for the pipe): the whole first, then its parts.
+    const std::vector<gf::openfoam::ForceValue> o = gf::openfoam::forceValues(
+        "# Time                   \ttotal_x total_y total_z  \tpressure_x pressure_y pressure_z\tviscous_x viscous_y viscous_z\n"
+        "130                       -1.99456693766425793e-08 -7.26520369584016457e-09 5.33587574549928724e-05 "
+        "-2.40354871149925407e-08 7.21638105234686999e-10 6.82747773232878121e-08 4.08981773834996049e-09 "
+        "-7.98684180107485157e-09 5.32904826776695818e-05\n");
+    CHECK(o.size() == 1 && o[0].time == 130 && o[0].pressure[2] == 6.82747773232878121e-08
+          && o[0].friction[2] == 5.32904826776695818e-05);
 }
 
 // OpenFOAM's per-iteration averages (surfaceFieldValue.dat, as OpenFOAM
@@ -413,6 +467,9 @@ CASE(the_flow_solvers_log_is_followed_iteration_by_iteration)
 
 bool openFoamHere()
 {
+    // GF_OPENFOAM_HERE: installed where its installer puts it, to be found.
+    if (qEnvironmentVariableIsSet("GF_SIMPLEFOAM") || qEnvironmentVariableIsSet("GF_OPENFOAM_HERE"))
+        return true;
     bool here = !QStandardPaths::findExecutable("foamRun").isEmpty() || qEnvironmentVariableIsSet("GF_FOAMRUN");
     for (const QString &d : QDir("/opt").entryList({"openfoam*"}, QDir::Dirs))
         here = here || QFileInfo("/opt/" + d + "/etc/bashrc").isFile();
@@ -443,8 +500,10 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
     const QString said = QString::fromUtf8(run.readAll());
     std::printf("%s", qPrintable(said));
     CHECK(run.exitCode() == 0);
-    CHECK(said.contains(QRegularExpression("solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by "
-                                           "OpenFOAM [0-9]+ \\(build [^)]+\\), incompressibleFluid\\)")));
+    CHECK(said.contains(QRegularExpression(
+        QString("solve: run 1 made steps/solve/runs/1/results/results\\.vtkhdf \\(solved by OpenFOAM [0-9]+ \\(build [^)]+\\), %1\\)")
+            // OpenCFD's versions are a year and a month, simpleFoam's.
+            .arg(said.contains(QRegularExpression("OpenFOAM [0-9]{4} ")) ? "simpleFoam" : "incompressibleFluid"))));
 
     const QString runDir = out + "/steps/solve/runs/1/";
     QFile reportFile(runDir + "results/results.json");

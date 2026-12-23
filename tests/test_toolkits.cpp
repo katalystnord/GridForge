@@ -397,6 +397,77 @@ CASE(a_toolkits_standard_error_is_kept_as_its_log)
     CHECK(logged == (QStringList{"info: Traceback (most recent call last):", "info: ValueError: no mesh"}));
 }
 
+// Where its installers put a program, looked in last: the latest version of
+// the first place that has one, and the adapter told which.
+CASE(a_program_is_found_where_its_installer_puts_it)
+{
+    QTemporaryDir dir;
+    auto put = [&](const QString &path) {
+        const QString file = dir.filePath(path);
+        QDir().mkpath(QFileInfo(file).absolutePath());
+        QFile f(file);
+        CHECK(f.open(QIODevice::WriteOnly) && f.write("x") == 1);
+        f.close();
+        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        return file;
+    };
+    // .exe: what runs on Windows is told by its name, elsewhere by its mode.
+    const QString nine = put("opt/foam9/platforms/a/bin/run-gf.exe"), fourteen = put("opt/foam14/platforms/a/bin/run-gf.exe"),
+                  other = put("usr/lib/v2512/other-gf.exe");
+    QDir().mkpath(dir.filePath("opt/foam20/platforms"));  // an install half removed
+    const QString first = dir.filePath("opt/foam*/platforms/*/bin/run-gf.exe"), second = dir.filePath("usr/lib/v*/other-gf.exe");
+    CHECK(programInPlaces({first, second}) == fourteen);
+    CHECK(programInPlaces({second, first}) == other);
+    CHECK(programInPlaces({dir.filePath("none/*/run-gf.exe"), second}) == other);
+    CHECK(programInPlaces({}).isEmpty() && programInPlaces({dir.filePath("none/*/x")}).isEmpty());
+
+    Toolkit t;
+    t.folder = dir.path();
+    t.command = {QStandardPaths::findExecutable("sh")};
+    ToolkitRequirement r;
+    r.oneOf = QStringList{"run-gf", "other-gf"};
+    t.requirements = {r};
+    CHECK(!availability(t).ready && namedByPlaces(t).empty());
+    t.requirements[0].places = QStringList{first, second};
+    CHECK(availability(t).ready);
+    CHECK(namedByPlaces(t) == (std::map<QString, QString>{{"GF_RUN_GF", fourteen}}));
+    // One the user names comes first, and is missing if it is not there.
+    qputenv("GF_OTHER_GF", nine.toLocal8Bit());
+    CHECK(availability(t).ready && namedByPlaces(t).empty());
+    qputenv("GF_OTHER_GF", "/no/such/file");
+    CHECK(!availability(t).ready && namedByPlaces(t).empty());
+    qunsetenv("GF_OTHER_GF");
+}
+
+// A step solved by the toolkit it names or not at all: with CalculiX not
+// found and OpenFOAM there, the window ran a study that names CalculiX
+// with OpenFOAM's solid solver (2026-12-23).
+CASE(the_toolkit_a_step_names_is_the_one_that_solves_it)
+{
+    ToolkitSet set;
+    for (const char *id : {"first", "second"}) {
+        Toolkit t;
+        t.id = id, t.name = QString(id).toUpper(), t.folder = QDir::tempPath();
+        t.command = QStringList{QStandardPaths::findExecutable("sh")};
+        ToolkitStage stage;
+        stage.stage = "solve", stage.kinds = QStringList{"structural.static"};
+        t.stages = {stage};
+        set.toolkits.push_back(t);
+    }
+    QString why;
+    auto solver = [&](const char *id, const char *kind = "structural.static") {
+        const Toolkit *t = namedToolkit(set, id, "solve", kind, &why);
+        return t ? t->id : QString();
+    };
+    CHECK(solver("first") == "first" && solver("second") == "second" && solver("") == "first");
+    CHECK(solver("third").isEmpty() && why == "the toolkit third does not solve structural.static");
+    ToolkitRequirement r;
+    r.oneOf = QStringList{"no-such-program-gf-test"};
+    set.toolkits[0].requirements = {r};
+    CHECK(solver("first").isEmpty() && why == "FIRST cannot solve here: not found: no-such-program-gf-test");
+    CHECK(solver("second") == "second");
+}
+
 // The version of a program a toolkit runs (ccx 2.23) is part of what a
 // step is made from (study spec 2.2): a requirement may say how to ask
 // it, and the answer is read by its pattern.

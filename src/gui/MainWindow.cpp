@@ -1731,7 +1731,8 @@ void MainWindow::run()
     qputenv("PATH", core::pathWith(here, qEnvironmentVariable("PATH")).toLocal8Bit());
     const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
-    const core::Toolkit *toolkit = core::readyToolkit(toolkits, "solve", step.parameters["kind"].toString("structural.static"), &why);
+    const core::Toolkit *toolkit = core::namedToolkit(
+        toolkits, step.by, "solve", step.parameters["kind"].toString("structural.static"), &why);
     if (!toolkit) {
         say(tr("Cannot run: %1").arg(why), Tone::Problem);
         return;

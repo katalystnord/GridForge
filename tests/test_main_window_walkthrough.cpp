@@ -3943,7 +3943,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
-            "no solve toolkit for structural.static is ready; CalculiX: missing ccx"));
+            "Cannot run: CalculiX cannot solve here: not found: ccx"));
         QVERIFY(!QDir(QDir(dir.path()).filePath("box-tension/steps/solve")).exists());
         stand_in_ccx(false);
     }

@@ -29,6 +29,9 @@ struct ToolkitStage {
 // A program the toolkit needs: one name, or any one of several.
 struct ToolkitRequirement {
     QStringList oneOf;
+    // Where its installers put it: whole paths, "~" the home folder, "*" in
+    // a folder's name any. Looked in when none is named or on PATH.
+    QStringList places;
     // How to ask the program its version, if the manifest says: run with
     // these arguments, the first group of the pattern in what it says.
     QStringList versionArguments;
@@ -89,8 +92,16 @@ struct Availability {
 };
 // Whether the toolkit's programs are there: its command's program (in its
 // folder or on PATH) and each requirement (where GF_<PROGRAM> names it,
-// e.g. GF_CCX, else on PATH).
+// e.g. GF_CCX, else on PATH, else in its places).
 Availability availability(const Toolkit &t);
+
+// The program the first of `places` that has one names; of several matches,
+// the latest version (openfoam14 after openfoam9). Empty if there is none.
+QString programInPlaces(const QStringList &places);
+
+// The programs `t` requires that only its places found: GF_<PROGRAM> -> its
+// path, which JobRunner gives the adapter, so it runs the one found here.
+std::map<QString, QString> namedByPlaces(const Toolkit &t);
 
 // The program GF_<PROGRAM> names (the name upper-cased, other than letters
 // and digits as "_": GF_CCX), read the same by the window and every
@@ -110,6 +121,11 @@ QString programIn(const QString &folder, const QString &name);
 // The first toolkit that can do a stage of a kind and whose programs are
 // there; null, and *why naming each candidate's reason, if none.
 const Toolkit *readyToolkit(const ToolkitSet &set, const QString &stage, const QString &kind, QString *why);
+
+// The toolkit `id` a study's step names, if it can do the stage of that
+// kind and its programs are there; null, and *why, if not: never another in
+// its place. No id: readyToolkit.
+const Toolkit *namedToolkit(const ToolkitSet &set, const QString &id, const QString &stage, const QString &kind, QString *why);
 
 // The versions of the programs a toolkit requires and says how to ask
 // (each requirement's "version"): program -> version; a null version for

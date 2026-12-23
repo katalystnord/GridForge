@@ -18,13 +18,15 @@ QString patchOf(int face) { return QString("Face%1").arg(face); }
 // A function object averaging or summing `field` over `patches`, each
 // iteration (surfaceFieldValue, as caseDicts/functions/surfaceFieldValue
 // writes it).
-QString surfaceValue(const QString &name, const QStringList &patches, const QString &operation, const QString &field)
+QString surfaceValue(const QString &name, const QStringList &patches, const QString &operation, const QString &field,
+                     Line line)
 {
     return QString("    %1\n    {\n        type            surfaceFieldValue;\n"
                    "        libs            (\"libfieldFunctionObjects.so\");\n"
                    "        writeControl    timeStep;\n        writeInterval   1;\n        writeFields     false;\n"
-                   "        patches         (%2);\n        operation       %3;\n        fields          (%4);\n    }\n")
-        .arg(name, patches.join(' '), operation, field);
+                   "%2 (%3);\n        operation       %4;\n        fields          (%5);\n    }\n")
+        .arg(name, line == Line::OpenCfd ? "        regionType      patch;\n        names          " : "        patches        ",
+             patches.join(' '), operation, field);
 }
 
 // The force on `patches`, every iteration, in newtons: `forces`, as
@@ -41,14 +43,17 @@ QString forceOn(const QString &name, const QStringList &patches, double density)
 
 } // namespace
 
-FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error)
+FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error, Line line)
 {
     FlowCase out;
+    const bool openCfd = line == Line::OpenCfd;
+    if (openCfd)
+        out.solver = "simpleFoam", out.forceFile = "force.dat";
     auto refuse = [&](const QString &why) {
         *error = why;
         return FlowCase{};
     };
-    const QString solver = "OpenFOAM's incompressible solver (incompressibleFluid)";
+    const QString solver = QString("OpenFOAM's incompressible solver (%1)").arg(out.solver);
 
     // The analysis: one flow step.
     if (setup.steps.size() != 1)
@@ -119,9 +124,14 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         if (k0 == 0)
             k0 = k, omega0 = omega;
         for (int f : g->faces) {
-            velocity[patchOf(f)] = QString("        type            flowRateInletVelocity;\n"
-                                           "        meanVelocity    %1;\n        value           uniform (0 0 0);\n")
-                                       .arg(foamNumber(speed));
+            // OpenCFD's flowRateInletVelocity takes no mean speed; its
+            // surfaceNormalFixedValue is along the normal out of the fluid.
+            velocity[patchOf(f)] = (openCfd ? QString("        type            surfaceNormalFixedValue;\n"
+                                                      "        refValue        uniform -%1;\n")
+                                            : QString("        type            flowRateInletVelocity;\n"
+                                                      "        meanVelocity    %1;\n"))
+                                           .arg(foamNumber(speed))
+                                       + "        value           uniform (0 0 0);\n";
             pressure[patchOf(f)] = "        type            zeroGradient;\n";
             out.inlets << patchOf(f);
             kinetic[patchOf(f)] = uniform("fixedValue", k);
@@ -218,15 +228,19 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                                   "the pressure over the density, m^2/s^2, as the incompressible solver takes it")
                        + "dimensions      [0 2 -2 0 0 0 0];\n\ninternalField   uniform 0;\n\nboundaryField\n{\n" + p
                        + "}\n";
-    out.files["constant/physicalProperties"] =
-        foamHeader("dictionary", "constant", "physicalProperties")
+    const QString properties = openCfd ? "transportProperties" : "physicalProperties";
+    out.files["constant/" + properties] =
+        foamHeader("dictionary", "constant", properties)
         + QString("// Fluid \"%1\"; its density, %2 kg/m^3, is GridForge's, not the solver's.\n"
-                  "viscosityModel  constant;\nnu              %3;\n")
-              .arg(fluid->name, foamNumber(out.density), foamNumber(*nu * toSquareMetres));
-    out.files["constant/momentumTransport"] =
-        foamHeader("dictionary", "constant", "momentumTransport")
-        + (turbulent ? "simulationType  RAS;\n\nRAS\n{\n    model           kOmegaSST;\n    turbulence      on;\n}\n"
-                     : "simulationType  laminar;\n");
+                  "%4\nnu              %3;\n")
+              .arg(fluid->name, foamNumber(out.density), foamNumber(*nu * toSquareMetres),
+                   openCfd ? "transportModel  Newtonian;" : "viscosityModel  constant;");
+    const QString transport = openCfd ? "turbulenceProperties" : "momentumTransport";
+    out.files["constant/" + transport] =
+        foamHeader("dictionary", "constant", transport)
+        + (turbulent ? QString("simulationType  RAS;\n\nRAS\n{\n    %1kOmegaSST;\n    turbulence      on;\n}\n")
+                           .arg(openCfd ? "RASModel        " : "model           ")
+                     : QString("simulationType  laminar;\n"));
     if (turbulent) {
         auto field = [](const char *name, const QString &dimensions, double v, const QString &patches) {
             return foamHeader("volScalarField", "0", name)
@@ -244,17 +258,18 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     }
     out.files["system/controlDict"] =
         foamHeader("dictionary", "system", "controlDict")
-        + QString("solver          incompressibleFluid;\n\nstartFrom       startTime;\nstartTime       0;\n"
+        + (openCfd ? "application     simpleFoam;\n\n" : "solver          incompressibleFluid;\n\n")
+        + QString("startFrom       startTime;\nstartTime       0;\n"
                   "stopAt          endTime;\nendTime         %1;\ndeltaT          1;\n"
                   "writeControl    timeStep;\nwriteInterval   %1;\npurgeWrite      0;\n"
                   "writeFormat     ascii;\nwritePrecision  17;\nwriteCompression off;\n"
                   "timeFormat      general;\ntimePrecision   6;\nrunTimeModifiable false;\n\n"
                   "functions\n{\n%2%3%4%5%6}\n")
               .arg(step.iterations)
-              .arg(surfaceValue("inletPressure", out.inlets, "areaAverage", "p"),
-                   surfaceValue("outletPressure", out.outlets, "areaAverage", "p"),
-                   surfaceValue("inletFlowRate", out.inlets, "sum", "phi"),
-                   surfaceValue("outletFlowRate", out.outlets, "sum", "phi"), forces);
+              .arg(surfaceValue("inletPressure", out.inlets, "areaAverage", "p", line),
+                   surfaceValue("outletPressure", out.outlets, "areaAverage", "p", line),
+                   surfaceValue("inletFlowRate", out.inlets, "sum", "phi", line),
+                   surfaceValue("outletFlowRate", out.outlets, "sum", "phi", line), forces);
     out.files["system/fvSchemes"] = foamHeader("dictionary", "system", "fvSchemes")
                                     + "ddtSchemes\n{\n    default         steadyState;\n}\n\n"
                                       // linearUpwind's gradient by least squares: on the
@@ -323,14 +338,17 @@ std::vector<ForceValue> forceValues(const QByteArray &text)
         // "138 ((px py pz) (vx vy vz)) ((...) (...))": the numbers in order.
         line.replace('(', ' ').replace(')', ' ');
         const QList<QByteArray> words = line.simplified().split(' ');
-        if (words.size() != 13)  // the time, two forces and two moments
+        // The time, two forces and two moments; or, OpenCFD's, the time, the
+        // whole force and its two parts.
+        if (words.size() != 13 && words.size() != 10)
             continue;
+        const int from = words.size() == 10 ? 4 : 1;
         ForceValue v;
         bool ok = false, all = true;
         v.time = words[0].toDouble(&ok), all = all && ok;
         for (int k = 0; k < 3; ++k) {
-            v.pressure[k] = words[1 + k].toDouble(&ok), all = all && ok;
-            v.friction[k] = words[4 + k].toDouble(&ok), all = all && ok;
+            v.pressure[k] = words[from + k].toDouble(&ok), all = all && ok;
+            v.friction[k] = words[from + 3 + k].toDouble(&ok), all = all && ok;
         }
         if (all)
             out.push_back(v);

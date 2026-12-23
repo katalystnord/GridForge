@@ -98,6 +98,7 @@ add_library(gf_openfoam STATIC
     openfoam/PolyMeshWriter.cpp
     openfoam/SolidCase.cpp
     openfoam/FlowCase.cpp
+    openfoam/Install.cpp
 )
 target_include_directories(gf_openfoam PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_openfoam PUBLIC gf_core)

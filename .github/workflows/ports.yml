@@ -7,7 +7,12 @@ name: ports
 on:
   push:
     branches: [main, ports]
+  # By hand on a branch: gh workflow run ports.yml --ref BRANCH -f 'os=["windows-2025"]'
   workflow_dispatch:
+    inputs:
+      os:
+        description: Which systems, as a JSON list
+        default: '["windows-2025", "macos-15"]'
   # release.yml, on a version tag: the same builds, kept as its artifacts
   workflow_call:
 
@@ -25,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: ${{ fromJSON(inputs.os || '["windows-2025", "macos-15"]') }}
     defaults:
       run:
         shell: bash -el {0}
@@ -114,6 +119,21 @@ jobs:
           # Mesa's software renderer, where the step above put it (Windows)
           GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
+
+      # Flow on Windows: OpenCFD's own Windows build of OpenFOAM (v2512),
+      # where its installer puts it, found and run by GridForge.
+      - name: OpenFOAM for Windows, kept
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: openfoam-windows
+          key: openfoam-windows-${{ hashFiles('tools/windows/openfoam-test.ps1') }}
+
+      - name: A flow solved by OpenFOAM (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 40
+        shell: pwsh
+        run: tools/windows/openfoam-test.ps1 openfoam-windows build
 
       # The install tree (docs/windows-installer.md, step 2): GridForge
       # with every DLL and Qt plugin it uses, and the ccx the job above

@@ -2,6 +2,7 @@
 #include "core/JobRunner.h"
 
 #include <QDir>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <QJsonDocument>
 
@@ -110,6 +111,11 @@ bool JobRunner::start(const Toolkit &toolkit, const QString &jobFolder, QString 
     m_stopping = false;
     const QStringList command = commandFor(toolkit, m_job);
     endsWithThisProcess(m_process);
+    // A program found where its installer put it, told to the adapter.
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const auto &[variable, program] : namedByPlaces(toolkit))
+        environment.insert(variable, program);
+    m_process.setProcessEnvironment(environment);
     m_process.start(command.first(), command.mid(1));
     if (!m_process.waitForStarted(10000)) {
         if (error)

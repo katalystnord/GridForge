@@ -46,6 +46,12 @@ constexpr double kFlowVelocityResidual = 1e-6;
 constexpr double kTurbulentVelocityResidual = 1e-3;
 constexpr double kTurbulenceResidual = 1e-4;
 
+// The two lines of OpenFOAM, whose cases differ in names, not in numbers:
+// the Foundation's (foamRun with a solver module; written against 14) and
+// OpenCFD's (simpleFoam; written against v2512), which has a build for
+// Windows.
+enum class Line { Foundation, OpenCfd };
+
 struct FlowCase {
     // Each file of the case but its mesh, by its path in the case.
     std::map<QString, QString> files;
@@ -68,14 +74,17 @@ struct FlowCase {
     // loop stops on.
     QString turbulence;
     double pressureResidual = kFlowPressureResidual, velocityResidual = kFlowVelocityResidual;
+    // The solver, as the results name it, and the file `forces` writes.
+    QString solver = "incompressibleFluid", forceFile = "forces.dat";
     // What each group was given, in words, for the job's log.
     QStringList said;
 };
 
 // The case for `setup`'s flow step on `mesh` (its points in the study's
-// lengths). An empty case (no files), with *error, if the set-up asks
+// lengths), as `line` of OpenFOAM reads it. An empty case (no files), with *error, if the set-up asks
 // for what this solver does not do here.
-FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error);
+FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error,
+                  Line line = Line::Foundation);
 
 // A surfaceFieldValue.dat as OpenFOAM writes it: each line's time (the
 // iteration, in a steady solve) and value, comments skipped.
@@ -83,7 +92,8 @@ std::vector<std::pair<double, double>> surfaceValues(const QByteArray &text);
 
 // A forces.dat as OpenFOAM writes it: each line's time and the force on
 // its patches, in newtons, the pressure's part and the friction's (its
-// moments not read); comments, and lines cut short, skipped.
+// moments not read); comments, and lines cut short, skipped. OpenCFD's
+// force.dat too: the whole force, then the same two parts.
 struct ForceValue {
     double time = 0;
     std::array<double, 3> pressure{}, friction{};

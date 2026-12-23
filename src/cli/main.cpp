@@ -823,22 +823,7 @@ int solvePrepared(const QString &studyDir, const QString &kind, const gf::core::
     const gf::core::ToolkitSet toolkits = gf::core::findToolkits(gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
     // The toolkit a study's step names (toolkitId), or any ready one.
-    const gf::core::Toolkit *toolkit = nullptr;
-    if (toolkitId.isEmpty()) {
-        toolkit = gf::core::readyToolkit(toolkits, "solve", kind, &why);
-    } else {
-        why = QString("the toolkit %1 does not solve %2").arg(toolkitId, kind);
-        for (const gf::core::Offer &o : toolkits.offers("solve", kind, {}))
-            if (o.toolkit->id == toolkitId) {
-                const gf::core::Availability a = gf::core::availability(*o.toolkit);
-                if (!o.can)
-                    why = QString("%1: %2").arg(o.toolkit->name, o.why);
-                else if (!a.ready)
-                    why = QString("%1 cannot solve here: not found: %2").arg(o.toolkit->name, a.missing.join(", "));
-                else
-                    toolkit = o.toolkit;
-            }
-    }
+    const gf::core::Toolkit *toolkit = gf::core::namedToolkit(toolkits, toolkitId, "solve", kind, &why);
     if (!toolkit) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
         return 1;

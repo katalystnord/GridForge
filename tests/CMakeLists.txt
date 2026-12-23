@@ -2008,6 +2008,12 @@ set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille P
 # (test_study); the inlet's field hidden, and "Symmetry" cut at the panel's
 # edge (the walkthrough; that last one green at first, asked before the
 # form was laid out).
+# OpenCFD's line of the same case, 2026-12-23, each seen red: the inlet
+# blowing outward, its force.dat read as the Foundation's, the version of
+# its Windows build with the folder's name; and test_toolkits' places by
+# the alphabet (openfoam9 over 14), or taken over a program the user named.
+# The toolkit a step names: the walkthrough's no_ccx_is_said_and_nothing_runs
+# red while the window took any ready one.
 add_test(NAME openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
     COMMAND test_openfoam_flow --solve-turbulent-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-turbulent)

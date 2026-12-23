@@ -104,6 +104,12 @@ Each toolkit is a folder holding `toolkit.json`:
   (ccx from FreeCAD's Flatpak, through a wrapper); the adapter uses the
   same variable, read the same way: a value with a `/` is a path to the
   program, a bare name is looked up on PATH (`GF_GMSH=gmsh-4.14`).
+  A requirement may say where its installers put the program (added
+  2026-12-23): `"places": ["/opt/openfoam*/platforms/*/bin/foamRun"]`,
+  whole paths with `/`, `~` the home folder and `*` any part of a name.
+  They are looked in, in order, when no program is named or on PATH; of
+  several versions the latest is taken, and the adapter is started with
+  `GF_<PROGRAM>` naming it.
   A requirement may say how to ask the program its version (added
   2026-12-10): `"version": {"arguments": ["-v"], "pattern": "Version
   ([0-9][0-9.]*)"}`, run with those arguments and the version read as

@@ -24,7 +24,16 @@
   ],
   "requires": [
     {
-      "program": "foamRun"
+      "one_of": [
+        "foamRun",
+        "simpleFoam"
+      ],
+      "places": [
+        "/opt/openfoam*/platforms/*/bin/foamRun",
+        "/usr/lib/openfoam/openfoam*/platforms/*/bin/simpleFoam",
+        "C:/Program Files/ESI-OpenCFD/OpenFOAM/v*/msys64/home/ofuser/OpenFOAM/OpenFOAM-v*/platforms/*/bin/simpleFoam.exe",
+        "~/AppData/Roaming/ESI-OpenCFD/OpenFOAM/v*/msys64/home/ofuser/OpenFOAM/OpenFOAM-v*/platforms/*/bin/simpleFoam.exe"
+      ]
     }
   ],
   "notices": [

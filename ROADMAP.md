@@ -618,7 +618,11 @@ In priority order:
    0.3 % of Hagen-Poiseuille at 1, 0.7 and 0.5 mm, its test holding the
    0.7 mm mesh to 1 %; `around` set in the mesh's Properties, the box's
    corners. Still open: the dual with wall layers round a part's edges (with 7, flow around a
-   body); OpenCFD's line (simpleFoam), needed for Windows and macOS. The
+   body). OpenCFD's line (simpleFoam, v2512) solves the same flows since
+   2026-12-23, laminar and turbulent within 0.3 % of the Foundation's, its
+   official Linux build here; its Windows build is found where its
+   installer puts it and tried in CI (tools/windows/openfoam-test.ps1); it
+   needs Microsoft MPI even on one processor. Left: macOS. The
    turbulence model is in since 2026-12-23: k-omega SST with Spalding's
    wall law, `examples/pipe-turbulent` within 3 % of Prandtl's law at Re
    1e5, each run's y+ said and judged. Left there: resolving the flow at
