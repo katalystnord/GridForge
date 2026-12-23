@@ -419,6 +419,7 @@ private:
     QTabBar *m_layouts = nullptr;
     QHBoxLayout *m_viewBar = nullptr;  // the row over the view: tabs, step, result controls
     QToolBar *m_resultsBar = nullptr;
+    QToolBar *m_stepBar = nullptr;
     QTreeWidget *m_tree = nullptr;
     QWidget *m_properties = nullptr;
     QFormLayout *m_propertyForm = nullptr;

@@ -197,12 +197,14 @@ jobs:
       # then, with the conda-forge environment moved out of reach, it
       # solves every committed fixture deck to the results committed from
       # ccx 2.23 on Linux (tools/ccx-check-fixtures.py), as Windows's does.
+      # These steps run after a failed test too: a Mac runner is long waited
+      # for, so one run says all it can (the job is red either way).
       - name: ccx for the app (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: tools/macos/ccx-from-conda.sh
 
       - name: ccx solves the fixtures as on Linux (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: |
           mv "$CONDA_PREFIX" "$CONDA_PREFIX.away"
           trap 'mv "$CONDA_PREFIX.away" "$CONDA_PREFIX"' EXIT
@@ -214,7 +216,7 @@ jobs:
       # and signed ad hoc (tools/macos/fix-bundle.py), then run with
       # conda-forge's lib moved out of reach.
       - name: GridForge.app (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: |
           cmake -S . -B build -DGF_INSTALL_RUNTIME=ON "-DGF_BUNDLE_CCX=$GITHUB_WORKSPACE/build-ccx/install"
           cmake --build build
@@ -223,7 +225,7 @@ jobs:
           du -sh dist/GridForge.app
 
       - name: GridForge.app runs on its own (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: tools/macos/smoke-test.sh dist/GridForge.app "$CONDA_PREFIX/lib"
 
       # The disk image (step 3) by CPack, as ParaView's, and as a user gets
@@ -231,7 +233,7 @@ jobs:
       # window (resources/macos/dmg-setup.scpt); a Finder that never
       # answers ends the step instead of the job's six hours.
       - name: The disk image (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         timeout-minutes: 15
         run: |
           cpack="$(dirname "$(command -v cmake)")/cpack"
@@ -240,7 +242,7 @@ jobs:
           ls -l dist/packages
 
       - name: The disk image mounts and its app runs (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: tools/macos/dmg-test.sh dist/packages "$CONDA_PREFIX/lib"
 
       - uses: actions/upload-artifact@v4

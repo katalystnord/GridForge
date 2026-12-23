@@ -1564,6 +1564,10 @@ else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
     add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
 endif()
+# NEGATIVE CHECK, 2026-12-23, the step chooser over the model only:
+# the_view_gets_most_of_the_window and a_flows_slice_and_arrows_are_shown_
+# and_moved red with it still shown over Results (on macOS's Intel runner
+# it was cut to 213 pixels there).
 # NEGATIVE CHECK, 2026-12-10, a study run from the window: a_study_meshed_
 # again_by_its_error_runs_from_the_window red with the rest of the study
 # not run after the first solve, and red with an up-to-date mesh made

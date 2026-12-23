@@ -398,20 +398,26 @@ void viewAndRowFit(MainWindow &w)
     // over the model (David, 2026-12-14).
     auto *vcr = w.findChild<QToolBar *>("vcrToolbar");
     QVERIFY(vcr && vcr->isVisible());
+    // The step chooser is the model's: it says whose supports and loads are
+    // drawn, and Results draws none. Over Results it only took the slice's
+    // room (cut to 213 pixels on macOS's Intel runner, 2026-12-23).
+    QVERIFY(!stepBar->isVisible());
     // Nothing in the row squeezed when the result controls join it: both
-    // tabs whole, the step chooser not folded away (filled as the plate
-    // study fills them).
-    w.findChild<QComboBox *>("stepChooser")->addItem("Pull");
+    // tabs whole (filled as the plate study fills them).
     w.findChild<QComboBox *>("colourBy")->addItems(
         {"von Mises stress (derived)", "principal stresses (derived) (magnitude)", "DISP (magnitude)"});
     QTest::qWait(50);
     QVERIFY2(layouts->width() >= layouts->sizeHint().width(), qPrintable(QString::number(layouts->width())));
-    QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
     QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(), qPrintable(QString::number(resultsBar->width())));
     QVERIFY(std::abs(resultsBar->mapTo(&w, QPoint(0, resultsBar->height() / 2)).y() - row) < 8);
     layouts->setCurrentIndex(0);
     QVERIFY(!resultsBar->isVisible());
     QVERIFY(!vcr->isVisible());
+    // Back over the model, the step chooser is back, and whole.
+    w.findChild<QComboBox *>("stepChooser")->addItem("Pull");
+    QTest::qWait(50);
+    QVERIFY(stepBar->isVisible());
+    QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
 }
 
 } // namespace
@@ -1028,6 +1034,16 @@ private slots:
             QTest::qWait(100);  // the mesh's first drawing, after it arrived
             QVERIFY2(ticks > 5, qPrintable(QString("only %1 ticks in %2 ms").arg(ticks).arg(clock.elapsed())));
             qInfo("held up at most %lld ms, %s", longest, qPrintable(when));
+            // What draws, and how long one more drawing of the same mesh
+            // takes: a slow first drawing is then told from slow work.
+            vtkRenderWindow *drawn = w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow();
+            for (const QString &line : QString(drawn->ReportCapabilities()).split('\n'))
+                if (line.startsWith("OpenGL renderer") || line.startsWith("OpenGL version"))
+                    qInfo("%s", qPrintable(line));
+            QElapsedTimer again;
+            again.start();
+            drawn->Render();
+            qInfo("drawn again in %lld ms", again.elapsed());
             *longestOut = longest;
         };
         // About 70 ms here (drawing the mesh the first time), 614 before.
@@ -2410,11 +2426,13 @@ private slots:
         w.resize(1280, 720);
         QTest::qWait(50);
         if (w.size() == QSize(1280, 720)) {
-            auto *stepBar = w.findChild<QToolBar *>("stepToolbar");
             auto *resultsBar = w.findChild<QToolBar *>("resultsToolbar");
-            QVERIFY2(stepBar->width() >= stepBar->sizeHint().width(), qPrintable(QString::number(stepBar->width())));
+            qInfo("the slice's row: %d wide of the %d it asks for", resultsBar->width(), resultsBar->sizeHint().width());
+            QVERIFY(!w.findChild<QToolBar *>("stepToolbar")->isVisible());
             QVERIFY2(resultsBar->width() >= resultsBar->sizeHint().width(),
                      qPrintable(QString::number(resultsBar->width())));
+        } else {
+            qInfo("the slice's row not checked: the screen gave %dx%d", w.width(), w.height());
         }
         axis->setCurrentIndex(2);
         QTRY_VERIFY_WITH_TIMEOUT(caption().contains("slice across z at z = 15 mm"), 30000);

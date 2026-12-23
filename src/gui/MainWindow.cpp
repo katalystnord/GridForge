@@ -676,6 +676,7 @@ void MainWindow::buildActions()
 
     auto *stepBar = new QToolBar(tr("Step"), this);
     m_viewBar->addWidget(stepBar);
+    m_stepBar = stepBar;  // on the Model tab only (showLayer)
     stepBar->setObjectName(QStringLiteral("stepToolbar"));
     stepBar->addWidget(new QLabel(tr(" Step: "), this));
     m_step = new QComboBox(this);
@@ -3718,6 +3719,10 @@ void MainWindow::showLayer(int layout)
 {
     if (m_resultsBar)
         m_resultsBar->setVisible(layout == 1);
+    // The step chooser says whose supports and loads are drawn: the model's
+    // alone. Over Results it took the slice's room in the row.
+    if (m_stepBar)
+        m_stepBar->setVisible(layout != 1);
     // The increments' buttons and words are Results' too: not over the
     // model (David, 2026-12-14).
     if (auto *vcr = findChild<QToolBar *>(QStringLiteral("vcrToolbar")))
