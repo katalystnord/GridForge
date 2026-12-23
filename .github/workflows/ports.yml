@@ -116,21 +116,26 @@ jobs:
       - name: Test
         env:
           GF_MESH_HASH_WARN: '1'
+          # Qt's tests report to the debugger, not to the log, on Windows
+          # without a console (qplaintestlogger.cpp, 6.10.2): a failed
+          # walkthrough said nothing at all.
+          QT_FORCE_STDERR_LOGGING: '1'
           # Mesa's software renderer, where the step above put it (Windows)
           GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
 
       # Flow on Windows: OpenCFD's own Windows build of OpenFOAM (v2512),
-      # where its installer puts it, found and run by GridForge.
+      # where its installer puts it, found and run by GridForge. Run after a
+      # failed test too: what it says is its own.
       - name: OpenFOAM for Windows, kept
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !cancelled()
         uses: actions/cache@v4
         with:
           path: openfoam-windows
           key: openfoam-windows-${{ hashFiles('tools/windows/openfoam-test.ps1') }}
 
       - name: A flow solved by OpenFOAM (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !cancelled()
         timeout-minutes: 40
         shell: pwsh
         run: tools/windows/openfoam-test.ps1 openfoam-windows build
