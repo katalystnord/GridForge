@@ -15,6 +15,7 @@
 # Exits 0 only if every test passes.
 
 set -eu
+. "$(dirname -- "$0")/limited.sh"
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build="$here/build-ninja"
@@ -35,7 +36,7 @@ say "=== Netgen, the pinned meshing engine (built only when its commit changes) 
 
 say "=== Building GridForge and its tests ==="
 cmake -S "$here" -B "$build" -G Ninja >/dev/null
-cmake --build "$build"
+cmake --build "$build" --parallel "${GF_BUILD_JOBS:-12}"
 
 say ""
 say "=== GridForge test suite ==="
