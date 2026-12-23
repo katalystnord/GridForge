@@ -1192,6 +1192,16 @@ add_test(NAME cli_checks_the_results_against_the_mesh
 set_tests_properties(cli_checks_the_results_against_the_mesh PROPERTIES
     ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "mesh 1 of 3: every size over 1\n.*mesh 2 of 3: every size over 1\\.5\n.*mesh 3 of 3: every size over 2\\.25\n.*mesh convergence \\(ratio 1\\.5; Celik et al\\. 2008, grid convergence index\\):\n.*  largest displacement: [0-9.e-]+ mm on the finest mesh; the same on all three meshes\n.*wrote [^\n]*converge-out/convergence\\.json")
+# A heat study has no displacement: its temperatures and the heat through
+# its held faces are compared (the stand-in gives column-heat's, 120 to 40
+# degrees C, on every mesh). Red, 2026-12-23, as "largest displacement -1 mm".
+add_test(NAME cli_checks_a_heat_study_by_its_temperatures
+    COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat
+            -o ${CMAKE_CURRENT_BINARY_DIR}/converge-heat-out)
+set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/column-heat;FAKE_CCX_JOB=heat"
+    PASS_REGULAR_EXPRESSION "\n  hottest less coldest: 80 K on the finest mesh. the same on all three meshes\n"
+    FAIL_REGULAR_EXPRESSION "displacement")
 add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
     COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
@@ -2292,3 +2302,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # of faces carried over unasked, test_study red; the banner still asking for
 # a part's material, test_next_step red; the mesh's Properties wider than
 # their panel (282 in 266, before long labels wrapped), the walkthrough red.
+# NEGATIVE CHECKS, 2026-12-23, the check against the mesh from the window:
+# the hot tube's 0.1 % scatter called a sharp corner's growth, seen with
+# the real ccx before it was mended (test_convergence holds it). The
+# fingerprint not compared: test_convergence red.

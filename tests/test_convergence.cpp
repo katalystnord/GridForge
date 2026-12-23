@@ -6,6 +6,8 @@
 
 #include "core/ResultsSeries.h"
 
+#include <QFile>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -115,6 +117,18 @@ int main()
     // Changed only on the last mesh: no order to find (the coarse two
     // agree), so not called converging.
     CHECK(convergence(5, 5, 6, 1.5, 1.5).kind == Convergence::Kind::Diverging);
+    // The hot tube's peak stress (examples/tube-heat at 4 mm, ccx 2.23): it
+    // moves 0.1 % each time, a node's scatter and no sharp corner's growth.
+    {
+        const Convergence tube = convergence(281.782, 282.092, 282.404, 1.665, 1.345);
+        CHECK(tube.kind == Convergence::Kind::Scattered && tube.settles() && !away.settles());
+        const QString words = convergenceWords("stress", "MPa", 281.782, 282.092, 282.404, 1.665, 1.345);
+        CHECK(words == "stress: 282.4 MPa on the finest mesh; it moves by 0.11 % at most between the meshes (281.78, "
+                       "282.09, 282.4 MPa), with no steady trend to extrapolate");
+        CHECK(convergence(5, 5, 5.01, 1.5, 1.5).kind == Convergence::Kind::Scattered);
+        // Both moves small, or it is growth: 0.4 %, then 0.9 %.
+        CHECK(convergence(100, 100.4, 101.3, 1.5, 1.5).kind == Convergence::Kind::Diverging);
+    }
 
     CHECK(convergenceWords("largest displacement", "mm", f(2.25), f(1.5), f(1), 1.5, 1.5)
           == "largest displacement: 12 mm on the finest mesh; converging (order 2.0), 10 mm at zero element size, "
@@ -161,6 +175,11 @@ int main()
             }
             g->GetPointData()->AddArray(disp);
             g->GetPointData()->AddArray(mises);
+            vtkNew<vtkDoubleArray> temperature;
+            temperature->SetName("NDTEMP");
+            for (int i = 0; i < 4; ++i)
+                temperature->InsertNextValue(293.15 + 20 * i);
+            g->GetPointData()->AddArray(temperature);
             series.points.push_back({double(k), g});
         }
         QTemporaryDir dir;
@@ -171,7 +190,38 @@ int main()
         CHECK(peaks.error.isEmpty());
         CHECK(std::abs(peaks.displacement - 5) < 1e-6);
         CHECK(std::abs(peaks.vonMises - 250) < 1e-4);
+        CHECK(std::abs(peaks.temperatures - 60) < 1e-4);
         CHECK(!resultPeaks(dir.filePath("none.vtkhdf")).error.isEmpty());
+    }
+    // A study's check read back, and told from one made before the study,
+    // or a file it names, was changed.
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("part");
+        CHECK(QDir().mkpath(study));
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        const QByteArray asked = R"({"setup": {"materials": {"S": {"card": "S.FCMat"}}}, "steps": [{"file": "part.step"}]})";
+        CHECK(write(study + "/study.json", asked) && write(study + "/part.step", "one") && write(study + "/S.FCMat", "steel"));
+        CHECK(readMeshCheck(study).verdicts.empty());
+        CHECK(meshCheckFolder(study) == dir.filePath("part-mesh-check"));
+        CHECK(QDir().mkpath(meshCheckFolder(study)));
+        const QString of = studyFingerprint(study, QJsonDocument::fromJson(asked).object());
+        CHECK(write(meshCheckFolder(study) + "/convergence.json",
+                    QJsonDocument(QJsonObject{{"verdicts", QJsonObject{{"a", "a: settles"}, {"b", "b: does not"}}},
+                                              {"settles", QJsonObject{{"a", true}, {"b", false}}},
+                                              {"fingerprint", of}}).toJson()));
+        const MeshCheck check = readMeshCheck(study);
+        CHECK(check.current && check.verdicts.size() == 2);
+        CHECK(check.verdicts.size() == 2 && check.verdicts[0].words == "a: settles" && check.verdicts[0].settles
+              && !check.verdicts[1].settles);
+        CHECK(write(study + "/S.FCMat", "brass"));
+        CHECK(!readMeshCheck(study).current && readMeshCheck(study).verdicts.size() == 2);
+        CHECK(write(study + "/S.FCMat", "steel") && readMeshCheck(study).current);
+        CHECK(write(study + "/study.json", R"({"setup": {}, "steps": [{"file": "part.step"}]})"));
+        CHECK(!readMeshCheck(study).current);
     }
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

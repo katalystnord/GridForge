@@ -24,6 +24,7 @@
 #include "gui/StudyProcess.h"
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
+#include "core/Convergence.h"
 #include "core/Study.h"
 #include "core/TestCurve.h"
 
@@ -330,6 +331,9 @@ private:
     // error, a solve on that mesh), run by gf-study run in a process.
     StudyRun m_studyRun;          // gf-study run or refine (gui/StudyProcess)
     StatusQuery m_statusQuery;    // gf-study status, for the Runs item
+    bool m_restCheck = false;   // it is gf-study converge: a check against the mesh
+    core::MeshCheck m_meshCheck;  // the study's last one, read as it opens and as one ends
+    QAction *m_checkMesh = nullptr;
     bool m_restRefine = false;  // it is gf-study refine: the study read again after
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
@@ -341,6 +345,9 @@ private:
     // gf-study refine on the study (core/Refine): passes added to
     // study.json and run until the peak settles, the study read again after.
     void refineStudy(double targetError);
+    // The study solved on three meshes beside it, and what they say.
+    void checkAgainstMesh();
+    void showMeshCheck();
     // gf-study with these arguments on the study, in a process of its own,
     // its lines in the Job dock; the one door for runRest and refineStudy.
     void startStudyProcess(const QStringList &arguments);

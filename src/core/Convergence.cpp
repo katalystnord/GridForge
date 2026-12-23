@@ -1,6 +1,10 @@
 #include "core/Convergence.h"
 #include "core/Hdf5.h"
 
+#include <QJsonDocument>
+#include <QFile>
+#include <QDir>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QFileInfo>
 
@@ -34,13 +38,15 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     }
     if (std::abs(coarser) <= none) {
         // The coarse two agree and the fine one moved: no order to find.
-        c.kind = Convergence::Kind::Diverging;
+        c.kind = std::abs(finer) < 0.005 * scale ? Convergence::Kind::Scattered : Convergence::Kind::Diverging;
         c.ratio = INFINITY;
         return c;
     }
     c.ratio = finer / coarser;
+    const double small = 0.005 * scale;
+    const bool scattered = std::abs(finer) < small && std::abs(coarser) < small;
     if (c.ratio <= -1 || c.ratio >= 1) {
-        c.kind = Convergence::Kind::Diverging;
+        c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Diverging;
         return c;
     }
     if (c.ratio < 0) {
@@ -103,6 +109,9 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     switch (c.kind) {
     case Convergence::Kind::Unchanged:
         return head + "the same on all three meshes";
+    case Convergence::Kind::Scattered:
+        return head + QString("it moves by %1 at most between the meshes %2, with no steady trend to extrapolate")
+                          .arg(pct(std::max(std::abs(medium - fine), std::abs(coarse - medium)) / std::abs(fine)), three);
     case Convergence::Kind::Oscillating:
         return head + QString("oscillating %1: no order to extrapolate with; the finest two differ by %2")
                           .arg(three, finestTwo);
@@ -177,6 +186,10 @@ ResultPeaks resultPeaks(const QString &path)
     }
     if (vtkDataArray *m = pd->GetArray("von Mises stress (derived)"))
         peaks.vonMises = m->GetRange(0)[1];
+    if (vtkDataArray *t = pd->GetArray("NDTEMP")) {
+        const double *range = t->GetRange(0);
+        peaks.temperatures = range[1] - range[0];
+    }
     return peaks;
 }
 
@@ -221,6 +234,50 @@ std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
                        std::hypot(f.at(0).toDouble(), f.at(1).toDouble(), f.at(2).toDouble())});
     }
     return out;
+}
+
+QString meshCheckFolder(const QString &studyFolder)
+{
+    return QDir::cleanPath(QFileInfo(studyFolder).absoluteFilePath()) + "-mesh-check";
+}
+
+QString studyFingerprint(const QString &folder, const QJsonObject &study)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QJsonDocument(QJsonObject{{"setup", study.value("setup")}, {"steps", study.value("steps")}})
+                     .toJson(QJsonDocument::Compact));
+    QStringList files;
+    for (const QJsonValue &step : study.value("steps").toArray())
+        files << step.toObject().value("file").toString();
+    const QJsonObject materials = study.value("setup").toObject().value("materials").toObject();
+    for (const QString &name : materials.keys())
+        for (const char *key : {"card", "plastic"})
+            files << materials.value(name).toObject().value(key).toString();
+    for (const QString &name : files) {
+        QFile f(QDir(folder).filePath(name));
+        if (name.isEmpty() || !f.open(QIODevice::ReadOnly))
+            continue;
+        hash.addData(name.toUtf8());
+        hash.addData(&f);
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+MeshCheck readMeshCheck(const QString &studyFolder)
+{
+    MeshCheck check;
+    auto read = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    };
+    const QJsonObject report = read(QDir(meshCheckFolder(studyFolder)).filePath("convergence.json"));
+    const QJsonObject words = report.value("verdicts").toObject(), settles = report.value("settles").toObject();
+    for (const QString &quantity : words.keys())
+        check.verdicts.push_back({words.value(quantity).toString(), settles.value(quantity).toBool()});
+    const QString of = report.value("fingerprint").toString();
+    check.current =
+        !of.isEmpty() && of == studyFingerprint(studyFolder, read(QDir(studyFolder).filePath("study.json")));
+    return check;
 }
 
 } // namespace gf::core

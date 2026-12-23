@@ -14,7 +14,10 @@
 // 0 < R < 1 converges steadily, -1 < R < 0 oscillates, R > 1 (or R < -1)
 // moves away: a value that grows without end as the mesh is refined (a
 // peak stress at a sharp corner, or under a load on an edge or a point)
-// has no converged value to report.
+// has no converged value to report. Unless both moves are under 0.5 % of
+// the value (Scattered, GridForge's own limit): a peak read at a node moves
+// that much with where the nodes fall, and such growth is far larger (at a
+// square inner corner about h^-0.45, 20 % for elements 1.5 times smaller).
 
 #include <QJsonObject>
 #include <QString>
@@ -24,11 +27,13 @@
 namespace gf::core {
 
 struct Convergence {
-    enum class Kind { Converging, Irregular, Oscillating, Diverging, Unchanged } kind = Kind::Unchanged;
+    enum class Kind { Converging, Irregular, Oscillating, Diverging, Unchanged, Scattered } kind = Kind::Unchanged;
     double ratio = 0;         // R
     double order = 0;         // p, when converging
     double extrapolated = 0;  // f0, when converging
     double band = 0;          // the finest mesh's GCI, a fraction, when converging
+    // Whether the value settles as the mesh is refined.
+    bool settles() const { return kind == Kind::Converging || kind == Kind::Unchanged || kind == Kind::Scattered; }
 };
 
 // From the three values, coarsest first, and the ratios between the
@@ -60,6 +65,7 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
 struct ResultPeaks {
     double displacement = -1;
     double vonMises = -1;
+    double temperatures = -1;  // the hottest node less the coldest, K
     QString error;
 };
 ResultPeaks resultPeaks(const QString &path);
@@ -80,5 +86,24 @@ struct FlowValue {
     double value = 0;
 };
 std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error);
+
+// Where a study's check against its mesh is kept: a folder beside the
+// study's, "<study>-mesh-check" (gf-study converge STUDY -o it).
+QString meshCheckFolder(const QString &studyFolder);
+
+// What a study's results come from, as one fingerprint: its set-up and
+// steps, and the contents of the geometry, cards and curves they name.
+QString studyFingerprint(const QString &folder, const QJsonObject &study);
+
+// A study's last check, as gf-study converge wrote it (convergence.json).
+struct MeshCheck {
+    struct Verdict {
+        QString words;
+        bool settles = false;
+    };
+    std::vector<Verdict> verdicts;  // none: never checked
+    bool current = false;           // of the study as it is now, by its fingerprint
+};
+MeshCheck readMeshCheck(const QString &studyFolder);
 
 } // namespace gf::core

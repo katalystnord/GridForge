@@ -54,6 +54,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QMenu>
 #include <QMenuBar>
 #include <QCoreApplication>
@@ -608,6 +609,29 @@ void MainWindow::buildActions()
         if (d.exec() == QDialog::Accepted && !m_study.folder.isEmpty())
             refineStudy(d.doubleValue());
     });
+    m_checkMesh = run->addAction(tr("&Check Against the Mesh..."));
+    m_checkMesh->setObjectName(QStringLiteral("checkMesh"));
+    m_checkMesh->setToolTip(tr("Solve the study on three meshes, each finer, and say how far its results can be "
+                               "trusted against the mesh; the study itself is not touched (gf-study converge)"));
+    connect(m_checkMesh, &QAction::triggered, this, [this] {
+        // What it costs, before it starts: sizes over 1.5 twice, so 1.5^6
+        // times the elements.
+        double elements = 0;
+        if (!m_mesh.points.empty())
+            elements = double(m_mesh.points.front().grid->GetNumberOfCells());
+        QMessageBox ask(QMessageBox::Question, tr("Check Against the Mesh"),
+                        tr("The study is solved three times: on its own mesh, then with every element 1.5 and 2.25 "
+                           "times smaller. The finest has about 11 times the elements%1, and takes that much longer "
+                           "or more.\n\nThe three are kept in %2; the study is not touched. Stop ends it.")
+                            .arg(elements > 0 ? tr(", some %L1").arg(qRound64(elements * std::pow(1.5, 6) / 1000) * 1000)
+                                              : QString(),
+                                 core::meshCheckFolder(m_study.folder)),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        ask.setObjectName(QStringLiteral("meshCheck"));
+        ask.button(QMessageBox::Ok)->setText(tr("Check"));
+        if (ask.exec() == QMessageBox::Ok && !m_study.folder.isEmpty())
+            checkAgainstMesh();
+    });
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
     m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
@@ -991,6 +1015,7 @@ bool MainWindow::openStudy(const QString &path)
     for (const core::AnalysisStep &s : m_study.setup.steps)
         m_step->addItem(s.name);
     m_units->setText(unitsText(m_study.setup.units));
+    m_meshCheck = core::readMeshCheck(m_study.folder);
     m_picked.clear();         // the faces picked were the last study's, or before this edit
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
@@ -1119,6 +1144,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         const QString latest = latestResults();
         m_propertyForm->addRow(tr("Runs"), value(latest.isEmpty() ? tr("none yet")
                                                                   : tr("latest: run %1").arg(latest.section('/', -3, -3))));
+        showMeshCheck();
         m_propertyForm->addRow(value(tr("Select an item in the Study tree to see it here. Click a face of the "
                                         "mesh to pick it, Ctrl+click to pick more, and make them a group.")));
         return;
@@ -1128,6 +1154,8 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         m_propertyForm->addRow(tr("Value"), value(item->text(1)));
     m_propertyForm->addRow(tr("Kind"), value(item->data(0, Qt::UserRole + 1).toString()));
 
+    if (item->data(0, Qt::UserRole + 1).toString() == "results")
+        showMeshCheck();
     // What can be edited: a field each, Apply and Reset as ParaView's.
     m_editKey = item->data(0, Qt::UserRole).toString();
     if (m_editKey.startsWith("group:")) {
@@ -1652,6 +1680,7 @@ void MainWindow::updateActions()
     m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_studyRun.running());
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
                          && !m_meshRun.running() && !m_studyRun.running());
+    m_checkMesh->setEnabled(m_refine->isEnabled());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1799,8 +1828,39 @@ void MainWindow::runRest(const QStringList &again)
                    Tone::Detail);
         say(tr("Running %1 again...").arg(again.join(", ")));
     }
-    m_restRefine = false;
+    m_restRefine = m_restCheck = false;
     startStudyProcess(arguments);
+}
+
+void MainWindow::checkAgainstMesh()
+{
+    const QString folder = core::meshCheckFolder(m_study.folder);
+    const QDir there(folder);
+    if (there.exists() && !there.isEmpty() && !there.exists("mesh-1/study.json")) {
+        say(tr("Cannot check: %1 is there already, and is not a check's").arg(folder), Tone::Problem);
+        return;
+    }
+    appendLine(m_job, tr("Checked against its mesh, by gf-study converge %1 -o %2").arg(m_study.folder, folder), Tone::Detail);
+    say(tr("Checking the study against its mesh, on three of them..."));
+    m_restRefine = false;
+    m_restCheck = true;
+    startStudyProcess({"converge", m_study.folder, "-o", folder});
+}
+
+void MainWindow::showMeshCheck()
+{
+    if (m_meshCheck.verdicts.empty())
+        return;
+    QStringList lines;
+    for (const core::MeshCheck::Verdict &v : m_meshCheck.verdicts)
+        lines << v.words;
+    if (!m_meshCheck.current)
+        lines.prepend(tr("Checked before the study was changed:"));
+    auto *said = new QLabel(lines.join("\n\n"), m_properties);
+    said->setObjectName(QStringLiteral("meshCheckSaid"));
+    said->setWordWrap(true);
+    said->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_propertyForm->addRow(tr("Against the mesh"), said);
 }
 
 void MainWindow::refineStudy(double targetError)
@@ -1811,6 +1871,7 @@ void MainWindow::refineStudy(double targetError)
                Tone::Detail);
     say(tr("Refining the study by its error, under %1 %...").arg(target));
     m_restRefine = true;
+    m_restCheck = false;
     m_refineVerdict.clear();
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
 }
@@ -1889,6 +1950,26 @@ void MainWindow::onRestFinished(int exitCode)
 {
     m_progressText.clear();
     const bool here = m_studyRun.folder() == m_study.folder;
+    if (m_restCheck) {
+        // The study itself is as it was: its results stay as shown.
+        if (m_studyRun.stopped()) {
+            say(tr("The check against the mesh stopped; the solves made are kept"), Tone::Warning);
+        } else if (exitCode != 0) {
+            say(tr("The check against the mesh failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        } else {
+            const core::MeshCheck check = core::readMeshCheck(m_studyRun.folder());
+            for (const core::MeshCheck::Verdict &v : check.verdicts)
+                say(tr("Against the mesh, %1").arg(v.words), v.settles ? Tone::Done : Tone::Warning);
+            if (here) {
+                m_meshCheck = check;
+                if (!propertiesTakeInput())
+                    showProperties(m_tree->currentItem());
+            }
+        }
+        updateActions();
+        updateBanner();
+        return;
+    }
     if (m_restRefine) {
         // Its passes are steps of study.json now: the study read again
         // (the mesh kept when what it is made from is unchanged).

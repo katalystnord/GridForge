@@ -953,6 +953,11 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(peaks.error));
             return 1;
         }
+        if (peaks.displacement < 0) {
+            std::fprintf(stderr, "gf-study: %s holds no displacement; a heat step is checked as a study: "
+                                 "gf-study converge STUDY -o DIR\n", qPrintable(results));
+            return 1;
+        }
         vtkUnstructuredGrid *g = mesh.points.front().grid;
         solved.push_back({finer, g->GetNumberOfCells(), g->GetNumberOfPoints(), peaks});
     }
@@ -1232,6 +1237,8 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
     const QJsonObject asked = QJsonDocument::fromJson(file.readAll()).object();
     file.close();
 
+    const QString fingerprint = gf::core::studyFingerprint(from.absolutePath(), asked);
+
     const bool mm = study.setup.units == gf::core::Units::MillimetreNewtonSecond;
     struct Solved {
         double finer, elements;
@@ -1283,9 +1290,20 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
             const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
             if (!peaks.error.isEmpty())
                 return fail(peaks.error);
-            s.values.push_back({"largest displacement", mm ? "mm" : "m", peaks.displacement});
+            if (peaks.displacement >= 0)
+                s.values.push_back({"largest displacement", mm ? "mm" : "m", peaks.displacement});
             if (peaks.vonMises >= 0)
                 s.values.push_back({"largest von Mises stress", mm ? "MPa" : "Pa", peaks.vonMises});
+            // Heat (study spec 4.11): how far apart its temperatures are, and
+            // the heat through each held face.
+            if (peaks.temperatures >= 0)
+                s.values.push_back({"hottest less coldest", "K", peaks.temperatures});
+            const QJsonObject heat = report["heat"].toObject();
+            for (const QJsonValue &h : heat["held"].toArray())
+                s.values.push_back({"heat in at " + h.toObject()["group"].toString(), heat["unit"].toString(),
+                                    h.toObject()["heat in"].toDouble()});
+            if (s.values.empty())
+                return fail(results + ": no displacement, stress or temperature to compare");
         }
         solved.push_back(s);
     }
@@ -1307,13 +1325,15 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
     const double rFine = gf::core::refinementRatio(solved[1].elements, solved[2].elements);
     std::printf("  element sizes' ratios, from the counts: %s, then %s\n",
                 qPrintable(QString::number(rCoarse, 'f', 3)), qPrintable(QString::number(rFine, 'f', 3)));
-    QJsonObject verdicts;
+    QJsonObject verdicts, settles;
     for (size_t q = 0; q < solved[0].values.size(); ++q) {
         const gf::core::FlowValue &v = solved[0].values[q];
         const QString words = gf::core::convergenceWords(v.quantity, v.unit, v.value, solved[1].values[q].value,
                                                          solved[2].values[q].value, rCoarse, rFine, flow);
         std::printf("  %s\n", qPrintable(words));
         verdicts[v.quantity] = words;
+        settles[v.quantity] = gf::core::convergence(v.value, solved[1].values[q].value, solved[2].values[q].value,
+                                                    rCoarse, rFine).settles();
     }
     QSaveFile report(QDir(to).filePath("convergence.json"));
     const QJsonObject json{{"study", from.absolutePath()},
@@ -1321,7 +1341,9 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
                            {"ratios from the element counts", QJsonArray{rCoarse, rFine}},
                            {"method", kConvergenceMethod},
                            {"meshes", meshes},
-                           {"verdicts", verdicts}};
+                           {"verdicts", verdicts},
+                           {"settles", settles},
+                           {"fingerprint", fingerprint}};
     if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(json).toJson()) < 0 || !report.commit())
         return fail("cannot write " + report.fileName());
     std::printf("wrote %s\n", qPrintable(report.fileName()));

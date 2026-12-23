@@ -60,6 +60,7 @@
 #include <memory>
 #include <QTest>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QTimer>
 #include <functional>
 #include <QToolBar>
@@ -2693,6 +2694,66 @@ private slots:
                                   QString("up to date (run 2)"), 5000);
         QVERIFY(QFile::exists(study + "/steps/mesh/runs/2/run.json"));
         QVERIFY2(job->toPlainText().contains("gf-study run --again mesh"), qPrintable(job->toPlainText()));
+    }
+
+    // Run, Check Against the Mesh (gf-study converge): its cost said first,
+    // three solves beside the study, what they say in Messages and kept in
+    // Properties, and told as old once the study is changed. The stand-in
+    // gives every mesh the same results, so they agree.
+    void a_study_is_checked_against_its_mesh_from_the_window()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *check = w.findChild<QAction *>("checkMesh");
+        QVERIFY(check);
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 60000);
+        const QJsonObject before = w.study().setupJson;
+        QString asked;
+        auto answer = [&](QMessageBox::StandardButton b) {
+            asked.clear();
+            QTimer::singleShot(0, &w, [&w, &asked, b] {
+                if (auto *box = w.findChild<QMessageBox *>("meshCheck")) {
+                    asked = box->text();
+                    box->button(b)->click();
+                }
+            });
+            check->trigger();
+        };
+        answer(QMessageBox::Cancel);
+        QVERIFY2(asked.contains("about 11 times the elements"), qPrintable(asked));
+        QVERIFY(check->isEnabled() && !QDir(study + "-mesh-check").exists());
+        answer(QMessageBox::Ok);
+        QVERIFY(!check->isEnabled() && !w.findChild<QAction *>("run")->isEnabled());
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("Against the mesh, largest displacement: ")
+                                     || messages->toPlainText().contains("The check against the mesh failed"),
+                                 120000);
+        QVERIFY2(messages->toPlainText().contains("the same on all three meshes"),
+                 qPrintable(messages->toPlainText() + w.findChild<QPlainTextEdit *>("job")->toPlainText()));
+        QVERIFY(check->isEnabled());
+        // Nothing of the study's own touched; the three beside it.
+        QCOMPARE(w.study().setupJson, before);
+        QVERIFY(QFileInfo(study + "-mesh-check/mesh-3/study.json").isFile());
+        // Kept: in the Results' Properties, and as old once changed.
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto said = [&] {
+            tree->setCurrentItem(findItem(tree, "Results"));
+            auto *label = w.findChild<QWidget *>("properties")->findChild<QLabel *>("meshCheckSaid");
+            return label ? label->text() : QString();
+        };
+        QVERIFY2(said().startsWith("largest displacement: "), qPrintable(said()));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-mesh-check.png");
+        }
+        QString error;
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 4.0}}, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QVERIFY2(said().startsWith("Checked before the study was changed:"), qPrintable(said()));
     }
 
     // Run, Refine by Error (gf-study refine, core/Refine): the target asked,

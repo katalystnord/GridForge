@@ -106,6 +106,12 @@ stress. The verdict (Richardson extrapolation and the grid convergence
 index, Celik et al. 2008) is said and kept in DIR/convergence.json. A flow
 that ran out of iterations is refused: what it lacks would be taken for
 the mesh's. The study itself is not touched.
+A heat step is compared by how far apart its temperatures are and by the
+heat through each held face. A value whose moves are both under 0.5 % with no
+steady trend is said to scatter, not to grow (2026-12-23). From the window,
+Run, Check Against the Mesh, kept in `<study>-mesh-check` beside the study,
+with a fingerprint of the study it was made from: once the study or a file
+it names is changed, the verdict is shown as made before.
 
 `gf-study refine` makes the passes (added 2026-12-11): it runs the
 study, and while nodes are over the target and the last solve's peak
