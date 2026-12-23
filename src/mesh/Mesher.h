@@ -93,8 +93,12 @@ struct Recipe {
     // the space inside the box with the part's solids taken out, as one
     // solid. The part's faces keep the numbers they have in the part
     // alone (Face1 ... FaceN), and the box's sides follow, FaceN+1 to
-    // FaceN+6, in the order x0, x1, y0, y1, z0, z1. The part must lie
-    // wholly inside the box, clear of its sides. Empty: the part itself.
+    // FaceN+6, in the order x0, x1, y0, y1, z0, z1. A part
+    // that reaches the box's sides, or through them, is cut there (a car
+    // on the road, half a model on its symmetry plane); a face left with
+    // no fluid on it keeps its number and has no nodes. Refused: a part
+    // that touches a side on a point or a line only, lies outside the box,
+    // fills it or splits the fluid. Empty: the part itself.
     std::vector<double> around;
     // The fluid inside the part, for a flow through it ("inside"): the
     // space reached from face `insideWet` (one the fluid touches; 0: the

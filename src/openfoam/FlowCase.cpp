@@ -152,14 +152,20 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (!out.walls.isEmpty())
         out.said << QString("every other face a wall, the fluid still on it (%1)").arg(out.walls.join(", "));
 
-    // The force on each group whose faces are all walls.
+    // The force on each group whose faces are all walls. A face with no
+    // patch has no fluid on it (a block's underside, on the ground): no
+    // force there, and none lost for the rest.
+    auto wet = [&](int f) {
+        return std::any_of(mesh.patches.begin(), mesh.patches.end(),
+                           [&](const gf::core::PolyPatch &x) { return x.name == patchOf(f); });
+    };
     QString forces;
     for (const gf::core::Group &g : setup.groups) {
         QStringList patches;
         for (int f : g.faces)
             if (out.walls.contains(patchOf(f)))
                 patches << patchOf(f);
-        if (patches.isEmpty() || size_t(patches.size()) != g.faces.size())
+        if (patches.isEmpty() || patches.size() != std::count_if(g.faces.begin(), g.faces.end(), wet))
             continue;
         out.forces.push_back({g.name, QString("force%1").arg(out.forces.size() + 1)});
         forces += forceOn(out.forces.back().function, patches, out.density);

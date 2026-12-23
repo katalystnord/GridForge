@@ -1934,6 +1934,14 @@ set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
 # of negative volume (the dual with layers where the fluid turns 270
 # degrees round the part's edges; ROADMAP Phase 6); the mesh's own cells
 # pass.
+# NEGATIVE CHECKS, 2026-12-23, a part that reaches its box (test_mesher's
+# block, half ball, cut and refusal cases): written first; then each rule
+# undone, restored after: the walk's face numbers for the part's: all three
+# red; a side only just touched let through: Netgen never came to an end
+# (test_mesher stopped by hand, twice). A set of no members refused when
+# read back: gf-study mesh on the grounded block red. The layers refusing a
+# dry face: red as first found. A group's force left out for its dry face:
+# test_openfoam_flow's a_group_with_a_dry_face_keeps_its_force red.
 # The fluid around a part from the command line (Recipe::around): the box
 # inside a box 30 x 40 x 50, its dual a sound case of 60000 - 6000 mm3,
 # a patch for each of the part's six faces and the box's six sides.
@@ -1942,10 +1950,11 @@ add_test(NAME cli_writes_the_fluid_around_a_part_as_a_case
             --around -10,-10,-10,20,30,40 --dual -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out)
 set_tests_properties(cli_writes_the_fluid_around_a_part_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "fluid-out/box-dual \\(the polyhedral dual: [0-9]+ cells, [0-9]+ faces, 12 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 54000;")
-add_test(NAME cli_refuses_a_box_that_does_not_hold_the_part
+add_test(NAME cli_refuses_a_box_the_part_is_not_in
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5
-            --around -10,-10,-10,5,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
-set_tests_properties(cli_refuses_a_box_that_does_not_hold_the_part PROPERTIES WILL_FAIL TRUE)
+            --around 20,-10,-10,40,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
+set_tests_properties(cli_refuses_a_box_the_part_is_not_in PROPERTIES
+    PASS_REGULAR_EXPRESSION "does not reach into the box")
 
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
 # FieldFile, DualResults; the adapter gf-openfoam): the set-up as its
@@ -2011,7 +2020,13 @@ set_tests_properties(openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
 add_test(NAME openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
     COMMAND test_openfoam_flow --solve-sphere-layers $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere-layers)
-set_tests_properties(openfoam_solves_the_sphere_flow_example_to_its_published_drag
+# Half of it, the box's side through its middle a plane of symmetry (a part
+# that reaches its box, mesh/Mesher's fluidCut): twice its drag.
+add_test(NAME openfoam_solves_half_the_sphere_to_half_its_drag
+    COMMAND test_openfoam_flow --solve-half-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-half-sphere)
+set_tests_properties(openfoam_solves_half_the_sphere_to_half_its_drag
+    openfoam_solves_the_sphere_flow_example_to_its_published_drag
     openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The box solved end to end by gf-study run through the OpenFOAM toolkit,
@@ -2028,6 +2043,7 @@ if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
+        openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
         openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
@@ -2062,7 +2078,7 @@ endif()
 # measures (non-orthogonality at most and on average, skewness, aspect
 # ratio) the same as checkMesh's to the places gf-study gives them. First
 # run 2026-12-11 on OpenFOAM 14 (the Foundation's package for Ubuntu 26.04).
-foreach(kind tetrahedra dual layers core fluid)
+foreach(kind tetrahedra dual layers core fluid ground)
     set(name box-case)
     if(kind STREQUAL "tetrahedra")
         set(args --size 5 --case)
@@ -2073,6 +2089,9 @@ foreach(kind tetrahedra dual layers core fluid)
         set(args --size 5 --layers 3,4,5,6 --first-layer 0.5 --case)
     elseif(kind STREQUAL "core")
         set(args --size 2.5 --hex-core 2.5 --case)
+    elseif(kind STREQUAL "ground")
+        # The box standing on the ground, layers on its five wet faces.
+        set(args --size 5 --around -10,-10,0,20,30,40 --layers 1,2,3,4,5,6 --first-layer 0.5 --case)
     else()
         # The fluid around the box, wall layers on the box's six faces,
         # the mesh's own cells (tetrahedra and prisms).

@@ -284,6 +284,20 @@ CASE(the_force_on_each_group_of_walls_is_asked_for)
           && std::abs(asked.section("rhoInf ", 1).section(";", 0, 0).toDouble() / 998 - 1) < 1e-12);
 }
 
+// A block on the ground: its underside has no fluid and so no patch. The
+// force on its other faces is asked for all the same; it was left out.
+CASE(a_group_with_a_dry_face_keeps_its_force)
+{
+    QString error;
+    gf::core::Setup s = pipeSetup(flowStep);
+    s.groups.push_back({"Block", {1, 9}, {}, {}});
+    s.groups.push_back({"Dry", {9}, {}, {}});
+    s.groups.push_back({"Mixed", {1, 2}, {}, {}});  // face 2 the outlet
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(s, pipeDual(), &error);
+    CHECK(error.isEmpty() && c.forces.size() == 2);
+    CHECK(c.forces.size() == 2 && c.forces[0].group == "Wall" && c.forces[1].group == "Block");
+}
+
 // Its forces.dat as OpenFOAM 14 wrote it for the sphere: the pressure's
 // part and the friction's, in newtons.
 CASE(a_forces_file_is_read_iteration_by_iteration)
@@ -440,7 +454,8 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
 // the toolkit solves on the dual with its layers (mesh/Dual's
 // dualWithLayers). At the example's 1.5 mm their Cd is 3.1 % high, its
 // pressure part too large as without layers; 1.0 % at 1 mm (2026-12-23).
-int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out, bool layers)
+int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examples, const QString &out, bool layers,
+                                    bool half = false)
 {
     if (!openFoamHere()) {
         std::printf("no OpenFOAM here: skipped\n");
@@ -472,6 +487,25 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
         file.write(QJsonDocument(study).toJson());
         file.close();
     }
+    if (half) {
+        // The box from y = 0, through the ball's middle, that side one of
+        // the example's planes of symmetry already.
+        QFile file(out + "/study.json");
+        CHECK(file.open(QIODevice::ReadOnly));
+        QJsonObject study = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        QJsonArray steps = study["steps"].toArray();
+        QJsonObject mesh = steps[1].toObject(), with = mesh["parameters"].toObject();
+        QJsonArray around = with["around"].toArray();
+        around[1] = 0;
+        with["around"] = around;
+        mesh["parameters"] = with;
+        steps[1] = mesh;
+        study["steps"] = steps;
+        CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(study).toJson());
+        file.close();
+    }
     QProcess run;
     run.setProcessChannelMode(QProcess::MergedChannels);
     run.start(gfStudy, {"run", out});
@@ -490,13 +524,14 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
     const QJsonArray f = onSphere["force"].toArray(), p = onSphere["pressure"].toArray(),
                      v = onSphere["friction"].toArray();
     const double pi = 3.14159265358979323846, rho = 998, u = 5.025e-3, d = 0.02, re = 100;
-    const double cd = f.at(0).toDouble() / (0.5 * rho * u * u * pi * d * d / 4);
+    const double cd = (half ? 2 : 1) * f.at(0).toDouble() / (0.5 * rho * u * u * pi * d * d / 4);
     const double want = 24 / re * (1 + 0.15 * std::pow(re, 0.687));
     std::printf("  (the sphere: Cd %.4f, Schiller and Naumann %.4f (%+.2f%%); friction %.1f%% of it)\n", cd, want,
                 (cd / want - 1) * 100, 100 * v.at(0).toDouble() / f.at(0).toDouble());
     CHECK(std::abs(cd / want - 1) < 0.02);
     CHECK(std::abs(p.at(0).toDouble() + v.at(0).toDouble() - f.at(0).toDouble()) < 1e-12);
-    CHECK(std::abs(f.at(1).toDouble()) < 0.01 * f.at(0).toDouble() && std::abs(f.at(2).toDouble()) < 0.01 * f.at(0).toDouble());
+    // (Half a ball is pressed towards its plane or drawn from it, in y.)
+    CHECK((half || std::abs(f.at(1).toDouble()) < 0.01 * f.at(0).toDouble()) && std::abs(f.at(2).toDouble()) < 0.01 * f.at(0).toDouble());
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
@@ -551,6 +586,8 @@ int main(int argc, char *argv[])
         return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], false);
     if (argc == 5 && QString(argv[1]) == "--solve-sphere-layers")
         return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], true);
+    if (argc == 5 && QString(argv[1]) == "--solve-half-sphere")
+        return solveTheSphereThroughTheToolkit(argv[2], argv[3], argv[4], false, true);
     if (argc == 5 && QString(argv[1]) == "--solve")
         return solveThePipeThroughTheToolkit(argv[2], argv[3], argv[4]);
     for (const auto &[name, f] : cases()) {

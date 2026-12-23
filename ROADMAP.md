@@ -528,8 +528,14 @@ fitted to. Steps seen so far:
   In the window the same day: a face the fluid touches picked first, then
   those around the openings, and Fluid inside; the part again from the
   mesh's Properties.
-  To do next: a part touching the box (a car on the road, a half model on
-  a symmetry plane).
+  A part that reaches its box, 2026-12-23 (a car on the road, half a model
+  on a symmetry plane): cut out of it, its faces' numbers and records kept,
+  a face left dry passed over by the layers and the forces. Half the
+  sphere example, its box from y = 0: twice its drag is Cd 1.0933, as the
+  whole sphere's, 0.15 % over Schiller and Naumann. A block on the ground
+  with layers: OpenFOAM 14's checkMesh says "Mesh OK". A part that only
+  just touches (a wheel on one line) is refused by name: Netgen never came
+  to an end on a ball resting on one point.
 
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 

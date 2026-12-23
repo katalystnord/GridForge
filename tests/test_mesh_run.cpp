@@ -130,7 +130,8 @@ CASE(a_mesh_through_its_file_is_the_same_mesh)
     kind->InsertNextValue("B-spline surface");
     grid->GetFieldData()->AddArray(kind);
     mesh.points.push_back({0, grid});
-    mesh.sets = {{"Solid1", false, {0}}, {"Solid1", true, {0, 1, 2, 3}}, {"Face 2", true, {1, 3}}};
+    mesh.sets = {{"Solid1", false, {0}}, {"Solid1", true, {0, 1, 2, 3}}, {"Face 2", true, {1, 3}},
+                 {"Face 3", true, {}}};  // no fluid on it
     mesh.provenance = {"mesher: Netgen 6.2", "recipe: largest element 3 mm, order 1"};
 
     QTemporaryDir dir;
@@ -158,7 +159,7 @@ CASE(a_mesh_through_its_file_is_the_same_mesh)
     CHECK(kindBack && kindBack->GetValue(1) == "B-spline surface");
     CHECK(g->GetPointData()->GetArray("node id") && g->GetCellData()->GetArray("solid"));
     // The sets and provenance come off the grid again, as they went in.
-    CHECK(back.sets.size() == 3);
+    CHECK(back.sets.size() == 4 && back.sets[3].members.empty());
     bool same = back.sets.size() == mesh.sets.size();
     for (size_t i = 0; same && i < mesh.sets.size(); ++i)
         same = back.sets[i].name == mesh.sets[i].name && back.sets[i].nodes == mesh.sets[i].nodes

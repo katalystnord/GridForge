@@ -32,6 +32,7 @@
 
 #include <BOPAlgo_Builder.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
@@ -154,7 +155,17 @@ struct Joined {
     std::vector<int> origin;            // for each, the file's solid it came from, from 1
     int sharedFaces = 0;
     QString error;
+    // For a fluid cut out of a box its part reaches the sides of: the
+    // number of each of the shape's faces (as MapShapes walks them), the
+    // part's then the box's six sides; and by number, each face's record as
+    // it was whole. Empty: the faces' numbers are the walk's own.
+    std::vector<int> faceNumber;
+    std::vector<gf::core::FaceSignature> whole;
+    int faceCount(int walked) const { return faceNumber.empty() ? walked : int(whole.size()); }
+    int numberOf(int walked) const { return faceNumber.empty() ? walked : faceNumber[size_t(walked - 1)]; }
 };
+
+gf::core::FaceSignature signatureOf(const TopoDS_Face &face);
 
 Joined join(const TopoDS_Shape &shape, const QString &file)
 {
@@ -610,6 +621,95 @@ QJsonObject recipeJson(const Recipe &recipe)
 
 namespace {
 
+gf::core::FaceSignature signatureOf(const TopoDS_Face &face)
+{
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(face, props);
+    const gp_Pnt c = props.CentreOfMass();
+    return {surfaceKind(BRepAdaptor_Surface(face).GetType()), props.Mass(), {c.X(), c.Y(), c.Z()}};
+}
+
+// The fluid round a part that reaches the box's sides (a car on the road,
+// half a model on its symmetry plane) or through them: the part cut out of
+// the box by OpenCASCADE, whose history says what each face became. The
+// part's faces keep their numbers, the box's sides follow; one with no
+// fluid on it (a block's underside, on the ground) has a number and no
+// face. `extent` is the part's, `sides` the box's, x0, x1, y0, y1, z0, z1.
+Joined fluidCut(const Joined &part, const TopoDS_Shape &box, const std::array<TopoDS_Shape, 6> &sides,
+                const std::vector<double> &around, const double (&lo)[3], const double (&hi)[3], const QString &file)
+{
+    Joined out;
+    auto fail = [&](const QString &why) {
+        out.error = QString("the fluid around %1: %2").arg(file, why);
+        return out;
+    };
+    for (int a = 0; a < 3; ++a)
+        if (hi[a] <= around[size_t(a)] || lo[a] >= around[size_t(a + 3)])
+            return fail(QString("the part does not reach into the box (in %1 it runs from %2 to %3 and the box from "
+                                "%4 to %5)").arg(QString("xyz"[a])).arg(lo[a]).arg(hi[a]).arg(around[size_t(a)])
+                            .arg(around[size_t(a + 3)]));
+    TopTools_ListOfShape from, taken;
+    from.Append(box);
+    for (int k = 1; k <= part.solids.Extent(); ++k)
+        taken.Append(part.solids(k));
+    BRepAlgoAPI_Cut cut;
+    cut.SetArguments(from);
+    cut.SetTools(taken);
+    cut.SetNonDestructive(true);  // the part's own faces are measured after
+    cut.Build();
+    if (!cut.IsDone() || cut.HasErrors())
+        return fail("OpenCASCADE could not cut the part out of the box");
+    TopExp::MapShapes(cut.Shape(), TopAbs_SOLID, out.solids);
+    if (out.solids.Extent() == 0)
+        return fail("the part fills the box; there is no fluid");
+    if (out.solids.Extent() > 1)
+        return fail(QString("the part splits the fluid in %1; one flow is one space").arg(out.solids.Extent()));
+    out.shape = out.solids(1);
+    out.solids.Clear();
+    TopExp::MapShapes(out.shape, TopAbs_SOLID, out.solids);
+    out.origin = {1};
+
+    TopTools_IndexedMapOfShape faces, partFaces;
+    TopExp::MapShapes(out.shape, TopAbs_FACE, faces);
+    TopExp::MapShapes(part.shape, TopAbs_FACE, partFaces);
+    std::vector<TopoDS_Shape> whole;
+    for (int f = 1; f <= partFaces.Extent(); ++f)
+        whole.push_back(partFaces(f));
+    whole.insert(whole.end(), sides.begin(), sides.end());
+    out.faceNumber.assign(size_t(faces.Extent()), 0);
+    std::vector<double> left(whole.size(), 0);  // of each face's area
+    for (size_t w = 0; w < whole.size(); ++w) {
+        out.whole.push_back(signatureOf(TopoDS::Face(whole[w])));
+        std::vector<int> became{faces.FindIndex(whole[w])};
+        for (const TopoDS_Shape &m : cut.Modified(whole[w]))
+            became.push_back(faces.FindIndex(m));
+        for (int k : became) {
+            if (k < 1 || out.faceNumber[size_t(k - 1)] == int(w) + 1)
+                continue;
+            if (out.faceNumber[size_t(k - 1)] != 0)
+                return fail(QString("OpenCASCADE gives one of its faces as both %1 and %2")
+                                .arg(out.faceNumber[size_t(k - 1)]).arg(w + 1));
+            out.faceNumber[size_t(k - 1)] = int(w) + 1;
+            left[w] += signatureOf(TopoDS::Face(faces(k))).area;
+        }
+    }
+    if (std::count(out.faceNumber.begin(), out.faceNumber.end(), 0) > 0)
+        return fail("OpenCASCADE does not say which face each of its faces was");
+    // Touching a side on a point or a line only (a wheel resting on the
+    // road): the fluid would end there in a wedge of no angle.
+    for (size_t k = 0; k < 6; ++k) {
+        const size_t a = k / 2;
+        const double at = around[k % 2 ? a + 3 : a], reach = k % 2 ? hi[a] : lo[a];
+        const size_t w = whole.size() - 6 + k;
+        if (std::abs(at - reach) <= 1e-6 * (around[a + 3] - around[a])
+            && left[w] > out.whole[w].area * (1 - 1e-9))
+            return fail(QString("the part only just touches the box's side at %1 = %2, and the fluid there would have "
+                                "no thickness; move that side a little into the part, or clear of it")
+                            .arg(QString("xyz"[a])).arg(at));
+    }
+    return out;
+}
+
 // The fluid around a part (Recipe::around): one solid, the box's inside
 // with each of the part's solids a void in it. Built face by face, not by
 // a boolean cut: the part lies wholly inside the box, so nothing is cut,
@@ -617,40 +717,40 @@ namespace {
 // OpenCASCADE walks it, shell by shell: the part's shells first, in the
 // part's own order, so its faces keep their numbers; then the box's
 // sides, put in the order x0, x1, y0, y1, z0, z1. Null, with *why, if it
-// cannot be.
-TopoDS_Shape fluidAround(const Joined &part, const std::vector<double> &around, const QString &file, QString *why)
+// cannot be. A part that reaches the box's sides is cut out: fluidCut.
+Joined fluidAround(const Joined &part, const std::vector<double> &around, const QString &file)
 {
+    Joined out;
+    QString *why = &out.error;
     if (around.size() != 6) {
         *why = QString("the box around %1 needs six numbers, x0, y0, z0, x1, y1, z1; it has %2")
                    .arg(file).arg(around.size());
-        return {};
+        return out;
     }
     const char *axes[3] = {"x", "y", "z"};
     for (int a = 0; a < 3; ++a)
         if (!(around[size_t(a)] < around[size_t(a + 3)])) {
             *why = QString("the box around %1 runs from %2 to %3 in %4; a box needs %4%5 < %4%6")
                        .arg(file).arg(around[size_t(a)]).arg(around[size_t(a + 3)]).arg(axes[a]).arg(0).arg(1);
-            return {};
+            return out;
         }
     if (part.sharedFaces > 0) {
         *why = QString("solids of %1 touch; a fluid around touching solids is not made yet (the face between "
                        "them would have no fluid on either side)")
                    .arg(file);
-        return {};
+        return out;
     }
     // The part's own extent, measured on its surfaces (not OpenCASCADE's
-    // looser box with its tolerances), must lie inside the box with room.
+    // looser box with its tolerances): clear of the box's sides, or cut.
     Bnd_Box extent;
     BRepBndLib::AddOptimal(part.shape, extent, false, false);
     double lo[3], hi[3];
     extent.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
-    for (int a = 0; a < 3; ++a)
-        if (!(lo[a] > around[size_t(a)] && hi[a] < around[size_t(a + 3)])) {
-            *why = QString("the box around %1 does not hold it: in %2 the part runs from %3 to %4 and the box "
-                           "from %5 to %6; the box must hold the part with room on every side")
-                       .arg(file, axes[a]).arg(lo[a]).arg(hi[a]).arg(around[size_t(a)]).arg(around[size_t(a + 3)]);
-            return {};
-        }
+    bool clear = true;
+    for (int a = 0; a < 3; ++a) {
+        const double hair = 1e-6 * (around[size_t(a + 3)] - around[size_t(a)]);
+        clear = clear && lo[a] > around[size_t(a)] + hair && hi[a] < around[size_t(a + 3)] - hair;
+    }
     const TopoDS_Shape box = BRepPrimAPI_MakeBox(gp_Pnt(around[0], around[1], around[2]),
                                                  gp_Pnt(around[3], around[4], around[5]))
                                  .Shape();
@@ -670,6 +770,8 @@ TopoDS_Shape fluidAround(const Joined &part, const std::vector<double> &around, 
                 sides[size_t(2 * a + 1)] = e.Current();
         }
     }
+    if (!clear)
+        return fluidCut(part, box, sides, around, lo, hi, file);
     BRep_Builder builder;
     TopoDS_Shell outside;
     builder.MakeShell(outside);
@@ -692,9 +794,12 @@ TopoDS_Shape fluidAround(const Joined &part, const std::vector<double> &around, 
     if (std::abs(whole.Mass() - (boxVolume - solid.Mass())) > 1e-9 * boxVolume) {
         *why = QString("the fluid around %1 came out at %2, not the box's %3 less the part's %4")
                    .arg(file).arg(whole.Mass()).arg(boxVolume).arg(solid.Mass());
-        return {};
+        return out;
     }
-    return fluid;
+    out.shape = fluid;
+    TopExp::MapShapes(fluid, TopAbs_SOLID, out.solids);
+    out.origin = {1};
+    return out;
 }
 
 } // namespace
@@ -767,18 +872,22 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
             QString why;
             TopTools_IndexedMapOfShape partFaces;
             TopExp::MapShapes(joined.shape, TopAbs_FACE, partFaces);
-            const TopoDS_Shape fluid =
-                inside ? fluidInside(joined.shape, partFaces, recipe.insideWet, recipe.insideOpenings, file, &why)
-                       : fluidAround(joined, recipe.around, file, &why);
-            if (fluid.IsNull())
-                return failed(why);
-            joined = Joined{};
-            joined.shape = fluid;
-            TopExp::MapShapes(fluid, TopAbs_SOLID, joined.solids);
-            joined.origin = {1};
+            Joined fluid;
+            if (inside) {
+                fluid.shape = fluidInside(joined.shape, partFaces, recipe.insideWet, recipe.insideOpenings, file, &why);
+                if (fluid.shape.IsNull())
+                    return failed(why);
+                TopExp::MapShapes(fluid.shape, TopAbs_SOLID, fluid.solids);
+                fluid.origin = {1};
+            } else {
+                fluid = fluidAround(joined, recipe.around, file);
+                if (!fluid.error.isEmpty())
+                    return failed(fluid.error);
+            }
+            joined = fluid;
             fileSolids = 1;
             GProp_GProps props;
-            BRepGProp::VolumeProperties(fluid, props);
+            BRepGProp::VolumeProperties(joined.shape, props);
             const gp_Pnt c = props.CentreOfMass();
             solidSignatures = {{props.Mass(), {c.X(), c.Y(), c.Z()}}};
         }
@@ -802,14 +911,18 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
                             .arg(file, plural(open.edges, "edge", "edges"), open.edges == 1 ? "s" : "",
                                  open.faces.size() == 1 ? "face" : "faces", list));
         }
+        const int numbered = joined.faceCount(joinedFaces.Extent());
         for (const auto &[f, size] : recipe.faceSizes)
-            if (f < 1 || f > joinedFaces.Extent())
+            if (f < 1 || f > numbered)
                 return failed(QString("the recipe asks a size for face %1, and %2 has faces 1 to %3")
-                                .arg(f).arg(file).arg(joinedFaces.Extent()));
+                                .arg(f).arg(file).arg(numbered));
             else if (!(size > 0))
                 return failed(QString("the recipe asks a size of %1 for face %2; a size is above 0").arg(size).arg(f));
-        walls = measureWalls(joined.shape, joinedFaces, recipe.maxSize, recipe.throughWall, recipe.finer,
-                             recipe.faceSizes);
+        std::map<int, double> walkedSizes;  // by the walk's numbers
+        for (int k = 1; k <= joinedFaces.Extent(); ++k)
+            if (const auto asked = recipe.faceSizes.find(joined.numberOf(k)); asked != recipe.faceSizes.end())
+                walkedSizes[k] = asked->second;
+        walls = measureWalls(joined.shape, joinedFaces, recipe.maxSize, recipe.throughWall, recipe.finer, walkedSizes);
         thickness = walls.thickness;
         thinFaces = walls.thin;
         for (const auto &[s, size] : recipe.solidSizes)
@@ -909,12 +1022,10 @@ Description describe(const Prepared &p)
     // changed. Face n is the OCC face map's n, as Netgen's SurfNr.
     for (int f = 1; f <= geometry.fmap.Extent(); ++f) {
         const TopoDS_Face face = TopoDS::Face(geometry.fmap(f));
-        d.kinds.push_back(surfaceKind(BRepAdaptor_Surface(face).GetType()));
-        GProp_GProps props;
-        BRepGProp::SurfaceProperties(face, props);
-        d.areas.push_back(props.Mass());
-        const gp_Pnt c = props.CentreOfMass();
-        d.centres.push_back({c.X(), c.Y(), c.Z()});
+        const gf::core::FaceSignature is = signatureOf(face);
+        d.kinds.push_back(is.kind);
+        d.areas.push_back(is.area);
+        d.centres.push_back(is.centre);
         std::set<int> solids;
         if (const int at = solidsOf.FindIndex(face); at >= 1)
             for (const TopoDS_Shape &solid : solidsOf(at))
@@ -930,7 +1041,37 @@ Description describe(const Prepared &p)
                 size = h;
         d.faceSize.push_back(size);
     }
-    return d;
+    if (p.joined.faceNumber.empty())
+        return d;
+    // A fluid cut out of its box: by the part's numbers, each face's record
+    // as it was whole, its wall and its size those of what is left of it.
+    Description by = d;
+    const size_t n = p.joined.whole.size();
+    by.kinds.clear();
+    by.areas.clear();
+    by.centres.clear();
+    for (const gf::core::FaceSignature &w : p.joined.whole) {
+        by.kinds.push_back(w.kind);
+        by.areas.push_back(w.area);
+        by.centres.push_back(w.centre);
+    }
+    by.faceSolids.assign(n, {});
+    by.thickness.assign(n, 0);
+    by.faceSize.assign(n, 0);
+    auto least = [](double &into, double x) { into = into == 0 ? x : x == 0 ? into : std::min(into, x); };
+    for (size_t f = 0; f < d.kinds.size(); ++f) {
+        const size_t k = size_t(p.joined.numberOf(int(f) + 1) - 1);
+        by.faceSolids[k] = d.faceSolids[f];
+        least(by.thickness[k], d.thickness[f]);
+        least(by.faceSize[k], d.faceSize[f]);
+    }
+    for (std::vector<int> &faces : by.edgeFaces) {
+        std::set<int> named;
+        for (int f : faces)
+            named.insert(p.joined.numberOf(f));
+        faces.assign(named.begin(), named.end());
+    }
+    return by;
 }
 
 } // namespace
@@ -1479,7 +1620,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     // Netgen's domains are the joined shape's solids; each is named for
     // the file's solid it came from.
     const int solids = fileSolids;
-    const int faces = geometry->fmap.Extent();
+    const int walkedFaces = geometry->fmap.Extent(), faces = joined.faceCount(walkedFaces);
     std::vector<int> solidOfDomain(geometry->somap.Extent() + 1, 0);
     for (int d = 1; d <= geometry->somap.Extent(); ++d) {
         const int index = joined.solids.FindIndex(geometry->somap(d));
@@ -1539,9 +1680,10 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     std::map<gf::core::SideKey, int> sideFace;
     for (netgen::SurfaceElementIndex si : mesh->SurfaceElements().Range()) {
         const auto el = (*mesh)[si];
-        const int face = mesh->GetFaceDescriptor(el.GetIndex()).SurfNr();  // 1-based
-        if (face < 1 || face > faces)
+        const int walked = mesh->GetFaceDescriptor(el.GetIndex()).SurfNr();  // 1-based
+        if (walked < 1 || walked > walkedFaces)
             continue;
+        const int face = joined.numberOf(walked);
         for (int k = 0; k < el.GetNP(); ++k)
             if (const auto at = place.find(el[k]); at != place.end())
                 faceNodes[face - 1].insert(at->second);
@@ -1669,6 +1811,14 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
         for (const auto &[f, size] : recipe.faceSizes)
             asked << QString("face %1 at %2").arg(f).arg(QString::number(size / recipe.finer, 'g', 6));
         series.provenance << "finer faces: " + asked.join(", ");
+    }
+    if (!joined.faceNumber.empty()) {
+        QStringList dry;
+        for (int f = 0; f < faces; ++f)
+            if (faceNodes[size_t(f)].empty())
+                dry << QString::number(f + 1);
+        series.provenance << QString("fluid: the part reaches its box and is cut out of it%1")
+                                 .arg(dry.isEmpty() ? QString() : "; no fluid on face " + dry.join(", "));
     }
     if (!recipe.solidSizes.empty()) {
         QStringList asked;

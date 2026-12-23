@@ -168,10 +168,20 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
     std::set<int> faces;
     for (const OutsideTriangle &t : out.triangles)
         faces.insert(t.face);
-    const std::set<int> walls(recipe.walls.begin(), recipe.walls.end());
-    for (int w : walls)
-        if (!faces.count(w))
+    // A face with no fluid on it (a block's underside, on the ground) is
+    // a set of no nodes: nothing to put layers on, and no fault.
+    std::set<int> walls;
+    for (int w : recipe.walls) {
+        const auto set = std::find_if(mesh.sets.begin(), mesh.sets.end(), [&](const gf::core::NamedSet &s) {
+            return s.nodes && s.name == QString("Face%1").arg(w);
+        });
+        if (faces.count(w))
+            walls.insert(w);
+        else if (set == mesh.sets.end() || !set->members.empty())
             return fail(QString("the mesh has no face %1 for layers").arg(w));
+    }
+    if (walls.empty())
+        return fail("there is no fluid on the faces named for layers");
 
     const vtkIdType nodes = grid->GetNumberOfPoints(), cells = grid->GetNumberOfCells();
     std::vector<V> x(static_cast<size_t>(nodes));

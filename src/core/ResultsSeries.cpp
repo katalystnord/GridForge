@@ -439,7 +439,9 @@ QString missingFrom(vtkPartitionedDataSetCollection *c, const ResultsSeries &ser
         vtkUnstructuredGrid *g = setBlock(c, set.nodes, set.name);
         if (!g)
             return QString("the %1 \"%2\" is not in it").arg(kind, set.name);
-        if (g->GetNumberOfCells() != vtkIdType(set.members.size()))
+        // A set of nothing (a face with no fluid on it) is read back as a
+        // grid of -1 cells.
+        if (std::max<vtkIdType>(g->GetNumberOfCells(), 0) != vtkIdType(set.members.size()))
             return QString("the %1 \"%2\" holds %3 of its %4 members")
                 .arg(kind, set.name)
                 .arg(g->GetNumberOfCells())

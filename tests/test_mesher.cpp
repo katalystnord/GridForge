@@ -611,24 +611,121 @@ CASE(two_parts_apart_are_both_taken_out_of_the_fluid)
     CHECK(!setOf(s, "Face19", true));
 }
 
-CASE(a_box_that_does_not_hold_the_part_is_refused)
+// A part on the box's side (a car on the road, half a model on its
+// symmetry plane), or through it: cut out of the box, its faces' numbers
+// and records kept, a face with no fluid on it left with no nodes.
+CASE(a_block_standing_on_the_ground_leaves_its_footprint_in_it)
+{
+    // The block's underside z = 0 on the box's: 30 x 40 x 40 less 6000.
+    QString error;
+    const ResultsSeries s = meshAround("box.step", 5, {-10, -10, 0, 20, 30, 40}, &error), part = mesh("box.step", 5, 1);
+    CHECK(error.isEmpty() && !s.points.empty());
+    if (s.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(misplacedCells(g) == 0);
+    CHECK(relative(enclosedVolume(g), 30.0 * 40 * 40 - 6000) < 1e-12);
+    int gone = 0;
+    for (int k = 1; k <= 6; ++k) {
+        const QString name = QString("Face%1").arg(k);
+        const auto there = boundsOf(part, name);
+        CHECK(setOf(s, name, true));
+        if (there[4] == 0 && there[5] == 0) {
+            CHECK(setOf(s, name, true) && setOf(s, name, true)->members.empty());
+            ++gone;
+        } else {
+            const auto here = boundsOf(s, name);
+            for (size_t a = 0; a < 6; ++a)
+                CHECK(std::abs(here[a] - there[a]) < 1e-12);
+        }
+        // Its record is the part's, so a group made on the part still fits.
+        const auto was = faceSignature(part, k), now = faceSignature(s, k);
+        CHECK(was && now && sameFace(*was, *now));
+    }
+    CHECK(gone == 1);
+    const double side[6] = {-10, 20, -10, 30, 0, 40};
+    for (int k = 0; k < 6; ++k) {
+        const auto at = boundsOf(s, QString("Face%1").arg(7 + k));
+        CHECK(at[size_t(k / 2 * 2)] == side[k] && at[size_t(k / 2 * 2 + 1)] == side[k]);
+    }
+    CHECK(!setOf(s, "Face13", true));
+    // Every outside side on a face, none on the one that is gone.
+    double ground = 0;
+    for (const auto &[key, f] : gf::core::sideFaces(g)) {
+        CHECK(f >= 1 && f <= 12 && !setOf(s, QString("Face%1").arg(f), true)->members.empty());
+        ground += f == 11 ? 1 : 0;
+    }
+    CHECK(ground > 0);
+}
+
+CASE(half_a_ball_on_a_symmetry_plane_takes_half_its_volume)
+{
+    // ball.step: radius 10 at the origin, one face; the plane y = 0.
+    QString error;
+    const ResultsSeries s = meshAround("ball.step", 2, {-20, 0, -20, 20, 20, 20}, &error);
+    CHECK(error.isEmpty() && !s.points.empty());
+    if (s.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    const double half = 2.0 / 3 * 3.14159265358979 * 1000;
+    const double taken = 40.0 * 20 * 40 - enclosedVolume(grid(s));
+    CHECK(taken < half && relative(taken, half) < 0.02);  // flat facets inside the ball
+    const auto b = boundsOf(s, "Face1");
+    CHECK(std::abs(b[2]) < 1e-9 && b[3] > 9.7 && b[3] < 10 + 1e-9 && b[0] < -9.7 && b[0] > -10 - 1e-9);
+    CHECK(boundsOf(s, "Face4")[3] == 0);  // y0, the box's third side
+    const auto was = faceSignature(mesh("ball.step", 4, 1), 1), now = faceSignature(s, 1);
+    CHECK(was && now && sameFace(*was, *now));
+}
+
+CASE(a_part_through_the_box_is_cut_there_and_its_sizes_still_hold)
+{
+    // The box at x = 5 cuts the block: 5 x 20 x 30 of it is in the fluid.
+    // Face sizes go by the part's numbers: 1 mm on the face at z = 30.
+    int top = 0;
+    const ResultsSeries part = mesh("box.step", 5, 1);
+    for (int k = 1; k <= 6; ++k)
+        if (boundsOf(part, QString("Face%1").arg(k))[4] == 30)
+            top = k;
+    Recipe r{5, 1};
+    r.around = {-10, -10, -10, 5, 30, 40};
+    QString error;
+    const QString file = QString(GF_FIXTURES) + "/step/box.step", name = QString("Face%1").arg(top);
+    const ResultsSeries plain = meshStep(file, r, &error);
+    CHECK(error.isEmpty() && !plain.points.empty());
+    r.faceSizes[top] = 1;
+    const ResultsSeries fine = meshStep(file, r, &error);
+    CHECK(error.isEmpty() && !fine.points.empty());
+    if (plain.points.empty() || fine.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    CHECK(relative(enclosedVolume(grid(plain)), 15.0 * 40 * 50 - 3000) < 1e-12);
+    const auto b = boundsOf(plain, name);
+    CHECK(b[0] == 0 && b[1] == 5 && b[4] == 30 && b[5] == 30);
+    // 5 x 20 at 1 mm: over a hundred nodes, a handful at 5 mm.
+    CHECK(setOf(plain, name, true)->members.size() < 60 && setOf(fine, name, true)->members.size() > 100);
+}
+
+CASE(a_box_the_fluid_cannot_fill_is_refused)
 {
     QString error;
-    // Cuts through the box at x = 5.
-    meshAround("box.step", 5, {-10, -10, -10, 5, 30, 40}, &error);
-    CHECK(error.contains("around") && error.contains("box.step"));
-    // Touches it at x = 10: no room for the fluid there.
-    error.clear();
-    meshAround("box.step", 5, {-10, -10, -10, 10, 30, 40}, &error);
-    CHECK(!error.isEmpty());
-    // Inside out.
-    error.clear();
-    meshAround("box.step", 5, {20, -10, -10, -10, 30, 40}, &error);
-    CHECK(error.contains("x0 < x1"));
-    // Not six numbers.
-    error.clear();
-    meshAround("box.step", 5, {-10, -10, -10, 20, 30}, &error);
-    CHECK(error.contains("six"));
+    auto refused = [&](const char *file, std::vector<double> around) {
+        error.clear();
+        CHECK(meshAround(file, 5, std::move(around), &error).points.empty());
+        return error;
+    };
+    // A ball resting on the ground, on one point.
+    CHECK(refused("ball.step", {-20, -20, -10, 20, 20, 20}).contains("only just touches the box's side at z = -10"));
+    // Right outside, inside the part, and a block from wall to wall.
+    CHECK(refused("box.step", {20, -10, -10, 40, 30, 40}).contains("does not reach into the box"));
+    CHECK(refused("box.step", {2, 2, 2, 8, 8, 8}).contains("fills the box"));
+    CHECK(refused("box.step", {-10, 0, 0, 20, 20, 30}).contains("splits the fluid in 2"));
+    // Inside out, and not six numbers.
+    CHECK(refused("box.step", {20, -10, -10, -10, 30, 40}).contains("x0 < x1"));
+    CHECK(refused("box.step", {-10, -10, -10, 20, 30}).contains("six"));
 }
 
 CASE(touching_parts_are_not_yet_taken_out_of_a_fluid)
