@@ -221,6 +221,9 @@ private:
     void lightFaces(const std::vector<int> &faces);
     void showPicked();
     void makeGroup();
+    // The fluid inside the part meshed, from the faces picked: the first
+    // one it touches, the rest around its openings; none: the part again.
+    void meshFluidInside(const std::vector<int> &faces);
     // The group the faces are already, or a free name for a new one ("Face 6").
     QString groupFor(const std::vector<int> &faces) const;
     // The support and load form: for the picked faces (no key), or for the

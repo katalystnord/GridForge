@@ -39,6 +39,8 @@ QString nextStep(const WindowState &s)
         if (s.freecadGroups > 0)
             return QStringLiteral("Mesh ready. Add the %1 named in FreeCAD: Study, Add Groups From FreeCAD.")
                 .arg(s.freecadGroups == 1 ? QStringLiteral("group") : QStringLiteral("%1 groups").arg(s.freecadGroups));
+        if (s.fluid && !s.flow)
+            return QStringLiteral("The fluid is meshed. Give the study its flow: Study, Add Step, Flow.");
         if (s.flow && !s.hasMaterial)
             return QStringLiteral(
                 "Give the fluid a material, with its density and viscosity: Study, Add Material.");

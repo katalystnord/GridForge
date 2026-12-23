@@ -784,6 +784,72 @@ private slots:
         QVERIFY(kind && kind->findData("flow") >= 0);
     }
 
+    // The fluid inside a flanged pipe (study spec 2.1, "inside", added
+    // 2026-12-23): a face it touches picked, then the ends around it; the
+    // water shown with ends of its own; and the part again.
+    void the_fluid_inside_a_part_is_picked_and_meshed()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("flange");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/flange.step", 2, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        // From below: the step in the bore (z = 25), seen up the bore, and
+        // the flange's underside.
+        w.findChild<QAction *>("pqZPlus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 4, 0, 25));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 11"));
+        QVERIFY(!props->findChild<QPushButton *>("fluidInside"));  // an opening is wanted too
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, onScreen(w, 9, 9, 0));
+        // From above: the ring at the far end.
+        w.findChild<QAction *>("pqZMinus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, onScreen(w, 5.5, 0, 40));
+        auto *inside = props->findChild<QPushButton *>("fluidInside");
+        QVERIFY(inside);
+        QVERIFY2(inside->toolTip().contains("from face 11"), qPrintable(inside->toolTip()));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-inside-picked.png");
+        }
+        QTest::mouseClick(inside, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.step("mesh")->parameters["inside"].toObject()["wet"].toInt(), 11);
+        QCOMPARE(s.step("mesh")->parameters["inside"].toObject()["openings"].toArray().size(), 2);
+        // The water: its end at z = 0 is a face of its own, where the part
+        // had a hole.
+        w.findChild<QAction *>("pqZPlus")->trigger();
+        if (!screenshot.isEmpty()) {
+            w.findChild<QAction *>("pqIsometricView")->trigger();
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-inside-water.png");
+            w.findChild<QAction *>("pqZPlus")->trigger();
+        }
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 1, 1, 0));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 4"));
+        // The part again, from the mesh's own Properties.
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == "mesh:mesh")
+                tree->setCurrentItem(*it);
+        QVERIFY(props->findChild<QPushButton *>("meshPart"));
+        // Nothing of the mesh's Properties cut off at the panel's edge.
+        auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
+        QTRY_VERIFY2(props->width() <= panel->width(),
+                     qPrintable(QString("%1 wide in %2").arg(props->width()).arg(panel->width())));
+        QVERIFY2(w.findChild<QLabel *>("nextStep")->text().contains("Add Step, Flow"),
+                 qPrintable(w.findChild<QLabel *>("nextStep")->text()));
+        QTest::mouseClick(props->findChild<QPushButton *>("meshPart"), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(!gf::core::readStudy(study, &error).step("mesh")->parameters.contains("inside"));
+    }
+
     void gridforge_is_told_from_paraview_at_a_glance()
     {
         // David, 2026-11-17: ParaView's layout, GridForge's own colours.

@@ -525,8 +525,11 @@ fitted to. Steps seen so far:
   each opening closed by a flat cap, as SimScale's flow volume is picked;
   a leak is refused with the faces it may be at. A hollow pipe gives the
   very mesh and pressure drop of examples/pipe-flow, whose water is drawn.
-  To do next: the fluid inside picked in the window; a part touching the
-  box (a car on the road, a half model on a symmetry plane).
+  In the window the same day: a face the fluid touches picked first, then
+  those around the openings, and Fluid inside; the part again from the
+  mesh's Properties.
+  To do next: a part touching the box (a car on the road, a half model on
+  a symmetry plane).
 
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 

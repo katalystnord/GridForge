@@ -414,6 +414,8 @@ void MainWindow::buildDocks()
     m_properties = new QWidget(this);
     m_properties->setObjectName(QStringLiteral("properties"));
     m_propertyForm = new QFormLayout(m_properties);
+    // A long label over its field where the panel is too narrow for both.
+    m_propertyForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_information = new QLabel(this);
     m_information->setObjectName(QStringLiteral("information"));
     m_information->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -1178,6 +1180,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
             // by its hint; each item's data its value.
             auto *box = new QComboBox(m_properties);
             box->setObjectName("edit:" + f.name);
+            // As wide as the panel, not as its longest choice (LoadForm's too).
+            box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            box->setMinimumContentsLength(6);
+            box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             if (!f.hint.isEmpty())
                 box->addItem(f.hint, QVariant());
             for (int k = 0; k < f.choices.size(); ++k)
@@ -1204,6 +1210,16 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showStepEditing(m_editKey.mid(5).toInt());
     if (m_editKey.startsWith("material:"))
         showMaterialEditing(m_editKey.mid(9));
+    if (m_editKey.startsWith("mesh:")) {
+        const core::StudyStep *mesh = m_study.step(m_editKey.mid(5));
+        if (mesh && mesh->parameters.contains("inside")) {
+            auto *part = new QPushButton(tr("Mesh the part itself"), m_properties);
+            part->setObjectName(QStringLiteral("meshPart"));
+            part->setToolTip(tr("The part again, not the fluid inside it"));
+            m_propertyForm->addRow(part);
+            connect(part, &QPushButton::clicked, this, [this] { meshFluidInside({}); });
+        }
+    }
     if (m_editKey.startsWith("contact:")) {
         const int index = m_editKey.mid(8).toInt();
         auto *remove = new QPushButton(icon("pqDelete"), tr("Remove contact"), m_properties);
@@ -1589,6 +1605,8 @@ void MainWindow::updateBanner()
         s.freecadGroups = freecadGroupsMissing();
     s.hasMaterial = !m_study.setup.assign.empty();
     s.flow = isFlow();
+    if (const core::StudyStep *mesh = m_study.step(m_meshStepId))
+        s.fluid = mesh->parameters.contains("inside") || mesh->parameters.contains("around");
     if (s.flow) {
         s.hasInlet = !m_study.setup.steps.front().inlets.empty();
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
@@ -2207,6 +2225,19 @@ void MainWindow::showPicked()
     // Plain: the form below is where the faces usually go, and its Apply
     // is the one lit.
     row->addWidget(make);
+    // A bore and the ends around it: the fluid inside may be what is meant.
+    const core::StudyStep *mesh = m_study.step(m_meshStepId);
+    if (m_picked.size() > 1 && mesh && mesh->by == "gridforge" && !mesh->parameters.contains("inside")
+        && !mesh->parameters.contains("around")) {
+        auto *inside = new QPushButton(tr("Fluid inside"), buttons);
+        inside->setObjectName(QStringLiteral("fluidInside"));
+        inside->setToolTip(tr("Mesh the space inside the part instead of the part, for a flow through it: from face %1, "
+                              "the first picked, which the fluid touches, closed flat at the openings in %2")
+                               .arg(m_picked.front())
+                               .arg(facesText({m_picked.begin() + 1, m_picked.end()})));
+        row->addWidget(inside);
+        connect(inside, &QPushButton::clicked, this, [this] { meshFluidInside(m_picked); });
+    }
     row->addStretch();
     m_propertyForm->addRow(buttons);  // as Apply: its own width, on the left
     auto *hint = new QLabel(tr("Ctrl+click adds a face or takes it out; a click where there is no model lets "
@@ -3389,6 +3420,26 @@ void MainWindow::showStepForm()
     auto *form = new NewStepForm({m_study.folder, names}, m_properties);
     m_propertyForm->addRow(form);
     connectEdits(form);
+}
+
+void MainWindow::meshFluidInside(const std::vector<int> &faces)
+{
+    QString error;
+    const int wet = faces.empty() ? 0 : faces.front();
+    const std::vector<int> openings = faces.empty() ? faces : std::vector<int>(faces.begin() + 1, faces.end());
+    if (!core::setFluidInside(m_study.folder, wet, openings, &error)) {
+        say(tr("Cannot change what is meshed: %1").arg(error), Tone::Problem);
+        return;
+    }
+    if (wet == 0)
+        say(tr("The part itself is meshed again"), Tone::Done);
+    else
+        say(tr("The fluid inside is meshed now, from face %1, closed at %2. Its ends are faces of its own: pick them "
+               "for the inlet and the outlet.")
+                .arg(wet)
+                .arg(facesText(openings)),
+            Tone::Done);
+    reopenAt("mesh:" + m_meshStepId);
 }
 
 void MainWindow::makeGroup()

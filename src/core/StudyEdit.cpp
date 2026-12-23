@@ -1862,6 +1862,60 @@ QJsonObject itemEntry(const QJsonObject &setup, const QString &key)
     return listAt(setup, *s).at(s->index).toObject();
 }
 
+bool setFluidInside(const QString &folder, int wet, const std::vector<int> &openings, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            auto fail = [&](const QString &why) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            };
+            QJsonObject root = study;
+            if (wet != 0 && openings.empty())
+                return fail("the fluid inside needs a face it touches and the flat faces around its openings");
+            const QJsonObject groups = root.value("setup").toObject()["groups"].toObject();
+            QStringList onFaces;
+            for (const QString &name : groups.keys())
+                if (groups[name].toObject().contains("faces"))
+                    onFaces << name;
+            if (!onFaces.isEmpty())
+                return fail(QString("the fluid's faces are numbered apart from the part's, and %1 would come to lie on "
+                                    "other faces: delete %2 first, and make %2 again after")
+                                .arg((onFaces.size() == 1 ? "group " : "groups ") + onFaces.join(", "),
+                                     onFaces.size() == 1 ? "it" : "them"));
+            QJsonArray steps = root.value("steps").toArray();
+            bool found = false;
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject step = steps[i].toObject();
+                if (step.value("kind").toString() != "mesh" || step.value("by").toString() != "gridforge")
+                    continue;
+                QJsonObject parameters = step.value("parameters").toObject();
+                if (wet == 0) {
+                    parameters.remove("inside");
+                } else {
+                    if (parameters.contains("around"))
+                        return fail("the fluid is inside the part or around it, not both");
+                    if (parameters.value("apart").toBool())
+                        return fail("the fluid inside the part takes its solids joined, not kept apart");
+                    QJsonArray at;
+                    for (int f : openings)
+                        at.append(f);
+                    parameters["inside"] = QJsonObject{{"wet", wet}, {"openings", at}};
+                }
+                step["parameters"] = parameters;
+                steps[i] = step;
+                found = true;
+            }
+            if (!found)
+                return fail("the study has no GridForge mesh step");
+            root["steps"] = steps;
+            return root;
+        },
+        error);
+}
+
 bool setFinerMesh(const QString &folder, const QString &group, double size, QString *error)
 {
     return rewriteStudy(

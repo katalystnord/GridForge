@@ -2288,3 +2288,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # face capped (the bolt holes' too); an opening whose outer border the
 # fluid reaches let through; the space's volume not looked at (first green,
 # until the case with no openings given was written).
+# NEGATIVE CHECKS, 2026-12-23, the fluid inside picked in the window: groups
+# of faces carried over unasked, test_study red; the banner still asking for
+# a part's material, test_next_step red; the mesh's Properties wider than
+# their panel (282 in 266, before long labels wrapped), the walkthrough red.

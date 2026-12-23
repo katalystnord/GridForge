@@ -856,6 +856,30 @@ CASE(a_mesh_steps_finite_volume_case_is_chosen_from_properties)
     CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("finiteVolume"));
 }
 
+// The fluid inside the part (study spec 2.1, "inside"), and the part again.
+// Their faces are numbered apart, so groups of faces are not carried over.
+CASE(the_fluid_inside_a_part_is_set_and_taken_back)
+{
+    QTemporaryDir dir;
+    const QString folder = QDir(dir.path()).filePath("flange");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/flange.step", 2, &error));
+    CHECK(setFluidInside(folder, 12, {10, 3}, &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.step("mesh")->parameters["inside"]
+          == QJsonValue(QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 3}}}));
+    CHECK(lines(studyOutline(s)).join("\n").contains("the fluid inside it, from face 12, closed at faces 10, 3"));
+    CHECK(setFluidInside(folder, 0, {}, &error));
+    CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("inside"));
+    CHECK(!setFluidInside(folder, 12, {}, &error)
+          && error == "the fluid inside needs a face it touches and the flat faces around its openings");
+    CHECK(addFaceGroup(folder, "Ring", {3}, &error));
+    CHECK(!setFluidInside(folder, 12, {10, 3}, &error)
+          && error == "the fluid's faces are numbered apart from the part's, and group Ring would come to lie on other "
+                      "faces: delete it first, and make it again after");
+    CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("inside"));
+}
+
 // The fluid around the part (study spec 2.1, "around"), set in Properties
 // as the box's two corners, six numbers given together or none.
 CASE(the_fluid_around_a_part_is_set_from_properties_as_a_box)

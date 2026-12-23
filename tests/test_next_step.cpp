@@ -64,6 +64,15 @@ int main()
         f.hasOutlet = true;
         check(f, "Mesh ready. Press Run (F5) to solve the flow with OpenFOAM.");
     }
+    // The fluid in or around a part meshed, the study still a part's.
+    {
+        WindowState f = s;
+        f.fluid = true;
+        f.hasMaterial = false;
+        check(f, "The fluid is meshed. Give the study its flow: Study, Add Step, Flow.");
+        f.flow = true;
+        check(f, "Give the fluid a material, with its density and viscosity: Study, Add Material.");
+    }
     // Heat (study spec 4.11): nothing need be held for the temperatures
     // alone; for the stress they cause, the part is.
     {

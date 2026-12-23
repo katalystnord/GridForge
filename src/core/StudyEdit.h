@@ -214,6 +214,14 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
 // GridForge mesh step's "refine" (study spec 2.1); 0 takes it out.
 bool setFinerMesh(const QString &folder, const QString &group, double size, QString *error);
 
+// The fluid inside the part meshed instead of the part (study spec 2.1,
+// "inside"): from face `wet`, one the fluid touches, closed at the flat
+// faces around its openings; wet 0: the part itself again. In the study's
+// GridForge mesh step. The two number their faces differently, so with
+// groups of faces in the study it is refused, the groups named: they
+// would come to lie on other faces.
+bool setFluidInside(const QString &folder, int wet, const std::vector<int> &openings, QString *error);
+
 // A comparison with a test (study spec 2.1, kind "compare"): the test's
 // curve (TenSense's .vtp) copied into inputs/, an input step for it, and a
 // compare step taking the first solve's results and the curve, with the

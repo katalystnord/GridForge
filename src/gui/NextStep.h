@@ -23,6 +23,7 @@ struct WindowState {
     bool hasLoad = true;      // a load in a step
     bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
     bool hasInlet = true, hasOutlet = true;
+    bool fluid = false;       // the mesh is the fluid in or around a part
     bool heat = false;        // a heat or thermal stress step (study spec 4.11)
     bool needsSupport = true; // not in a heat step: temperatures need nothing held
     QString toolkit;          // the solve toolkit's name
