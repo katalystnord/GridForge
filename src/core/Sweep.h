@@ -21,9 +21,12 @@
 // each parameter's range cut in as many equal parts as there are cases,
 // one case in each. The same plan gives the same cases on every computer.
 
+#include "core/Study.h"
+
 #include <QJsonObject>
 #include <QString>
 
+#include <map>
 #include <vector>
 
 namespace gf::core {
@@ -54,6 +57,69 @@ std::vector<std::vector<double>> sweepCases(const Sweep &sweep);
 // study.json with a case's values set (a script's constants are not in
 // it). Empty, and *error, if the study does not take one of them.
 QJsonObject caseStudy(const QJsonObject &study, const Sweep &sweep, const std::vector<double> &values, QString *error);
+
+// The plan as its file holds it: readSweep of it gives the same again.
+QJsonObject sweepJson(const Sweep &sweep);
+
+// What of a study may vary: every number its Properties edit that is given
+// now, under the names a plan uses.
+struct Variable {
+    QString item, field;
+    QString title, label, unit;  // "Force: End", "y", "N"
+    double value = 0;            // now
+};
+std::vector<Variable> studyVariables(const Study &study);
+
+// A Gmsh script's constants that can be set from outside, with their
+// defaults: those of its DefineConstant[ ]s, comments apart. Any other
+// would keep the script's own value, unsaid.
+struct ScriptConstant {
+    QString name;
+    double value = 0;
+    bool number = false;  // its default is a plain number (else 0 here)
+};
+std::vector<ScriptConstant> scriptConstants(const QString &script);
+
+// Values as typed: "1000, 2000, 3000", or "1000 to 3000 in 5"; for sampled
+// cases a range, "1000 to 3000". Into the parameter; false and *error if
+// they are not that.
+bool readValues(const QString &typed, bool sampled, SweepParameter *into, QString *error);
+
+// Where the window keeps a study's parameter study: "<study>-sweep" beside
+// it, with the plan in it (plan.json).
+QString sweepFolder(const QString &studyFolder);
+
+// What gf-study sweep left in a folder (sweep.json): a line a case.
+struct SweepTable {
+    struct Case {
+        int number = 0;
+        QString folder;               // the case's study
+        std::vector<double> values;   // one for each of `parameters`
+        QString state, why;           // "solved", "failed", "not run"
+        std::map<QString, double> gave;  // by `quantities`
+    };
+    std::vector<Case> cases;     // none: nothing there
+    QStringList parameters;      // "force (N)"
+    QStringList quantities;      // "largest displacement (mm)", as met
+    QJsonObject plan;
+    QString fingerprint;         // of the study it was made from
+};
+SweepTable readSweepTable(const QString &folder);
+
+// A quantity against one of the parameters, to draw: the solved cases in
+// lines along which only that parameter changes, each named by the others'
+// values ("2500 N", or "2500 N, 0.3") and in the parameter's order. Sampled cases are
+// one cloud of points, not joined.
+struct SweepSeries {
+    struct Point {
+        double x = 0, y = 0;
+        int number = 0;  // its case
+    };
+    QString name;
+    std::vector<Point> points;
+    bool joined = false;
+};
+std::vector<SweepSeries> sweepSeries(const SweepTable &table, int parameter, const QString &quantity);
 
 // A number in full for a table: 200000, not 2e+05, and as many digits as
 // give the same number back.

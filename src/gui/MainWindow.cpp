@@ -10,6 +10,7 @@
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
 #include "gui/StudyProcess.h"
+#include "gui/SweepPanel.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -483,11 +484,17 @@ void MainWindow::buildDocks()
     QDockWidget *deck = dock(this, tr("Deck"), "deckDock", m_deck);
     m_curvePlot = new CurvePlot(this);
     QDockWidget *compare = dock(this, tr("Measured against Predicted"), "compareDock", m_curvePlot);
+    m_sweep = new SweepPanel(this);
+    QDockWidget *sweep = dock(this, tr("Parameter Study"), "sweepDock", m_sweep);
+    connect(m_sweep, &SweepPanel::runAsked, this, &MainWindow::sweepStudy);
+    connect(m_sweep, &SweepPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
+    connect(m_sweep, &SweepPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     addDockWidget(Qt::BottomDockWidgetArea, messages);
     tabifyDockWidget(messages, job);
     tabifyDockWidget(job, stepsDock);
     tabifyDockWidget(stepsDock, deck);
     tabifyDockWidget(deck, compare);
+    tabifyDockWidget(compare, sweep);
     messages->raise();
     // The left docks run the window's full height and the bottom docks
     // sit under the view only, so the view gets most of the window
@@ -632,6 +639,18 @@ void MainWindow::buildActions()
         ask.button(QMessageBox::Ok)->setText(tr("Check"));
         if (ask.exec() == QMessageBox::Ok && !m_study.folder.isEmpty())
             checkAgainstMesh();
+    });
+    QAction *vary = run->addAction(tr("&Parameter Study..."));
+    vary->setObjectName(QStringLiteral("parameterStudy"));
+    vary->setToolTip(tr("Solve the study over a range of values: a load, a material's value, a dimension of the part; "
+                        "every case kept, the study itself not touched (gf-study sweep)"));
+    connect(vary, &QAction::triggered, this, [this] {
+        if (auto *d = findChild<QDockWidget *>(QStringLiteral("sweepDock"))) {
+            d->show();
+            d->raise();
+            if (d->height() < 290 && !d->isFloating())
+                resizeDocks({d}, {290}, Qt::Vertical);  // room for the plan; dragged as the others
+        }
     });
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
@@ -1017,6 +1036,7 @@ bool MainWindow::openStudy(const QString &path)
         m_step->addItem(s.name);
     m_units->setText(unitsText(m_study.setup.units));
     m_meshCheck = core::readMeshCheck(m_study.folder);
+    m_sweep->setStudy(m_study);
     m_picked.clear();         // the faces picked were the last study's, or before this edit
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
@@ -1682,6 +1702,7 @@ void MainWindow::updateActions()
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
                          && !m_meshRun.running() && !m_studyRun.running());
     m_checkMesh->setEnabled(m_refine->isEnabled());
+    m_sweep->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1830,7 +1851,7 @@ void MainWindow::runRest(const QStringList &again)
                    Tone::Detail);
         say(tr("Running %1 again...").arg(again.join(", ")));
     }
-    m_restRefine = m_restCheck = false;
+    m_restRefine = m_restCheck = m_restSweep = false;
     startStudyProcess(arguments);
 }
 
@@ -1844,9 +1865,20 @@ void MainWindow::checkAgainstMesh()
     }
     appendLine(m_job, tr("Checked against its mesh, by gf-study converge %1 -o %2").arg(m_study.folder, folder), Tone::Detail);
     say(tr("Checking the study against its mesh, on three of them..."));
-    m_restRefine = false;
+    m_restRefine = m_restSweep = false;
     m_restCheck = true;
     startStudyProcess({"converge", m_study.folder, "-o", folder});
+}
+
+void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs)
+{
+    appendLine(m_job, tr("A parameter study, by gf-study sweep %1 -o %2").arg(plan, folder), Tone::Detail);
+    say(tr("Solving the parameter study..."));
+    m_restRefine = m_restCheck = false;
+    m_restSweep = true;
+    // Of the study varied, which need not be the one open (a case of it).
+    m_studyRun.start(studyProgram(), {"sweep", plan, "-o", folder, "--jobs", QString::number(jobs)}, m_sweep->study());
+    updateActions();
 }
 
 void MainWindow::showMeshCheck()
@@ -1873,7 +1905,7 @@ void MainWindow::refineStudy(double targetError)
                Tone::Detail);
     say(tr("Refining the study by its error, under %1 %...").arg(target));
     m_restRefine = true;
-    m_restCheck = false;
+    m_restCheck = m_restSweep = false;
     m_refineVerdict.clear();
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
 }
@@ -1898,6 +1930,8 @@ void MainWindow::onStudyLine(const StudyLine &line)
     appendLine(m_job, line.text, line.problem ? Tone::Problem : Tone::Detail);
     if (!line.verdict.isEmpty())
         m_refineVerdict = line.verdict;
+    if (m_restSweep && line.text.startsWith("case "))
+        m_sweep->refresh();
     // A step's own lines lead the status bar, its tool's only the Job dock.
     if (!line.detail && !line.problem && m_studyRun.folder() == m_study.folder) {
         m_progressText = line.text;
@@ -1952,6 +1986,22 @@ void MainWindow::onRestFinished(int exitCode)
 {
     m_progressText.clear();
     const bool here = m_studyRun.folder() == m_study.folder;
+    if (m_restSweep) {
+        // The study itself is as it was; its cases are in the dock.
+        m_sweep->reload();
+        const core::SweepTable t = core::readSweepTable(core::sweepFolder(m_studyRun.folder()));
+        const auto solved =
+            std::count_if(t.cases.begin(), t.cases.end(), [](const auto &c) { return c.state == "solved"; });
+        const QString words = tr("%1 of %2 cases solved").arg(solved).arg(t.cases.size());
+        if (m_studyRun.stopped())
+            say(tr("The parameter study stopped, %1; Run goes on with it").arg(words), Tone::Warning);
+        else if (exitCode != 0 && solved == 0)
+            say(tr("The parameter study failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        else
+            say(tr("The parameter study: %1").arg(words), exitCode == 0 ? Tone::Done : Tone::Warning);
+        updateActions();
+        return;
+    }
     if (m_restCheck) {
         // The study itself is as it was: its results stay as shown.
         if (m_studyRun.stopped()) {

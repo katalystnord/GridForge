@@ -316,6 +316,11 @@ add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_ru
 # A Poisson's ratio of 0.7 or a Young's modulus of 0 went through to ccx,
 # found by this test: test_setup's elastic_constants_no_solid_can_have red
 # until core/Setup refused them.
+# NEGATIVE CHECKS, 2026-12-23, parameter studies in the window, each broken
+# and put back: gf-study sweep not catching the signal a Stop sends,
+# test_sweep_run red; a script's comments read as its constants, test_sweep
+# red; a plan's own names dropped for the script's, and the open case's
+# ring lost from the plot, the walkthrough red in its two cases.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign

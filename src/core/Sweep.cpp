@@ -1,12 +1,19 @@
 #include "core/Sweep.h"
 
 #include "core/StudyEdit.h"
+#include "core/StudyOutline.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLocale>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <random>
 #include <set>
 
@@ -212,6 +219,245 @@ QJsonObject caseStudy(const QJsonObject &study, const Sweep &sweep, const std::v
     }
     if (error)
         error->clear();
+    return out;
+}
+
+QJsonObject sweepJson(const Sweep &sweep)
+{
+    QJsonArray parameters;
+    for (const SweepParameter &p : sweep.parameters) {
+        QJsonObject o{{"name", p.name}};
+        if (!p.item.isEmpty()) {
+            o["item"] = p.item;
+            o["field"] = p.field;
+        } else {
+            o["geometry"] = p.geometry;
+            o["script"] = p.script;
+            o["constant"] = p.constant;
+        }
+        if (sweep.cases == Sweep::Cases::Sample) {
+            o["from"] = p.from;
+            o["to"] = p.to;
+        } else {
+            QJsonArray values;
+            for (double v : p.values)
+                values.append(v);
+            o["values"] = values;
+        }
+        parameters.append(o);
+    }
+    QJsonValue cases = sweep.cases == Sweep::Cases::All ? "all" : "listed";
+    if (sweep.cases == Sweep::Cases::Sample)
+        cases = QJsonObject{{"sample", sweep.sample}, {"seed", qint64(sweep.seed)}};
+    return {{"format", "gridforge-parameter-study"},
+            {"version", "1.0"},
+            {"study", sweep.study},
+            {"parameters", parameters},
+            {"cases", cases}};
+}
+
+std::vector<Variable> studyVariables(const Study &study)
+{
+    std::vector<Variable> out;
+    const std::function<void(const OutlineItem &)> list = [&](const OutlineItem &item) {
+        if (!item.key.isEmpty())
+            for (const EditableField &f : editableFields(study, item.key))
+                if (f.choices.isEmpty() && f.value)
+                    out.push_back({item.key, f.name, item.title, f.label, f.unit, *f.value});
+        for (const OutlineItem &child : item.children)
+            list(child);
+    };
+    for (const OutlineItem &item : studyOutline(study))
+        list(item);
+    return out;
+}
+
+std::vector<ScriptConstant> scriptConstants(const QString &script)
+{
+    // Its comments out, its strings kept (one may hold "//").
+    QString text;
+    bool quoted = false;
+    for (qsizetype i = 0; i < script.size(); ++i) {
+        const QStringView rest = QStringView(script).mid(i);
+        if (!quoted && rest.startsWith(QLatin1String("//"))) {
+            i = script.indexOf('\n', i);
+            if (i < 0)
+                break;
+        } else if (!quoted && rest.startsWith(QLatin1String("/*"))) {
+            i = script.indexOf("*/", i + 2);
+            if (i < 0)
+                break;
+            ++i;
+            continue;
+        }
+        if (script[i] == '"')
+            quoted = !quoted;
+        text += script[i];
+    }
+    std::vector<ScriptConstant> out;
+    static const QRegularExpression opening("\\bDefineConstant\\s*\\[");
+    static const QRegularExpression one("^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:=\\s*(.*))?$",
+                                        QRegularExpression::DotMatchesEverythingOption);
+    for (auto it = opening.globalMatch(text); it.hasNext();) {
+        // Its entries: the commas not inside braces, brackets or a string.
+        int depth = 0;
+        bool string = false;
+        QString entry;
+        auto take = [&] {
+            const auto m = one.match(entry);
+            entry.clear();
+            if (!m.hasMatch())
+                return;
+            QString value = m.captured(2).trimmed();
+            if (value.startsWith('{'))
+                value = value.mid(1).section(',', 0, 0).remove('}').trimmed();
+            ScriptConstant c{m.captured(1)};
+            const double v = value.toDouble(&c.number);
+            c.value = c.number ? v : 0;
+            out.push_back(c);
+        };
+        for (qsizetype i = it.next().capturedEnd(); i < text.size(); ++i) {
+            const QChar ch = text[i];
+            if (ch == '"')
+                string = !string;
+            if (!string && depth == 0 && (ch == ',' || ch == ']')) {
+                take();
+                if (ch == ']')
+                    break;
+                continue;
+            }
+            if (!string)
+                depth += ch == '{' || ch == '[' || ch == '(' ? 1 : ch == '}' || ch == ']' || ch == ')' ? -1 : 0;
+            entry += ch;
+        }
+    }
+    return out;
+}
+
+bool readValues(const QString &typed, bool sampled, SweepParameter *into, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    static const QRegularExpression range("^\\s*(\\S+)\\s+to\\s+(\\S+?)(?:\\s+in\\s+(\\S+))?\\s*$");
+    into->values.clear();
+    into->from = into->to = 0;
+    if (typed.trimmed().isEmpty())
+        return fail(sampled ? "no range yet: 1000 to 3000" : "no values yet: 1000, 2000 or 1000 to 3000 in 5");
+    if (const auto m = range.match(typed); m.hasMatch()) {
+        bool a = false, b = false, n = false;
+        const double from = m.captured(1).toDouble(&a), to = m.captured(2).toDouble(&b);
+        if (!a || !b || !std::isfinite(from) || !std::isfinite(to))
+            return fail(QString("\"%1\" is not two numbers").arg(typed.trimmed()));
+        if (!(from < to))
+            return fail(QString("%1 is not below %2").arg(tableNumber(from), tableNumber(to)));
+        const int steps = m.captured(3).toInt(&n);
+        if (sampled) {
+            if (!m.captured(3).isEmpty())
+                return fail("sampled cases are spread over the range; leave out \"in\"");
+            into->from = from;
+            into->to = to;
+            return true;
+        }
+        if (m.captured(3).isEmpty())
+            return fail(QString("in how many values? %1 to %2 in 5").arg(tableNumber(from), tableNumber(to)));
+        if (!n || steps < 2 || steps > kMost)
+            return fail(QString("\"in %1\": how many values, 2 or more").arg(m.captured(3)));
+        for (int k = 0; k < steps; ++k)
+            into->values.push_back(k + 1 == steps ? to : from + (to - from) * k / (steps - 1));
+        return true;
+    }
+    if (sampled)
+        return fail("sampled cases take a range: 1000 to 3000");
+    static const QRegularExpression between("[,;\\s]+");
+    for (const QString &v : typed.split(between, Qt::SkipEmptyParts)) {
+        bool ok = false;
+        into->values.push_back(v.toDouble(&ok));
+        if (!ok || !std::isfinite(into->values.back())) {
+            into->values.clear();
+            return fail(QString("\"%1\" is not a number").arg(v));
+        }
+    }
+    return into->values.empty() ? fail("no values yet") : true;
+}
+
+QString sweepFolder(const QString &studyFolder)
+{
+    return QDir::cleanPath(QFileInfo(studyFolder).absoluteFilePath()) + "-sweep";
+}
+
+SweepTable readSweepTable(const QString &folder)
+{
+    SweepTable t;
+    QFile f(QDir(folder).filePath("sweep.json"));
+    if (!f.open(QIODevice::ReadOnly))
+        return t;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    t.plan = o["plan"].toObject();
+    t.fingerprint = o["fingerprint"].toString();
+    const QJsonObject units = o["units"].toObject();
+    QStringList names;
+    for (const QJsonValue &p : t.plan["parameters"].toArray()) {
+        names << p.toObject()["name"].toString();
+        const QString unit = units[names.back()].toString();
+        t.parameters << (unit.isEmpty() ? names.back() : QString("%1 (%2)").arg(names.back(), unit));
+    }
+    for (const QJsonValue &v : o["cases"].toArray()) {
+        const QJsonObject c = v.toObject();
+        SweepTable::Case one;
+        one.number = c["case"].toInt();
+        one.folder = QDir(folder).filePath(c["folder"].toString());
+        for (const QString &n : names)
+            one.values.push_back(c["parameters"].toObject()[n].toDouble());
+        one.state = c["state"].toString();
+        one.why = c["why"].toString();
+        const QJsonObject results = c["results"].toObject();
+        for (auto r = results.begin(); r != results.end(); ++r) {
+            const QString q = QString("%1 (%2)").arg(r.key(), r.value().toObject()["unit"].toString());
+            if (!t.quantities.contains(q))
+                t.quantities << q;
+            one.gave[q] = r.value().toObject()["value"].toDouble();
+        }
+        t.cases.push_back(one);
+    }
+    return t;
+}
+
+std::vector<SweepSeries> sweepSeries(const SweepTable &table, int parameter, const QString &quantity)
+{
+    std::vector<SweepSeries> out;
+    if (parameter < 0 || parameter >= table.parameters.size())
+        return out;
+    const bool all = table.plan["cases"] == QJsonValue("all") || !table.plan.contains("cases");
+    std::map<std::vector<double>, size_t> lines;  // the others' values -> its line
+    for (const SweepTable::Case &c : table.cases) {
+        const auto y = c.gave.find(quantity);
+        if (y == c.gave.end() || parameter >= int(c.values.size()))
+            continue;
+        std::vector<double> others;
+        if (all) {
+            others = c.values;
+            others.erase(others.begin() + parameter);
+        }
+        const auto [at, fresh] = lines.emplace(others, out.size());
+        if (fresh) {
+            QStringList words;
+            for (int p = 0; all && p < int(c.values.size()); ++p)
+                if (p != parameter) {
+                    // Its unit, from "force (N)".
+                    static const QRegularExpression unit("\\(([^()]+)\\)$");
+                    const QString u = unit.match(table.parameters[p]).captured(1);
+                    words << QString::number(c.values[p], 'g', 6) + (u.isEmpty() ? QString() : " " + u);
+                }
+            out.push_back({words.join(", "), {}, all});
+        }
+        out[at->second].points.push_back({c.values[parameter], y->second, c.number});
+    }
+    for (SweepSeries &s : out)
+        std::stable_sort(s.points.begin(), s.points.end(), [](const auto &a, const auto &b) { return a.x < b.x; });
     return out;
 }
 

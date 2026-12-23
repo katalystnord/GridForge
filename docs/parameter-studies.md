@@ -26,6 +26,16 @@ failure that stops only itself. Different: every case is kept whole
 (tenet 10), since a number in a table that cannot be traced to its solve
 is not worth much, and a model needs the fields.
 
+## In the window
+
+Run, Parameter Study opens its dock. Add what varies and type the values
+(`1000, 2000` or `1000 to 3000 in 5`); Dimensions... offers those a Gmsh
+script lets be set. The number of cases is said before anything runs. The
+cases are listed as they are solved, and one quantity is drawn against one
+value, a line for each of the others. Open Case opens that case's own
+study, with the way back. The plan is kept in `<study>-sweep/plan.json`,
+the cases beside it, and they are said to be old once the study is changed.
+
 ## The plan
 
     gf-study parameters STUDY            what may vary, as a plan names it
@@ -72,8 +82,9 @@ on its walls; how far apart a heat step's temperatures are, and the heat
 through its held faces. Both files are written again as each case ends.
 
 Run again on the same DIR, cases that are up to date are left, so a sweep
-that was stopped goes on where it was, and one whose plan has grown solves
-only what is new or changed. Every case's study is read and checked before
+that was stopped goes on where it was. A case is known by its number: values
+added to the end of the first parameter leave the cases before them as they
+were, others move the numbers, and what has moved is solved again. Every case's study is read and checked before
 the first is run.
 
 ## What to watch
@@ -89,7 +100,5 @@ the first is run.
 
 ## Next
 
-1. In the window: the parameters picked in Properties, the table, a plot
-   of one quantity against one parameter, a case opened from its line.
-2. The small model of the plate with a hole.
-3. A dimension from a FreeCAD file, as well as from a Gmsh script.
+1. The small model of the plate with a hole.
+2. A dimension from a FreeCAD file, as well as from a Gmsh script.

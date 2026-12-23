@@ -135,6 +135,7 @@ add_library(gf_gui STATIC
     gui/LoadForm.cpp
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
+    gui/SweepPanel.cpp
     gui/PlasticCurveView.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp

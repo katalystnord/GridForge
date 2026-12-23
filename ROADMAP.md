@@ -677,8 +677,8 @@ what it has and does not grow before both paths are done.
 **Brought forward (David, 2026-12-23): parameter studies, then one small
 model, before 1.0**, with Windows finished alongside. Parameter studies
 ([docs/parameter-studies.md](docs/parameter-studies.md)): `gf-study
-sweep` solves a study over a range of values and keeps every case (built
-2026-12-23); the window next. The small model: the plate with a hole
+sweep` and the window's Run, Parameter Study solve a study over a range of
+values and keep every case (built 2026-12-23). The small model: the plate with a hole
 (docs/survey/surrogates.md, section 5). The rest of what follows stays
 after 1.0.
 

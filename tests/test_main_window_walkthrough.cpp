@@ -18,6 +18,7 @@
 #include "gui/MetricPlot.h"
 #include "shear_flow.h"
 #include "gui/Style.h"
+#include "gui/SweepPanel.h"
 #include "gui/Tone.h"
 
 #include <QAction>
@@ -2857,6 +2858,135 @@ private slots:
         QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 4.0}}, &error), qPrintable(error));
         QVERIFY(w.openStudy(study));
         QVERIFY2(said().startsWith("Checked before the study was changed:"), qPrintable(said()));
+    }
+
+    // Run, Parameter Study (gf-study sweep): what varies chosen in its dock,
+    // the cases counted as they are typed, solved beside the study, listed
+    // and drawn; a case opened and the way back; told as old once the study
+    // is changed.
+    void a_study_is_solved_over_a_range_of_values_from_the_window()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        const QJsonObject before = w.study().setupJson;
+        w.findChild<QAction *>("parameterStudy")->trigger();
+        auto *panel = w.findChild<QWidget *>("sweepPanel");
+        QTRY_VERIFY(panel && panel->isVisible());
+        auto *run = panel->findChild<QPushButton *>("sweepRun");
+        auto *count = panel->findChild<QLabel *>("sweepCount");
+        QVERIFY(!run->isEnabled());
+        clickLaidOut(panel->findChild<QPushButton *>("sweepAdd"));
+        clickLaidOut(panel->findChild<QPushButton *>("sweepAdd"));
+        const auto what = panel->findChildren<QComboBox *>("sweepWhat");
+        const auto values = panel->findChildren<QLineEdit *>("sweepValues");
+        QVERIFY(what.size() == 2 && values.size() == 2);
+        // The load first, of what may vary; then another, not the same.
+        QVERIFY2(what[0]->currentText().contains("Pulled, x"), qPrintable(what[0]->currentText()));
+        QVERIFY(what[1]->currentIndex() != what[0]->currentIndex());
+        const int stiffness = what[1]->findText("Steel, Young's modulus");
+        QVERIFY(stiffness >= 0);
+        what[1]->setCurrentIndex(stiffness);
+        values[0]->setText("0.01, 0.02, 0.03");
+        QVERIFY2(!run->isEnabled() && count->text().contains("Steel Young's modulus: no values yet"), qPrintable(count->text()));
+        values[1]->setText("100000 to 200000 in 2");
+        QCOMPARE(count->text(), QString("6 cases"));
+        QVERIFY(run->isEnabled());
+        clickLaidOut(run);
+        QVERIFY(!run->isEnabled() && w.findChild<QAction *>("stop")->isEnabled());
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("The parameter study: 6 of 6 cases solved")
+                                     || messages->toPlainText().contains("The parameter study failed"), 120000);
+        QVERIFY2(messages->toPlainText().contains("6 of 6"), qPrintable(w.findChild<QPlainTextEdit *>("job")->toPlainText()));
+        QCOMPARE(w.study().setupJson, before);
+        auto *table = panel->findChild<QTableWidget *>("sweepTable");
+        QCOMPARE(table->rowCount(), 6);
+        QVERIFY2(table->item(5, 5)->text() == "solved", qPrintable(table->item(5, 5)->text()));
+        auto *plot = panel->findChild<gf::gui::SweepPlot *>("sweepPlot");
+        QCOMPARE(int(plot->series().size()), 2);
+        // A point clicked chooses its case's line.
+        QTRY_VERIFY(plot->height() > 60);
+        // (The stand-in gives every case the same: case 6's point is on 5's.)
+        QTest::mouseClick(plot, Qt::LeftButton, {}, plot->pointOf(5).toPoint());
+        QCOMPARE(table->currentRow(), 4);
+        table->selectRow(5);
+        if (!screenshot.isEmpty()) {
+            w.resizeDocks({w.findChild<QDockWidget *>("sweepDock")}, {300}, Qt::Vertical);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-sweep.png");
+        }
+        // The case opened, with its own value; and back.
+        clickLaidOut(panel->findChild<QPushButton *>("sweepOpen"));
+        QVERIFY2(w.study().folder.endsWith("-sweep/cases/006"), qPrintable(w.study().folder));
+        QCOMPARE(w.study().setup.steps[0].loads[0].displacement.x.value_or(0), 0.03);
+        QCOMPARE(table->rowCount(), 6);
+        QCOMPARE(plot->chosenCase(), 6);  // still ringed
+        auto *back = panel->findChild<QPushButton *>("sweepBack");
+        QVERIFY(back->isVisibleTo(panel));
+        clickLaidOut(back);
+        QCOMPARE(QDir(w.study().folder).absolutePath(), QDir(study).absolutePath());
+        QVERIFY(!back->isVisibleTo(panel));
+        auto *old = panel->findChild<QLabel *>("sweepOld");
+        QVERIFY(!old->isVisibleTo(panel));
+        QString error;
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 4.0}}, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QVERIFY(old->isVisibleTo(panel));
+        // The plan is kept: another window has it as it was.
+        MainWindow again;
+        QVERIFY(again.openStudy(study));
+        const auto kept = again.findChild<QWidget *>("sweepPanel")->findChildren<QLineEdit *>("sweepValues");
+        QVERIFY(kept.size() == 2 && kept[0]->text() == "0.01, 0.02, 0.03" && kept[1]->text() == "100000, 200000");
+    }
+
+    // A dimension of the part varied: a Gmsh script's constants offered
+    // beside the study's own values, and a script with none refused in words.
+    void a_dimension_of_the_part_is_offered_from_its_script()
+    {
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        auto script = [&](const char *name, const QByteArray &text) {
+            QFile f(QDir(dir.path()).filePath(name));
+            if (f.open(QIODevice::WriteOnly))
+                f.write(text);
+            return f.fileName();
+        };
+        MainWindow w;
+        QVERIFY(w.openStudy(study));
+        auto *panel = w.findChild<gf::gui::SweepPanel *>();
+        QVERIFY(!panel->addScript(script("fixed.geo", "r = 2;\n")));
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+            "fixed.geo sets no dimension that can be varied"));
+        QVERIFY(panel->addScript(script("box.geo", "DefineConstant[ long = 10 ];\nBox(1) = {0, 0, 0, long, 20, 30};\n")));
+        panel->findChild<QPushButton *>("sweepAdd")->click();
+        auto *what = panel->findChild<QComboBox *>("sweepWhat");
+        QVERIFY(what && what->findText("long, in box.geo") >= 0);
+        what->setCurrentIndex(what->findText("long, in box.geo"));
+        QCOMPARE(panel->findChild<QTableWidget *>("sweepPlan")->item(0, 1)->text(), QString("10"));
+        panel->findChild<QComboBox *>("sweepCases")->setCurrentIndex(2);
+        panel->findChild<QSpinBox *>("sweepSample")->setValue(40);
+        panel->findChild<QLineEdit *>("sweepValues")->setText("8, 9");
+        auto *count = panel->findChild<QLabel *>("sweepCount");
+        QVERIFY2(count->text().contains("sampled cases take a range"), qPrintable(count->text()));
+        panel->findChild<QLineEdit *>("sweepValues")->setText("8 to 12");
+        QCOMPARE(count->text(), QString("40 cases"));
+        // A plan written by hand keeps the names it gives.
+        QVERIFY(QDir().mkpath(study + "-sweep"));
+        script("box-tension-sweep/plan.json", R"({"format": "gridforge-parameter-study", "version": "1.0",
+            "study": "../box-tension", "parameters": [{"name": "length", "geometry": "part", "script": "../box.geo",
+            "constant": "long", "values": [8, 12]}]})");
+        MainWindow again;
+        QVERIFY(again.openStudy(study));
+        auto *kept = again.findChild<gf::gui::SweepPanel *>();
+        QString error;
+        const gf::core::Sweep plan = kept->plan(&error);
+        QVERIFY2(error.isEmpty() && plan.parameters.size() == 1, qPrintable(error));
+        QCOMPARE(plan.parameters[0].name, QString("length"));
+        QCOMPARE(plan.parameters[0].script, QString("../box.geo"));
     }
 
     // Run, Refine by Error (gf-study refine, core/Refine): the target asked,

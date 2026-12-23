@@ -78,6 +78,7 @@
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
+#include "core/FileWrite.h"
 #include "core/Refine.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
@@ -1362,19 +1363,10 @@ int studyParameters(const QString &path)
         return 1;
     }
     std::printf("What a parameter study may vary (\"item\", \"field\"), and its value now:\n");
-    const std::function<void(const gf::core::OutlineItem &)> list = [&](const gf::core::OutlineItem &item) {
-        if (!item.key.isEmpty())
-            for (const gf::core::EditableField &f : gf::core::editableFields(study, item.key))
-                if (f.choices.isEmpty() && f.value)
-                    std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s\n", qPrintable(item.key),
-                                qPrintable(f.name), qPrintable(item.title), qPrintable(f.label),
-                                qPrintable(QString::number(*f.value, 'g', 12)),
-                                qPrintable(f.unit.isEmpty() ? QString() : " " + f.unit));
-        for (const gf::core::OutlineItem &child : item.children)
-            list(child);
-    };
-    for (const gf::core::OutlineItem &item : gf::core::studyOutline(study))
-        list(item);
+    for (const gf::core::Variable &v : gf::core::studyVariables(study))
+        std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s\n", qPrintable(v.item), qPrintable(v.field),
+                    qPrintable(v.title), qPrintable(v.label), qPrintable(gf::core::tableNumber(v.value)),
+                    qPrintable(v.unit.isEmpty() ? QString() : " " + v.unit));
     return 0;
 }
 
@@ -1415,7 +1407,10 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     const QDir to(QDir::cleanPath(QFileInfo(outDir).absoluteFilePath()));
     if ((to.absolutePath() + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
         return fail("sweep copies the study; -o is a folder outside it");
-    if (to.exists() && !to.isEmpty() && !to.exists("sweep.json"))
+    // The plan itself may lie in it, as the window keeps it.
+    const QStringList there = to.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+    const bool planOnly = there.size() == 1 && QFileInfo(to.filePath(there[0])) == QFileInfo(planPath);
+    if (!there.isEmpty() && !planOnly && !to.exists("sweep.json"))
         return fail(to.absolutePath() + " holds something else; -o is a new folder, or a sweep's own");
     QString solve, mesh;
     for (const gf::core::StudyStep &s : study.steps)
@@ -1447,10 +1442,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             return fail(QString("parameter \"%1\": cannot read %2").arg(p.name, script));
         // Gmsh takes a value from outside only for a constant declared so;
         // any other would keep its own, every case the same, unsaid.
-        static const QString declared = "DefineConstant\\s*\\[[^\\]]*\\b%1\\b";
-        if (!QRegularExpression(declared.arg(QRegularExpression::escape(p.constant)))
-                 .match(QString::fromUtf8(text.readAll()))
-                 .hasMatch())
+        const auto constants = gf::core::scriptConstants(QString::fromUtf8(text.readAll()));
+        if (std::none_of(constants.begin(), constants.end(), [&](const auto &c) { return c.name == p.constant; }))
             return fail(QString("parameter \"%1\": %2 has no DefineConstant[ %3 = ... ], which is what lets it be set")
                             .arg(p.name, p.script, p.constant));
         if (drawn.count(name) && drawn[name] != script)
@@ -1588,12 +1581,15 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 if (const QString c = QString("%1 (%2)").arg(v.quantity, v.unit); !columns.contains(c))
                     columns << c;
         QStringList head{"case"};
+        QJsonObject units;
         for (const gf::core::SweepParameter &p : sweep.parameters) {
             QString unit;
             if (!p.item.isEmpty())
                 for (const gf::core::EditableField &f : gf::core::editableFields(study, p.item))
                     if (f.name == p.field)
                         unit = f.unit;
+            if (!unit.isEmpty())
+                units[p.name] = unit;
             head << (unit.isEmpty() ? p.name : QString("%1 (%2)").arg(p.name, unit));
         }
         QString table = gf::core::csvLine(head + QStringList{"state"} + columns + QStringList{"why"});
@@ -1633,14 +1629,13 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                                  {"made by", QString("%1 %2 (build %3)")
                                                  .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                                       gf::core::applicationBuild())},
+                                 {"units", units},
                                  {"cases", list}};
         for (const auto &[name, bytes] : {std::pair{QString("table.csv"), table.toUtf8()},
                                           std::pair{QString("sweep.json"), QJsonDocument(record).toJson()}}) {
-            QSaveFile out(to.filePath(name));
-            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
-                error = "cannot write " + out.fileName();
+            // The window may be reading it (core/FileWrite).
+            if (!gf::core::replaceFile(to.filePath(name), bytes, &error))
                 return false;
-            }
         }
         return true;
     };
@@ -1651,6 +1646,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     QEventLoop loop;
     size_t next = 0, over = 0;
     int running = 0;
+    std::vector<QProcess *> runs;  // those running
+    bool stopping = false;
     std::function<void()> start;
     auto ended = [&](size_t k) {
         ++over;
@@ -1661,13 +1658,13 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         for (const gf::core::FlowValue &v : made[k].values)
             gave << QString("%1 %2 %3").arg(v.quantity, shown(v.value), v.unit);
         const bool failed = made[k].state != "solved";
+        write();
         std::fprintf(failed ? stderr : stdout, "case %zu (%zu of %zu): %s: %s\n", k + 1, over, cases.size(),
                      qPrintable(words.join(", ")), qPrintable(failed ? "failed: " + made[k].why : gave.join(", ")));
         std::fflush(failed ? stderr : stdout);
-        write();
     };
     start = [&]() {
-        while (running < jobs && next < cases.size()) {
+        while (!stopping && running < jobs && next < cases.size()) {
             const size_t k = next++;
             if (!prepare(k, &made[k].why)) {
                 made[k].state = "failed";
@@ -1681,6 +1678,13 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             auto done = [&, k, run](bool good) {
                 run->deleteLater();
                 --running;
+                runs.erase(std::find(runs.begin(), runs.end(), run));
+                if (!good && stopping) {
+                    made[k].why = "stopped";  // its state still "not run": it is taken up again next time
+                    if (running == 0)
+                        loop.quit();
+                    return;
+                }
                 if (good) {
                     read(k);
                 } else {
@@ -1695,7 +1699,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 }
                 ended(k);
                 start();
-                if (running == 0 && next == cases.size())
+                if (running == 0 && (stopping || next == cases.size()))
                     loop.quit();
             };
             QObject::connect(run, &QProcess::finished, run, [done](int code, QProcess::ExitStatus status) {
@@ -1706,9 +1710,29 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                     done(false);
             });
             ++running;
+            runs.push_back(run);
             run->start(QCoreApplication::applicationFilePath(), {"run", caseDir(k).absolutePath()});
         }
     };
+    // Ctrl+C or the window's Stop: no case started after, and each running
+    // one asked to stop as gf-study run is, so its solver ends with it.
+    gf::core::catchSignals({SIGINT, SIGTERM}, onInterrupt);
+    QTimer watchInterrupt;
+    QObject::connect(&watchInterrupt, &QTimer::timeout, [&] {
+        if (!interrupted)
+            return;
+        interrupted = 0;
+        stopping = true;
+        for (QProcess *run : runs)
+            gf::core::askToStop(*run);
+        // A solver that does not stop is killed by its run after 10 s; a
+        // run that has not ended by then is ended here.
+        QTimer::singleShot(15000, &loop, [&] {
+            for (QProcess *run : std::vector<QProcess *>(runs))
+                run->kill();
+        });
+    });
+    watchInterrupt.start(100);
     QTimer::singleShot(0, [&] {
         start();
         if (running == 0)
@@ -1734,6 +1758,10 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         return fail(error);
     const auto solved = std::count_if(made.begin(), made.end(), [](const Made &m) { return m.state == "solved"; });
     std::printf("%d of %zu cases solved; wrote %s\n", int(solved), cases.size(), qPrintable(to.filePath("table.csv")));
+    if (stopping) {
+        std::printf("stopped; run it again to go on\n");
+        return 3;
+    }
     return size_t(solved) == cases.size() ? 0 : 1;
 }
 

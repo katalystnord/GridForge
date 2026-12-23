@@ -335,6 +335,9 @@ private:
     // error, a solve on that mesh), run by gf-study run in a process.
     StudyRun m_studyRun;          // gf-study run or refine (gui/StudyProcess)
     StatusQuery m_statusQuery;    // gf-study status, for the Runs item
+    class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
+    bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
+    void sweepStudy(const QString &plan, const QString &folder, int jobs);
     bool m_restCheck = false;   // it is gf-study converge: a check against the mesh
     core::MeshCheck m_meshCheck;  // the study's last one, read as it opens and as one ends
     QAction *m_checkMesh = nullptr;

@@ -122,6 +122,65 @@ void a_cases_study_has_its_values_set()
     CHECK(caseStudy(study, wrong, {1}, &error).isEmpty() && error.startsWith("parameter \"force\": "));
 }
 
+void a_plan_written_is_read_the_same()
+{
+    QString error;
+    for (const char *cases : {R"("all")", R"({"sample": 4, "seed": 3})"}) {
+        const Sweep s = plan(cases[0] == '{' ? ranges : two, cases, &error);
+        const Sweep again = readSweep(sweepJson(s), &error);
+        CHECK(error.isEmpty() && sweepCases(again) == sweepCases(s) && again.study == "s");
+        CHECK(again.parameters.size() == 2 && again.parameters[1].script == s.parameters[1].script);
+    }
+}
+
+void a_scripts_constants_are_those_it_lets_be_set()
+{
+    const auto c = scriptConstants("// DefineConstant[ no = 1 ];\nr = 3;\n/* DefineConstant[ nor = 1 ]; */\n"
+                                   "DefineConstant[ a = 2.5, b = {4, Name \"size, of // it\", Choices{1, 2}},\n"
+                                   "  c = 2*r ];\nDefineConstant[ d ];\nBox(1) = {0, 0, 0, a, b, c};\n");
+    CHECK(c.size() == 4);
+    if (c.size() != 4)
+        return;
+    CHECK(c[0].name == "a" && c[0].number && c[0].value == 2.5);
+    CHECK(c[1].name == "b" && c[1].number && c[1].value == 4);
+    CHECK(c[2].name == "c" && !c[2].number && c[3].name == "d" && !c[3].number);
+    CHECK(scriptConstants("r = 3;").empty());
+}
+
+void values_are_read_as_typed()
+{
+    SweepParameter p;
+    QString e;
+    CHECK(readValues("1000, 2000 3e3;-4", false, &p, &e) && p.values == (std::vector<double>{1000, 2000, 3000, -4}));
+    CHECK(readValues(" 1 to 2 in 5 ", false, &p, &e) && p.values == (std::vector<double>{1, 1.25, 1.5, 1.75, 2}));
+    CHECK(readValues("1.5 to 3.5", true, &p, &e) && p.from == 1.5 && p.to == 3.5 && p.values.empty());
+    CHECK(!readValues("1 to 2", false, &p, &e) && e == "in how many values? 1 to 2 in 5");
+    CHECK(!readValues("1, 2", true, &p, &e) && e == "sampled cases take a range: 1000 to 3000");
+    CHECK(!readValues("3 to 1 in 4", false, &p, &e) && e == "3 is not below 1");
+    CHECK(!readValues("1, two", false, &p, &e) && e == "\"two\" is not a number" && p.values.empty());
+    CHECK(!readValues("", false, &p, &e) && e.startsWith("no values yet"));
+}
+
+void a_quantity_is_drawn_in_lines_along_one_parameter()
+{
+    SweepTable t;
+    t.parameters = {"r (mm)", "F (N)"};
+    t.plan = json(R"({"cases": "all", "parameters": [{"name": "r"}, {"name": "F"}]})");
+    int n = 0;
+    for (double r : {3.0, 2.0})
+        for (double f : {100.0, 200.0})
+            t.cases.push_back({++n, "", {r, f}, "solved", "", {{"stress", f / r}}});
+    t.cases[1].gave.clear();  // a failed one has no point
+    auto s = sweepSeries(t, 0, "stress");
+    CHECK(s.size() == 2 && s[0].name == "100 N" && s[1].name == "200 N" && s[0].joined);
+    CHECK(s[0].points.size() == 2 && s[0].points[0].x == 2 && s[0].points[0].number == 3 && s[0].points[0].y == 50);
+    CHECK(s[1].points.size() == 1 && s[1].points[0].number == 4);
+    t.plan["cases"] = json(R"({"sample": 4})");
+    s = sweepSeries(t, 0, "stress");
+    CHECK(s.size() == 1 && s[0].points.size() == 3 && !s[0].joined && s[0].name.isEmpty());
+    CHECK(sweepSeries(t, -1, "stress").empty() && sweepSeries(t, 0, "none").empty());
+}
+
 void a_table_line_quotes_what_needs_it()
 {
     CHECK(tableNumber(200000) == "200000" && tableNumber(-3) == "-3" && tableNumber(0.1) == "0.1");
@@ -136,6 +195,10 @@ int main()
     sampled_cases_fill_each_range_evenly_and_repeat();
     a_plan_that_cannot_be_run_is_refused_by_name();
     a_cases_study_has_its_values_set();
+    a_plan_written_is_read_the_same();
+    a_scripts_constants_are_those_it_lets_be_set();
+    values_are_read_as_typed();
+    a_quantity_is_drawn_in_lines_along_one_parameter();
     a_table_line_quotes_what_needs_it();
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

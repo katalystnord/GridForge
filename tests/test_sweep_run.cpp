@@ -4,6 +4,8 @@
 
 #include "box_study.h"
 
+#include "core/Sweep.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -11,7 +13,12 @@
 #include <QProcess>
 #include <QStandardPaths>
 
+#include <QThread>
+
 #include <cstdio>
+#ifndef Q_OS_WIN
+#include <csignal>
+#endif
 
 namespace {
 int failures = 0;
@@ -83,6 +90,12 @@ void every_case_is_kept_and_a_second_go_leaves_them()
     CHECK(second["results"].toObject()["largest displacement"].toObject()["value"].toDouble() > 0);
     CHECK(json(dir.filePath("out/cases/003/study.json"))["setup"].toObject()["materials"].toObject()["Steel"]
               .toObject()["values"].toObject()["YoungsModulus"].toDouble() == 300000);
+    // Read back as the window reads it.
+    const gf::core::SweepTable t = gf::core::readSweepTable(dir.filePath("out"));
+    CHECK(t.parameters == QStringList{"stiffness (MPa)"} && t.cases.size() == 3);
+    CHECK(t.quantities == (QStringList{"largest displacement (mm)", "largest von Mises stress (MPa)"}));
+    CHECK(t.cases[1].values == std::vector<double>{200000} && t.cases[1].gave.at("largest displacement (mm)") > 0);
+    CHECK(QFile::exists(t.cases[1].folder + "/study.json") && !t.fingerprint.isEmpty());
     r = gfStudy(sweep);
     CHECK(r.code == 0);
     CHECK(QDir(dir.filePath("out/cases/001/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
@@ -166,6 +179,41 @@ void a_geometry_is_drawn_for_each_case_and_other_faces_are_caught()
     CHECK(QDir(dir.filePath("out/cases/002/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
 }
 
+#ifndef Q_OS_WIN  // where a program cannot be asked to stop, only ended
+// Stopped while its first cases solve (a stand-in that waits 60 s): soon
+// over, no solver left, what it had is kept, and gone on with next time.
+void a_sweep_stopped_ends_its_solvers_and_goes_on_later()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    put(dir.filePath("plan.json"), plan(moduli));
+    const QString pidFile = dir.filePath("ccx.pid");
+    const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out"), "--jobs", "1"};
+    QProcess p;
+    QProcessEnvironment slow = QProcessEnvironment::systemEnvironment();
+    slow.insert("FAKE_CCX_SLOW", "60");
+    slow.insert("FAKE_CCX_PIDFILE", pidFile);
+    p.setProcessEnvironment(slow);
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(GF_STUDY, sweep);
+    for (int i = 0; i < 300 && text(pidFile).trimmed().isEmpty(); ++i)
+        p.waitForFinished(100);
+    const int solver = text(pidFile).trimmed().toInt();
+    CHECK(solver > 0 && ::kill(solver, 0) == 0);
+    p.terminate();
+    CHECK(p.waitForFinished(20000));
+    CHECK(p.exitStatus() == QProcess::NormalExit && p.exitCode() == 3);
+    CHECK(QString::fromUtf8(p.readAll()).contains("stopped; run it again to go on"));
+    for (int i = 0; i < 50 && ::kill(solver, 0) == 0; ++i)
+        QThread::msleep(100);
+    CHECK(::kill(solver, 0) != 0);
+    const gf::core::SweepTable t = gf::core::readSweepTable(dir.filePath("out"));
+    CHECK(t.cases.size() == 3 && t.cases[0].state == "not run" && t.cases[0].why == "stopped");
+    CHECK(gfStudy(sweep).code == 0);
+    CHECK(gf::core::readSweepTable(dir.filePath("out")).cases[0].state == "solved");
+}
+#endif
+
 void what_may_vary_is_listed_as_a_plan_names_it()
 {
     BoxStudy box;
@@ -183,6 +231,9 @@ int main()
     a_case_that_fails_is_said_and_the_others_go_on();
     a_sweep_that_cannot_be_right_is_refused_before_anything_runs();
     a_geometry_is_drawn_for_each_case_and_other_faces_are_caught();
+#ifndef Q_OS_WIN
+    a_sweep_stopped_ends_its_solvers_and_goes_on_later();
+#endif
     what_may_vary_is_listed_as_a_plan_names_it();
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
