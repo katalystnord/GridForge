@@ -15,6 +15,7 @@
 //                moves), then each field's mean and shapes
 
 #include "core/ResultsSeries.h"
+#include "core/Sweep.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -25,16 +26,20 @@
 namespace gf::core {
 
 struct ReducedModel {
+    // Each input's own value in the study the model stands for, as a
+    // parameter study's plan names it; a script beside model.json.
     // What it was trained over; the fields' shapes depend on it.
     struct Parameter {
         QString name, unit;
         double from = 0, to = 0, usual = 0;
+        SweepParameter where;
     };
     // What it takes exactly, by known physics (a force, a modulus): any
     // value above 0.
     struct Factor {
         QString name, unit;
         double usual = 0;
+        SweepParameter where;
     };
     // sigma^2 exp(-|(x - x') / length|^2 / 2) + noise, on the training
     // cases' parameters (each range as 0 to 1).
@@ -64,7 +69,19 @@ struct ReducedModel {
     QJsonObject json;                           // model.json whole
 };
 
-ReducedModel readReducedModel(const QString &folder, QString *error);
+// With `fields` false only what model.json says of it (the window's form):
+// predict needs the fields.
+ReducedModel readReducedModel(const QString &folder, QString *error, bool fields = true);
+
+// Whether the study is the one the model was trained on, its inputs' own
+// values apart: any other part, support, mesh or material is another
+// problem, of which the model knows nothing. study.json, and its folder.
+bool modelIsOf(const ReducedModel &model, const QJsonObject &study, const QString &studyFolder);
+
+// The same inputs to be solved, as a parameter study of one case; its
+// paths as given. *error if the model does not say where an input goes.
+Sweep solveInstead(const ReducedModel &model, const QString &modelFolder, const std::map<QString, double> &inputs,
+                   const QString &study, QString *error);
 
 struct Prediction {
     ResultsSeries series;      // DISP, STRESS, the stresses derived from it,
@@ -85,5 +102,13 @@ Prediction predict(const ReducedModel &model, const std::map<QString, double> &i
 // its inputs, "inside", the ranges, and the errors measured when it was
 // trained.
 QJsonObject predictionReport(const ReducedModel &model, const Prediction &p);
+
+// A report's prediction in words, a line each, for wherever it is shown:
+// that it is one, at what, and how far to trust it.
+QStringList predictionWords(const QJsonObject &report);
+
+// How far the prediction is from its own solve (solveInstead's table), in
+// words; empty if there is none solved at the same inputs.
+QString againstSolve(const QJsonObject &report, const SweepTable &solved);
 
 } // namespace gf::core

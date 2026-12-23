@@ -115,7 +115,7 @@ def errors(name, field_u, field_s, q, u, s, peak, scatter=0.0):
     return rows
 
 
-def export(folder, reference, x, q, fields, scatter, held, outside):
+def export(folder, reference, x, q, fields, scatter, held, outside, train):
     """The model as GridForge runs it without Python (core/ReducedModel)."""
     os.makedirs(folder, exist_ok=True)
     shutil.copy(reference, os.path.join(folder, "mesh.vtu"))
@@ -139,15 +139,25 @@ def export(folder, reference, x, q, fields, scatter, held, outside):
                 "peak von Mises, worst %": 100 * np.abs(rows[:, 2]).max(),
                 "von Mises, mean %": 100 * rows[:, 1].mean(), "displacement, mean %": 100 * rows[:, 0].mean()}
 
+    # What each input is in the study, as the plan names it, and which study.
+    sweep = json.load(open(os.path.join(train, "sweep.json")))
+    here = os.path.dirname(os.path.abspath(__file__))
+    where = {p["name"]: {k: p[k] for k in ("geometry", "script", "constant")} for p in sweep["plan"]["parameters"]}
+    for w in where.values():
+        shutil.copy(os.path.join(here, w["script"]), folder)
+    where["force"] = {"item": "load:0:0", "field": "y"}
+    where["Young's modulus"] = {"item": "material:Steel", "field": "YoungsModulus"}
+
     (r0, t0), (r1, t1) = BOX
     json.dump({"format": "gridforge-reduced-model", "version": "1.0", "name": "plate with a hole",
-               "parameters": [{"name": "radius", "unit": "mm", "range": [r0, r1], "usual": F.R0},
-                              {"name": "thickness", "unit": "mm", "range": [t0, t1], "usual": F.T0}],
-               "factors": [{"name": "force", "unit": "N", "usual": F.FORCE},
-                           {"name": "Young's modulus", "unit": "MPa", "usual": F.E}],
+               "parameters": [{"name": "radius", "unit": "mm", "range": [r0, r1], "usual": F.R0, "study": where["radius"]},
+                              {"name": "thickness", "unit": "mm", "range": [t0, t1], "usual": F.T0, "study": where["thickness"]}],
+               "factors": [{"name": "force", "unit": "N", "usual": F.FORCE, "study": where["force"]},
+                           {"name": "Young's modulus", "unit": "MPa", "usual": F.E, "study": where["Young's modulus"]}],
                "fixed": "a quarter of a plate 20 mm wide and 100 mm long, half its thickness; the force on the quarter; "
                         "linear elastic, Poisson's ratio 0.3",
                "trained on": f"{len(q)} CalculiX 2.23 solves made by GridForge (examples/plate-hole-model/train.json)",
+               "study fingerprint": sweep["fingerprint"],
                "measured error": {"held out": said(held), "outside the range": said(outside)},
                "peak scatter": scatter, "cases": q.tolist(), "fields": out},
               open(os.path.join(folder, "model.json"), "w"), indent=1)
@@ -195,7 +205,7 @@ def main():
               f"its own standard deviation {100*row[3]:.2f} %")
     export(os.path.join(a.o, "model"), a.reference, x, q,
            [(fu, "DISP", {"force": 1, "thickness": -1, "Young's modulus": -1}), (fs, "STRESS", {"force": 1, "thickness": -1})],
-           scatter, h, o)
+           scatter, h, o, a.train)
     if a.check:
         check = []
         for r, t, force in ((2.2, 5.0, 2500.0), (3.4, 3.1, 100.0), (5.0, 5.0, 2500.0)):

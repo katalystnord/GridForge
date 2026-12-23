@@ -1,4 +1,5 @@
 #include "gui/ResultsFile.h"
+#include "core/ReducedModel.h"
 #include "core/Hdf5.h"
 #include "core/Temperature.h"
 
@@ -111,6 +112,11 @@ bool ResultsFile::open(const QString &path, QString *error)
         for (const QJsonValue &n : listed.value("time point names").toArray())
             m_names.push_back(n.toString());
         m_solver = listed.value("solver").toString();
+        m_prediction = listed.value("trust").toString() == "surrogate" ? core::predictionWords(listed) : QStringList();
+        // Short in the view, over the part: its measured error is in the
+        // Prediction dock; outside its range is said whole.
+        if (m_prediction.size() == 3 && !m_prediction[2].startsWith("OUTSIDE"))
+            m_prediction = {m_prediction[0], m_prediction[1]};
         m_provenance.clear();
         for (const QJsonValue &line : listed.value("provenance").toArray())
             m_provenance << line.toString();

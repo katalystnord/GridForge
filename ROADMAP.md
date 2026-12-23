@@ -679,7 +679,7 @@ model, before 1.0**, with Windows finished alongside. Parameter studies
 ([docs/parameter-studies.md](docs/parameter-studies.md)): `gf-study
 sweep` and the window's Run, Parameter Study solve a study over a range of
 values and keep every case (built 2026-12-23). The small model: the plate with a hole
-(docs/survey/surrogates.md, section 5). The rest of what follows stays
+(docs/survey/surrogates.md, section 5), built 2026-12-23: Run, Predict. The rest of what follows stays
 after 1.0.
 
 **After 1.0: AI surrogates inside GridForge (David, 2026-12-13).** This

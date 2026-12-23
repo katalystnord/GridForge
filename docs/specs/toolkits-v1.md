@@ -232,6 +232,11 @@ solved run of the same study can be put beside it in one click. The
 model's runtime (ONNX Runtime, PyTorch, ...) lives in the toolkit's
 process, never in ours.
 
+Built first, 2026-12-23, and not a toolkit: a small model that is only a
+mean, a few shapes and a Gaussian process needs no runtime, so GridForge
+reads it itself (core/ReducedModel) and `gf-study predict` runs it, in a
+process of its own. It leaves the `results.json` said above.
+
 ## 7. Python: full access, optional
 
 David, 2026-11-16: Python is a first-class way to script GridForge, with

@@ -18,6 +18,7 @@
 #include "gui/MetricPlot.h"
 #include "shear_flow.h"
 #include "gui/Style.h"
+#include "gui/PredictPanel.h"
 #include "gui/SweepPanel.h"
 #include "gui/Tone.h"
 
@@ -2945,6 +2946,110 @@ private slots:
 
     // A dimension of the part varied: a Gmsh script's constants offered
     // beside the study's own values, and a script with none refused in words.
+    // A trained model asked in place of a solve (examples/plate-hole-model):
+    // everywhere it is shown it is said to be a prediction; outside its
+    // range, and of another study, that is said too. The solve that checks
+    // it is run for real when GF_REAL_CCX names a ccx (and Gmsh is there);
+    // else its table is stood in for.
+    void a_prediction_is_never_taken_for_a_solve()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/plate-hole-model", study = QDir(dir.path()).filePath("study");
+        QDir().mkpath(study);
+        QDir().mkpath(QDir(dir.path()).filePath("model"));
+        for (const char *f : {"study/study.json", "study/platehole.step", "model/model.json", "model/mesh.vtu",
+                              "model/arrays.bin", "model/plate.geo"})
+            QVERIFY(QFile::copy(from + "/" + f, dir.path() + "/" + f));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 120000);
+        w.findChild<QAction *>("predict")->trigger();
+        auto *panel = w.findChild<QWidget *>("predictPanel");
+        QTRY_VERIFY(panel && panel->isVisible());
+        // Found beside the study, at the study's own values.
+        QVERIFY(panel->findChild<QLabel *>("predictModel")->text().contains("plate with a hole, trained on 96 CalculiX"));
+        std::map<QString, QLineEdit *> value;
+        for (QLineEdit *e : panel->findChildren<QLineEdit *>("predictValue"))
+            value[e->property("input").toString()] = e;
+        QCOMPARE(int(value.size()), 4);
+        QCOMPARE(value["force"]->text(), QString("2500"));
+        auto *ask = panel->findChild<QPushButton *>("predictRun");
+        auto *solve = panel->findChild<QPushButton *>("predictSolve");
+        auto *said = panel->findChild<QLabel *>("predictSaid");
+        auto *state = panel->findChild<QLabel *>("predictState");
+        QVERIFY2(ask->isEnabled() && !solve->isEnabled() && !state->isVisibleTo(panel),
+                 qPrintable(QString("%1 %2 %3").arg(ask->isEnabled()).arg(solve->isEnabled()).arg(state->text())));
+        value["radius"]->setText("wide");
+        QVERIFY(!ask->isEnabled() && state->text().contains("radius: a number above 0"));
+        value["radius"]->setText("2.2");
+        value["thickness"]->setText("4.4");
+        clickLaidOut(ask);
+        QTRY_VERIFY_WITH_TIMEOUT(said->text().contains("give or take"), 30000);
+        QVERIFY2(said->text().startsWith("PREDICTION, not solved") && said->text().contains("inside its range"),
+                 qPrintable(said->text()));
+        auto *colour = w.findChild<QComboBox *>("colourBy");
+        QTRY_VERIFY_WITH_TIMEOUT(colour && colour->findText("von Mises stress, standard deviation (predicted)") >= 0, 30000);
+        QVERIFY(w.findChild<QLabel *>("nextStep")->text().startsWith("This is a prediction, not a solve."));
+        QVERIFY(w.findChild<QLabel *>("incrementLabel")->text().contains("prediction, not solved"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(500);
+            w.grab().save(screenshot.chopped(4) + "-predict.png");
+        }
+        // Outside: it answers, with no give or take.
+        value["radius"]->setText("5");
+        QVERIFY(state->isVisibleTo(panel) && state->text().contains("how far off is not known"));
+        clickLaidOut(ask);
+        QTRY_VERIFY_WITH_TIMEOUT(said->text().contains("OUTSIDE its range: radius 5 mm"), 30000);
+        QVERIFY(!said->text().contains("give or take"));
+        value["radius"]->setText("2.2");
+        QTRY_VERIFY_WITH_TIMEOUT(ask->isEnabled(), 30000);
+        clickLaidOut(ask);
+        QTRY_VERIFY_WITH_TIMEOUT(said->text().contains("give or take") && solve->isEnabled(), 30000);
+        // Solved, and set against the prediction.
+        auto *against = panel->findChild<QLabel *>("predictAgainst");
+        QVERIFY(!against->isVisibleTo(panel));
+        const bool real = qEnvironmentVariableIsSet("GF_REAL_CCX");
+        const QString solved = study + "-prediction/solved";
+        if (real) {
+            const QByteArray was = qgetenv("GF_CCX");
+            qputenv("GF_CCX", qgetenv("GF_REAL_CCX"));
+            clickLaidOut(solve);
+            QTRY_VERIFY_WITH_TIMEOUT(against->isVisibleTo(panel), 180000);
+            qputenv("GF_CCX", was);
+            qInfo("%s", qPrintable(against->text()));
+        } else {
+            qputenv("GF_GMSH", "/no/such/gmsh");
+            clickLaidOut(solve);
+            QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
+                                         "What was predicted could not be solved"), 60000);
+            qunsetenv("GF_GMSH");
+            QVERIFY(!against->isVisibleTo(panel));
+            QVERIFY(QFile::exists(solved + "/plan.json"));
+            QFile f(solved + "/sweep.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"format": "gridforge-sweep", "version": "1.0", "plan": {"parameters": [{"name": "radius"},
+                {"name": "thickness"}, {"name": "force"}, {"name": "Young's modulus"}]},
+                "cases": [{"case": 1, "folder": "cases/001", "state": "solved", "parameters": {"radius": 2.2,
+                "thickness": 4.4, "force": 2500, "Young's modulus": 210000}, "results":
+                {"largest von Mises stress": {"value": 361.122, "unit": "MPa"}}}]})");
+            f.close();
+            w.findChild<gf::gui::PredictPanel *>()->reload();
+        }
+        QVERIFY2(against->text().startsWith("Solved: ") && against->text().contains("largest von Mises stress 361.1"),
+                 qPrintable(against->text()));
+        if (real)
+            QVERIFY(w.findChild<QLabel *>("nextStep")->text().contains("Open the Solved One"));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-predict-solved.png");
+        // Another study than it was trained on: not asked.
+        QString error;
+        QVERIFY2(gf::core::editStudy(study, "material:Steel", {{"PoissonRatio", 0.4}}, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QVERIFY(!ask->isEnabled() && state->text().contains("trained on another study"));
+        QVERIFY(!said->isVisibleTo(panel));
+    }
+
     void a_dimension_of_the_part_is_offered_from_its_script()
     {
         QTemporaryDir dir;

@@ -1372,7 +1372,7 @@ int studyParameters(const QString &path)
 }
 
 // What a trained model (core/ReducedModel) predicts at these inputs, in
-// place of a solve: DIR/results/results.vtkhdf and DIR/results.json, both
+// place of a solve: DIR/results/results.vtkhdf and results.json beside it, both
 // saying that it is a prediction, and whether it is one the model was
 // trained for.
 int predictWith(const QString &folder, const QStringList &set, const QString &outDir)
@@ -1403,7 +1403,7 @@ int predictWith(const QString &folder, const QStringList &set, const QString &ou
     if (!out.mkpath("results"))
         return fail("cannot make " + out.filePath("results"));
     if (!gf::core::writeVtkHdf(p.series, out.filePath("results/results.vtkhdf"), &error)
-        || !gf::core::replaceFile(out.filePath("results.json"),
+        || !gf::core::replaceFile(out.filePath("results/results.json"),
                                   QJsonDocument(gf::core::predictionReport(model, p)).toJson(), &error))
         return fail(error);
     for (const QString &line : p.series.provenance)

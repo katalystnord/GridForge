@@ -10,7 +10,12 @@
     1.5,
     3.5
    ],
-   "usual": 2.5
+   "usual": 2.5,
+   "study": {
+    "geometry": "part",
+    "script": "plate.geo",
+    "constant": "r"
+   }
   },
   {
    "name": "thickness",
@@ -19,23 +24,37 @@
     3.0,
     8.0
    ],
-   "usual": 5.0
+   "usual": 5.0,
+   "study": {
+    "geometry": "part",
+    "script": "plate.geo",
+    "constant": "t"
+   }
   }
  ],
  "factors": [
   {
    "name": "force",
    "unit": "N",
-   "usual": 2500.0
+   "usual": 2500.0,
+   "study": {
+    "item": "load:0:0",
+    "field": "y"
+   }
   },
   {
    "name": "Young's modulus",
    "unit": "MPa",
-   "usual": 210000.0
+   "usual": 210000.0,
+   "study": {
+    "item": "material:Steel",
+    "field": "YoungsModulus"
+   }
   }
  ],
  "fixed": "a quarter of a plate 20 mm wide and 100 mm long, half its thickness; the force on the quarter; linear elastic, Poisson's ratio 0.3",
  "trained on": "96 CalculiX 2.23 solves made by GridForge (examples/plate-hole-model/train.json)",
+ "study fingerprint": "09ee9fb38550d4f3e5dc4c6787786c4b05299764f39e1b382765813495738276",
  "measured error": {
   "held out": {
    "cases": 24,

@@ -1,5 +1,5 @@
 // A trained model run without Python (core/ReducedModel), against what the
-// Python that trained it predicts (fixtures/models/plate-hole/check.json:
+// Python that trained it predicts (the example's own; fixtures/models/plate-hole/check.json:
 // scikit-learn's processes and NumPy's sums, written by train.py --check).
 
 #include "core/ReducedModel.h"
@@ -31,7 +31,8 @@ int failures = 0;
         }                                                                              \
     } while (0)
 
-const QString folder = QString(GF_FIXTURES) + "/models/plate-hole";
+const QString example = QString(GF_EXAMPLES) + "/plate-hole-model";
+const QString folder = example + "/model";
 
 QByteArray bytes(const QString &path)
 {
@@ -51,7 +52,7 @@ void it_predicts_what_the_python_that_trained_it_does()
     QString error;
     const ReducedModel m = readReducedModel(folder, &error);
     CHECK(error.isEmpty() && m.parameters.size() == 2 && m.fields.size() == 2);
-    const QJsonArray checks = QJsonDocument::fromJson(bytes(folder + "/check.json")).array();
+    const QJsonArray checks = QJsonDocument::fromJson(bytes(QString(GF_FIXTURES) + "/models/plate-hole/check.json")).array();
     CHECK(checks.size() == 3);
     for (const QJsonValue &v : checks) {
         const QJsonObject c = v.toObject();
@@ -128,6 +129,60 @@ void what_it_cannot_do_is_refused_by_name()
     CHECK(error.startsWith("no such shape"));
 }
 
+// Of the study it was trained on, at any value of its own inputs; of any
+// other, not: another part's peak would be nonsense that looks right.
+void it_is_asked_only_of_the_study_it_was_trained_on()
+{
+    QString error;
+    const ReducedModel m = readReducedModel(folder, &error, false);
+    CHECK(error.isEmpty() && m.positions.empty() && m.parameters[0].where.constant == "r");
+    const QJsonObject study = QJsonDocument::fromJson(bytes(example + "/study/study.json")).object();
+    CHECK(modelIsOf(m, study, example + "/study"));
+    Sweep s;
+    s.parameters = {m.factors[0].where, m.factors[1].where};
+    CHECK(modelIsOf(m, caseStudy(study, s, {900, 70000}, &error), example + "/study"));
+    s.parameters = {m.factors[1].where};
+    s.parameters[0].field = "PoissonRatio";
+    const QJsonObject other = caseStudy(study, s, {0.4}, &error);
+    CHECK(error.isEmpty() && !modelIsOf(m, other, example + "/study"));
+    // The same words about another part's file.
+    QTemporaryDir dir;
+    put(QDir(dir.path()).filePath("platehole.step"), "another part");
+    CHECK(!modelIsOf(m, study, dir.path()));
+}
+
+void its_prediction_is_set_against_its_own_solve_only()
+{
+    QString error;
+    const ReducedModel m = readReducedModel(folder, &error);
+    const std::map<QString, double> at{{"radius", 2.2}, {"thickness", 4.4}};
+    const Sweep plan = solveInstead(m, folder, at, "../study", &error);
+    CHECK(error.isEmpty() && plan.parameters.size() == 4 && sweepCases(plan).size() == 1);
+    CHECK(sweepCases(plan)[0] == (std::vector<double>{2.2, 4.4, 2500, 210000}));
+    CHECK(plan.parameters[0].script == folder + "/plate.geo");
+    const Prediction p = predict(m, at, &error);
+    const QJsonObject r = predictionReport(m, p);
+    SweepTable t;
+    t.parameters = {"radius", "thickness", "force (N)", "Young's modulus (MPa)"};
+    SweepTable::Case c;
+    c.values = sweepCases(plan)[0];
+    c.state = "solved";
+    c.gave = {{"largest von Mises stress (MPa)", p.peak / 0.99}, {"largest displacement (mm)", p.displacement}};
+    t.cases = {c};
+    CHECK(againstSolve(r, t).contains("MPa, the prediction 1.00 % low"));
+    CHECK(againstSolve(r, t).contains("mm, the prediction 0.00 % "));
+    t.cases[0].values[0] = 2.3;  // solved at another radius
+    CHECK(againstSolve(r, t).isEmpty());
+    t.cases[0].values[0] = 2.2;
+    t.cases[0].state = "failed";
+    CHECK(againstSolve(r, t).isEmpty());
+    const QStringList in = predictionWords(r);
+    CHECK(in[0] == "PREDICTION, not solved, by the model \"plate with a hole\"");
+    CHECK(in[1].startsWith("radius 2.2 mm, thickness 4.4 mm") && in[2].startsWith("inside its range; peak von Mises 0."));
+    CHECK(predictionWords(predictionReport(m, predict(m, {{"radius", 5.0}}, &error)))[2]
+          == "OUTSIDE its range: radius 5 mm, trained over 1.5 to 3.5 mm; how far off is not known");
+}
+
 void a_damaged_model_is_refused()
 {
     QTemporaryDir dir;
@@ -156,6 +211,8 @@ int main()
     the_known_physics_is_exact();
     everything_it_gives_says_it_is_a_prediction();
     what_it_cannot_do_is_refused_by_name();
+    it_is_asked_only_of_the_study_it_was_trained_on();
+    its_prediction_is_set_against_its_own_solve_only();
     a_damaged_model_is_refused();
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

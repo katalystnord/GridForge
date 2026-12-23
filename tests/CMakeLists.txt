@@ -303,10 +303,11 @@ add_test(NAME a_parameter_studys_plan_is_read_and_its_cases_made COMMAND test_sw
 # A trained model run without Python, against the Python that trained it.
 add_executable(test_reduced_model test_reduced_model.cpp)
 target_link_libraries(test_reduced_model PRIVATE gf_core)
-target_compile_definitions(test_reduced_model PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_compile_definitions(test_reduced_model PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
 add_test(NAME a_trained_model_predicts_as_the_python_that_trained_it COMMAND test_reduced_model)
 add_test(NAME cli_predicts_and_says_it_is_a_prediction
-    COMMAND gf-study predict ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/models/plate-hole --set radius=5
+    COMMAND gf-study predict ${CMAKE_SOURCE_DIR}/examples/plate-hole-model/model --set radius=5
             -o ${CMAKE_CURRENT_BINARY_DIR}/predict-out)
 set_tests_properties(cli_predicts_and_says_it_is_a_prediction PROPERTIES
     PASS_REGULAR_EXPRESSION "PREDICTION, not solved.*OUTSIDE the range it was trained over: radius 5 mm.*how far off is not known")
@@ -337,7 +338,10 @@ add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_ru
 # NEGATIVE CHECKS, 2026-12-23, a trained model without Python, each broken
 # in core/ReducedModel and put back, test_reduced_model red: how sure it is
 # worked out wrong (against scikit-learn's); a case outside the range not
-# said; a mesh turned inside out let through; an array file too long.
+# said; a mesh turned inside out let through; an array file too long. And
+# of the Prediction dock: a study it was not trained on let through (red
+# here and in a_prediction_is_never_taken_for_a_solve), a solve at other
+# values set against the prediction.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign

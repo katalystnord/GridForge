@@ -1,6 +1,7 @@
 #include "core/ReducedModel.h"
 
 #include "core/ApplicationInfo.h"
+#include "core/Convergence.h"
 #include "core/MeshRun.h"
 #include "core/Stress.h"
 
@@ -17,6 +18,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QtEndian>
 
 #include <algorithm>
@@ -106,6 +108,19 @@ QString words(double v, const QString &unit)
     return QString::number(v, 'g', 6) + (unit.isEmpty() ? QString() : " " + unit);
 }
 
+SweepParameter whereOf(const QJsonObject &input)
+{
+    const QJsonObject o = input["study"].toObject();
+    SweepParameter p;
+    p.name = input["name"].toString();
+    p.item = o["item"].toString();
+    p.field = o["field"].toString();
+    p.geometry = o["geometry"].toString();
+    p.script = o["script"].toString();
+    p.constant = o["constant"].toString();
+    return p;
+}
+
 double misesOf(const double s[6])
 {
     return vonMises(SymmetricTensor{s[0], s[1], s[2], s[3], s[4], s[5]});
@@ -113,7 +128,7 @@ double misesOf(const double s[6])
 
 } // namespace
 
-ReducedModel readReducedModel(const QString &folder, QString *error)
+ReducedModel readReducedModel(const QString &folder, QString *error, bool fields)
 {
     try {
         if (error)
@@ -135,11 +150,12 @@ ReducedModel readReducedModel(const QString &folder, QString *error)
             const std::vector<double> range = numbers(p["range"], "parameters.range", 2);
             if (!(range[0] < range[1]))
                 fault("parameters: a range from low to high");
-            m.parameters.push_back({p["name"].toString(), p["unit"].toString(), range[0], range[1], p["usual"].toDouble()});
+            m.parameters.push_back({p["name"].toString(), p["unit"].toString(), range[0], range[1], p["usual"].toDouble(),
+                                    whereOf(p)});
         }
         for (const QJsonValue &v : o["factors"].toArray()) {
             const QJsonObject p = v.toObject();
-            m.factors.push_back({p["name"].toString(), p["unit"].toString(), p["usual"].toDouble()});
+            m.factors.push_back({p["name"].toString(), p["unit"].toString(), p["usual"].toDouble(), whereOf(p)});
         }
         if (m.parameters.empty())
             fault("model.json: no parameters");
@@ -149,6 +165,8 @@ ReducedModel readReducedModel(const QString &folder, QString *error)
             fault("model.json: no cases it was trained on");
         m.peakScatter = o["peak scatter"].toDouble();
 
+        if (!fields)
+            return m;
         QString why;
         m.mesh = readMeshFile(dir.filePath("mesh.vtu"), &why);
         if (!why.isEmpty() || m.mesh.points.empty())
@@ -391,6 +409,7 @@ QJsonObject predictionReport(const ReducedModel &model, const Prediction &p)
             {"files", QJsonArray{"results/results.vtkhdf"}},
             {"time points", QJsonArray{1.0}},
             {"provenance", QJsonArray::fromStringList(p.series.provenance)},
+            {"time point names", QJsonArray{"prediction, not solved"}},
             {"notes", QJsonArray::fromStringList(p.outside)},
             {"prediction", QJsonObject{{"inputs", inputs},
                                        {"inside", p.inside},
@@ -400,6 +419,95 @@ QJsonObject predictionReport(const ReducedModel &model, const Prediction &p)
                                        {"largest von Mises stress", p.peak},
                                        {"its standard deviation", p.peakDeviation},
                                        {"largest displacement", p.displacement}}}};
+}
+
+bool modelIsOf(const ReducedModel &model, const QJsonObject &study, const QString &studyFolder)
+{
+    Sweep usual;
+    std::vector<double> values;
+    auto add = [&](const SweepParameter &where, double v) {
+        if (!where.item.isEmpty()) {
+            usual.parameters.push_back(where);
+            values.push_back(v);
+        }
+    };
+    for (const auto &p : model.parameters)
+        add(p.where, p.usual);
+    for (const auto &f : model.factors)
+        add(f.where, f.usual);
+    QString error;
+    const QJsonObject as = caseStudy(study, usual, values, &error);
+    const QString trained = model.json["study fingerprint"].toString();
+    return error.isEmpty() && !trained.isEmpty() && studyFingerprint(studyFolder, as) == trained;
+}
+
+Sweep solveInstead(const ReducedModel &model, const QString &modelFolder, const std::map<QString, double> &inputs,
+                   const QString &study, QString *error)
+{
+    error->clear();
+    Sweep s;
+    s.cases = Sweep::Cases::Listed;
+    s.study = study;
+    auto add = [&](SweepParameter where, double usual) {
+        if (where.item.isEmpty() && where.constant.isEmpty())
+            *error = QString("the model does not say what \"%1\" is in the study").arg(where.name);
+        if (!where.script.isEmpty())
+            where.script = QDir(modelFolder).absoluteFilePath(where.script);
+        const auto given = inputs.find(where.name);
+        where.values = {given == inputs.end() ? usual : given->second};
+        s.parameters.push_back(where);
+    };
+    for (const auto &p : model.parameters)
+        add(p.where, p.usual);
+    for (const auto &f : model.factors)
+        add(f.where, f.usual);
+    return s;
+}
+
+QStringList predictionWords(const QJsonObject &report)
+{
+    const QJsonObject p = report["prediction"].toObject();
+    QString at, by = report["solver"].toString();
+    for (const QJsonValue &line : report["provenance"].toArray())
+        if (line.toString().startsWith("at: "))
+            at = line.toString().mid(4);
+    by.remove("prediction by ");
+    QStringList lines{"PREDICTION, not solved, by the model \"" + by + "\"", at};
+    if (!p["inside"].toBool()) {
+        QStringList out;
+        for (const QJsonValue &n : report["notes"].toArray())
+            out << n.toString();
+        return lines << "OUTSIDE its range: " + out.join("; ") + "; how far off is not known";
+    }
+    const QJsonObject held = p["measured error"].toObject()["held out"].toObject();
+    return lines << QString("inside its range; peak von Mises %1 % off on average, %2 % at worst, on %3 solves it had not seen")
+                        .arg(held["peak von Mises, mean %"].toDouble(), 0, 'f', 2)
+                        .arg(held["peak von Mises, worst %"].toDouble(), 0, 'f', 2)
+                        .arg(held["cases"].toInt());
+}
+
+QString againstSolve(const QJsonObject &report, const SweepTable &solved)
+{
+    const QJsonObject p = report["prediction"].toObject(), inputs = p["inputs"].toObject();
+    static const QRegularExpression unit(" \\(([^()]+)\\)$");
+    if (solved.cases.size() != 1 || solved.cases[0].state != "solved" || solved.parameters.size() != inputs.size())
+        return {};
+    const SweepTable::Case &c = solved.cases[0];
+    for (int k = 0; k < solved.parameters.size(); ++k) {
+        const QJsonValue v = inputs[QString(solved.parameters[k]).remove(unit)];
+        if (!v.isDouble() || std::abs(v.toDouble() - c.values[size_t(k)]) > 1e-9 * std::abs(c.values[size_t(k)]))
+            return {};
+    }
+    QStringList words;
+    for (const char *name : {"largest von Mises stress", "largest displacement"})
+        for (const auto &[quantity, value] : c.gave)
+            if (QString(quantity).remove(unit) == name && value != 0) {
+                const double off = 100 * (p[name].toDouble() / value - 1);
+                words << QString("%1 %2 %3, the prediction %4 % %5")
+                             .arg(name, QString::number(value, 'g', 5), unit.match(quantity).captured(1),
+                                  QString::number(std::abs(off), 'f', 2), off < 0 ? "low" : "high");
+            }
+    return words.isEmpty() ? QString() : "Solved: " + words.join("; ");
 }
 
 } // namespace gf::core

@@ -60,13 +60,21 @@ for that, so the outside cases are a demonstration, not a blind test.
 `train.py` needs Python with NumPy, scikit-learn and VTK; about a minute
 once it has read the solves. It leaves the model in `DIR/model`.
 
+The model in `model/` is this one on a coarser mesh (484 points, 0.24 MB
+instead of 9.7), trained on the same solves: its peak is 0.48 % off on the
+24 held out (worst 0.95). It is what the tests use.
+
 ## Asked
+
+In the window: open `study`, then Run, Predict; the model beside it is taken
+up. Solve This One, which needs Gmsh, solves the same plate to check it.
+Without a window:
 
     gf-study predict DIR/model --set radius=2.2 --set thickness=5 \
         --set force=1000 -o OUT
 
 No Python: GridForge reads the model itself (core/ReducedModel). It writes
 `OUT/results/results.vtkhdf`, opened like any result, with how sure it is
-at every point as a field of its own, and `OUT/results.json`; both say that
+at every point as a field of its own, and `OUT/results/results.json`; both say that
 it is a prediction, what it was trained on, and whether the plate is
 outside the range. Outside, no give or take is said: it is not known.

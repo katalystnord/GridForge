@@ -110,6 +110,11 @@ int main()
     // Results shown with no run record (made before GridForge kept them,
     // or copied without it): not called solved, as the tree's Runs says
     // "not run yet" for them (David, 2026-12-14; tenet 10).
+    s.outcome = WindowState::Outcome::Predicted;
+    if (!nextStep(s).startsWith("This is a prediction, not a solve.")) {
+        std::printf("  FAIL a prediction is not said to be one: %s\n", qPrintable(nextStep(s)));
+        return 1;
+    }
     s.outcome = WindowState::Outcome::Unrecorded;
     check(s, "Results of run 2 are shown, but the run has no record, so it cannot be traced. Press Run (F5) to "
              "solve again.");

@@ -10,6 +10,7 @@
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
 #include "gui/StudyProcess.h"
+#include "gui/PredictPanel.h"
 #include "gui/SweepPanel.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
@@ -495,6 +496,26 @@ void MainWindow::buildDocks()
     tabifyDockWidget(stepsDock, deck);
     tabifyDockWidget(deck, compare);
     tabifyDockWidget(compare, sweep);
+    m_predict = new PredictPanel(this);
+    QDockWidget *predict = dock(this, tr("Prediction"), "predictDock", m_predict);
+    tabifyDockWidget(sweep, predict);
+    connect(m_predict, &PredictPanel::predictAsked, this, [this](const QStringList &arguments, const QString &) {
+        say(tr("Asking the model..."));
+        runForPrediction(Predicting::Asked, arguments);
+    });
+    connect(m_predict, &PredictPanel::solveAsked, this, [this](const QString &plan, const QString &folder) {
+        say(tr("Solving what was predicted..."));
+        runForPrediction(Predicting::Solving, {"sweep", plan, "-o", folder});
+    });
+    connect(m_predict, &PredictPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
+    connect(m_predict, &PredictPanel::solvedAsked, this, [this] {
+        const QString latest = latestResults();
+        if (latest.isEmpty())
+            say(tr("The study has not been solved: press Run (F5)"), Tone::Warning);
+        else
+            showResults(latest);
+    });
+    connect(m_predict, &PredictPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     messages->raise();
     // The left docks run the window's full height and the bottom docks
     // sit under the view only, so the view gets most of the window
@@ -644,14 +665,20 @@ void MainWindow::buildActions()
     vary->setObjectName(QStringLiteral("parameterStudy"));
     vary->setToolTip(tr("Solve the study over a range of values: a load, a material's value, a dimension of the part; "
                         "every case kept, the study itself not touched (gf-study sweep)"));
-    connect(vary, &QAction::triggered, this, [this] {
-        if (auto *d = findChild<QDockWidget *>(QStringLiteral("sweepDock"))) {
+    auto raised = [this](const char *name) {
+        if (auto *d = findChild<QDockWidget *>(QLatin1String(name))) {
             d->show();
             d->raise();
             if (d->height() < 290 && !d->isFloating())
                 resizeDocks({d}, {290}, Qt::Vertical);  // room for the plan; dragged as the others
         }
-    });
+    };
+    connect(vary, &QAction::triggered, this, [raised] { raised("sweepDock"); });
+    QAction *ask = run->addAction(tr("P&redict..."));
+    ask->setObjectName(QStringLiteral("predict"));
+    ask->setToolTip(tr("What a model trained on this study's solves says at other values, in place of a solve; always "
+                       "said to be a prediction (gf-study predict)"));
+    connect(ask, &QAction::triggered, this, [raised] { raised("predictDock"); });
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
     m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
@@ -1037,6 +1064,7 @@ bool MainWindow::openStudy(const QString &path)
     m_units->setText(unitsText(m_study.setup.units));
     m_meshCheck = core::readMeshCheck(m_study.folder);
     m_sweep->setStudy(m_study);
+    m_predict->setStudy(m_study);
     m_picked.clear();         // the faces picked were the last study's, or before this edit
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
@@ -1684,6 +1712,7 @@ void MainWindow::updateBanner()
     s.progress = m_progressText;
     s.percent = m_percent;
     s.outcome = m_outcome;
+    s.predictionSolved = !m_predict->checked().isEmpty();
     m_banner->setText(nextStep(s));
 }
 
@@ -1703,6 +1732,7 @@ void MainWindow::updateActions()
                          && !m_meshRun.running() && !m_studyRun.running());
     m_checkMesh->setEnabled(m_refine->isEnabled());
     m_sweep->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
+    m_predict->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1852,6 +1882,7 @@ void MainWindow::runRest(const QStringList &again)
         say(tr("Running %1 again...").arg(again.join(", ")));
     }
     m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::No;
     startStudyProcess(arguments);
 }
 
@@ -1866,6 +1897,7 @@ void MainWindow::checkAgainstMesh()
     appendLine(m_job, tr("Checked against its mesh, by gf-study converge %1 -o %2").arg(m_study.folder, folder), Tone::Detail);
     say(tr("Checking the study against its mesh, on three of them..."));
     m_restRefine = m_restSweep = false;
+    m_restPredict = Predicting::No;
     m_restCheck = true;
     startStudyProcess({"converge", m_study.folder, "-o", folder});
 }
@@ -1876,9 +1908,32 @@ void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs
     say(tr("Solving the parameter study..."));
     m_restRefine = m_restCheck = false;
     m_restSweep = true;
+    m_restPredict = Predicting::No;
     // Of the study varied, which need not be the one open (a case of it).
     m_studyRun.start(studyProgram(), {"sweep", plan, "-o", folder, "--jobs", QString::number(jobs)}, m_sweep->study());
     updateActions();
+}
+
+void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
+{
+    appendLine(m_job, tr("By gf-study %1").arg(arguments.join(' ')), Tone::Detail);
+    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = what;
+    // Of the study asked about, which need not be the one open.
+    m_studyRun.start(studyProgram(), arguments, m_predict->study());
+    updateActions();
+}
+
+void MainWindow::showPrediction(const QString &resultsFile)
+{
+    for (QTreeWidgetItem *i : m_tree->findItems(tr("Results"), Qt::MatchExactly)) {
+        i->setText(1, tr("a prediction, not solved"));
+        i->setToolTip(1, resultsFile);
+    }
+    m_outcome = WindowState::Outcome::Predicted;
+    readResultsFile(resultsFile, tr(" reading the prediction... "));
+    updateActions();
+    updateBanner();
 }
 
 void MainWindow::showMeshCheck()
@@ -1906,6 +1961,7 @@ void MainWindow::refineStudy(double targetError)
     say(tr("Refining the study by its error, under %1 %...").arg(target));
     m_restRefine = true;
     m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::No;
     m_refineVerdict.clear();
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
 }
@@ -1986,6 +2042,25 @@ void MainWindow::onRestFinished(int exitCode)
 {
     m_progressText.clear();
     const bool here = m_studyRun.folder() == m_study.folder;
+    if (m_restPredict != Predicting::No) {
+        const bool asked = m_restPredict == Predicting::Asked;
+        m_predict->reload();
+        if (m_studyRun.stopped())
+            say(asked ? tr("The model was stopped") : tr("The solve of what was predicted stopped"), Tone::Warning);
+        else if (exitCode != 0)
+            say(asked ? tr("The model could not be asked (exit code %1): see the Job dock").arg(exitCode)
+                      : tr("What was predicted could not be solved (exit code %1): see the Job dock").arg(exitCode),
+                Tone::Problem);
+        else if (!asked)
+            say(m_predict->checked(), Tone::Done);
+        else if (m_predict->study() == m_study.folder) {
+            say(tr("Predicted, not solved: see the Prediction dock"), Tone::Warning);
+            showPrediction(predictionFolder(m_study.folder) + "/results/results.vtkhdf");
+        }
+        updateActions();
+        updateBanner();
+        return;
+    }
     if (m_restSweep) {
         // The study itself is as it was; its cases are in the dock.
         m_sweep->reload();
@@ -3735,24 +3810,29 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
     for (const QJsonValue &note : r["notes"].toArray())
         say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
     if (!loaded) {
-        // Read on the worker (the window never waits on a file, tenet 7);
-        // drawn by onResultsRead. Until then the old ones are not offered.
-        m_results = std::make_shared<ResultsFile>();
-        m_frame = {};
-        m_frameWanted = m_autoWanted = false;
-        m_openWanted = resultsFile;
-        m_openWantedOpening = m_opening;
-        m_increments->setText(tr(" reading the results of run %1... ").arg(run));
-        {
-            const QSignalBlocker quiet(m_colourBy);
-            m_colourBy->clear();
-        }
-        m_layouts->setCurrentIndex(1);
-        readNextResults();
+        readResultsFile(resultsFile, tr(" reading the results of run %1... ").arg(run));
     }
     updateActions();
     runComparisons(resultsFile);
     return true;
+}
+
+void MainWindow::readResultsFile(const QString &resultsFile, const QString &reading)
+{
+    // Read on the worker (the window never waits on a file, tenet 7);
+    // drawn by onResultsRead. Until then the old ones are not offered.
+    m_results = std::make_shared<ResultsFile>();
+    m_frame = {};
+    m_frameWanted = m_autoWanted = false;
+    m_openWanted = resultsFile;
+    m_openWantedOpening = m_opening;
+    m_increments->setText(reading);
+    {
+        const QSignalBlocker quiet(m_colourBy);
+        m_colourBy->clear();
+    }
+    m_layouts->setCurrentIndex(1);
+    readNextResults();
 }
 
 void MainWindow::readNextResults()
@@ -3939,16 +4019,20 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape));
     // The view says what it shows (tenet 9): the step, run and solver,
     // the increment and the shape's scale.
-    const QString source = resultsSource(m_results->path(), m_results->solver());
+    const QStringList predicted = m_results->prediction();
+    const QString source =
+        predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver()) : predicted.join("\n");
+    const QString when = predicted.isEmpty() ? m_increments->text().trimmed() : shape;
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.
     const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
     // A flow's slice: where it lies and the arrows' scale.
     const QString sliced = sliceWords(frame, m_study.setup.units);
-    const QString caption = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed()
+    const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
-    m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption);
+    m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption,
+                       !predicted.isEmpty());
     showLayer(m_layouts->currentIndex());
     updateActions();
 }

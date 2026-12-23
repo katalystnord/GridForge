@@ -30,6 +30,11 @@ QString nextStep(const WindowState &s)
         return QStringLiteral("Results of run %1 are shown, but the run has no record, so it cannot be traced. "
                               "Press Run (F5) to solve again.")
             .arg(s.run);
+    if (s.outcome == O::Predicted)
+        return s.predictionSolved
+                   ? QStringLiteral("This is a prediction, not a solve. The same values are solved too: Open the Solved "
+                                    "One, in the Prediction dock.")
+                   : QStringLiteral("This is a prediction, not a solve. Solve This One, in the Prediction dock, checks it.");
     if (s.outcome == O::Cancelled)
         return QStringLiteral("Run %1 cancelled; its files are kept. Press Run (F5) to solve again.").arg(s.run);
     if (s.outcome == O::Failed)

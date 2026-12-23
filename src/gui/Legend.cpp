@@ -26,6 +26,8 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     // GridForge's own (core/Stress), as ResultsFile offers them.
     static const std::map<QString, Known> known{
         {"von Mises stress (derived)", {"von Mises stress", Kind::Stress}},
+        // A trained model's (core/ReducedModel).
+        {"von Mises stress, standard deviation (predicted)", {"How sure: one standard deviation", Kind::Stress}},
         {"DISP (magnitude)", {"Displacement", Kind::Length}},
         {"displacement (magnitude)", {"Displacement", Kind::Length}},
         {"PE", {"Equivalent plastic strain", Kind::None}},

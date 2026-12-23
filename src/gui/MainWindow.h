@@ -338,6 +338,12 @@ private:
     class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
     bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
     void sweepStudy(const QString &plan, const QString &folder, int jobs);
+    class PredictPanel *m_predict = nullptr;  // the Prediction dock
+    enum class Predicting { No, Asked, Solving } m_restPredict = Predicting::No;  // it is that dock's
+    void runForPrediction(Predicting what, const QStringList &arguments);
+    void showPrediction(const QString &resultsFile);
+    // Read on the worker, drawn when read; `reading` said meanwhile.
+    void readResultsFile(const QString &resultsFile, const QString &reading);
     bool m_restCheck = false;   // it is gf-study converge: a check against the mesh
     core::MeshCheck m_meshCheck;  // the study's last one, read as it opens and as one ends
     QAction *m_checkMesh = nullptr;

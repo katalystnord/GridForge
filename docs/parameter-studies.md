@@ -98,10 +98,34 @@ the first is run.
   case is failed and says so. As many faces is not proof that they are the
   same ones: a shape that changes more than its size is not for a sweep.
 
+## A model trained on the cases
+
+A parameter study's cases are what a small AI model is trained on. The
+first is the plate with a hole
+([examples/plate-hole-model](../examples/plate-hole-model/README.md)): it
+gives the plate's stresses at another radius and thickness without a solve.
+
+In the window: Run, Predict. The Prediction dock takes up the model kept
+for the study, or one in a folder `model` beside it, or one chosen. Type
+the values and press Predict; Solve This One solves the same values, in
+`<study>-prediction/solved`, and says how far off the prediction was.
+Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
+
+- A prediction is said to be one wherever it is shown: over the part in
+  the view, in the banner, the dock, the study tree and its files.
+- Outside the range it was trained over it answers, says so, and gives no
+  give or take. (Ansys SimAI and Altair PhysicsAI show a
+  [confidence](https://ansyshelp.ansys.com/public/Views/Secured/SimAI/v000/en/SimAI_ug/SimAI_ug/C_UG_SAI_confidence_score.html)
+  or [similarity](https://help.altair.com/hwdesktop/hwx/topics/reference/extensions/physicsai_confidence_score_r.htm)
+  score, which is not an error; we give the error measured on solves the
+  model had not seen, and the range.)
+- It is asked only of the study it was trained on. With another part,
+  mesh, support or material (its own inputs apart) it is not asked at all:
+  its answer would look right and mean nothing.
+
+Training is done with Python, by the example's `train.py`, written for this
+plate; training any study's model from the window is not built.
+
 ## Next
 
-1. The small model of the plate with a hole: trained and measured
-   ([examples/plate-hole-model](../examples/plate-hole-model/README.md)) and
-   run without Python by `gf-study predict`; in the window next, beside the
-   cases it was trained on.
-2. A dimension from a FreeCAD file, as well as from a Gmsh script.
+A dimension from a FreeCAD file, as well as from a Gmsh script.

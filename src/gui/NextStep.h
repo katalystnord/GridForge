@@ -33,7 +33,9 @@ struct WindowState {
     int percent = 0;
     // Unrecorded: results shown whose run has no record (run.json), so it
     // cannot be traced (tenet 10).
-    enum class Outcome { None, Solved, Unrecorded, Cancelled, Failed } outcome = Outcome::None;
+    // Predicted: a trained model's results shown, not solved.
+    bool predictionSolved = false;  // the same values solved too
+    enum class Outcome { None, Solved, Unrecorded, Predicted, Cancelled, Failed } outcome = Outcome::None;
 };
 
 QString nextStep(const WindowState &s);
