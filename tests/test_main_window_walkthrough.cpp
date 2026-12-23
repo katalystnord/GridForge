@@ -418,8 +418,7 @@ void viewAndRowFit(MainWindow &w)
 } // namespace
 
 // A button clicked once it is laid out: Properties is made anew at each
-// selection, and a click on a button still 0 high goes nowhere (Windows,
-// 2026-12-23: a flow never made turbulent).
+// selection, and a click on a button still 0 high goes nowhere.
 static void clickLaidOut(QPushButton *button)
 {
     QVERIFY(button);
@@ -789,6 +788,7 @@ private slots:
         QFile f(to + "/study.json");
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(QString::fromUtf8(f.readAll()).contains("\"speed\": 20"));
+        f.close();  // or Windows does not let the next edit replace it
 
         // Made turbulent in the step's Properties; the inlet then has a
         // turbulence of its own, 5 % offered.
