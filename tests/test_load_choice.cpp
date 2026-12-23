@@ -133,6 +133,31 @@ CASE(a_force_is_one_magnitude_in_a_direction)
     CHECK(entryOf(c, &error) == json(R"({"group": "Grip", "force": {"y": 30, "z": -40}})"));
 }
 
+// Degrees Celsius in the form, kelvin in the file (study spec 4.11).
+CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
+{
+    QString error;
+    LoadChoice c;
+    c.group = "G";
+    c.kind = LoadChoice::Kind::Temperature;
+    c.magnitude = 120;
+    CHECK(entryOf(c, &error)["temperature"].toDouble() == 393.15);
+    c.magnitude = -300;
+    CHECK(entryOf(c, &error).isEmpty() && error == "-300 degrees C is below absolute zero");
+    c.kind = LoadChoice::Kind::Film;
+    c.magnitude = 1;
+    c.around = 20;
+    const QJsonObject film = entryOf(c, &error)["film"].toObject();
+    CHECK(film["coefficient"].toDouble() == 1 && film["temperature"].toDouble() == 293.15);
+    c.kind = LoadChoice::Kind::HeatFlux;
+    c.magnitude = -5;
+    CHECK(entryOf(c, &error)["heat flux"].toDouble() == -5);
+    for (const char *text : {R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
+                             R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})"})
+        CHECK(entryOf(choiceOf(json(text)), &error) == json(text));
+    CHECK(choiceOf(json(R"({"group": "G", "temperature": 393.15})")).magnitude == 120);
+}
+
 CASE(supports_are_held_and_released_per_direction)
 {
     QString error;

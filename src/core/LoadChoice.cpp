@@ -1,5 +1,7 @@
 #include "core/LoadChoice.h"
 
+#include "core/Temperature.h"
+
 #include <cmath>
 
 namespace gf::core {
@@ -143,6 +145,23 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
             return fail("a pressure of 0 does nothing");
         e["pressure"] = c.magnitude;
         break;
+    case LoadChoice::Kind::Temperature:
+        if (!(toKelvin(c.magnitude) > 0))
+            return fail(QString("%1 degrees C is below absolute zero").arg(c.magnitude));
+        e["temperature"] = toKelvin(c.magnitude);
+        break;
+    case LoadChoice::Kind::HeatFlux:
+        if (c.magnitude == 0)
+            return fail("a heat flux of 0 does nothing: a face without one is insulated already");
+        e["heat flux"] = c.magnitude;
+        break;
+    case LoadChoice::Kind::Film:
+        if (!(c.magnitude > 0))
+            return fail("a film's coefficient is above 0");
+        if (!(toKelvin(c.around) > 0))
+            return fail(QString("%1 degrees C is below absolute zero").arg(c.around));
+        e["film"] = QJsonObject{{"coefficient", c.magnitude}, {"temperature", toKelvin(c.around)}};
+        break;
     }
     if (error)
         error->clear();
@@ -173,6 +192,16 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
     } else if (e.contains("pressure")) {
         c.kind = LoadChoice::Kind::Pressure;
         c.magnitude = e["pressure"].toDouble();
+    } else if (e.contains("temperature")) {
+        c.kind = LoadChoice::Kind::Temperature;
+        c.magnitude = toCelsius(e["temperature"].toDouble());
+    } else if (e.contains("heat flux")) {
+        c.kind = LoadChoice::Kind::HeatFlux;
+        c.magnitude = e["heat flux"].toDouble();
+    } else if (e.contains("film")) {
+        c.kind = LoadChoice::Kind::Film;
+        c.magnitude = e["film"].toObject()["coefficient"].toDouble();
+        c.around = toCelsius(e["film"].toObject()["temperature"].toDouble());
     } else if (e.contains("force")) {
         c.kind = LoadChoice::Kind::Force;
         const Vec3 v = vectorOf(e["force"].toObject());

@@ -635,6 +635,10 @@ In priority order:
 9. **Heat and thermal stress (M).** ccx's *HEAT TRANSFER and coupled
    temperature-displacement: temperatures, films, the stress from
    expansion; a bar heated end to end against the hand answer.
+   Steady heat and thermal stress solve from the window 2026-12-23
+   (docs/heat.md): 40 degrees C at a cooled column's top, as by hand; a
+   clamped bar 100 degrees hotter at -252 MPa, as by hand. Left: the heat
+   through each held face, a heat source from the window, an example.
 10. **Installers for Windows and macOS (M).** With the solvers inside.
     Unsigned (David, 2026-12-14): no Apple notarisation, no Windows
     certificate; the README says how to open them past the warning.

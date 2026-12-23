@@ -595,7 +595,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
+| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
@@ -841,6 +841,40 @@ bore, Re 99.5; where the flow is developed, its pressure gradient within
 1, 0.7 and 0.5 mm. The second (`examples/sphere-flow`, added 2026-12-22):
 water past a sphere at Re 100, its drag within 2 % of Schiller and
 Naumann's correlation, with wall layers and without.
+
+### 4.11 Heat and thermal stress (added 2026-12-23)
+
+Two step kinds, each the only step of its set-up:
+
+- `"heat"`: the steady temperatures (ccx's `*HEAT TRANSFER, STEADY STATE`).
+  It takes heat's loads only; supports from the start are left out.
+- `"thermal stress"`: those temperatures, then the stress their expansion
+  causes (`*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE`). It takes
+  the loads and supports of 4.6 too.
+
+**Temperatures are in kelvin in every file** and in degrees Celsius in the
+window. `"start temperature"`, of the step, is the
+part's before, where it is free of thermal stress; 293.15 if absent.
+
+| load | means | ccx |
+|---|---|---|
+| `"temperature": 393.15` | the group's faces held at it; a face in one such load only | `*BOUNDARY`, degree of freedom 11 |
+| `"heat flux": 5` | heat into the group's faces, per area (mW/mm2 or W/m2); negative: out | `*DFLUX`, `Sn` |
+| `"film": {"coefficient": 1, "temperature": 293.15}` | a fluid moving past the faces: the coefficient times the difference to its temperature (mW/(mm2 K), 1 of them 1000 W/(m2 K); or W/(m2 K)) | `*FILM`, `Fn` |
+| `"heat source": 0.1` | heat made in the group's solids, or in every solid without a group, per volume (mW/mm3 or W/m3) | `*DFLUX`, `BF` |
+
+A face with none of these is insulated. Every material in use needs
+`ThermalConductivity`; for a thermal stress step `ThermalExpansionCoefficient`
+too (*EXPANSION, ZERO at the start temperature). Outputs: `temperature` (NT),
+`heat flux` (HFL), `heat flow` (RFL: the heat each held node gives the part).
+
+Refused by name: no temperature and no film (nothing sets the level; ccx
+2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
+hyperfoam, large displacements, not checked yet. Left out of version 1:
+heat that changes over time, values that change with temperature, and
+radiation (docs/heat.md).
+
+Checked by hand: `fixtures/calculix/column-heat` and `column-thermal-stress`.
 
 ## 5. Settled with the approval (2026-11-17)
 

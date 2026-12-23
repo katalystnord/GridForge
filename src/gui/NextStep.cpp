@@ -50,8 +50,11 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit);
         if (!s.hasMaterial)
             return QStringLiteral("Give the part a material: Study, Add Material.");
-        if (!s.hasSupport)
+        if (s.needsSupport && !s.hasSupport)
             return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.");
+        if (s.heat && !s.hasLoad)
+            return QStringLiteral("Set its temperature: click the faces that are hot, cold or cooled, then choose "
+                                  "Temperature or Film in Properties.");
         if (!s.hasLoad)
             return QStringLiteral(
                 "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");

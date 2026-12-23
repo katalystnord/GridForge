@@ -98,6 +98,16 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             out.push_back(arrow("force", v, centre, normal, key));
             break;
         }
+        // Heat in at the faces, as an arrow into them; out, away from them.
+        // Held at a temperature or under a film it may go either way: an
+        // arrow into them says where it is.
+        case core::LoadChoice::Kind::Temperature:
+        case core::LoadChoice::Kind::Film:
+        case core::LoadChoice::Kind::HeatFlux: {
+            const double s = c.kind == core::LoadChoice::Kind::HeatFlux && c.magnitude < 0 ? 1 : -1;
+            out.push_back(arrow("heat", {s * normal[0], s * normal[1], s * normal[2]}, centre, normal, key));
+            break;
+        }
         case core::LoadChoice::Kind::Pressure: {
             // Positive pushes into the faces.
             const double s = c.magnitude >= 0 ? -1 : 1;

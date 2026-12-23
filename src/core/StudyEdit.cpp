@@ -1,6 +1,7 @@
 #include "core/StudyEdit.h"
 
 #include "core/MaterialCard.h"
+#include "core/MaterialChoice.h"
 #include "core/PlasticCurve.h"
 #include "core/FileWrite.h"
 
@@ -20,6 +21,8 @@
 namespace gf::core {
 
 namespace {
+
+const QString kCelsius = QString::fromUtf8("\u00b0C");
 
 // The study's groups of faces, by name, sorted: what wall layers may go on.
 QStringList faceGroupNames(const Setup &setup)
@@ -165,6 +168,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt(), k = p[2].toInt();
         if (i >= 0 && i < int(study.setup.steps.size()) && k >= 0 && k < int(study.setup.steps[i].loads.size())) {
             const Load &l = study.setup.steps[i].loads[k];
+            const QString power = study.setup.units == Units::MillimetreNewtonSecond ? "mW" : "W";
             switch (l.kind) {
             case Load::Kind::Displacement:
                 xyz(l.displacement, u.length, "free");
@@ -177,6 +181,20 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 break;
             case Load::Kind::Pressure:
                 out.push_back({"pressure", "Pressure (positive inward)", u.stress, l.pressure, {}});
+                break;
+            // Temperatures in degrees Celsius for people; the file holds kelvin.
+            case Load::Kind::Temperature:
+                out.push_back({"temperature", "Temperature", kCelsius, toCelsius(l.temperature), {}});
+                break;
+            case Load::Kind::HeatFlux:
+                out.push_back({"heat flux", "Heat flux (positive into the part)", power + "/" + u.length + "2", l.heat, {}});
+                break;
+            case Load::Kind::Film:
+                out.push_back({"coefficient", "Film coefficient", power + "/(" + u.length + "2 K)", l.heat, {}});
+                out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
+                break;
+            case Load::Kind::HeatSource:
+                out.push_back({"heat source", "Heat made inside", power + "/" + u.length + "3", l.heat, {}});
                 break;
             }
         }
@@ -191,6 +209,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.steps.size())) {
             const AnalysisStep &st = study.setup.steps[i];
+            if (isHeat(st)) {
+                out.push_back({"start temperature", "Temperature before", kCelsius, toCelsius(st.startTemperature), {}});
+                return out;
+            }
             if (st.kind == "frequency") {
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
                 return out;
@@ -273,8 +295,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             const bool foam = !m->hyperfoam.empty();
             for (const auto &[name, label, unit] :
                  {std::tuple{"YoungsModulus", "Young's modulus", u.stress}, std::tuple{"PoissonRatio", "Poisson's ratio", QString()},
-                  std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")}}) {
+                  std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")},
+                  std::tuple{"ThermalConductivity", "Thermal conductivity", QString("W/(m K)")},
+                  std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")}}) {
                 if (foam && QString(name) != "Density")
+                    continue;
+                // Heat's values where the study is one, or has them.
+                if (QString(name).startsWith("Thermal") && !m->values.count(name)
+                    && !neededValues(study.setup).contains(name))
                     continue;
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
@@ -484,7 +512,17 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         QJsonObject increments = step.value("increments").toObject();
         const QString kind = step.value("kind").toString();
         const bool buckle = kind == "buckle", frequency = kind == "frequency";
+        const bool heat = kind == "heat" || kind == "thermal stress";
         for (const auto &[name, value] : edit) {
+            if (heat != (name == "start temperature"))
+                return fail(QString("%1 has no %2 to edit").arg(key, name));
+            if (heat) {
+                if (value)
+                    step[name] = toKelvin(*value);
+                else
+                    step.remove(name);  // room temperature
+                continue;
+            }
             if ((buckle || frequency) != (name == "modes" || name == "preload") || (frequency && name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
@@ -571,6 +609,24 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (!changed)
                 return {};
             load = *changed;
+        } else if (load.contains("temperature") || load.contains("heat flux") || load.contains("heat source")) {
+            const QString what = load.contains("temperature") ? "temperature"
+                                 : load.contains("heat flux") ? "heat flux"
+                                                              : "heat source";
+            const auto changed = apply(load, {what});
+            if (!changed)
+                return {};
+            load = *changed;
+            if (what == "temperature" && load.contains(what))
+                load[what] = toKelvin(load.value(what).toDouble());
+        } else if (load.contains("film")) {
+            const auto changed = apply(load.value("film").toObject(), {"coefficient", "temperature"});
+            if (!changed)
+                return {};
+            QJsonObject film = *changed;
+            if (const auto t = edit.find("temperature"); t != edit.end() && t->second)
+                film["temperature"] = toKelvin(*t->second);
+            load["film"] = film;
         } else {
             const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force" : "gravity";
             const QJsonObject was = load[kind].toObject();
@@ -640,7 +696,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             root["setup"] = setup;
             return root;
         }
-        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density"});
+        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
+                                                                      "ThermalConductivity", "ThermalExpansionCoefficient"});
         if (!changed)
             return {};
         m["values"] = *changed;
@@ -844,8 +901,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
     };
     if (named.isEmpty())
         return refuse("a material needs a name");
-    if (card.isEmpty() && !values.count("YoungsModulus"))
-        return refuse("a material needs a FreeCAD card or its Young's modulus");
+    if (card.isEmpty() && !values.count("YoungsModulus") && !values.count("ThermalConductivity"))
+        return refuse("a material needs a FreeCAD card, its Young's modulus or its thermal conductivity");
     const Study before = readStudy(folder, error);
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
@@ -938,13 +995,38 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow")
-        return refuse(QString("a step is static, buckle, frequency or flow, not %1").arg(kind));
+    const bool heat = kind == "heat" || kind == "thermal stress";
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat)
+        return refuse(QString("a step is static, buckle, frequency, flow, heat or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("a flow is the only step of its study");
+    if (!before.setup.steps.empty() && isHeat(before.setup.steps.front()))
+        return refuse(QString("a %1 step is the only step of its study").arg(before.setup.steps.front().kind));
+    // Heat is its study's one step: it takes the place of a first step
+    // nothing was set in, and never drops a load.
+    if (heat) {
+        for (const AnalysisStep &st : before.setup.steps)
+            if (!st.loads.empty() || !st.supports.empty())
+                return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
+                                      "lost; take them out first, or start another study")
+                                  .arg(kind == "heat" ? QString("heat") : kind, st.name));
+        return rewriteStudy(
+            folder,
+            [&](const QJsonObject &study, QString *) {
+                QJsonObject root = study;
+                QJsonObject setup = root.value("setup").toObject();
+                QJsonArray output{"temperature", "heat flux", "heat flow"};
+                if (kind == "thermal stress")
+                    output = QJsonArray{"displacement", "reaction", "stress", "temperature", "heat flux", "heat flow"};
+                setup["steps"] = QJsonArray{QJsonObject{{"name", named}, {"kind", kind}, {"output", output}}};
+                root["setup"] = setup;
+                return root;
+            },
+            error);
+    }
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named)
             return refuse(QString("there is a step named %1 already").arg(named));

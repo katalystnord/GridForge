@@ -79,7 +79,8 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 // Adds a material (study spec 4.3): its values, as the study's units,
 // and, if `card` names a FreeCAD .FCMat, that card copied into inputs/
 // (values given override the card's). False with *error, the file kept,
-// for a name taken or a material with neither a card nor Young's modulus.
+// for a name taken or a material with no card, Young's modulus or thermal
+// conductivity (all a heat step needs).
 // `library` is the card's key in its library (core::cardKey), kept as
 // the material's link to it, or empty.
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,

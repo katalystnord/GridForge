@@ -2,6 +2,7 @@
 
 #include "gui/Style.h"
 #include "gui/Tone.h"
+#include "gui/WrapLayout.h"
 
 #include <QButtonGroup>
 #include <QComboBox>
@@ -26,6 +27,10 @@ using From = core::Direction::From;
 enum DirectionId { Normal = 0, X = 1, Y = 2, Z = 3, Edge = 4, Components = 5 };
 
 bool isLoad(int kind) { return kind >= int(Kind::Move); }
+
+bool isHeat(int kind) { return kind >= int(Kind::Temperature); }
+
+const QString celsius = QString::fromUtf8("\u00b0C");
 
 // A measured number for people: what is nothing to rounding shown as 0.
 QString shown(double v) { return std::abs(v) < 1e-9 ? QString("0") : QString::number(v, 'g', 6); }
@@ -79,33 +84,40 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[6] = {"fixed", "axes", "symmetry", "move", "force", "pressure"};
-    const QString kindTexts[6] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure")};
-    const QString kindTips[6] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const char *const kindNames[9] = {"fixed", "axes", "symmetry", "move", "force", "pressure", "temperature", "heatflux", "film"};
+    const QString kindTexts[9] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"),
+                                  tr("Temperature"), tr("Heat flux"), tr("Film")};
+    const QString kindTips[9] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
-                                 tr("Normal to the faces; positive pushes into them")};
-    QWidget *rows[2] = {new QWidget(this), new QWidget(this)};
-    for (QWidget *r : rows) {
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(2);
-    }
-    for (int k = 0; k < 6; ++k) {
+                                 tr("Normal to the faces; positive pushes into them"),
+                                 tr("The faces held at a temperature"), tr("Heat into the faces, per area"),
+                                 tr("Air or a liquid moving past the faces, at a temperature of its own")};
+    QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
+    for (QWidget *r : rows)
+        new WrapLayout(r);
+    for (int k = 0; k < 9; ++k) {
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], rows[k / 3]);
         b->setToolTip(kindTips[k]);
         m_kinds->addButton(b, k);
         rows[k / 3]->layout()->addWidget(b);
     }
-    static_cast<QHBoxLayout *>(rows[0]->layout())->addStretch();
-    static_cast<QHBoxLayout *>(rows[1]->layout())->addStretch();
     form->addRow(tr("Support"), rows[0]);
     form->addRow(tr("Load"), rows[1]);
+    form->addRow(tr("Heat"), rows[2]);
+    form->setRowVisible(rows[0], m_context.mechanical);
+    form->setRowVisible(rows[1], m_context.mechanical);
+    form->setRowVisible(rows[2], m_context.heat);
 
     // Where: from the start, or in a step.
     m_place = new QComboBox(this);
     m_place->setObjectName(QStringLiteral("place"));
+    // As wide as the panel, not as its longest text: it pushed the rows
+    // past the panel's edge.
+    m_place->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_place->setMinimumContentsLength(10);
+    m_place->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_place->addItem(tr("From the start, in every step"), QStringLiteral("supports"));
     for (int i = 0; i < m_context.steps.size(); ++i)
         m_place->addItem(tr("In step %1").arg(m_context.steps[i]), QString("step:%1").arg(i));
@@ -117,9 +129,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
 
     // Direction: from the model first, components last.
     m_directionRow = new QWidget(this);
-    auto *dirs = new QHBoxLayout(m_directionRow);
-    dirs->setContentsMargins(0, 0, 0, 0);
-    dirs->setSpacing(2);
+    auto *dirs = new WrapLayout(m_directionRow);
     m_directions = new QButtonGroup(this);
     m_directions->setExclusive(true);
     const char *const dirNames[6] = {"normal", "x", "y", "z", "edge", "components"};
@@ -138,9 +148,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     flip->setObjectName(QStringLiteral("flip"));
     flip->setText(tr("Flip"));
     flip->setToolTip(tr("Turn the direction round"));
-    dirs->addSpacing(8);
     dirs->addWidget(flip);
-    dirs->addStretch();
     form->addRow(tr("Direction"), m_directionRow);
     m_directionText = new QLabel(this);
     m_directionText->setObjectName(QStringLiteral("direction"));
@@ -161,6 +169,18 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     sizes->addWidget(m_unit, 1);
     m_sizeLabel = new QLabel(tr("Size"), this);
     form->addRow(m_sizeLabel, sizeRow);
+
+    // A film: the temperature of what moves past the faces.
+    m_aroundRow = new QWidget(this);
+    auto *around = new QHBoxLayout(m_aroundRow);
+    around->setContentsMargins(0, 0, 0, 0);
+    m_around = new QLineEdit(m_aroundRow);
+    m_around->setObjectName(QStringLiteral("around"));
+    m_around->setMaximumWidth(110);
+    m_around->setText(QString::number(start.around, 'g', 12));
+    around->addWidget(m_around);
+    around->addWidget(new QLabel(celsius, m_aroundRow), 1);
+    form->addRow(tr("Around it"), m_aroundRow);
 
     m_othersRow = m_others = new QComboBox(this);
     m_others->setObjectName(QStringLiteral("others"));
@@ -251,7 +271,8 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_reversed = false;
     }
     m_directions->button(m_lastDirection)->setChecked(true);
-    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Pressure)
+    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Pressure
+        || isHeat(int(start.kind)))
         m_size->setText(QString::number(start.magnitude, 'g', 12));
     m_others->setCurrentIndex(start.othersHeld ? 1 : 0);
     for (int i = 0; i < 3; ++i) {
@@ -333,7 +354,9 @@ void LoadForm::showKind()
     form->setRowVisible(m_place, chosen);
     form->setRowVisible(m_directionRow, directed);
     form->setRowVisible(m_directionText, directed);
-    form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure));
+    form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k));
+    form->setRowVisible(m_aroundRow, k == int(Kind::Film));
+    m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
     form->setRowVisible(m_forceBox, k == int(Kind::Force) && byComponents);
@@ -345,9 +368,17 @@ void LoadForm::showKind()
         m_unit->setText(tr("%1, total, spread over the faces by area").arg(m_context.force));
     else if (k == int(Kind::Pressure))
         m_unit->setText(tr("%1, positive pushes into the faces").arg(m_context.stress));
+    else if (k == int(Kind::Temperature))
+        m_unit->setText(celsius);
+    else if (k == int(Kind::HeatFlux))
+        m_unit->setText(tr("%1/%2^2, positive into the part").arg(m_context.power, m_context.length));
+    else if (k == int(Kind::Film))
+        m_unit->setText(m_context.length == "mm" ? tr("mW/(mm^2 K); 1 is 1000 W/(m^2 K)") : tr("W/(m^2 K)"));
     QString note;
     if (!chosen)
-        note = tr("Choose a support or a load for these faces.");
+        note = m_context.mechanical ? tr("Choose a support or a load for these faces.")
+                                    : tr("Choose a temperature, a heat flux or a film for these faces; a face with none is "
+                                         "insulated.");
     else if (k == int(Kind::Fixed))
         note = tr("Held in x, y and z.");
     else if (k == int(Kind::Symmetry))
@@ -466,6 +497,7 @@ core::LoadChoice LoadForm::choice() const
         break;
     }
     c.magnitude = m_size->text().trimmed().toDouble();
+    c.around = m_around->text().trimmed().toDouble();
     c.othersHeld = m_others->currentIndex() == 1;
     for (int i = 0; i < 3; ++i)
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
@@ -478,7 +510,7 @@ QString LoadForm::problem() const
 {
     const int k = m_kinds->checkedId();
     if (k < 0)
-        return tr("choose a support or a load");
+        return m_context.mechanical ? tr("choose a support or a load") : tr("choose a temperature, a heat flux or a film");
     auto number = [](const QLineEdit *e, bool blankIsZero) {
         bool ok = false;
         const QString t = e->text().trimmed();
@@ -501,9 +533,13 @@ QString LoadForm::problem() const
             return why;
     }
     const bool byComponents = directed && m_lastDirection == Components;
-    if ((directed && !byComponents) || k == int(Kind::Pressure)) {
+    if (k == int(Kind::Film) && !number(m_around, false))
+        return tr("the temperature around it is not a number");
+    if ((directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k)) {
         if (!number(m_size, false))
-            return tr("the size is not a number");
+            return k == int(Kind::Temperature) ? tr("the temperature is not a number")
+                   : k == int(Kind::Film)      ? tr("the coefficient is not a number")
+                                               : tr("the size is not a number");
         if (directed && m_size->text().toDouble() < 0)
             return tr("the size is below 0; Flip turns the direction round");
     }

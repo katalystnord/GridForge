@@ -104,6 +104,9 @@ CASE(gravity_needs_a_density_too)
 
 CASE(natural_frequencies_need_a_density_too)
 {
+    CHECK(neededValues(withSteps({"heat"})) == QStringList({"ThermalConductivity"}));
+    CHECK(neededValues(withSteps({"thermal stress"}))
+          == QStringList({"YoungsModulus", "PoissonRatio", "ThermalConductivity", "ThermalExpansionCoefficient"}));
     CHECK(neededValues(withSteps({"frequency"})) == QStringList({"YoungsModulus", "PoissonRatio", "Density"}));
 }
 

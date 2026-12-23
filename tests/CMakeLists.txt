@@ -2272,3 +2272,10 @@ add_test(NAME the_build_reported_is_the_source_built
 # red against gf-study itself, the test expecting the input step "part"
 # among the states, which gf-study status does not list: the test mended
 # to what gf-study says (mesh, solve).
+# NEGATIVE CHECKS, 2026-12-23, heat (study spec 4.11), each rule broken and
+# put back: a temperature written as typed, not in kelvin, test_load_choice
+# red; a heat step with nothing setting its temperature let through,
+# test_deck_writer red; a support asked for in a heat step, test_next_step
+# and the heat walkthrough red; the results left in kelvin, the heat
+# walkthrough red (its range). The walkthrough was also red against the
+# load form as it was: "Film" cut off at the panel's edge.

@@ -148,6 +148,16 @@ Direction direction(const Load &load, const QJsonValue &v, const QString &where)
     return *d;
 }
 
+// A temperature in kelvin, above absolute zero.
+double kelvins(const QJsonValue &v, const QString &where)
+{
+    if (!v.isDouble())
+        fault(where, "a temperature in kelvin");
+    if (!(v.toDouble() > 0) || !std::isfinite(v.toDouble()))
+        fault(where, QString("%1; a temperature in kelvin, above 0").arg(v.toDouble()));
+    return v.toDouble();
+}
+
 void needGroup(const Setup &s, const QString &name, const QString &where)
 {
     if (!s.group(name))
@@ -426,8 +436,22 @@ Setup read(const QJsonObject &o)
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
-        if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow")
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency and flow are").arg(step.kind));
+        if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
+            && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, flow, heat and thermal "
+                                 "stress are")
+                             .arg(step.kind));
+        const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
+        // Checked alone only: what a heat step leaves behind for a step
+        // after it, or takes from one before, is not.
+        if (i > 0 && (heat || thermal || isHeat(s.steps.front())))
+            fault(where, QString("a %1 step is the only step of its set-up")
+                             .arg(heat || thermal ? step.kind : s.steps.front().kind));
+        if (st.contains("start temperature")) {
+            if (!heat && !thermal)
+                fault(where + ".start temperature", "only a heat or a thermal stress step has one");
+            step.startTemperature = kelvins(st["start temperature"], where + ".start temperature");
+        }
         // A flow is the whole of its set-up: the fluid's own, not a stage
         // of a part's loading.
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
@@ -492,6 +516,18 @@ Setup read(const QJsonObject &o)
             if (i + 1 < steps.size())
                 fault(where, "a frequency step is the last step");
         }
+        if (heat || thermal) {
+            // Steady and linear: one increment, no large displacements.
+            if (st.contains("increments"))
+                fault(where + ".increments", QString("a %1 step is steady; it has none").arg(step.kind));
+            if (st["nonlinear geometry"].toBool())
+                fault(where + ".nonlinear geometry",
+                      QString("with a %1 step, large displacements are not checked yet").arg(step.kind));
+            if (st["replace"].toBool())
+                fault(where + ".replace", QString("a %1 step has no step before it to replace").arg(step.kind));
+        }
+        if (heat && !st["supports"].toArray().isEmpty())
+            fault(where + ".supports", "a heat step finds temperatures only; a thermal stress step takes supports");
         if (st.contains("nonlinear geometry"))
             step.nonlinearGeometry = st["nonlinear geometry"].toBool();
         step.replace = st["replace"].toBool();
@@ -521,14 +557,16 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "pressure", "gravity"})
+            for (const char *key : {"displacement", "force", "pressure", "gravity", "temperature", "heat flux", "film",
+                                    "heat source"})
                 kinds += l.contains(key) ? 1 : 0;
+            const QString all = "displacement, force, pressure, gravity, temperature, heat flux, film or heat source";
             if (kinds == 0)
-                fault(at, "says none of displacement, force, pressure or gravity");
+                fault(at, "says none of " + all);
             if (kinds > 1)
-                fault(at, "says more than one of displacement, force, pressure or gravity");
+                fault(at, "says more than one of " + all);
             load.group = l["group"].toString();
-            if (load.group.isEmpty() && !l.contains("gravity"))
+            if (load.group.isEmpty() && !l.contains("gravity") && !l.contains("heat source"))
                 fault(at, "no group");
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
@@ -547,6 +585,33 @@ Setup read(const QJsonObject &o)
                     fault(at + ".pressure", "not a number");
                 else
                     load.pressure = l["pressure"].toDouble();
+            } else if (l.contains("temperature") || l.contains("heat flux") || l.contains("film")) {
+                const char *what = l.contains("temperature") ? "temperature" : l.contains("film") ? "film" : "heat flux";
+                if (g->faces.empty())
+                    fault(at, QString("a %1 is on faces; group \"%2\" has none").arg(what, load.group));
+                if (l.contains("temperature")) {
+                    load.kind = Load::Kind::Temperature;
+                    load.temperature = kelvins(l["temperature"], at + ".temperature");
+                } else if (l.contains("film")) {
+                    const QJsonObject film = l["film"].toObject();
+                    load.kind = Load::Kind::Film;
+                    load.heat = film["coefficient"].toDouble();
+                    if (!(load.heat > 0) || !std::isfinite(load.heat))
+                        fault(at + ".film.coefficient", "a heat per area and kelvin, above 0");
+                    load.temperature = kelvins(film["temperature"], at + ".film.temperature");
+                } else {
+                    load.kind = Load::Kind::HeatFlux;
+                    if (!l["heat flux"].isDouble())
+                        fault(at + ".heat flux", "not a number");
+                    load.heat = l["heat flux"].toDouble();
+                }
+            } else if (l.contains("heat source")) {
+                if (g && g->solids.empty())
+                    fault(at, QString("a heat source is in solids; group \"%1\" has none").arg(load.group));
+                if (!l["heat source"].isDouble())
+                    fault(at + ".heat source", "not a number");
+                load.kind = Load::Kind::HeatSource;
+                load.heat = l["heat source"].toDouble();
             } else {
                 if (g && g->solids.empty())
                     fault(at, QString("gravity acts on solids; group \"%1\" has none").arg(load.group));
@@ -555,6 +620,19 @@ Setup read(const QJsonObject &o)
             }
             if (l.contains("direction"))
                 load.direction = direction(load, l["direction"], at);
+            if (isHeat(load.kind) && !heat && !thermal)
+                fault(at, "heat, which a heat or a thermal stress step takes, not a " + step.kind + " step");
+            if (heat && !isHeat(load.kind))
+                fault(at, "a heat step finds temperatures only; a thermal stress step takes forces and movements");
+            // A face held at two temperatures: ccx takes the last without a word.
+            if (load.kind == Load::Kind::Temperature)
+                for (const Load &other : step.loads)
+                    if (other.kind == Load::Kind::Temperature)
+                        for (int f : s.group(other.group)->faces)
+                            if (std::count(g->faces.begin(), g->faces.end(), f))
+                                fault(at, QString("face %1 is held at a temperature in \"%2\" already")
+                                              .arg(f)
+                                              .arg(other.group));
             step.loads.push_back(load);
         }
         for (const QJsonValue &v : st["output"].toArray())
@@ -643,6 +721,21 @@ Setup read(const QJsonObject &o)
 }
 
 } // namespace
+
+bool isHeat(const AnalysisStep &step) { return step.kind == "heat" || step.kind == "thermal stress"; }
+
+bool setsTemperature(const AnalysisStep &step)
+{
+    return std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) {
+        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film;
+    });
+}
+
+bool isHeat(Load::Kind kind)
+{
+    return kind == Load::Kind::Temperature || kind == Load::Kind::HeatFlux || kind == Load::Kind::Film
+           || kind == Load::Kind::HeatSource;
+}
 
 Setup readSetup(const QJsonObject &setup, QString *error)
 {

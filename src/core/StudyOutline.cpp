@@ -25,6 +25,30 @@ UnitNames unitsOf(Units u)
 }
 
 // "x 1.5, y 0, z 0" for the directions given.
+// Heat's loads, in degrees Celsius for people (the files hold kelvin).
+QString heatTitle(const Load &l)
+{
+    const QString where = l.group.isEmpty() ? QString("every solid") : l.group;
+    return (l.kind == Load::Kind::Temperature ? "Temperature: "
+            : l.kind == Load::Kind::HeatFlux  ? "Heat flux: "
+            : l.kind == Load::Kind::Film      ? "Film: "
+                                              : "Heat source: ")
+           + where;
+}
+
+QString heatDetail(const Load &l, const UnitNames &u)
+{
+    const QString power = u.length == "mm" ? "mW" : "W", celsius = QString::fromUtf8("\u00b0C");
+    if (l.kind == Load::Kind::Temperature)
+        return number(toCelsius(l.temperature)) + " " + celsius;
+    if (l.kind == Load::Kind::Film)
+        return QString("%1 %2/(%3^2 K) to %4 %5")
+            .arg(number(l.heat), power, u.length, number(toCelsius(l.temperature)), celsius);
+    if (l.kind == Load::Kind::HeatFlux)
+        return QString("%1 %2/%3^2 in").arg(number(l.heat), power, u.length);
+    return QString("%1 %2/%3^3").arg(number(l.heat), power, u.length);
+}
+
 QString components(const Movement &m)
 {
     QStringList parts;
@@ -200,7 +224,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     // What holds the part: a support, in every step or in one, or a
     // displacement given in a step.
     const bool flow = !setup.steps.empty() && setup.steps.front().kind == "flow";
-    bool held = flow || !setup.supports.empty();
+    const bool hot = !setup.steps.empty() && isHeat(setup.steps.front());
+    // Temperatures alone need nothing held.
+    bool held = flow || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
         for (const Load &l : st.loads)
@@ -247,6 +273,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == "frequency")
             detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
                                    : QString("natural frequencies, %1 modes").arg(st.modes);
+        else if (isHeat(st))
+            detail = QString("%1, steady, from %2 %3")
+                         .arg(st.kind, number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
         else if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";
         if (st.replace)
@@ -285,6 +314,12 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
                                          components(l.vector) + " " + u.acceleration, "load", key, {}});
                 break;
+            case Load::Kind::Temperature:
+            case Load::Kind::HeatFlux:
+            case Load::Kind::Film:
+            case Load::Kind::HeatSource:
+                item.children.push_back({heatTitle(l), heatDetail(l, u), "load", key, {}});
+                break;
             }
         }
         steps.children.push_back(item);
@@ -296,6 +331,11 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else
             steps.status = "missing",
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
+    } else if (hot) {
+        const bool level = setsTemperature(setup.steps.front());
+        steps.status = level ? "done" : "missing";
+        if (!level)
+            steps.statusNote = "Nothing sets the temperature: hold a face at one, or give it a film";
     } else if (loadsSet(setup))
         steps.status = "done";
     else
@@ -394,6 +434,13 @@ StepTable stepTable(const Study &study)
             case Load::Kind::Gravity:
                 title = "Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group);
                 text = components(l.vector) + " " + u.acceleration;
+                break;
+            case Load::Kind::Temperature:
+            case Load::Kind::HeatFlux:
+            case Load::Kind::Film:
+            case Load::Kind::HeatSource:
+                title = heatTitle(l);
+                text = heatDetail(l, u);
                 break;
             }
             rowFor(title);

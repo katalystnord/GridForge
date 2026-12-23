@@ -502,7 +502,7 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!addMaterial(folder, "Steel", {{"YoungsModulus", 1}}, {}, &error)
           && error == "there is a material named Steel already");
     CHECK(!addMaterial(folder, "Bare", {{"PoissonRatio", 0.3}}, {}, &error)
-          && error == "a material needs a FreeCAD card or its Young's modulus");
+          && error == "a material needs a FreeCAD card, its Young's modulus or its thermal conductivity");
     CHECK(!assignMaterial(folder, "Ghost", "Steel", &error) && error == "there is no group named Ghost");
     CHECK(!assignMaterial(folder, "Part", "Brass", &error) && error == "there is no material named Brass");
     CHECK(addFaceGroup(folder, "Top", {6}, &error));
@@ -1016,7 +1016,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency or flow, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, flow, heat or thermal stress, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // A frequency step: ten modes to start with, its shapes the one
     // output, and its modes the one thing to edit.
@@ -1190,6 +1190,67 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(!removeContact(folder, 0, &error) && error == "nothing at contact:0");
     QFile f(folder + "/study.json");
     CHECK(f.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject().contains("contact"));
+}
+
+// Heat (study spec 4.11): the study's one step, kelvin in the file and
+// degrees Celsius for people; never in place of loads already set.
+CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    CHECK(!addStep(folder, "Hot", &error, "heat")
+          && error.startsWith("heat is its study's only step, and step Pull has loads or supports"));
+    auto rewrite = [&](const std::function<void(QJsonObject &)> &change) {
+        QFile f(folder + "/study.json");
+        CHECK(f.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(f.readAll()).object(), setup = root["setup"].toObject();
+        f.close();
+        QJsonObject step = setup["steps"].toArray()[0].toObject();
+        change(step);
+        setup["steps"] = QJsonArray{step};
+        root["setup"] = setup;
+        CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+    };
+    rewrite([](QJsonObject &step) { step.remove("loads"); });
+    CHECK(addStep(folder, "Hot", &error, "thermal stress") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 1 && s.setup.steps[0].kind == "thermal stress"
+          && s.setup.steps[0].output.contains("temperature") && s.setup.steps[0].output.contains("stress"));
+    CHECK(!addStep(folder, "After", &error) && error == "a thermal stress step is the only step of its study");
+    const QString deg = QString::fromUtf8("\u00b0C");
+    CHECK(lines(studyOutline(s)).contains("  Hot | thermal stress, steady, from 20 " + deg));
+    CHECK(editStudy(folder, "step:0", {{"start temperature", 25.0}}, &error));
+    CHECK(std::abs(readStudy(folder, &error).setup.steps[0].startTemperature - 298.15) < 1e-12);
+    CHECK(!editStudy(folder, "step:0", {{"modes", 2.0}}, &error) && error == "step:0 has no modes to edit");
+    rewrite([](QJsonObject &step) {
+        step["loads"] = QJsonDocument::fromJson(R"([{"group": "Pulled grip", "temperature": 393.15},
+            {"group": "Fixed grip", "film": {"coefficient": 1, "temperature": 293.15}},
+            {"group": "Fixed grip", "heat flux": 5}, {"heat source": 0.1}])").array();
+    });
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+    const QStringList out = lines(studyOutline(s));
+    CHECK(out.contains("    Temperature: Pulled grip | 120 " + deg));
+    CHECK(out.contains("    Film: Fixed grip | 1 mW/(mm^2 K) to 20 " + deg));
+    CHECK(out.contains("    Heat flux: Fixed grip | 5 mW/mm^2 in"));
+    CHECK(out.contains("    Heat source: every solid | 0.1 mW/mm^3"));
+    const auto held = editableFields(s, "load:0:0"), film = editableFields(s, "load:0:1");
+    CHECK(held.size() == 1 && held[0].value == 120.0 && held[0].unit == deg);
+    CHECK(film.size() == 2 && film[0].value == 1.0 && film[1].value == 20.0);
+    CHECK(editStudy(folder, "load:0:0", {{"temperature", 80.0}}, &error)
+          && editStudy(folder, "load:0:1", {{"coefficient", 2.0}}, &error)
+          && editStudy(folder, "load:0:1", {{"temperature", 30.0}}, &error)
+          && editStudy(folder, "load:0:2", {{"heat flux", -3.0}}, &error)
+          && editStudy(folder, "load:0:3", {{"heat source", 0.2}}, &error));
+    s = readStudy(folder, &error);
+    const auto &l = s.setup.steps[0].loads;
+    CHECK(l.size() == 4 && l[0].temperature == toKelvin(80) && l[1].heat == 2 && l[1].temperature == toKelvin(30)
+          && l[2].heat == -3 && l[3].heat == 0.2);
+    CHECK(!editStudy(folder, "load:0:0", {{"temperature", -300.0}}, &error)
+          && error.contains("a temperature in kelvin, above 0"));
 }
 
 CASE(a_frequency_step_reads_as_such_and_needs_no_load)

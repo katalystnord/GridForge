@@ -1,0 +1,87 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Left": {
+        "faces": [
+          1
+        ]
+      },
+      "Front": {
+        "faces": [
+          3
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3,
+          "ThermalConductivity": 50,
+          "ThermalExpansionCoefficient": 1.2e-05
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "supports": [
+      {
+        "group": "Left",
+        "symmetry": true
+      },
+      {
+        "group": "Front",
+        "symmetry": true
+      },
+      {
+        "group": "Base",
+        "symmetry": true
+      },
+      {
+        "group": "Top",
+        "symmetry": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Hot",
+        "kind": "thermal stress",
+        "loads": [
+          {
+            "group": "Base",
+            "temperature": 393.15
+          },
+          {
+            "group": "Top",
+            "temperature": 393.15
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "temperature",
+          "heat flux",
+          "heat flow"
+        ]
+      }
+    ]
+  }
+}

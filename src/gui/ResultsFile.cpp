@@ -1,5 +1,6 @@
 #include "gui/ResultsFile.h"
 #include "core/Hdf5.h"
+#include "core/Temperature.h"
 
 #include <QDir>
 #include <QFile>
@@ -151,7 +152,7 @@ bool ResultsFile::open(const QString &path, QString *error)
 
 QString ResultsFile::preferredField() const
 {
-    for (const char *f : {"PE", "von Mises stress (derived)", "speed"})
+    for (const char *f : {"PE", "von Mises stress (derived)", "speed", "NDTEMP"})
         if (m_fields.contains(f))
             return f;
     return m_fields.value(0);
@@ -210,6 +211,8 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
     vtkDataArray *d = out->GetPointData()->GetArray(name.toUtf8().constData());
     if (!d)
         return out;
+    // Temperatures: kelvin in the file, degrees Celsius on the screen.
+    const double zero = name == "NDTEMP" ? core::kZeroCelsius : 0;
     vtkNew<vtkDoubleArray> shown;
     shown->SetName("shown");
     shown->SetNumberOfValues(d->GetNumberOfTuples());
@@ -220,7 +223,7 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
                 v += d->GetComponent(i, c) * d->GetComponent(i, c);
             v = std::sqrt(v);
         } else {
-            v = d->GetComponent(i, 0);
+            v = d->GetComponent(i, 0) - zero;
         }
         shown->SetValue(i, v);
     }

@@ -294,29 +294,49 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // The first material in use that needs large displacements, and why
     // (a plastic one, or a hyperfoam, which ccx solves with them on anyway).
     QString largeName, largeWhy, foamName;
+    // Heat (study spec 4.11): the only step, so all materials are for it.
+    const gf::core::AnalysisStep *hot =
+        !setup.steps.empty() && gf::core::isHeat(setup.steps.front()) ? &setup.steps.front() : nullptr;
+    const bool heatOnly = hot && hot->kind == "heat";
     for (const gf::core::Material &m : setup.materials) {
         bool used = false;
         for (const auto &[group, material] : setup.assign)
             used = used || material == m.name;
         const bool foam = !m.hyperfoam.empty();
         QStringList given;
-        for (const char *key : {"YoungsModulus", "PoissonRatio", "Density"})
-            if (m.values.count(key) && (!foam || QString(key) == "Density")) {
+        QStringList written = heatOnly ? QStringList() : QStringList{"YoungsModulus", "PoissonRatio", "Density"};
+        if (hot)
+            written << "ThermalConductivity";
+        if (hot && !heatOnly)
+            written << "ThermalExpansionCoefficient";
+        for (const QString &key : written)
+            if (m.values.count(key) && (!foam || key == "Density" || key.startsWith("Thermal"))) {
                 const auto source = m.source.find(key);
                 given << QString("%1 %2 (%3)")
                              .arg(key, inpNumber(m.values.at(key)),
                                   source != m.source.end() ? source->second : QString("entered in the study"));
             }
-        if (!foam)
-            for (const char *key : {"YoungsModulus", "PoissonRatio"})
-                if (!m.values.count(key))
+        QStringList needed;
+        if (!foam && !heatOnly)
+            needed << "YoungsModulus" << "PoissonRatio";
+        if (hot && used)
+            needed << "ThermalConductivity";
+        if (hot && used && !heatOnly)
+            needed << "ThermalExpansionCoefficient";
+        for (const QString &key : needed)
+            if (!m.values.count(key))
                     fault(m.card.isEmpty()
                               ? QString("material %1: no %2 given in the study, and it has no card").arg(m.name, key)
                               : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
         materials += QString("*MATERIAL, NAME=%1\n").arg(inpName(m.name));
-        if (foam) {
+        if (const auto it = m.values.find("ThermalConductivity"); hot && it != m.values.end() && !(it->second > 0))
+            fault(QString("material %1: a thermal conductivity of %2; it is above 0")
+                      .arg(m.name, inpNumber(it->second)));
+        if (heatOnly) {
+            // Temperatures alone: no stiffness is read.
+        } else if (foam) {
             // ccx reads mu1, alpha1, mu2, alpha2, [mu3, alpha3,] nu1, nu2,
             // [nu3 on a line of its own] (hyperfoams.f). Its N=1 has no
             // stiffness in ccx 2.23 (rubber.f computes a foam's stress only
@@ -343,9 +363,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*ELASTIC\n%1, %2\n")
                              .arg(inpNumber(m.values.at("YoungsModulus")), inpNumber(m.values.at("PoissonRatio")));
         }
-        if (m.values.count("Density"))
+        if (hot && m.values.count("ThermalConductivity"))
+            materials += QString("*CONDUCTIVITY\n%1\n").arg(inpNumber(m.values.at("ThermalConductivity")));
+        if (hot && !heatOnly && m.values.count("ThermalExpansionCoefficient"))
+            materials += QString("*EXPANSION, ZERO=%1\n%2\n")
+                             .arg(inpNumber(hot->startTemperature),
+                                  inpNumber(m.values.at("ThermalExpansionCoefficient")));
+        if (!heatOnly && m.values.count("Density"))
             materials += QString("*DENSITY\n%1\n").arg(inpNumber(m.values.at("Density")));
-        if (!m.plastic.isEmpty())
+        if (!heatOnly && !m.plastic.isEmpty())
             materials += QString("*INCLUDE, INPUT=%1\n").arg(m.plastic);
         if (used && foam && foamName.isEmpty())
             foamName = m.name;
@@ -358,6 +384,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
         deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
+
+    if (hot) {
+        if (!setup.contacts.empty())
+            fault(QString("step %1: heat across contact is not checked yet").arg(hot->name));
+        if (!heatOnly && !largeName.isEmpty())
+            fault(QString("step %1: thermal stress with %2, which %3, is not checked yet")
+                      .arg(hot->name, largeName, largeWhy));
+        // A flux or a source alone sets no level: ccx climbs to 6e11 degrees
+        // and stops, "too many cutbacks" (2.23).
+        if (!gf::core::setsTemperature(*hot))
+            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, or a film").arg(hot->name));
+        deck += QString("** temperatures in K; before the step %1 throughout\n*INITIAL CONDITIONS, TYPE=TEMPERATURE\n"
+                        "NALL, %1\n")
+                    .arg(inpNumber(hot->startTemperature));
+    }
 
     // Contact, face to face (ccx's SURFACE TO SURFACE penalty): each group
     // a surface of its outer element faces, written once; a linear
@@ -434,7 +475,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
     }
 
-    if (!setup.supports.empty()) {
+    if (heatOnly && !setup.supports.empty())
+        deck += "** the supports are left out: temperatures alone need none\n";
+    if (!heatOnly && !setup.supports.empty()) {
         deck += "*BOUNDARY\n";
         for (size_t i = 0; i < setup.supports.size(); ++i) {
             const gf::core::Support &s = setup.supports[i];
@@ -445,6 +488,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     static const std::map<QString, std::pair<bool, QString>> outputs = {
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
         {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}},
+        // Heat's: the heat flow is what each held node gives the part.
+        {"temperature", {true, "NT"}}, {"heat flow", {true, "RFL"}}, {"heat flux", {false, "HFL"}},
         // ccx's estimate of the stress error at each node, in percent
         // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
         {"stress error", {false, "ERR"}}};
@@ -514,6 +559,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         .arg(step.name, step.modes == 1 ? QString("lowest mode")
                                                         : QString("%1 lowest modes").arg(step.modes));
             deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
+        } else if (gf::core::isHeat(step)) {
+            // Uncoupled: the temperatures first, then the stress they
+            // cause. The same answers as coupled where the deformation does
+            // not change the heat's path (docs/heat.md).
+            deck += QString("** step %1: %2, steady\n*STEP\n%3, STEADY STATE\n")
+                        .arg(step.name, step.kind,
+                             heatOnly ? QString("*HEAT TRANSFER") : QString("*UNCOUPLED TEMPERATURE-DISPLACEMENT"));
         } else {
             deck += stepLine + "\n" + staticLines;
         }
@@ -530,7 +582,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
-        QString cloads, dloads;
+        QString cloads, dloads, films, fluxes;
         vtkDataArray *nodeIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
         auto nodeId = [&](vtkIdType p) { return nodeIds ? static_cast<long long>(nodeIds->GetTuple1(p)) : p + 1; };
@@ -539,12 +591,26 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         };
         for (const gf::core::Load &l : step.loads) {
             using Kind = gf::core::Load::Kind;
-            if ((l.kind == Kind::Pressure || l.kind == Kind::Force)
+            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film)
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
             if (l.kind == Kind::Displacement) {
                 moves += boundary(mesh, l.group, false, false, l.displacement, "step " + step.name);
+            } else if (l.kind == Kind::Temperature) {
+                moves += QString("%1, 11, 11, %2\n").arg(inpName(l.group), inpNumber(l.temperature));
+            } else if (l.kind == Kind::Film) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    films += QString("%1, F%2, %3, %4\n")
+                                 .arg(elementId(f.cell))
+                                 .arg(f.side)
+                                 .arg(inpNumber(l.temperature), inpNumber(l.heat));
+            } else if (l.kind == Kind::HeatFlux) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    fluxes += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
+            } else if (l.kind == Kind::HeatSource) {
+                fluxes += QString("%1, BF, %2\n")
+                              .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(l.heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
@@ -597,6 +663,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
+        if (!films.isEmpty())
+            deck += "*FILM\n" + films;
+        if (!fluxes.isEmpty())
+            deck += "*DFLUX\n" + fluxes;
         QStringList node, element;
         bool contactOut = false;
         for (const QString &o : step.output) {
@@ -612,7 +682,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain, stress error, contact")
+                              "plastic strain, stress error, contact, temperature, heat flux, heat flow")
+                          .arg(step.name, o));
+            const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
+            if (ofHeat && !hot)
+                fault(QString("step %1: output \"%2\" is a heat or a thermal stress step's").arg(step.name, o));
+            if (!ofHeat && heatOnly)
+                fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }

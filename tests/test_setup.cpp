@@ -435,6 +435,7 @@ CASE(supports_and_step_details_are_read)
     CHECK(!s.steps.empty() && s.steps[0].supports.size() == 1 && s.steps[0].supports[0].group == "Bottom");
 }
 
+#define HEAT_AND_FORCE "displacement, force, pressure, gravity, temperature, heat flux, film or heat source"
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith("units", "\"in-lbf-s\"") == "units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");
@@ -447,12 +448,12 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
-          == "steps[0].loads[0]: says none of displacement, force, pressure or gravity");
+          == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
     CHECK(errorWith("steps[0].loads[0].pressure", "5")
-          == "steps[0].loads[0]: says more than one of displacement, force, pressure or gravity");
+          == "steps[0].loads[0]: says more than one of " HEAT_AND_FORCE);
     CHECK(errorWith("steps[0].loads[0]", "{\"group\": \"Steel part\", \"pressure\": 5}")
           == "steps[0].loads[0]: a pressure acts on faces; group \"Steel part\" has none");
     CHECK(errorWith("steps[0].loads[0]", "{\"group\": \"Pulled\", \"gravity\": {\"z\": -9810}}")
@@ -619,7 +620,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -667,6 +668,64 @@ CASE(a_frequency_step_is_read_and_checked)
           == "steps[0].preload: only a buckling step takes a preload");
     CHECK(refused(R"([{"name": "F", "kind": "frequency"}, {"name": "After", "kind": "static"}])")
           == "steps[0]: a frequency step is the last step");
+}
+
+// Heat (study spec 4.11): temperatures in kelvin in the file; a heat step
+// takes heat's loads only, a thermal stress step the others too.
+CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
+{
+    using Kind = gf::core::Load::Kind;
+    auto read = [](const char *steps, QString *e) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        return readSetup(x, e);
+    };
+    QString error;
+    Setup s = read(R"([{"name": "H", "kind": "heat", "start temperature": 300, "loads": [
+        {"group": "Back", "temperature": 393.15},
+        {"group": "Pulled", "film": {"coefficient": 1, "temperature": 293.15}},
+        {"group": "Pulled", "heat flux": -5},
+        {"heat source": 0.1}], "output": ["temperature"]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].loads.size() == 4);
+    if (s.steps.size() == 1 && s.steps[0].loads.size() == 4) {
+        const auto &l = s.steps[0].loads;
+        CHECK(s.steps[0].startTemperature == 300);
+        CHECK(l[0].kind == Kind::Temperature && l[0].temperature == 393.15);
+        CHECK(l[1].kind == Kind::Film && l[1].heat == 1 && l[1].temperature == 293.15);
+        CHECK(l[2].kind == Kind::HeatFlux && l[2].heat == -5);
+        CHECK(l[3].kind == Kind::HeatSource && l[3].heat == 0.1 && l[3].group.isEmpty());
+    }
+    s = read(R"([{"name": "T", "kind": "thermal stress", "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "force": {"x": 10}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].startTemperature == 293.15);
+    auto refused = [&](const char *steps) {
+        QString e;
+        read(steps, &e);
+        return e;
+    };
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": -20}]}])")
+          == "steps[0].loads[0].temperature: -20; a temperature in kelvin, above 0");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 0, "temperature": 300}}]}])")
+          == "steps[0].loads[0].film.coefficient: a heat per area and kelvin, above 0");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 1}}]}])")
+          == "steps[0].loads[0].film.temperature: a temperature in kelvin");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "force": {"x": 1}}]}])")
+          == "steps[0].loads[0]: a heat step finds temperatures only; a thermal stress step takes forces and movements");
+    CHECK(refused(R"([{"name": "S", "loads": [{"group": "Back", "temperature": 300}]}])")
+          == "steps[0].loads[0]: heat, which a heat or a thermal stress step takes, not a static step");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 300}, {"group": "Back", "temperature": 400}]}])")
+          == "steps[0].loads[1]: face 1 is held at a temperature in \"Back\" already");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Steel part", "temperature": 300}]}])")
+          == "steps[0].loads[0]: a temperature is on faces; group \"Steel part\" has none");
+    CHECK(refused(R"([{"name": "H", "kind": "heat"}, {"name": "After"}])")
+          == "steps[1]: a heat step is the only step of its set-up");
+    CHECK(refused(R"([{"name": "Before"}, {"name": "T", "kind": "thermal stress"}])")
+          == "steps[1]: a thermal stress step is the only step of its set-up");
+    CHECK(refused(R"([{"name": "S", "start temperature": 300}])")
+          == "steps[0].start temperature: only a heat or a thermal stress step has one");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "increments": {"initial": 0.1}}])")
+          == "steps[0].increments: a heat step is steady; it has none");
+    CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);
 }
 
 CASE(a_contact_pair_is_read_and_checked)

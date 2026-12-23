@@ -5,6 +5,7 @@
 //
 //   Support   [Fixed] [Per direction] [Symmetry]
 //   Load      [Move] [Force] [Pressure]
+//   Heat      [Temperature] [Heat flux] [Film]  (a heat or thermal stress step's)
 //   Where     From the start, in every step | In step Pull | ...
 //   Direction [Normal] [X] [Y] [Z] [Edge] [Components]  [Flip]
 //             (Edge: the view waits for an edge to be clicked)
@@ -42,6 +43,10 @@ public:
     struct Context {
         QString length = "mm", force = "N", stress = "MPa";
         QStringList steps;  // the analysis steps' names
+        // Heat's loads offered (a heat or a thermal stress step), and the
+        // supports and forces with them (not in a heat step).
+        bool heat = false, mechanical = true;
+        QString power = "mW";
         // The group's faces' outward normal, measured on the mesh; none,
         // with *problem, if they have no one normal.
         std::function<std::optional<gf::core::Vec3>(QString *problem)> normal;
@@ -94,6 +99,8 @@ private:
     QLabel *m_sizeLabel = nullptr;
     QLineEdit *m_size = nullptr;
     QLabel *m_unit = nullptr;
+    QWidget *m_aroundRow = nullptr;
+    QLineEdit *m_around = nullptr;  // a film: the temperature around it, degrees C
     QWidget *m_othersRow = nullptr;
     QComboBox *m_others = nullptr;
     QWidget *m_axesBox = nullptr;

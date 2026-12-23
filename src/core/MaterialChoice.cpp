@@ -24,20 +24,27 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, mass = false;
+    bool flow = false, solid = false, mass = false, heat = false, thermal = false;
     for (const AnalysisStep &step : setup.steps) {
-        (step.kind == "flow" ? flow : solid) = true;
+        heat = heat || isHeat(step);
+        thermal = thermal || step.kind == "thermal stress";
+        if (step.kind != "heat")
+            (step.kind == "flow" ? flow : solid) = true;
         mass = mass || step.kind == "frequency";
         for (const Load &load : step.loads)
             mass = mass || load.kind == Load::Kind::Gravity;
     }
     QStringList out;
-    if (solid || !flow)
+    if (solid || (!flow && !heat))
         out << "YoungsModulus" << "PoissonRatio";
     if (mass || flow)
         out << "Density";
     if (flow)
         out << "KinematicViscosity";
+    if (heat)
+        out << "ThermalConductivity";
+    if (thermal)
+        out << "ThermalExpansionCoefficient";
     return out;
 }
 

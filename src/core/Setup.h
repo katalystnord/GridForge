@@ -13,6 +13,7 @@
 
 #include "core/Direction.h"
 #include "core/FaceSignature.h"
+#include "core/Temperature.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -74,12 +75,19 @@ struct Support {
 };
 
 struct Load {
-    enum class Kind { Displacement, Force, Pressure, Gravity };
+    // The last four are heat's ("heat" and "thermal stress" steps, study
+    // spec 4.11): a face held at a temperature, heat into a face, a film of
+    // moving fluid on a face, heat made inside the solids.
+    enum class Kind { Displacement, Force, Pressure, Gravity, Temperature, HeatFlux, Film, HeatSource };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity, empty: every solid
     Movement displacement;  // Displacement
     Movement vector;        // Force: the total, N; Gravity: the acceleration
     double pressure = 0;    // Pressure: normal, positive inward
+    double temperature = 0; // Temperature: the face's; Film: the fluid's, K
+    double heat = 0;        // HeatFlux: per area, positive into the part;
+                            // HeatSource: per volume; Film: the coefficient,
+                            // per area and kelvin
     std::optional<Direction> direction;  // Displacement, Force: how it was given, if not by components
 };
 
@@ -110,7 +118,9 @@ struct AnalysisStep {
                    // its own loads are multiplied by to buckle; "frequency":
                    // the lowest natural frequencies and their shapes; "flow":
                    // steady, incompressible, laminar flow of the fluid
-                   // that fills the solids (study spec 4.10)
+                   // that fills the solids (study spec 4.10); "heat": the
+                   // steady temperatures; "thermal stress": those and the
+                   // stress their expansion causes (study spec 4.11)
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -130,6 +140,9 @@ struct AnalysisStep {
     std::vector<Outlet> outlets;
     QStringList symmetryPlanes;
     int iterations = 2000;
+    // "heat", "thermal stress": the part's one temperature before, where it
+    // is free of thermal stress, K.
+    double startTemperature = kRoomTemperature;
 };
 
 // Two groups of faces that may touch (study spec 4.9), as ccx's
@@ -148,6 +161,13 @@ struct Contact {
     // none going into the other, when no stiffness is given (0 here).
     bool mortar = false;
 };
+
+// Whether the step is one of heat's, or a load one of theirs.
+bool isHeat(const AnalysisStep &step);
+bool isHeat(Load::Kind kind);
+// Whether something sets the step's temperature: a face held at one, or a
+// film. A flux or a source alone sets no level.
+bool setsTemperature(const AnalysisStep &step);
 
 struct Setup {
     Units units = Units::MillimetreNewtonSecond;

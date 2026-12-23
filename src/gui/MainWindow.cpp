@@ -1142,7 +1142,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showFlowForm(m_editKey, entry);
         return;
     }
-    if (!entry.isEmpty() && !entry.contains("gravity")) {
+    if (!entry.isEmpty() && !entry.contains("gravity") && !entry.contains("heat source")) {
         showLoadForm(m_editKey, entry);
         return;
     }
@@ -1595,6 +1595,12 @@ void MainWindow::updateBanner()
     }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = core::loadsSet(m_study.setup);
+    if (!m_study.setup.steps.empty() && core::isHeat(m_study.setup.steps.front())) {
+        const core::AnalysisStep &st = m_study.setup.steps.front();
+        s.heat = true;
+        s.needsSupport = st.kind != "heat";
+        s.hasLoad = core::setsTemperature(st);
+    }
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -2328,6 +2334,11 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     context.stress = metres ? "Pa" : "MPa";
     for (const core::AnalysisStep &st : m_study.setup.steps)
         context.steps << st.name;
+    if (!m_study.setup.steps.empty()) {
+        context.heat = core::isHeat(m_study.setup.steps.front());
+        context.mechanical = m_study.setup.steps.front().kind != "heat";
+    }
+    context.power = metres ? "W" : "mW";
     context.firstFace = faces.empty() ? 0 : faces.front();
     vtkSmartPointer<vtkPolyData> surface = m_surface;
     context.normal = [surface, faces](QString *problem) -> std::optional<core::Vec3> {
@@ -3244,6 +3255,14 @@ void MainWindow::showMaterialForm()
     density->setObjectName(QStringLiteral("materialDensity"));
     density->setPlaceholderText(tr("needed for gravity and flow"));
     m_propertyForm->addRow(tr("Density (%1)").arg(metres ? "kg/m^3" : "t/mm^3"), density);
+    auto *conductivity = new QLineEdit(m_properties);
+    conductivity->setObjectName(QStringLiteral("materialConductivity"));
+    conductivity->setPlaceholderText(tr("needed for heat"));
+    m_propertyForm->addRow(tr("Conductivity (W/(m K))"), conductivity);
+    auto *expansion = new QLineEdit(m_properties);
+    expansion->setObjectName(QStringLiteral("materialExpansion"));
+    expansion->setPlaceholderText(tr("needed for thermal stress"));
+    m_propertyForm->addRow(tr("Thermal expansion (1/K)"), expansion);
     // A foam's terms, one row each: mu, alpha, nu; the second and third
     // left empty for a foam of one term.
     std::vector<std::array<QLineEdit *, 3>> terms;
@@ -3277,10 +3296,12 @@ void MainWindow::showMaterialForm()
         termRows.push_back(row);
         m_propertyForm->addRow(tr("Term %1").arg(t), row);
     }
-    auto showModel = [this, e, nu, density, termRows](int foam) {
+    auto showModel = [this, e, nu, density, conductivity, expansion, termRows](int foam) {
         m_propertyForm->setRowVisible(e, !foam);
         m_propertyForm->setRowVisible(nu, !foam);
         m_propertyForm->setRowVisible(density, !foam);
+        m_propertyForm->setRowVisible(conductivity, !foam);
+        m_propertyForm->setRowVisible(expansion, !foam);
         for (QWidget *r : termRows)
             m_propertyForm->setRowVisible(r, foam);
     };
@@ -3289,7 +3310,7 @@ void MainWindow::showMaterialForm()
     auto *apply = new QPushButton(icon("pqApply"), tr("Add material"), m_properties);
     apply->setObjectName(QStringLiteral("applyMaterial"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, name, model, e, nu, density, terms] {
+    connect(apply, &QPushButton::clicked, this, [this, name, model, e, nu, density, conductivity, expansion, terms] {
         const QString material = name->text().trimmed();
         QString error;
         if (model->currentIndex() == 1) {
@@ -3334,7 +3355,12 @@ void MainWindow::showMaterialForm()
                 values["PoissonRatio"] = nu->text().trimmed().toDouble(&okNu);
             if (!density->text().trimmed().isEmpty())
                 values["Density"] = density->text().trimmed().toDouble(&okRho);
-            if (!ok || !okNu || !okRho) {
+            bool okK = true, okA = true;
+            if (!conductivity->text().trimmed().isEmpty())
+                values["ThermalConductivity"] = conductivity->text().trimmed().toDouble(&okK);
+            if (!expansion->text().trimmed().isEmpty())
+                values["ThermalExpansionCoefficient"] = expansion->text().trimmed().toDouble(&okA);
+            if (!ok || !okNu || !okRho || !okK || !okA) {
                 say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
                 return;
             }
@@ -3753,7 +3779,7 @@ void MainWindow::refreshMarkers()
                                            + (b[5] - b[4]) * (b[5] - b[4]));
     // Coloured by kind (ANSYS, PrePoMax), each far from ember, which is
     // selection's alone: supports blue, moves violet, forces yellow (as
-    // Abaqus/CAE's), pressures magenta.
+    // Abaqus/CAE's), pressures magenta, heat teal.
     auto colourOf = [](const QString &role) -> std::array<unsigned char, 3> {
         if (role == "support")
             return {70, 130, 220};
@@ -3761,6 +3787,8 @@ void MainWindow::refreshMarkers()
             return {160, 110, 230};
         if (role == "force")
             return {235, 200, 40};
+        if (role == "heat")
+            return {40, 180, 160};
         return {210, 70, 170};  // pressure
     };
     const QString selected = selectedKey();

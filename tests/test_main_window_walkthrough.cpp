@@ -1669,6 +1669,104 @@ private slots:
         qunsetenv("FAKE_CCX_JOB");
     }
 
+    void heat_along_a_column_is_set_up_solved_and_shown_in_degrees_celsius()
+    {
+        // The column of column-heat: its base at 120 degrees C, a film to
+        // 20 degrees C on its top, which settles at 40 (by hand).
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/column-heat");
+        qputenv("FAKE_CCX_JOB", "heat");
+        const auto asBefore = qScopeGuard([] { qunsetenv("FAKE_CCX_JOB"); });
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("column");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/column.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Column", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Base", {5}, &error));
+        QVERIFY2(gf::core::addMaterial(study, "Steel", {{"ThermalConductivity", 50}}, {}, &error), qPrintable(error));
+        QVERIFY(gf::core::assignMaterial(study, "Column", "Steel", &error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("stepKind")->setCurrentText("Heat");
+        props->findChild<QLineEdit *>("stepName")->setText("Heat");
+        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(findItem(tree, "Heat"));
+        // The one step; nothing has to be held; a temperature is wanted.
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(int(s.setup.steps.size()), 1);
+        QCOMPARE(s.setup.steps[0].kind, QString("heat"));
+        QVERIFY(!findItem(tree, "Supports"));
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        QVERIFY2(banner->text().startsWith("Set its temperature:"), qPrintable(banner->text()));
+        // The top (z = 200): only heat's loads are offered.
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 6"));
+        QVERIFY(!props->findChild<QToolButton *>("kind:fixed")->isVisible());
+        QVERIFY(!props->findChild<QToolButton *>("kind:force")->isVisible());
+        QTest::mouseClick(props->findChild<QToolButton *>("kind:film"), Qt::LeftButton);
+        props->findChild<QLineEdit *>("groupName")->setText("Top");
+        // Laid out first: on a busy machine a fixed wait clicked an Apply
+        // still 0 high (2026-12-23).
+        auto *applyLoad = props->findChild<QPushButton *>("applyLoad");
+        QTRY_VERIFY(applyLoad->height() >= applyLoad->minimumSizeHint().height());
+        // Each choice whole in the panel, none cut at its edge ("Film" and
+        // "Symmetry" were, at the panel's own width; 2026-12-23).
+        auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
+        for (QToolButton *b : props->findChildren<QToolButton *>())
+            if (b->isVisible())
+                QVERIFY2(b->mapTo(panel, QPoint(b->width(), 0)).x() <= panel->width(), qPrintable(b->text()));
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "1");
+        QCOMPARE(props->findChild<QLineEdit *>("around")->text(), QString("20"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-heat-form.png");
+        }
+        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        s = gf::core::readStudy(study, &error);
+        QCOMPARE(gf::core::itemEntry(s.setupJson, "load:0:0"),
+                 QJsonObject({{"group", "Top"},
+                              {"film", QJsonObject{{"coefficient", 1}, {"temperature", 293.15}}}}));
+        QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Base"}, {"temperature", 393.15}}, &error)
+                      .isEmpty(),
+                 qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        // Shown again as typed: 120, not 393.15.
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == "load:0:1")
+                tree->setCurrentItem(*it);
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QToolButton *>("kind:temperature"));
+        QVERIFY(props->findChild<QToolButton *>("kind:temperature")->isChecked());
+        QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("120"));
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QCOMPARE(w.findChild<QComboBox *>("colourBy")->currentText(), QString("NDTEMP"));
+        vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
+        auto *title = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));
+        QVERIFY(legend && title);
+        QCOMPARE(QString::fromUtf8(title->GetInput()), QString::fromUtf8("Temperature\n\u00b0C"));
+        const double *range = legend->GetLookupTable()->GetRange();
+        QVERIFY2(std::abs(range[0] - 40) < 0.01 && std::abs(range[1] - 120) < 0.01,
+                 qPrintable(QString("%1 to %2").arg(range[0]).arg(range[1])));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(500);
+            view->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-heat-result.png");
+        }
+    }
+
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
     {
         // box-tension's groups, signed on the box; the box then replaced by

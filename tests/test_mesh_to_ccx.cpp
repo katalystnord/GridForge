@@ -129,6 +129,9 @@ const Fixture fixtures[] = {
     {"column-preload", "preload", true, false, "Face5", 2, 0, 5, "column.step", 844, 1859, 20000, 0},
     // The column's natural frequencies: six modes, no load.
     {"column-frequency", "ring", true, false, "Face5", 2, 0, 6, "column.step", 844, 1859, 20000, 0},
+    // The column heated: temperatures alone, then between two walls.
+    {"column-heat", "heat", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
+    {"column-thermal-stress", "hot", true, false, "Face5", 2, 25200, 1, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -565,6 +568,66 @@ CASE(the_column_rings_as_the_beam_formula_says)
     CHECK(s.points[5].name == "mode 6, 3569.305 Hz");
 }
 
+// Heat along the column, 50 W/(m K), its base at 393.15 K (120 C) and a
+// film of 1 mW/(mm2 K) to 293.15 K on its top: the bar and the film in
+// series, q = 100 / (200 / 50 + 1 / 1) = 20 mW/mm2, so the top at 313.15 K
+// (40 C), a straight line between, and 2000 mW in at the base.
+CASE(the_heat_along_the_column_is_as_by_hand)
+{
+    if (QString(dir) != "column-heat")
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 1);
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *g = s.points.front().grid;
+    vtkDataArray *t = g->GetPointData()->GetArray("NDTEMP"), *q = g->GetPointData()->GetArray("FLUX"),
+                 *in = g->GetPointData()->GetArray("RFL");
+    CHECK(t && q && in);
+    if (!t || !q || !in)
+        return;
+    double worstT = 0, worstQ = 0, base = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        worstT = std::max(worstT, std::abs(t->GetTuple1(p) - (393.15 - 0.4 * x[2])));
+        worstQ = std::max({worstQ, std::abs(q->GetComponent(p, 0)), std::abs(q->GetComponent(p, 1)),
+                           std::abs(q->GetComponent(p, 2) - 20)});
+        if (std::abs(x[2]) < 1e-9)
+            base += in->GetTuple1(p);
+    }
+    std::printf("  (temperature off by %.2g K, flux by %.2g, %.6g mW in)\n", worstT, worstQ, base);
+    CHECK(worstT < 1e-3 && worstQ < 1e-3 && std::abs(base - 2000) < 0.1);
+}
+
+// 100 K hotter throughout, its ends held apart, its sides free: the stress
+// along it -E alpha dT = -252 MPa everywhere and nothing else, its sides
+// out by (1 + nu) alpha dT, 0.0156 mm at 10.
+CASE(a_hot_column_between_walls_is_pressed_as_by_hand)
+{
+    if (QString(dir) != "column-thermal-stress")
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 1);
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *g = s.points.front().grid;
+    vtkDataArray *u = g->GetPointData()->GetArray("DISP"), *stress = g->GetPointData()->GetArray("STRESS");
+    CHECK(u && stress);
+    if (!u || !stress)
+        return;
+    double along = 0, other = 0, moved = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        for (int k = 0; k < 6; ++k)
+            (k == 2 ? along : other) =
+                std::max(k == 2 ? along : other, std::abs(stress->GetComponent(p, k) + (k == 2 ? 252 : 0)));
+        moved = std::max({moved, std::abs(u->GetComponent(p, 0) - 0.00156 * x[0]),
+                          std::abs(u->GetComponent(p, 1) - 0.00156 * x[1]), std::abs(u->GetComponent(p, 2))});
+    }
+    std::printf("  (stress along off by %.2g MPa, others %.2g, moved off by %.2g mm)\n", along, other, moved);
+    CHECK(along < 252e-4 && other < 1e-3 && moved < 1e-7);
+}
+
 CASE(a_preload_takes_its_share_of_the_buckling_load)
 {
     if (QString(dir) != "column-preload")
@@ -595,7 +658,7 @@ CASE(a_preload_takes_its_share_of_the_buckling_load)
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
-        || QString(dir) == "column-frequency")
+        || QString(dir) == "column-frequency" || QString(dir) == "column-heat")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

@@ -64,6 +64,20 @@ int main()
         f.hasOutlet = true;
         check(f, "Mesh ready. Press Run (F5) to solve the flow with OpenFOAM.");
     }
+    // Heat (study spec 4.11): nothing need be held for the temperatures
+    // alone; for the stress they cause, the part is.
+    {
+        WindowState h = s;
+        h.heat = true;
+        h.needsSupport = h.hasSupport = h.hasLoad = false;
+        check(h, "Set its temperature: click the faces that are hot, cold or cooled, then choose Temperature or Film in "
+                 "Properties.");
+        h.needsSupport = true;
+        check(h, "Hold the part: click the faces it is held by, then choose a support in Properties.");
+        h.needsSupport = false;
+        h.hasLoad = true;
+        check(h, "Mesh ready. Press Run (F5) to solve with CalculiX.");
+    }
     // A group signed on faces the geometry no longer has (study spec 4.2):
     // said before a solve is tried, even after one.
     s.changedGroup = "Top";
