@@ -138,7 +138,10 @@ jobs:
         if: runner.os == 'Windows' && !cancelled()
         timeout-minutes: 40
         shell: pwsh
-        run: tools/windows/openfoam-test.ps1 openfoam-windows build
+        # Qt's and VTK's DLLs: only the bash steps have conda's folders on PATH.
+        run: |
+          $env:PATH = "$env:CMAKE_PREFIX_PATH/bin;".Replace('/', '\') + $env:PATH
+          tools/windows/openfoam-test.ps1 openfoam-windows build
 
       # The install tree (docs/windows-installer.md, step 2): GridForge
       # with every DLL and Qt plugin it uses, and the ccx the job above

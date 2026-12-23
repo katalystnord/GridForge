@@ -417,6 +417,17 @@ void viewAndRowFit(MainWindow &w)
 
 } // namespace
 
+// A button clicked once it is laid out: Properties is made anew at each
+// selection, and a click on a button still 0 high goes nowhere (Windows,
+// 2026-12-23: a flow never made turbulent).
+static void clickLaidOut(QPushButton *button)
+{
+    QVERIFY(button);
+    if (!QTest::qWaitFor([button] { return button->height() >= button->minimumSizeHint().height(); }))
+        qWarning("%s: never laid out", qPrintable(button->objectName()));
+    QTest::mouseClick(button, Qt::LeftButton);
+}
+
 class MainWindowWalkthrough : public QObject
 {
     Q_OBJECT
@@ -760,7 +771,7 @@ private slots:
         QVERIFY(outlet);
         QTest::mouseClick(outlet, Qt::LeftButton);
         QCOMPARE(props->findChild<QLineEdit *>("flowValue")->placeholderText(), QString("0"));
-        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_VERIFY(findItem(tree, "Outlet: Outlet"));
         QCOMPARE(findItem(tree, "Outlet: Outlet")->text(1), QString("out at 0 MPa"));
         QCOMPARE(banner->text(), QString("Mesh ready. Press Run (F5) to solve the flow with OpenFOAM."));
@@ -773,7 +784,7 @@ private slots:
         QCOMPARE(value->text(), QString("10"));
         value->selectAll();
         QTest::keyClicks(value, "20");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
         QFile f(to + "/study.json");
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -787,7 +798,7 @@ private slots:
         auto *model = props->findChild<QComboBox *>("edit:turbulence");
         QVERIFY(model && !props->findChild<QLineEdit *>("edit:initial"));
         model->setCurrentText("k-omega SST");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("steady flow, turbulent, k-omega SST"));
         tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
         props = w.findChild<QWidget *>("properties");
@@ -807,7 +818,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-turbulence.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyFlow"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in, turbulence 10 %"));
 
         // Add Step offers Flow, beside Static and Buckling.
@@ -877,7 +888,7 @@ private slots:
                      qPrintable(QString("%1 wide in %2").arg(props->width()).arg(panel->width())));
         QVERIFY2(w.findChild<QLabel *>("nextStep")->text().contains("Add Step, Flow"),
                  qPrintable(w.findChild<QLabel *>("nextStep")->text()));
-        QTest::mouseClick(props->findChild<QPushButton *>("meshPart"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("meshPart"));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
         QVERIFY(!gf::core::readStudy(study, &error).step("mesh")->parameters.contains("inside"));
     }
@@ -1297,7 +1308,7 @@ private slots:
         QVERIFY(name);
         QCOMPARE(name->text(), QString("Step 2"));  // a name not taken, to keep or change
         name->setText("Release");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *item = findItem(tree, "Release");
         QVERIFY(item);
@@ -1315,7 +1326,7 @@ private slots:
             w.grab().save(screenshot.chopped(4) + "-step.png");
         }
         QVERIFY(props->findChild<QPushButton *>("apply")->isEnabled());
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         QString error;
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -1353,7 +1364,7 @@ private slots:
         auto *name = props->findChild<QLineEdit *>("stepRename");
         QVERIFY(name);
         name->setText("Unload");
-        QTest::mouseClick(props->findChild<QPushButton *>("renameStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("renameStep"));
         QCOMPARE(names(), QStringList({"Pull", "Unload"}));
         QTreeWidgetItem *item = findItem(tree, "Unload");
         QVERIFY(item && tree->currentItem() == item);
@@ -1366,14 +1377,14 @@ private slots:
             QTest::qWait(100);
             w.grab().save(screenshot.chopped(4) + "-step-edit.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("stepEarlier"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("stepEarlier"));
         QCOMPARE(names(), QStringList({"Unload", "Pull"}));
         QCOMPARE(tree->currentItem(), findItem(tree, "Unload"));
         QCOMPARE(tree->currentItem()->data(0, Qt::UserRole).toString(), QString("step:0"));
         // Pull deleted, with its load; the one step left cannot be.
         tree->setCurrentItem(findItem(tree, "Pull"));
         props = w.findChild<QWidget *>("properties");
-        QTest::mouseClick(props->findChild<QPushButton *>("deleteStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("deleteStep"));
         QCOMPARE(names(), QStringList({"Unload"}));
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Step Pull deleted, with its 1 load"));
         tree->setCurrentItem(findItem(tree, "Unload"));
@@ -1408,7 +1419,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-gmsh-asked.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         // Meshed again, by Gmsh: the box 10 x 20 x 30 mm at 5 mm is 2 x 4 x 6
         // hexahedra, named as GridForge's mesh is, its faces drawn.
         QTRY_VERIFY_WITH_TIMEOUT(
@@ -1460,7 +1471,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-contact.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyContact"));
         gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QCOMPARE(s.setup.contacts.size(), size_t(1));
@@ -1476,7 +1487,7 @@ private slots:
         QVERIFY(friction && friction->placeholderText() == "frictionless");
         friction->setText("0.2");
         emit friction->textEdited("0.2");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         s = gf::core::readStudy(study, &error);
         QVERIFY(s.setup.contacts.size() == 1 && s.setup.contacts[0].friction == 0.2);
         // Taken out again.
@@ -1486,7 +1497,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-contact-edit.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("removeContact"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("removeContact"));
         QVERIFY(gf::core::readStudy(study, &error).setup.contacts.empty());
         QVERIFY(!findItem(tree, "Left contact against Right contact"));
     }
@@ -1521,7 +1532,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-tied.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyContact"));
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty() && s.setup.contacts.size() == 1, qPrintable(error));
         QVERIFY(s.setup.contacts[0].tied && s.setup.contacts[0].stickSlope == 210000.0 && !s.setup.contacts[0].friction);
@@ -1556,7 +1567,7 @@ private slots:
         QVERIFY(stiffness->text().isEmpty() && stiffness->placeholderText().startsWith("hard"));
         if (!screenshot.isEmpty())
             w.grab().save(screenshot.chopped(4) + "-mortar.png");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyContact"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyContact"));
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty() && s.setup.contacts.size() == 1, qPrintable(error));
         QVERIFY(s.setup.contacts[0].mortar && s.setup.contacts[0].stiffness == 0 && !s.setup.contacts[0].friction);
@@ -1649,7 +1660,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-buckle-step.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *item = findItem(tree, "Buckle");
         QVERIFY(item && tree->currentItem() == item);
@@ -1661,7 +1672,7 @@ private slots:
         QVERIFY(props->findChild<QComboBox *>("edit:preload"));  // the loads before it, or not
         modes->setText("3");
         emit modes->textEdited("3");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         QCOMPARE(findItem(tree, "Buckle")->text(1), QString("buckling, 3 modes"));
         // Its load; the static step made with the study taken out.
         QVERIFY(!gf::core::addItem(study, "step:1", QJsonObject{{"group", "Top"}, {"force", QJsonObject{{"z", -1}}}},
@@ -1729,7 +1740,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-frequency-step.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *item = findItem(tree, "Ring");
         QVERIFY(item && tree->currentItem() == item);
@@ -1741,7 +1752,7 @@ private slots:
         QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial") && !props->findChild<QComboBox *>("edit:preload"));
         modes->setText("6");
         emit modes->textEdited("6");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes"));
         QVERIFY2(gf::core::deleteStep(study, 0, &error), qPrintable(error));
         QVERIFY(w.openStudy(study));
@@ -1793,7 +1804,7 @@ private slots:
         auto *props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("stepKind")->setCurrentText("Heat");
         props->findChild<QLineEdit *>("stepName")->setText("Heat");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyStep"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QVERIFY(findItem(tree, "Heat"));
         // The one step; nothing has to be held; a temperature is wanted.
@@ -1828,7 +1839,7 @@ private slots:
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-heat-form.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         s = gf::core::readStudy(study, &error);
         QCOMPARE(gf::core::itemEntry(s.setupJson, "load:0:0"),
                  QJsonObject({{"group", "Top"},
@@ -1922,7 +1933,7 @@ private slots:
         size->selectAll();
         QTest::keyClicks(size, "0.1");
         props->findChild<QComboBox *>("per")->setCurrentIndex(1);
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QTRY_COMPARE(findItem(tree, "Heat source: " + made.group)->text(1), QString("0.1 mW/mm^3"));
     }
 
@@ -1973,7 +1984,7 @@ private slots:
             QTest::qWait(100);
             w.grab().save(screenshot.chopped(4) + "-follow.png");
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("followFaces"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("followFaces"));
         gf::core::Study s = gf::core::readStudy(study, &error);
         QCOMPARE(s.setup.group("Pulled")->faces, std::vector<int>({6}));
         QVERIFY(s.setup.group("Pulled")->signatures.count(6));
@@ -2041,7 +2052,7 @@ private slots:
         tree->setCurrentItem(findItem(tree, "Steel-Generic"));
         props = w.findChild<QWidget *>("properties");
         QVERIFY(props->findChild<QLabel *>("materialCardLink")->text().startsWith("differs from the library's card"));
-        QTest::mouseClick(props->findChild<QPushButton *>("updateCard"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("updateCard"));
         QVERIFY2(messages->toPlainText().contains("Steel-Generic now from the library's card, kept as "
                                                   "inputs/Steel-Generic-2.FCMat; the old copy stays"),
                  qPrintable(messages->toPlainText()));
@@ -2050,7 +2061,7 @@ private slots:
         auto *giveTo = props->findChild<QComboBox *>("materialGiveTo");
         QVERIFY(giveTo && giveTo->findText("Steel part") >= 0);
         giveTo->setCurrentText("Steel part");
-        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("materialGive"));
         QVERIFY2(messages->toPlainText().contains("Steel-Generic given to Steel part, moved from Steel (group Steel part)"),
                  qPrintable(messages->toPlainText()));
         s = gf::core::readStudy(study, &error);
@@ -2062,7 +2073,7 @@ private slots:
         auto *e = props->findChild<QLineEdit *>("edit:YoungsModulus");
         QVERIFY(e && e->placeholderText().contains("200000"));
         QTest::keyClicks(e, "190000");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         s = gf::core::readStudy(study, &error);
         QCOMPARE(s.setup.material("Steel-Generic")->values.at("YoungsModulus"), 190000.0);
         props = w.findChild<QWidget *>("properties");
@@ -2074,12 +2085,12 @@ private slots:
         // Change card...: typed over again, then the card replaced.
         props = w.findChild<QWidget *>("properties");
         QTest::keyClicks(props->findChild<QLineEdit *>("edit:YoungsModulus"), "185000");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         props = w.findChild<QWidget *>("properties");
         inMaterialWindow([&](gf::gui::MaterialWindow *mw) {
             chose = !mw->findChild<QPushButton *>("blankMaterial") && chooseCard(mw, "S235JR", "Steel");
         });
-        QTest::mouseClick(props->findChild<QPushButton *>("changeCard"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("changeCard"));
         QVERIFY(chose);
         QVERIFY2(messages->toPlainText().contains("Steel-Generic now from Steel-S235JR.FCMat; dropped the value typed "
                                                   "over the old card: YoungsModulus"),
@@ -2114,10 +2125,10 @@ private slots:
         QVERIFY(chose);
         auto *props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("materialGiveTo")->setCurrentText("Steel part");
-        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("materialGive"));
         props = w.findChild<QWidget *>("properties");
         QTest::keyClicks(props->findChild<QLineEdit *>("edit:YoungsModulus"), "190000");
-        QTest::mouseClick(props->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
@@ -2174,7 +2185,7 @@ private slots:
         QVERIFY(apply->isEnabled());
 
         // Two rows pasted onto a row added at the end
-        QTest::mouseClick(props->findChild<QPushButton *>("plasticAddRow"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("plasticAddRow"));
         QCOMPARE(table->rowCount(), 21);
         table->setCurrentCell(20, 0);
         QApplication::clipboard()->setText("700, 0.5\n710\t0.6\n");
@@ -2206,7 +2217,7 @@ private slots:
         // Shown again from the study, and taken off: elastic again
         props = w.findChild<QWidget *>("properties");
         QCOMPARE(props->findChild<QTableWidget *>("plasticTable")->rowCount(), 22);
-        QTest::mouseClick(props->findChild<QPushButton *>("plasticRemove"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("plasticRemove"));
         QVERIFY(gf::core::readStudy(study, &error).setup.material("Steel")->plastic.isEmpty());
         QVERIFY(kept.exists());
     }
@@ -2236,11 +2247,11 @@ private slots:
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:nu1"), "0.1");
         if (!screenshot.isEmpty())
             w.grab().save(screenshot.chopped(4) + "-foam-form.png");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyMaterial"));
         // A second material: given its group in Properties.
         props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("materialGiveTo")->setCurrentText("Steel part");
-        QTest::mouseClick(props->findChild<QPushButton *>("materialGive"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("materialGive"));
         QString error;
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -2265,7 +2276,7 @@ private slots:
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:mu1"), "0.1");
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:alpha1"), "2");
         QTest::keyClicks(props->findChild<QLineEdit *>("foam:nu1"), "0.5");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyMaterial"));
         auto *messages = w.findChild<QPlainTextEdit *>("messages");
         QVERIFY2(messages->toPlainText().contains("Cannot add the material: setup.materials.Bad.hyperfoam[0].nu: 0.5; "
                                                   "a Poisson's ratio lies above -1 and below 0.5"),
@@ -2337,7 +2348,7 @@ private slots:
             w.grab().save(screenshot.chopped(4) + "-bend.png");
             props->grab().save(screenshot.chopped(4) + "-bend-form.png");  // the whole form, scrolled or not
         }
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QString error;
         gf::core::Study s = gf::core::readStudy(folder, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -2351,7 +2362,7 @@ private slots:
         // The same axis clicked again turns it round (as Altair Inspire's).
         QTest::mouseClick(props->findChild<QToolButton *>("dir:z"), Qt::LeftButton);
         QCOMPARE(props->findChild<QLabel *>("direction")->text(), QString("-z"));
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         s = gf::core::readStudy(folder, &error);
         QCOMPARE(gf::core::itemEntry(s.setupJson, "load:0:1")["direction"].toString(), QString("-z"));
         QCOMPARE(tree->currentItem()->text(1), QString("2 mm along -z, others free"));
@@ -2359,7 +2370,7 @@ private slots:
         QTest::mouseClick(props->findChild<QToolButton *>("flip"), Qt::LeftButton);
         QCOMPARE(props->findChild<QLabel *>("direction")->text(), QString("+z"));
         // Deleted: gone from the study and the tree.
-        QTest::mouseClick(props->findChild<QPushButton *>("removeLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("removeLoad"));
         s = gf::core::readStudy(folder, &error);
         QCOMPARE(int(s.setup.steps[0].loads.size()), 1);
         QVERIFY(w.findChild<QAction *>("run")->isEnabled());
@@ -2382,7 +2393,7 @@ private slots:
         // Measured on the mesh: face 2 is x = 10, so out of the box is +x.
         QCOMPARE(props->findChild<QLabel *>("direction")->text(), QString("outward normal of face 2: x 1, y 0, z 0"));
         QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "50");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QString error;
         gf::core::Study s = gf::core::readStudy(folder, &error);
         QCOMPARE(gf::core::itemEntry(s.setupJson, "load:0:1"),
@@ -2402,7 +2413,7 @@ private slots:
         QCOMPARE(props->findChild<QComboBox *>("place")->currentText(), QString("In step Pull"));
         QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
         QCOMPARE(props->findChild<QComboBox *>("place")->currentText(), QString("From the start, in every step"));
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         s = gf::core::readStudy(folder, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(s.setup.group(name) && s.setup.group(name)->faces == std::vector<int>({top.mid(5).toInt()}));
@@ -2491,7 +2502,7 @@ private slots:
         QVERIFY2(QRegularExpression("^along edge \\d+: x 0, y -?1, z 0$").match(along).hasMatch(), qPrintable(along));
         QCOMPARE(propertyValue(props, "Picked"), QString("face 2"));  // the faces stay picked
         QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "50");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QString error;
         const gf::core::Study s = gf::core::readStudy(folder, &error);
         const QJsonObject entry = gf::core::itemEntry(s.setupJson, "load:0:1");
@@ -2514,12 +2525,12 @@ private slots:
         QVERIFY(size);
         size->selectAll();
         QTest::keyClicks(size, "lots");
-        QTest::mouseClick(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("apply"));
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
             "Problem: Cannot apply: \"lots\" is not a number"));
         size->selectAll();
         QTest::keyClicks(size, "4");
-        QTest::mouseClick(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("apply"));
         QVERIFY(w.meshing());  // the recipe changed: meshed again
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
         QVERIFY(findItem(tree, "Mesh")->text(1).endsWith("ready for a solver"));
@@ -3013,7 +3024,7 @@ private slots:
         QVERIFY(e);
         e->setText("200000");
         emit e->textEdited("200000");
-        QTest::mouseClick(w.findChild<QPushButton *>("apply"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QPushButton *>("apply"));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         QCOMPARE(findItem(tree, "Results")->text(1), QString("run 1, solved by CalculiX Version 2.23"));
         QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"));
@@ -3391,7 +3402,7 @@ private slots:
         auto *name = w.findChild<QLineEdit *>("groupName");
         QVERIFY(name);
         QTest::keyClicks(name, "Pull and top");
-        QTest::mouseClick(w.findChild<QPushButton *>("makeGroup"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QPushButton *>("makeGroup"));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QTreeWidgetItem *made = findItem(tree, "Pull and top");
         QVERIFY(made);
@@ -3472,18 +3483,18 @@ private slots:
         QVERIFY(name);
         QCOMPARE(name->text(), QString("Spare"));
         name->setText("Extra");
-        QTest::mouseClick(w.findChild<QPushButton *>("renameGroup"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QPushButton *>("renameGroup"));
         QVERIFY(!findItem(tree, "Spare") && findItem(tree, "Extra"));
         QCOMPARE(tree->currentItem(), findItem(tree, "Extra"));
         // In use: refused, said, kept.
         tree->setCurrentItem(findItem(tree, "Pulled"));
-        QTest::mouseClick(w.findChild<QPushButton *>("deleteGroup"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QPushButton *>("deleteGroup"));
         QVERIFY(findItem(tree, "Pulled"));
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
             "Pulled is used by step Pull's displacement; take that out first"));
         // Unused: deleted, and said with its faces, to be made again if need be.
         tree->setCurrentItem(findItem(tree, "Extra"));
-        QTest::mouseClick(w.findChild<QPushButton *>("deleteGroup"), Qt::LeftButton);
+        clickLaidOut(w.findChild<QPushButton *>("deleteGroup"));
         QVERIFY(!findItem(tree, "Extra"));
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Group Extra deleted (face 4)"));
         QVERIFY(!gf::core::readStudy(folder, &error).setup.group("Extra"));
@@ -3624,7 +3635,7 @@ private slots:
         QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Steel");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialE"), "210000");
         QTest::keyClicks(props->findChild<QLineEdit *>("materialNu"), "0.3");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyMaterial"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyMaterial"));
         QVERIFY2(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
                      "Material Steel added, on every solid (group Steel part)"),
                  qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText()));
@@ -3634,7 +3645,7 @@ private slots:
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 5, 22));
         props = w.findChild<QWidget *>("properties");
         QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QVERIFY2(said("Load it:"), qPrintable(banner->text()));
         // Pushed down on its top (z = 30): 100 N in -z.
         w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(nullptr);
@@ -3644,7 +3655,7 @@ private slots:
         QTest::mouseClick(props->findChild<QToolButton *>("dir:z"), Qt::LeftButton);
         QTest::mouseClick(props->findChild<QToolButton *>("dir:z"), Qt::LeftButton);  // again: -z
         QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "100");
-        QTest::mouseClick(props->findChild<QPushButton *>("applyLoad"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(banner->text()));
         QString error;
         const gf::core::Study s = gf::core::readStudy(folder, &error);

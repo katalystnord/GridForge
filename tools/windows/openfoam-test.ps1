@@ -34,6 +34,12 @@ $test = (Resolve-Path "$Build/tests/test_openfoam_flow.exe").Path
 $study = (Resolve-Path "$Build/src/gf-study.exe").Path
 $out = "$env:RUNNER_TEMP/flow"
 
+# Both start at all, their own DLLs found: one that does not says nothing.
+& $test | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "the test does not run by itself ($LASTEXITCODE)" }
+& $study --help | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "gf-study does not run ($LASTEXITCODE)" }
+
 # Without Microsoft MPI the solver does not start; GridForge says why.
 if (-not (Test-Path "$env:SystemRoot/System32/msmpi.dll")) {
     $env:GF_OPENFOAM_HERE = '1'
