@@ -316,6 +316,7 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
     const QStringList command = gf::core::commandFor(*toolkit, job.absolutePath());
     QProcess process;
     gf::core::endsWithThisProcess(process);
+    process.setProcessEnvironment(gf::core::environmentFor(*toolkit));
     process.start(command.front(), command.mid(1));
     if (!process.waitForStarted(10000)) {
         *error = QString("%1 could not be started: %2").arg(toolkit->name, command.front());

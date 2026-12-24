@@ -1,0 +1,16 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "small-solver",
+  "name": "Small solver",
+  "toolkit_version": "1.0.0",
+  "licence": "LGPL-2.1-or-later",
+  "stages": [
+    {
+      "stage": "solve",
+      "kinds": ["structural.static"],
+      "trust": "solved"
+    }
+  ],
+  "command": ["{python}", "{toolkit}/run.py", "{job}"]
+}

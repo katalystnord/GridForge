@@ -117,14 +117,7 @@ bool JobRunner::start(const Toolkit &toolkit, const QString &jobFolder, QString 
     m_stopping = false;
     const QStringList command = commandFor(toolkit, m_job);
     endsWithThisProcess(m_process);
-    // A program found where its installer put it, told to the adapter.
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    for (const auto &[variable, program] : namedByPlaces(toolkit))
-        environment.insert(variable, program);
-    // Python leaves no __pycache__ in the toolkit's folder, which is what a
-    // study's own was allowed by (core/ToolkitTrust).
-    environment.insert("PYTHONDONTWRITEBYTECODE", "1");
-    m_process.setProcessEnvironment(environment);
+    m_process.setProcessEnvironment(environmentFor(toolkit));
     m_process.start(command.first(), command.mid(1));
     if (!m_process.waitForStarted(10000)) {
         if (error)

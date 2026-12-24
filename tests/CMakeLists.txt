@@ -54,6 +54,20 @@ target_compile_definitions(test_toolkits PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
 add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
+# Toolkits written in Python (python/gridforge, examples/python-toolkits):
+# run by the python3 on PATH, as GridForge takes it; skipped where that has
+# no VTK 9.5.
+# NEGATIVE CHECKS, 2026-12-24: red before "{python}" was known (the box and
+# the refusals), and with it until job.run passed each line on at once: "the
+# program it ran is stopped with it" took the program's whole minute. In
+# test_toolkits "{toolkit}/../run.py" red with the rule on ".." taken out.
+find_program(GF_TEST_PYTHON NAMES python3 python)
+if(GF_TEST_PYTHON)
+    add_test(NAME python_toolkits_solve_the_box_to_the_hand_answer
+        COMMAND ${GF_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_python_toolkits.py $<TARGET_FILE:gf-study>
+                ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/python-toolkits)
+    set_tests_properties(python_toolkits_solve_the_box_to_the_hand_answer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+endif()
 add_executable(test_toolkit_install test_toolkit_install.cpp)
 target_link_libraries(test_toolkit_install PRIVATE gf_core)
 target_compile_definitions(test_toolkit_install PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")

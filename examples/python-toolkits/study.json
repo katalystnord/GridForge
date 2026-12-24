@@ -1,0 +1,123 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "box.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 2.5,
+    "order": 1
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "small-solver"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  },
+  {
+   "id": "safety",
+   "kind": "derive",
+   "by": {
+    "toolkit": "safety-factor"
+   },
+   "inputs": {
+    "results": "solve.results"
+   },
+   "parameters": {
+    "kind": "derive.safety-factor",
+    "yield stress": 355
+   }
+  }
+ ],
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Steel part": {
+    "solids": [
+     1
+    ]
+   },
+   "Back": {
+    "faces": [
+     1
+    ]
+   },
+   "Side": {
+    "faces": [
+     3
+    ]
+   },
+   "Bottom": {
+    "faces": [
+     5
+    ]
+   },
+   "Pulled": {
+    "faces": [
+     2
+    ]
+   }
+  },
+  "materials": {
+   "Steel": {
+    "values": {
+     "YoungsModulus": 210000,
+     "PoissonRatio": 0.3
+    }
+   }
+  },
+  "assign": {
+   "Steel part": "Steel"
+  },
+  "supports": [
+   {
+    "group": "Back",
+    "symmetry": true
+   },
+   {
+    "group": "Side",
+    "symmetry": true
+   },
+   {
+    "group": "Bottom",
+    "symmetry": true
+   }
+  ],
+  "steps": [
+   {
+    "name": "Pull",
+    "kind": "static",
+    "loads": [
+     {
+      "group": "Pulled",
+      "force": {
+       "x": 126000
+      }
+     }
+    ],
+    "output": [
+     "displacement",
+     "stress"
+    ]
+   }
+  ]
+ }
+}

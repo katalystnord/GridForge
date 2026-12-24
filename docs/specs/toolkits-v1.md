@@ -106,6 +106,13 @@ Each toolkit is a folder holding `toolkit.json`:
   A toolkit whose program is a script ships it as, say, `run` for Linux
   and macOS and `run.cmd` beside it for Windows, which runs no script
   by its first line.
+  Added 2026-12-24, after 1.0: `{python}` as the first word is the Python
+  found here (the one `GF_PYTHON3` or `GF_PYTHON` names, else `python3` or
+  `python` on PATH), started so that it finds GridForge's own `gridforge`
+  module; `{toolkit}/run.py` is a file in the toolkit's folder, and nothing
+  outside it. The same manifest then works on every platform
+  ([python-toolkits.md](../python-toolkits.md)). GridForge 1.0 says that such
+  a toolkit's program is not found.
 - **`requires`**: programs the toolkit needs, each `{"program": name}` or
   `{"one_of": [names]}` (OpenFOAM's two lines name their solvers
   differently); checked before running it, and a missing one is named.

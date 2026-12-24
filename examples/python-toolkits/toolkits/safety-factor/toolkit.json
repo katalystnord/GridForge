@@ -1,0 +1,16 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "safety-factor",
+  "name": "Safety factor",
+  "toolkit_version": "1.0.0",
+  "licence": "LGPL-2.1-or-later",
+  "stages": [
+    {
+      "stage": "derive",
+      "kinds": ["derive.safety-factor"],
+      "trust": "derived"
+    }
+  ],
+  "command": ["{python}", "{toolkit}/run.py", "{job}"]
+}

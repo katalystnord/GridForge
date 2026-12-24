@@ -717,6 +717,10 @@ simpleFoam with k-omega SST, 2D) for OpenFOAM.
 
 - Python: a reference toolkit and a small job-folder library, for a
   user's own solver or post-processing.
+  Started 2026-12-24, for after 1.0: the `gridforge.toolkit` module, a small
+  solver and a safety factor in Python (examples/python-toolkits, held to the
+  hand answer), a toolkit's manifest naming the Python found and its own
+  script ([docs/python-toolkits.md](docs/python-toolkits.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
   acoustics. Elmer as a whole is large (147 solver modules, mostly
   Fortran, ElmerGUI on top) and Ubuntu does not package it. The toolkit

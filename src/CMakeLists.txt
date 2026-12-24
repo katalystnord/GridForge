@@ -55,7 +55,7 @@ add_custom_target(gf_build_stamp
     COMMENT "Build stamp")
 target_sources(gf_core PRIVATE ${GF_BUILD_STAMP})
 add_dependencies(gf_core gf_build_stamp)
-target_compile_definitions(gf_core PRIVATE GF_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(gf_core PRIVATE GF_VERSION="${PROJECT_VERSION}" GF_BUILT_PYTHON="${CMAKE_SOURCE_DIR}/python")
 
 # Guard: the core never reaches for widgets or rendering.
 get_target_property(gf_core_links gf_core LINK_LIBRARIES)

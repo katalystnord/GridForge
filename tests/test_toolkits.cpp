@@ -571,6 +571,40 @@ CASE(a_stop_asked_by_signal_reaches_the_handler)
 // A study's own toolkit is held until it is allowed: no program of its is
 // started, not even to ask a version (opening a study did, 2026-12-24).
 // Allowed by what it holds: a copy needs no asking, a change does.
+// "{python}" and "{toolkit}/..." in a command (2026-12-24): the same manifest
+// starts a script on every platform, and names nothing outside its folder.
+CASE(a_toolkit_in_python_is_started_with_the_python_found_here)
+{
+    QTemporaryDir dir;
+    auto read = [&](const QByteArray &command, QString *error) {
+        QFile f(dir.filePath("toolkit.json"));
+        CHECK(f.open(QIODevice::WriteOnly));
+        f.write(R"({"format": "gridforge-toolkit", "version": "1.0", "id": "own", "name": "Own",
+            "stages": [{"stage": "derive", "kinds": ["x"], "trust": "derived"}], "command": )" + command + "}");
+        f.close();
+        return readToolkit(dir.path(), error);
+    };
+    QString error;
+    const Toolkit t = read(R"(["{python}", "{toolkit}/run.py", "{job}"])", &error);
+    CHECK(error.isEmpty() && t.id == "own");
+    // This program stands in for a Python: named, it is taken, whatever is on PATH.
+    qputenv("GF_PYTHON3", QCoreApplication::applicationFilePath().toLocal8Bit());
+    CHECK(commandFor(t, "/a job") == (QStringList{QCoreApplication::applicationFilePath(), t.folder + "/run.py", "/a job"}));
+    CHECK(availability(t).ready);
+    const QProcessEnvironment e = environmentFor(t);
+    CHECK(QFileInfo(e.value("PYTHONPATH").split(QDir::listSeparator()).first() + "/gridforge/toolkit.py").isFile());
+    CHECK(e.value("PYTHONDONTWRITEBYTECODE") == "1");
+    // Named but not there: missing, never another in its place.
+    qputenv("GF_PYTHON3", "/nowhere/python3");
+    CHECK(!availability(t).ready && availability(t).missing == QStringList{"Python 3"});
+    qunsetenv("GF_PYTHON3");
+    for (const char *command : {R"(["{python}", "{toolkit}/../run.py", "{job}"])", R"(["{python}", "{toolkit}\\..\\run.py", "{job}"])",
+                                R"(["{python}", "{toolkit}", "{job}"])"}) {
+        CHECK(read(command, &error).id.isEmpty() && error.contains("does not name a file in the toolkit's folder"));
+    }
+    CHECK(read(R"(["env", "{python}", "{job}"])", &error).id.isEmpty() && error.contains("the first word"));
+}
+
 CASE(a_studys_own_toolkit_is_held_until_allowed_and_again_when_changed)
 {
     QTemporaryDir dir;

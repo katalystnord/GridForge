@@ -6,6 +6,7 @@
 // language or licence. The shipped CalculiX and OpenFOAM toolkits use the
 // same door as anyone else's.
 
+#include <QProcessEnvironment>
 #include <QString>
 
 #include <optional>
@@ -53,7 +54,9 @@ struct Toolkit {
     QString folder;  // absolute
     QString id, name, toolkitVersion, licence, homepage;
     std::vector<ToolkitStage> stages;
-    QStringList command;  // "{job}" stands for the job folder
+    // "{job}" stands for the job folder, "{toolkit}/..." a file in this
+    // one, "{python}" the Python found here (added 2026-12-24).
+    QStringList command;
     std::vector<ToolkitRequirement> requirements;  // "requires" in the manifest
     std::vector<ToolkitInstall> installs;          // "install" in the manifest
     QStringList notices;  // to be shown wherever the toolkit is described
@@ -148,5 +151,11 @@ std::map<QString, QString> programVersions(const Toolkit &t);
 
 // The command to run for a job folder.
 QStringList commandFor(const Toolkit &t, const QString &jobFolder);
+
+// What it is started with: the programs found in their places named, and for
+// one in Python GridForge's own module on its path.
+QProcessEnvironment environmentFor(const Toolkit &t);
+// Where that module is: beside an installed GridForge, else in the source.
+QString pythonLibraryFolder();
 
 } // namespace gf::core

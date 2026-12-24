@@ -1,6 +1,7 @@
 #include "core/Toolkit.h"
 #include "core/ProcessTree.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QProcess>
 #include <QFile>
@@ -49,6 +50,26 @@ QString locateRequired(const QString &folder, const QString &program)
     if (const std::optional<QString> named = namedProgram(program))
         return *named;
     return locate(folder, program);
+}
+
+// The Python a toolkit's "{python}" stands for: GF_PYTHON3 or GF_PYTHON
+// names one (that of a venv holding what the toolkit imports), else the one
+// on PATH. On Windows a python3 in WindowsApps may be only the Store's
+// offer to install one: any other comes first.
+QString pythonProgram()
+{
+    for (const char *name : {"python3", "python"})
+        if (const std::optional<QString> named = namedProgram(name))
+            return *named;
+    QString last;
+    for (const char *name : {"python3", "python"}) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty() && !found.contains("WindowsApps", Qt::CaseInsensitive))
+            return found;
+        if (last.isEmpty())
+            last = found;
+    }
+    return last;
 }
 
 // GF_<PROGRAM>, the variable that names a program.
@@ -215,6 +236,19 @@ Toolkit readToolkit(const QString &folder, QString *error)
         return fail(who + ": no command to run");
     if (!t.command.contains("{job}"))
         return fail(who + ": its command never names the job folder ({job})");
+    for (qsizetype k = 0; k < t.command.size(); ++k) {
+        const QString &word = t.command[k];
+        if (word.contains("{python}") && (k > 0 || word != "{python}"))
+            return fail(who + ": {python} is the first word of a command, alone");
+        // What the user allows is what the folder holds (core/ToolkitTrust):
+        // nothing outside it is named by way of it.
+        if (word.contains("{toolkit}")
+            && (!word.startsWith("{toolkit}/") || word.contains('\\') || word.split('/').contains("..")))
+            return fail(who + ": " + word + " does not name a file in the toolkit's folder");
+    }
+    // Python is a program it needs, as any other, its version asked.
+    if (t.command.front() == "{python}")
+        t.requirements.push_back({{"python3", "python"}, {}, {"--version"}, "Python ([0-9][0-9.]*)"});
 
     for (const QJsonValue &rv : o.value("requires").toArray()) {
         const QJsonObject ro = rv.toObject();
@@ -324,9 +358,12 @@ std::vector<Offer> ToolkitSet::offers(const QString &stage, const QString &kind,
 Availability availability(const Toolkit &t)
 {
     Availability a;
-    if (locate(t.folder, t.command.front()).isEmpty())
-        a.missing << t.command.front();
+    const bool python = t.command.front() == "{python}";
+    if (python ? pythonProgram().isEmpty() : locate(t.folder, t.command.front()).isEmpty())
+        a.missing << (python ? QStringLiteral("Python 3") : t.command.front());
     for (const ToolkitRequirement &r : t.requirements) {
+        if (python && r.oneOf == QStringList{"python3", "python"})
+            continue;  // said above
         bool any = false;
         for (const QString &p : r.oneOf)
             any = any || !locateRequired(t.folder, p).isEmpty();
@@ -388,6 +425,8 @@ std::map<QString, QString> programVersions(const Toolkit &t)
         if (r.versionArguments.isEmpty() && r.versionPattern.isEmpty())
             continue;
         QString found, name = r.oneOf.value(0);
+        if (t.command.front() == "{python}" && r.oneOf == QStringList{"python3", "python"})
+            found = pythonProgram();
         for (const QString &p : r.oneOf)
             if (found.isEmpty()) {
                 found = locateRequired(t.folder, p);
@@ -424,10 +463,39 @@ QStringList commandFor(const Toolkit &t, const QString &jobFolder)
 {
     QStringList argv;
     for (const QString &arg : t.command)
-        argv << (arg == "{job}" ? jobFolder : arg);
+        argv << (arg == "{job}" ? jobFolder : arg.startsWith("{toolkit}/") ? t.folder + arg.mid(9) : arg);
+    if (argv.front() == "{python}") {
+        if (const QString python = pythonProgram(); !python.isEmpty())
+            argv.front() = python;
+        return argv;
+    }
     if (const QString found = locate(t.folder, argv.front()); !found.isEmpty())
         argv.front() = found;
     return argv;
+}
+
+QProcessEnvironment environmentFor(const Toolkit &t)
+{
+    QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+    // A program found where its installer put it, told to the adapter.
+    for (const auto &[variable, program] : namedByPlaces(t))
+        e.insert(variable, program);
+    // Python leaves no __pycache__ in the toolkit's folder, which is what a
+    // study's own was allowed by (core/ToolkitTrust).
+    e.insert("PYTHONDONTWRITEBYTECODE", "1");
+    if (t.command.value(0) == "{python}") {
+        // GridForge's own module (python/gridforge) found, and what a script
+        // prints read back as it was written, on Windows too.
+        e.insert("PYTHONPATH", pathWith(pythonLibraryFolder(), e.value("PYTHONPATH")));
+        e.insert("PYTHONIOENCODING", "utf-8");
+    }
+    return e;
+}
+
+QString pythonLibraryFolder()
+{
+    const QString installed = QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../lib/gridforge/python");
+    return QFileInfo(installed).isDir() ? installed : QStringLiteral(GF_BUILT_PYTHON);
 }
 
 QStringList studyToolkitFolders(const QString &programDir, const QString &compiled, const QString &studyFolder)
