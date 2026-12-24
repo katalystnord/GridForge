@@ -145,6 +145,9 @@ int main(int argc, char *argv[])
     // Progress, from what ccx appends as it goes.
     // Each step by its own period (review 2026-11-28: all were taken as 1).
     std::vector<double> periods;
+    const std::optional<gf::core::OverTime> &over = setup.steps.front().overTime;
+    if (over && over->fromSteady)
+        periods.push_back(over->duration);  // the steady state it starts from
     for (const gf::core::AnalysisStep &step : setup.steps)
         periods.push_back(step.overTime ? step.overTime->duration : step.increments.period.value_or(1));
     const bool heatAlone = setup.steps.front().kind == "heat";
@@ -228,6 +231,9 @@ int main(int argc, char *argv[])
     if (!error.isEmpty())
         return refuse("job.frd: " + error, 1);
     const gf::calculix::InpSets sets = gf::calculix::readInpSets(work.filePath("mesh.inp"));
+    if (over && over->fromSteady)
+        for (gf::core::TimePoint &t : results.points)
+            t.time -= over->duration;  // ccx's time runs on from the steady state's step
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
     QStringList notes = gf::calculix::extrapolationNotes(results);
@@ -307,6 +313,7 @@ int main(int argc, char *argv[])
         QJsonObject heat = report["heat"].toObject();
         heat["over time"] = QJsonObject{{"duration", warming.columns[0].back()},
                                         {"steps", increments},
+                                        {"started from", over->fromSteady ? "the steady state of its first moment" : "its start temperature"},
                                         {"extremes", extremes},
                                         {"table", "results/over-time.csv"}};
         report["heat"] = heat;

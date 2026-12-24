@@ -292,7 +292,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
                                    : QString("natural frequencies, %1 modes").arg(st.modes);
         else if (isHeat(st))
-            detail = QString("%1, %2, from %3 %4")
+            detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
         else if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";

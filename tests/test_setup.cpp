@@ -764,6 +764,14 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
         CHECK(at35.loads[2].heat == 3.75 && at35.loads[2].total);
         CHECK(gf::core::spanOf(s.steps[0].loads[2].heats, 0) == (std::array<double, 2>{-5, 10}));
     }
+    s = read(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "starts from": "steady heat"},
+        "loads": [{"group": "Back", "film": {"coefficient": [[0, 1], [9, 0]], "temperature": 300}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].overTime->fromSteady);
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "starts from": "steady heat"},
+        "loads": [{"group": "Back", "film": {"coefficient": [[0, 0], [9, 1]], "temperature": 300}}]}])")
+              .startsWith("steps[0].over time.starts from: nothing sets the temperature in the first moment"));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "starts from": "rest"}}])")
+          == "steps[0].over time.starts from: rest; start temperature or steady heat");
     auto tabled = [&](const char *load, const char *over = R"("over time": {"duration": 100, "time step": 2},)") {
         return refused((QByteArray(R"([{"name": "H", "kind": "heat", )") + over + R"("loads": [)" + load + "]}]").constData());
     };
@@ -784,7 +792,7 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
     CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 30}}])")
               .startsWith("steps[0].over time.keep every: 30 s does not divide the duration, 100 s"));
     CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 1, "time step": 1, "largest Courant number": 1}}])")
-          == "steps[0].over time.largest Courant number: not a word of a heat over time's; those are duration, time step, keep every");
+          == "steps[0].over time.largest Courant number: not a word of a heat over time's; those are duration, time step, keep every, starts from");
     CHECK(refused(R"([{"name": "S", "over time": {"duration": 1, "time step": 1}}])")
           == "steps[0].over time: only a flow, a heat or a thermal stress step has it");
     CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);

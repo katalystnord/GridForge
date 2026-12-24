@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -641,7 +642,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // another group's at a shared edge, that one's share is written again.
     using NodeForces = std::map<std::pair<long long, int>, double>;
     std::map<QString, NodeForces> acting;
-    for (const gf::core::AnalysisStep &step : setup.steps) {
+    // Heat over time from a steady state: that state first, a step of its own
+    // that keeps nothing, as long as the one after it so that ccx's running time
+    // is that of the results and one duration (the adapter takes it off).
+    std::vector<gf::core::AnalysisStep> steps = setup.steps;
+    const bool settled = hot && hot->overTime && hot->overTime->fromSteady;
+    if (settled) {
+        gf::core::AnalysisStep first = gf::core::loadsAt(*hot, 0);
+        first.overTime.reset();
+        first.output.clear();
+        first.raw.clear();
+        steps.insert(steps.begin(), first);
+    }
+    for (const gf::core::AnalysisStep &step : steps) {
+        // After it, supports and forces stand; heat's loads are given anew.
+        const bool resumed = settled && step.overTime;
         if (step.replace)
             acting.clear();
         std::map<QString, NodeForces> set;  // by this step
@@ -725,7 +740,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             .arg(step.name, step.kind, inpNumber(t.duration), inpNumber(t.timeStep), card,
                                  inpNumber(t.timeStep / 10), inpNumber(std::min(1e-5 * t.duration, t.timeStep / 10)));
             } else {
-                deck += QString("** step %1: %2, steady\n*STEP\n%3, STEADY STATE\n").arg(step.name, step.kind, card);
+                deck += QString("** step %1: %2, steady%3\n*STEP\n%4, STEADY STATE\n")
+                            .arg(step.name, step.kind, settled ? QString(", as in its first moment, to start from") : QString(), card);
+                if (settled)
+                    deck += QString("%1, %1\n").arg(inpNumber(hot->overTime->duration));
             }
         } else {
             deck += stepLine + "\n" + staticLines;
@@ -738,7 +756,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 const gf::core::Support &s = setup.supports[i];
                 moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement, QString("supports[%1]").arg(i));
             }
-        for (size_t i = 0; i < step.supports.size(); ++i) {
+        for (size_t i = 0; i < step.supports.size() && !resumed; ++i) {
             const gf::core::Support &s = step.supports[i];
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
@@ -758,6 +776,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const QString ofT = byT ? QString(", AMPLITUDE=T%1").arg(number) : QString();
             const QString ofH = byH ? QString(", %1AMPLITUDE=H%2").arg(l.kind == Kind::Film ? "FILM " : "").arg(number) : QString();
             ++number;
+            if (resumed && !gf::core::isHeat(l.kind))
+                continue;
             if (byT)
                 l.temperature = 1;
             if (byH)
@@ -883,11 +903,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
-        if (!films.isEmpty())
-            deck += "*FILM\n" + films;
-        if (!fluxes.isEmpty())
-            deck += "*DFLUX\n" + fluxes;
-        deck += changing;
+        QString heats = (films.isEmpty() ? QString() : "*FILM\n" + films)
+                        + (fluxes.isEmpty() ? QString() : "*DFLUX\n" + fluxes) + changing;
+        // The steady state's own dropped: on the first card of each kind.
+        if (resumed)
+            for (const char *card : {"*FILM", "*DFLUX"})
+                if (const qsizetype at = heats.indexOf(card); at >= 0)
+                    heats.insert(at + qsizetype(std::strlen(card)), ", OP=NEW");
+        deck += heats;
         QStringList node, element;
         bool contactOut = false;
         for (const QString &o : step.output) {
@@ -918,6 +941,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*NODE FILE" + when + "\n" + node.join(", ") + "\n";
         if (!element.isEmpty())
             deck += "*EL FILE" + when + "\n" + element.join(", ") + "\n";
+        // ccx counts a thermal stress step over time as dynamic and wants its
+        // energies set up from the first step ("energy output requests, if any,
+        // must be specified in the first step"): one asked for does it.
+        if (settled && !resumed && !heatOnly)
+            deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY\nELSE\n";
         if (contactOut)
             deck += "*CONTACT FILE\nCDIS, CSTR\n";
         if (!step.raw.isEmpty())

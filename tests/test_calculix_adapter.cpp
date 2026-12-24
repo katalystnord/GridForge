@@ -414,6 +414,25 @@ CASE(a_warming_column_is_kept_as_a_table_over_time)
         std::printf("  (%s)\n", qPrintable(said.filter("on average").first()));
 }
 
+// From its steady state: the times said are from when it began to cool.
+CASE(a_column_cooling_from_its_steady_state_starts_at_nought)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-cooling", {}, "cooling", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-cooling", "cooling");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    CHECK(o["time points"].toArray() == QJsonArray({500, 1000, 1500, 2000}));
+    CHECK(o["heat"]["over time"]["started from"] == "the steady state of its first moment");
+    double most = 0;
+    for (const QJsonObject &line : r.lines)
+        if (line["type"].toString() == "progress")
+            most = std::max(most, line["fraction"].toDouble());
+    CHECK(std::abs(most - 1) < 1e-9);
+}
+
 // A ball held at 120 C all over, 2000 mW made inside it: 2000 mW out. ccx's
 // own sum at the held nodes is 1558, the heat made at them left out.
 CASE(heat_made_inside_leaves_whole_through_the_held_face)

@@ -612,6 +612,21 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     const QStringList power = b.value(b.indexOf("*DFLUX, AMPLITUDE=H4") + 1).split(", ");
     CHECK(power.size() == 3 && power[1] == "BF" && std::abs(power[2].toDouble() * 6000 - 1) < 1e-9);
     CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch());
+    // From a steady state: that first, keeping nothing; then supports and forces
+    // stand, and heat's loads are given anew.
+    b = body(deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,
+        "ThermalExpansionCoefficient": 1.2e-5, "Density": 7.85e-9, "SpecificHeat": 4.6e8})", R"({"name": "T", "kind": "thermal stress",
+        "over time": {"duration": 100, "time step": 2, "keep every": 50, "starts from": "steady heat"}, "loads": [
+        {"group": "Pulled", "force": {"x": 10}}, {"group": "Back", "temperature": 393.15},
+        {"group": "Side", "heat flux": [[0, 5], [9, 0]]}], "output": ["stress"]})"), &error));
+    CHECK(error.isEmpty() && b.filter(QRegularExpression("^\\*STEP")).size() == 2);
+    at = b.indexOf("*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE");
+    const int then = b.indexOf("*UNCOUPLED TEMPERATURE-DISPLACEMENT");
+    CHECK(at > 0 && then > at && b.value(at + 1) == "100, 100" && b.value(then + 1) == "0.2, 100, 0.001, 2");
+    CHECK(b.mid(at, then - at).contains("ELSE") && !b.mid(then).contains("ELSE"));
+    CHECK(b.mid(at, then - at).contains("*CLOAD") && !b.mid(then).contains("*CLOAD"));
+    CHECK(b.mid(at, then - at).contains("*DFLUX") && b.mid(then).contains("*DFLUX, OP=NEW, AMPLITUDE=H3"));
+    CHECK(!b.mid(at, then - at).contains("*EL FILE") && b.mid(then).contains("*EL FILE, TIME POINTS=KEPT"));
     deckWith(with(R"({"ThermalConductivity": 50, "Density": 7.85e-9})", rising), &error);
     CHECK(error == "material Steel: no SpecificHeat given in the study, and it has no card");
     // What ccx would stop on, or climb to 6e11 degrees with, said first.

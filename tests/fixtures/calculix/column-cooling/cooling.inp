@@ -1,0 +1,47 @@
+** written by GridForge 1.0.0 (build v0.1.0-200-g12b0f20e4b29-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: ThermalConductivity 50 (entered in the study), Density 7.85e-09 (entered in the study), SpecificHeat 4.6e+08 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*CONDUCTIVITY
+50
+*SPECIFIC HEAT
+4.6e+08
+*DENSITY
+7.85e-09
+*SOLID SECTION, ELSET=Column, MATERIAL=Steel
+*TIME POINTS, NAME=KEPT
+500
+1000
+1500
+2000
+*AMPLITUDE, NAME=H2
+0, 0.05
+1, 0
+** temperatures in K; before the step 293.15 throughout
+*INITIAL CONDITIONS, TYPE=TEMPERATURE
+NALL, 293.15
+** step Heat
+** step Heat: heat, steady, as in its first moment, to start from
+*STEP
+*HEAT TRANSFER, STEADY STATE
+2000, 2000
+*BOUNDARY
+Base, 11, 11, 293.15
+*DFLUX
+EALL, BF, 0.05
+*END STEP
+** step Heat
+** step Heat: heat over 2000 s, in steps of at most 20 s
+*STEP, INC=1000000
+*HEAT TRANSFER
+2, 2000, 0.02, 20
+*BOUNDARY
+Base, 11, 11, 293.15
+*DFLUX, OP=NEW, AMPLITUDE=H2
+EALL, BF, 1
+*NODE FILE, TIME POINTS=KEPT
+NT, RFL
+*EL FILE, TIME POINTS=KEPT
+HFL
+*END STEP

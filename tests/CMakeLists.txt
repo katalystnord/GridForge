@@ -1369,6 +1369,10 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
 # the amplitudes left off their cards; test_setup with the second round of what
 # repeats not gone through, and with a peak within one step let by; the
 # walkthrough with the table's degrees Celsius written as kelvin.
+# From a steady state, the same day: ccx itself stopped on column-settled's deck
+# without its energy asked for; test_calculix_adapter's cooling column red with
+# ccx's own running time left on, and test_deck_writer with the steady state's
+# heat not dropped.
 # Over time: by its average rise at the end and the heat then going in, not by
 # how far apart its last temperatures are.
 add_test(NAME cli_checks_a_warming_study_by_what_it_took_up

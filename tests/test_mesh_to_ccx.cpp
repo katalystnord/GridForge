@@ -139,6 +139,8 @@ const Fixture fixtures[] = {
     {"column-warming-stress", "warming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     // Its base warmed evenly, and a power made in it that comes and goes.
     {"column-ramped", "ramped", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-cooling", "cooling", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-settled", "settled", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-pulsed", "pulsed", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
@@ -705,6 +707,62 @@ CASE(a_base_warmed_by_a_table_is_followed_up_the_column)
     CHECK(worst > 0 && worst < 0.3);
 }
 
+// Settled with 0.05 mW/mm3 made in it and its base held at 293.15 K, 20 K hotter
+// at its top; then the heat stops: at x after t the rise is
+// sum 2 q / (k L b^3) sin(b x) exp(-b^2 a t). ccx's time has the steady state's
+// 2000 s before it.
+CASE(a_column_cools_from_its_steady_state)
+{
+    if (QString(dir) != "column-cooling")
+        return;
+    const double pi = 3.14159265358979323846, L = 200, a = 50 / (7.85e-9 * 4.6e8);
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);  // the steady state itself is not kept
+    double worst = 0;
+    for (size_t k = 0; k < s.points.size(); ++k) {
+        const double t = s.points[k].time - 2000;
+        CHECK(std::abs(t - 500 * double(k + 1)) < 1e-6);
+        vtkDataArray *temperature = s.points[k].grid->GetPointData()->GetArray("NDTEMP");
+        for (vtkIdType p = 0; temperature && p < temperature->GetNumberOfTuples(); ++p) {
+            double rise = 0;
+            for (int n = 0; n < 50; ++n) {
+                const double b = (2 * n + 1) * pi / 2 / L;
+                rise += 2 * 0.05 / (50 * L * b * b * b) * std::sin(b * gf::test::point(s.points[k].grid, p)[2]) * std::exp(-b * b * a * t);
+            }
+            worst = std::max(worst, std::abs(temperature->GetTuple1(p) - 293.15 - rise));
+        }
+    }
+    std::printf("  (off by %.2g K of 20)\n", worst);
+    CHECK(worst > 0 && worst < 0.1);
+}
+
+// From its steady state with nothing changing after, though its loads are
+// tables: 120 degrees C at its base and 40 at its top by the film, 5000 N down
+// on it. Its top moves up 1.2e-5 x 60 x 200 and down 5000 x 200 / (210000 x 100),
+// 0.09638 mm, and stays there. ccx refused such a step over time (its
+// energies not asked for in the first), which only a solve could show.
+CASE(what_has_settled_stays_as_it_is)
+{
+    if (QString(dir) != "column-settled")
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    for (const gf::core::TimePoint &point : s.points) {
+        vtkDataArray *t = point.grid->GetPointData()->GetArray("NDTEMP"), *u = point.grid->GetPointData()->GetArray("DISP");
+        CHECK(t && u);
+        double off = 0, up = 0;
+        int top = 0;
+        for (vtkIdType p = 0; t && u && p < point.grid->GetNumberOfPoints(); ++p) {
+            const double z = gf::test::point(point.grid, p)[2];
+            off = std::max(off, std::abs(t->GetTuple1(p) - (393.15 - 0.4 * z)));
+            if (std::abs(z - 200) < 1e-6)
+                up += u->GetComponent(p, 2), ++top;
+        }
+        std::printf("  (%g s: %.2g K off, its top up by %.5f mm)\n", point.time - 2000, off, up / top);
+        CHECK(off < 0.02 && std::abs(up / top - 0.09638) < 5e-4);
+    }
+}
+
 // A power made evenly in it, none leaving: up to 5000 mW at 500 s and back to 0
 // at 1000, 2.5e6 mJ in all, over rho c V = 72.22 J/K.
 CASE(a_power_that_comes_and_goes_leaves_its_heat_behind)
@@ -822,7 +880,7 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
-        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-pulsed")
+        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-cooling" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

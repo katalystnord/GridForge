@@ -1326,7 +1326,7 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     s = readStudy(folder, &error);
     CHECK(s.setup.steps[0].overTime && s.setup.steps[0].overTime->duration == 60 && s.setup.steps[0].overTime->keepEvery == 12);
     CHECK(lines(studyOutline(s)).contains("  Hot | thermal stress, over 60 s, from 25 " + deg));
-    CHECK(editableFields(s, "step:0").size() == 5);
+    CHECK(editableFields(s, "step:0").size() == 6);
     // By a table: its span told, no one number to edit, and steady again its
     // largest in size.
     CHECK(!addItem(folder, "step:0", QJsonDocument::fromJson(R"({"group": "Fixed grip", "film": {"coefficient":

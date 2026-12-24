@@ -90,7 +90,12 @@ nothing. Held to exact answers in ccx 2.23: a base warmed 100 K in 2000 s, withi
 0.22 K of its series everywhere; a power up to 5000 mW and back to 0, whose heat
 stays behind to 0.04 K of 34.6.
 
-Left: starting from a steady state.
+From a steady state, the same day, for a part that cools when its heater stops:
+the steady state of the loads' first moment is a step of its own before, and the
+heat's loads are given anew after it. A column cooling from its own: within 0.062
+K of 20 of the exact series. A thermal stress step so made was stopped by ccx
+until an energy was asked for in the first step; settled and with nothing changed,
+it now stays, by 0.01 K.
 
 ## How others do it (looked at 2026-12-22)
 

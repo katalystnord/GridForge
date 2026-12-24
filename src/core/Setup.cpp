@@ -736,8 +736,13 @@ Setup read(const QJsonObject &o)
             if (st.contains("increments"))
                 fault(where + ".increments",
                       QString("a %1 step has none; it is steady, or has an \"over time\"").arg(step.kind));
-            if (st.contains("over time"))
-                step.overTime = readOverTime(st, where + ".over time", step.kind);
+            if (st.contains("over time")) {
+                step.overTime = readOverTime(st, where + ".over time", step.kind, {"starts from"});
+                const QJsonValue from = st["over time"].toObject().value("starts from");
+                if (!from.isUndefined() && from != "start temperature" && from != "steady heat")
+                    fault(where + ".over time.starts from", from.toVariant().toString() + "; start temperature or steady heat");
+                step.overTime->fromSteady = from == "steady heat";
+            }
             if (st["nonlinear geometry"].toBool())
                 fault(where + ".nonlinear geometry",
                       QString("with a %1 step, large displacements are not checked yet").arg(step.kind));
@@ -874,6 +879,15 @@ Setup read(const QJsonObject &o)
                             if (std::count(g->faces.begin(), g->faces.end(), f))
                                 fault(at, QString("face %1 has a film in \"%2\" already").arg(f).arg(other.group));
             step.loads.push_back(load);
+        }
+        if (isHeat(step) && step.overTime && step.overTime->fromSteady) {
+            const AnalysisStep first = loadsAt(step, 0);
+            if (std::none_of(first.loads.begin(), first.loads.end(), [](const Load &l) {
+                    return l.kind == Load::Kind::Temperature || (l.kind == Load::Kind::Film && l.heat > 0);
+                }))
+                fault(where + ".over time.starts from",
+                      "nothing sets the temperature in the first moment, so it has no steady state; hold a face at one, "
+                      "or give it a film");
         }
         for (const QJsonValue &v : st["output"].toArray())
             step.output << v.toString();

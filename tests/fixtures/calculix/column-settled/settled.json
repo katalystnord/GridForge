@@ -1,0 +1,114 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Left": {
+        "faces": [
+          1
+        ]
+      },
+      "Front": {
+        "faces": [
+          3
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "YoungsModulus": 210000,
+          "PoissonRatio": 0.3,
+          "ThermalConductivity": 50,
+          "ThermalExpansionCoefficient": 1.2e-05,
+          "Density": 7.85e-09,
+          "SpecificHeat": 460000000.0
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "supports": [
+      {
+        "group": "Left",
+        "symmetry": true
+      },
+      {
+        "group": "Front",
+        "symmetry": true
+      },
+      {
+        "group": "Base",
+        "symmetry": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Hot",
+        "kind": "thermal stress",
+        "loads": [
+          {
+            "group": "Base",
+            "temperature": [
+              [
+                0,
+                393.15
+              ],
+              [
+                2000,
+                393.15
+              ]
+            ]
+          },
+          {
+            "group": "Top",
+            "film": {
+              "coefficient": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  2000,
+                  1
+                ]
+              ],
+              "temperature": 293.15
+            }
+          },
+          {
+            "group": "Top",
+            "force": {
+              "z": -5000
+            }
+          }
+        ],
+        "output": [
+          "displacement",
+          "temperature"
+        ],
+        "over time": {
+          "duration": 2000,
+          "time step": 20,
+          "keep every": 500,
+          "starts from": "steady heat"
+        }
+      }
+    ]
+  }
+}

@@ -247,6 +247,8 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     const QJsonObject given =
                         study.setupJson["steps"].toArray().at(i).toObject()["over time"].toObject();
                     out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
+                    out.push_back({"starts from", "Starts from", {}, st.overTime->fromSteady ? 1.0 : 0.0, {},
+                                   {"the temperature before", "a steady state"}});
                     out.push_back({"time step", "Longest time step", "s", st.overTime->timeStep, {}});
                     out.push_back({"keep every", "Keep every", "s",
                                    given.contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
@@ -670,7 +672,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 }
                 continue;
             }
-            const bool timed = name == "duration" || name == "time step" || name == "keep every";
+            const bool timed = name == "duration" || name == "time step" || name == "keep every" || name == "starts from";
             if (heat != (name == "start temperature" || name == "over time" || timed))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "over time") {
@@ -708,7 +710,13 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 if (!step.contains("over time"))
                     return fail(QString("%1 is steady; it has no %2 to edit").arg(key, name));
                 QJsonObject t = step["over time"].toObject();
-                if (value)
+                if (name == "starts from") {
+                    if (!value || (*value != 0 && *value != 1))
+                        return fail("starts from is one of 0 (the temperature before), 1 (the steady state of its first moment)");
+                    t.remove(name);
+                    if (*value == 1)
+                        t[name] = "steady heat";
+                } else if (value)
                     t[name] = *value;
                 else
                     t.remove(name);

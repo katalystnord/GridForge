@@ -958,7 +958,9 @@ Two step kinds, each the only step of its set-up:
 5, "keep every": 60}`, in seconds, as a flow's (4.10): how long, the longest
 step, and the time between the results kept, a whole number of them (absent:
 twenty, or as many as there are steps). The part begins at its start
-temperature throughout, and every load is on from the first moment. Without
+temperature throughout, or, with `"starts from": "steady heat"` (absent: `"start
+temperature"`), at the steady state of its loads' first moment, solved first as a
+step of its own and not kept; and every load is on from the first moment. Without
 STEADY STATE, ccx's steps are backward differences; the first is a tenth of
 the longest, and the times kept are met exactly (`*TIME POINTS`). Every
 material in use needs `Density` and `SpecificHeat` too. No face has to be held
@@ -967,7 +969,7 @@ from its temperatures, at rest: no inertia. `results/over-time.csv` has a row
 to each time kept: `hottest K`, `coldest K`, `average K` (over the volume),
 `heat in at GROUP mW` for each held face, and, where there are any, `largest
 displacement mm` and `largest von Mises stress MPa`. In results.json under
-`"heat"`, `"over time"`: `"duration"`, `"steps"`, `"table"` and `"extremes"`,
+`"heat"`, `"over time"`: `"duration"`, `"started from"`, `"steps"`, `"table"` and `"extremes"`,
 the least and the most of each among the times kept, when, and `"at the end"`;
 `"held"` is then the last moment's. A largest value between two times kept is
 not seen: keep more of them where it matters. ccx's heat in at a held face
@@ -1014,7 +1016,8 @@ hyperfoam, large displacements, not checked yet. Left out of version 1:
 values that change with temperature, and radiation (docs/heat.md).
 
 Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
-`column-warming`, `column-warming-stress`, `column-ramped` and `column-pulsed`.
+`column-warming`, `column-warming-stress`, `column-ramped`,
+`column-pulsed`, `column-cooling` and `column-settled`.
 
 ## 5. Settled with the approval (2026-11-17)
 
