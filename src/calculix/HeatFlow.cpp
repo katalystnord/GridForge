@@ -11,21 +11,33 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace gf::calculix {
 
-std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
-                                      const gf::core::ResultsSeries &mesh, int point)
+namespace {
+
+// One time point's RFL and what the step's loads put in at each of its nodes,
+// cavities apart. Nothing to say without RFL, or without the temperatures a
+// film's or radiation's heat goes by.
+struct AtNodes {
+    gf::core::AnalysisStep step;
+    vtkDataArray *rfl = nullptr;
+    std::vector<double> given;
+};
+
+std::optional<AtNodes> heatAt(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                              const gf::core::ResultsSeries &mesh, int point)
 {
-    std::vector<HeldHeat> out;
     if (setup.steps.empty() || !gf::core::isHeat(setup.steps.front()) || series.points.empty() || mesh.points.empty())
-        return out;
+        return std::nullopt;
     const gf::core::TimePoint &at = point < 0 ? series.points.back() : series.points.at(size_t(point));
-    const gf::core::AnalysisStep step = gf::core::loadsAt(setup.steps.front(), at.time);
-    vtkDataArray *rfl = at.grid->GetPointData()->GetArray("RFL");
-    if (!rfl)
-        return out;
+    AtNodes out;
+    out.step = gf::core::loadsAt(setup.steps.front(), at.time);
+    out.rfl = at.grid->GetPointData()->GetArray("RFL");
+    if (!out.rfl)
+        return std::nullopt;
     // The results' nodes are the mesh's by their numbers in the deck.
     vtkPointData *found = at.grid->GetPointData();
     vtkDataArray *ids = found->GetArray("node id"), *temperature = found->GetArray("NDTEMP");
@@ -34,40 +46,99 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
     std::map<long long, vtkIdType> byId;
     for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
         byId[meshIds ? static_cast<long long>(meshIds->GetTuple1(p)) : p + 1] = p;
-    std::vector<vtkIdType> onMesh(size_t(rfl->GetNumberOfTuples()), -1);
+    std::vector<vtkIdType> onMesh(size_t(out.rfl->GetNumberOfTuples()), -1);
     std::vector<double> kelvins(size_t(grid->GetNumberOfPoints()), 0);
-    for (vtkIdType p = 0; p < rfl->GetNumberOfTuples(); ++p)
+    for (vtkIdType p = 0; p < out.rfl->GetNumberOfTuples(); ++p)
         if (const auto one = byId.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); one != byId.end()) {
             onMesh[size_t(p)] = one->second;
             if (temperature)
                 kelvins[size_t(one->second)] = temperature->GetTuple1(p);
         }
     // A film's heat, and radiation's, is by the temperature: without it, nothing true to say.
-    if (!temperature && std::any_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
+    if (!temperature && std::any_of(out.step.loads.begin(), out.step.loads.end(), [](const gf::core::Load &l) {
             return l.kind == gf::core::Load::Kind::Film || l.kind == gf::core::Load::Kind::Radiation;
         }))
+        return std::nullopt;
+    const std::vector<double> given = heatAtNodes(setup, out.step, mesh, kelvins);
+    out.given.assign(onMesh.size(), 0);
+    for (size_t p = 0; p < onMesh.size(); ++p)
+        if (onMesh[p] >= 0)
+            out.given[p] = given[size_t(onMesh[p])];
+    return out;
+}
+
+const gf::core::NamedSet *nodesOf(const gf::core::ResultsSeries &series, const QString &group)
+{
+    const QString name = inpName(group);
+    const auto set = std::find_if(series.sets.begin(), series.sets.end(), [&](const gf::core::NamedSet &s) {
+        return s.nodes && s.name.compare(name, Qt::CaseInsensitive) == 0;  // ccx ignores case
+    });
+    return set == series.sets.end() ? nullptr : &*set;
+}
+
+} // namespace
+
+std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                      const gf::core::ResultsSeries &mesh, int point)
+{
+    std::vector<HeldHeat> out;
+    const std::optional<AtNodes> at = heatAt(series, setup, mesh, point);
+    if (!at)
         return out;
-    const std::vector<double> given = heatAtNodes(setup, step, mesh, kelvins);
-    std::set<vtkIdType> counted;
-    for (const gf::core::Load &l : step.loads) {
-        if (l.kind != gf::core::Load::Kind::Temperature)
+    std::set<vtkIdType> counted, inCavity;
+    for (const gf::core::Load &l : at->step.loads)
+        if (const gf::core::NamedSet *set = l.cavity.isEmpty() ? nullptr : nodesOf(series, l.group))
+            inCavity.insert(set->members.begin(), set->members.end());
+    for (const gf::core::Load &l : at->step.loads) {
+        const gf::core::NamedSet *set = l.kind == gf::core::Load::Kind::Temperature ? nodesOf(series, l.group) : nullptr;
+        if (!set)
             continue;
-        const QString name = inpName(l.group);
-        const auto set = std::find_if(series.sets.begin(), series.sets.end(), [&](const gf::core::NamedSet &s) {
-            return s.nodes && s.name.compare(name, Qt::CaseInsensitive) == 0;  // ccx ignores case
-        });
-        if (set == series.sets.end())
-            continue;
-        HeldHeat h{l.group, l.temperature, 0, 0};
+        HeldHeat h{l.group, l.temperature, 0, 0, false};
         for (vtkIdType p : set->members) {
+            h.inCavity = h.inCavity || inCavity.count(p) > 0;
             if (counted.insert(p).second)
-                h.flow += rfl->GetTuple1(p) - (onMesh[size_t(p)] >= 0 ? given[size_t(onMesh[size_t(p)])] : 0);
+                h.flow += at->rfl->GetTuple1(p) - at->given[size_t(p)];
             else
                 ++h.shared;
         }
         out.push_back(h);
     }
     return out;
+}
+
+std::vector<CavityHeat> heatFromCavities(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                         const gf::core::ResultsSeries &mesh, int point)
+{
+    std::vector<CavityHeat> out;
+    if (setup.steps.empty() || std::all_of(setup.steps.front().loads.begin(), setup.steps.front().loads.end(),
+                                           [](const gf::core::Load &l) { return l.cavity.isEmpty(); }))
+        return out;
+    const std::optional<AtNodes> at = heatAt(series, setup, mesh, point);
+    if (!at)
+        return out;
+    std::set<vtkIdType> held, counted;
+    for (const gf::core::Load &l : at->step.loads)
+        if (const gf::core::NamedSet *set = l.kind == gf::core::Load::Kind::Temperature ? nodesOf(series, l.group) : nullptr)
+            held.insert(set->members.begin(), set->members.end());
+    for (const gf::core::Load &l : at->step.loads) {
+        const gf::core::NamedSet *set = l.cavity.isEmpty() ? nullptr : nodesOf(series, l.group);
+        if (!set || std::any_of(set->members.begin(), set->members.end(), [&](vtkIdType p) { return held.count(p) > 0; }))
+            continue;
+        CavityHeat h{l.group, l.cavity, 0};
+        for (vtkIdType p : set->members)
+            if (counted.insert(p).second)
+                h.flow += at->rfl->GetTuple1(p) - at->given[size_t(p)];
+        out.push_back(h);
+    }
+    return out;
+}
+
+QString cavityHeatWords(const CavityHeat &heat, gf::core::Units units)
+{
+    return QString("%1, in cavity %2: %3 %4 radiated %5")
+        .arg(heat.group, heat.cavity)
+        .arg(std::abs(heat.flow), 0, 'g', 6)
+        .arg(units == gf::core::Units::MetreNewtonSecond ? "W" : "mW", heat.flow < 0 ? "away" : "in");
 }
 
 gf::core::TimeTable heatOverTime(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
@@ -136,7 +207,7 @@ QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Se
     double least = step.startTemperature, most = least;
     bool made = false, taken = false;
     for (const gf::core::Load &l : step.loads) {
-        if (l.kind == Kind::Temperature || l.kind == Kind::Film || l.kind == Kind::Radiation) {
+        if (l.kind == Kind::Temperature || l.kind == Kind::Film || (l.kind == Kind::Radiation && !l.closed)) {
             const auto span = gf::core::spanOf(l.temperatures, l.temperature);
             least = std::min(least, span[0]);
             most = std::max(most, span[1]);
@@ -185,6 +256,8 @@ QString heldHeatWords(const HeldHeat &held, gf::core::Units units)
                         .arg(held.flow < 0 ? "out of the part" : "into the part");
     if (held.shared > 0)
         words += QString(" (%1 of its nodes counted with a face before it)").arg(held.shared);
+    if (held.inCavity)
+        words += ", with what it radiates in its cavity";
     return words;
 }
 

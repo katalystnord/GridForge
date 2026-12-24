@@ -475,6 +475,27 @@ add_test(NAME a_job_folder_holds_everything_a_toolkit_needs COMMAND test_job)
 # the plastic block left outside the job: each red; the set arrays left
 # on the grid: survived at first, now checked, red.
 
+# Radiation in a cavity (docs/heat.md).
+# NEGATIVE CHECKS, 2026-12-25: test_view_factors red with what one face gives another
+# left as one of them saw it, and with the cavities' middles not followed when
+# starts are sought (green at first, with the sphere held at 300 K);
+# test_deck_writer with the cavity called by its name; test_setup with a closed
+# cavity taken to set a level; the ball solved by ccx with its own view factors,
+# not fitted. The walkthrough's nothing_in_the_properties_is_cut_off with the
+# rows' heights measured once, as Qt's form does.
+add_executable(test_view_factors test_view_factors.cpp)
+target_link_libraries(test_view_factors PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_view_factors PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME what_the_faces_of_a_cavity_see_is_fitted COMMAND test_view_factors)
+# Solved by the real ccx, where tools/build-ccx.sh has built it.
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_view_factors gf-study gf-calculix)
+    add_test(NAME ccx_passes_a_balls_heat_on_to_the_sphere_around_it
+        COMMAND test_view_factors --ball $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/ball-in-sphere)
+    set_tests_properties(ccx_passes_a_balls_heat_on_to_the_sphere_around_it PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
 target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)

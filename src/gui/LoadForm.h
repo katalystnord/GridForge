@@ -51,6 +51,7 @@ public:
         // supports and forces with them (not in a heat step).
         bool heat = false, mechanical = true;
         bool overTime = false;  // the step's: heat's values may change
+        QStringList cavities;   // the step's, by name, to radiate in
         QString power = "mW";
         // The group's faces' outward normal, measured on the mesh; none,
         // with *problem, if they have no one normal.
@@ -109,6 +110,8 @@ private:
     QLineEdit *m_size = nullptr;
     QLabel *m_unit = nullptr;
     QComboBox *m_per = nullptr;  // a heat source: in all, or per volume
+    QComboBox *m_sees = nullptr;    // radiation: what the faces see
+    QComboBox *m_cavity = nullptr;  // its cavity, by name
     QWidget *m_aroundRow = nullptr;
     QLineEdit *m_around = nullptr;  // a film: the temperature around it, degrees C
     // Over time: what a table gives, that table, and whether it repeats.

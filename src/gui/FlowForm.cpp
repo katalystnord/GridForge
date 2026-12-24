@@ -1,4 +1,5 @@
 #include "gui/FlowForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "gui/ShareView.h"
 #include "gui/Style.h"
@@ -30,7 +31,7 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
                       .arg(ember.green())
                       .arg(ember.blue())
                       .arg(emberTint.name()));
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
 
     m_kinds = new QButtonGroup(this);

@@ -52,8 +52,13 @@ QString heatDetail(const Load &l, const UnitNames &u)
     if (l.kind == Load::Kind::Film)
         return QString("%1 %2/(%3^2 K) to %4 %5")
             .arg(heat, power, u.length, temperature, celsius);
-    if (l.kind == Load::Kind::Radiation)
+    if (l.kind == Load::Kind::Radiation) {
+        if (l.closed)
+            return QString("emissivity %1, closed cavity %2").arg(number(l.heat), l.cavity);
+        if (!l.cavity.isEmpty())
+            return QString("emissivity %1, cavity %2, open to %3 %4").arg(number(l.heat), l.cavity, temperature, celsius);
         return QString("emissivity %1, to %2 %3").arg(number(l.heat), temperature, celsius);
+    }
     if (l.kind == Load::Kind::HeatFlux)
         return QString("%1 %2/%3^2 in").arg(heat, power, u.length);
     if (l.total)

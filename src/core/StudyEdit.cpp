@@ -200,7 +200,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 break;
             case Load::Kind::Radiation:
                 out.push_back({"emissivity", "Emissivity (0 to 1)", {}, l.heat, {}});
-                if (l.temperatures.points.empty())
+                if (l.temperatures.points.empty() && !l.closed)
                     out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
                 break;
             case Load::Kind::HeatSource:

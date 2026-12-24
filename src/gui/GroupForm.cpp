@@ -1,4 +1,5 @@
 #include "gui/GroupForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "gui/Icon.h"
 #include "gui/Tone.h"
@@ -34,7 +35,7 @@ GroupForm::GroupForm(const Context &context, QWidget *parent)
 {
     const QString group = context.group;
     const QString selectThis = "group:" + group;
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
 
     // Its name changed (followed wherever the study uses it), or the group

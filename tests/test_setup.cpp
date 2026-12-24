@@ -730,6 +730,17 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
           == "steps[0].loads[0].radiation.emissivity: a number above 0, up to 1");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 1, "temperature": 290}},
         {"group": "Back", "radiation": {"emissivity": 0.5, "temperature": 290}}]}])").endsWith("radiates in \"Back\" already"));
+    // In a cavity: closed without a temperature, which then sets no level.
+    s = read(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 0.8, "cavity": "A"}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps[0].loads[0].cavity == "A" && s.steps[0].loads[0].closed && !gf::core::hasHeat(s.steps[0]));
+    s = read(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 0.8, "cavity": "A", "temperature": 290}}]}])", &error);
+    CHECK(error.isEmpty() && !s.steps[0].loads[0].closed && gf::core::hasHeat(s.steps[0]));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 1, "cavity": "A"}},
+        {"group": "Pulled", "radiation": {"emissivity": 0.5, "cavity": "A", "temperature": 290}}]}])")
+              .contains("cavity \"A\" is closed in \"Back\""));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 9, "time step": 1}, "loads": [
+        {"group": "Back", "radiation": {"emissivity": 1, "cavity": "A", "temperature": [[0, 290], [9, 300]]}}]}])")
+              .contains("cannot change over time"));
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 1}}]}])")
           == "steps[0].loads[0].film.temperature: a temperature in kelvin");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "force": {"x": 1}}]}])")

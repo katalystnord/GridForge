@@ -21,6 +21,7 @@ struct HeldHeat {
     double temperature = 0;  // held at, in kelvin
     double flow = 0;         // into the part, mW (mm-N-s) or W (m-N-s)
     int shared = 0;          // nodes counted with a group before it, not here
+    bool inCavity = false;   // it radiates in a cavity too, which is in the flow
 };
 
 // One per temperature load of the step, in its order, at one time point, the
@@ -30,6 +31,18 @@ struct HeldHeat {
 // one the deck was written from, its groups' sets with it.
 std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
                                       const gf::core::ResultsSeries &mesh, int point = -1);
+
+// The heat a group's faces take from the others of their cavity, into the part:
+// ccx's RFL at their nodes less what else is put in there. A group with a node
+// held at a temperature is left out: there RFL does not tell the two apart.
+struct CavityHeat {
+    QString group, cavity;
+    double flow = 0;
+};
+std::vector<CavityHeat> heatFromCavities(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                         const gf::core::ResultsSeries &mesh, int point = -1);
+// "Ball, in cavity A: 2000 mW to the others".
+QString cavityHeatWords(const CavityHeat &heat, gf::core::Units units);
 
 // A step over time, a row to each time kept: the hottest, the coldest and the
 // average over the volume, in kelvin; the heat into the part at each held

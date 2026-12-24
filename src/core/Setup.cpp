@@ -858,8 +858,27 @@ Setup read(const QJsonObject &o)
                     load.heat = radiation["emissivity"].toDouble(-1);
                     if (!(load.heat > 0 && load.heat <= 1))
                         fault(at + ".radiation.emissivity", "a number above 0, up to 1");
-                    load.temperature = valueOrTable(radiation["temperature"], at + ".radiation.temperature", l, step.overTime,
-                                                    &load.temperatures, kelvins);
+                    if (radiation.contains("cavity")) {
+                        load.cavity = radiation["cavity"].toString().trimmed();
+                        if (load.cavity.isEmpty())
+                            fault(at + ".radiation.cavity", "a name, the same for all faces that see each other");
+                        load.closed = !radiation.contains("temperature");
+                        // ccx: an amplitude "has no effect on ... cavity radiation".
+                        if (radiation["temperature"].isArray())
+                            fault(at + ".radiation.temperature", "one temperature: what is around an open cavity cannot change over time");
+                        for (const Load &other : step.loads)
+                            if (other.cavity == load.cavity
+                                && (other.closed != load.closed
+                                    || (!load.closed && other.temperature != radiation["temperature"].toDouble())))
+                                fault(at + ".radiation", QString("cavity \"%1\" is %2 in \"%3\"; its faces are all closed in, or all "
+                                                                 "open to one temperature")
+                                                             .arg(load.cavity,
+                                                                  other.closed ? QString("closed") : QString("open to %1 K").arg(other.temperature),
+                                                                  other.group));
+                    }
+                    if (!load.closed)
+                        load.temperature = valueOrTable(radiation["temperature"], at + ".radiation.temperature", l, step.overTime,
+                                                        &load.temperatures, kelvins);
                 } else {
                     load.kind = Load::Kind::HeatFlux;
                     load.heat = valueOrTable(l["heat flux"], at + ".heat flux", l, step.overTime, &load.heats, plain);
@@ -916,7 +935,8 @@ Setup read(const QJsonObject &o)
         if (isHeat(step) && step.overTime && step.overTime->fromSteady) {
             const AnalysisStep first = loadsAt(step, 0);
             if (std::none_of(first.loads.begin(), first.loads.end(), [](const Load &l) {
-                    return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Radiation || (l.kind == Load::Kind::Film && l.heat > 0);
+                    return l.kind == Load::Kind::Temperature || (l.kind == Load::Kind::Radiation && !l.closed)
+                           || (l.kind == Load::Kind::Film && l.heat > 0);
                 }))
                 fault(where + ".over time.starts from",
                       "nothing sets the temperature in the first moment, so it has no steady state; hold a face at one, "
@@ -1055,7 +1075,8 @@ bool isHeat(const AnalysisStep &step) { return step.kind == "heat" || step.kind 
 bool setsTemperature(const AnalysisStep &step)
 {
     return std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) {
-        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film || l.kind == Load::Kind::Radiation;
+        // A closed cavity passes heat on between its faces and sets no level.
+        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film || (l.kind == Load::Kind::Radiation && !l.closed);
     });
 }
 

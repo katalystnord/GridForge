@@ -569,12 +569,23 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // starts it where the whole part, at one temperature, would balance. A
         // thermal stress step's start is where the part is free of strain: kept.
         std::optional<double> balance;
+        std::vector<double> solids;
         if (radiates && heatOnly && (!hot->overTime || hot->overTime->fromSteady))
+            solids = balancedSolids(setup, gf::core::loadsAt(*hot, 0), mesh);
+        if (radiates && solids.empty() && heatOnly && (!hot->overTime || hot->overTime->fromSteady))
             balance = balancedTemperature(setup, gf::core::loadsAt(*hot, 0), mesh);
-        deck += balance ? QString("** temperatures in K; the search for the steady state starts from %1, where heat in and "
+        deck += !solids.empty() ? QString("** temperatures in K; the search for the steady state starts with each solid at the "
+                                          "temperature where its heat in and out would about balance, were it all at one\n")
+                : balance ? QString("** temperatures in K; the search for the steady state starts from %1, where heat in and "
                                   "out would balance in a part all at one temperature\n").arg(inpNumber(*balance))
                         : QString("** temperatures in K; before the step %1 throughout\n").arg(inpNumber(hot->startTemperature));
         deck += QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nNALL, %1\n").arg(inpNumber(balance.value_or(hot->startTemperature)));
+        if (!solids.empty()) {
+            vtkDataArray *ids = mesh.points.front().grid->GetPointData()->GetArray("node id");
+            for (size_t p = 0; p < solids.size(); ++p)
+                deck += QString("%1, %2\n").arg(ids ? static_cast<long long>(ids->GetTuple1(vtkIdType(p))) : static_cast<long long>(p) + 1)
+                            .arg(inpNumber(solids[p]));
+        }
     }
 
     // Contact, face to face (ccx's SURFACE TO SURFACE penalty): each group
@@ -796,6 +807,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
         QString cloads, dloads, films, fluxes, radiations;
+        QString cavityCards;
+        QStringList cavityNames;
+        for (const gf::core::Load &l : step.loads)
+            if (!l.cavity.isEmpty() && !cavityNames.contains(l.cavity))
+                cavityNames << l.cavity;
         QString changing;  // the loads by a table, each on a card of its own that names it
         vtkDataArray *nodeIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
@@ -841,6 +857,19 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                  .arg(elementId(f.cell))
                                  .arg(f.side)
                                  .arg(inpNumber(l.temperature), inpNumber(l.heat));
+            } else if (l.kind == Kind::Radiation && !l.cavity.isEmpty()) {
+                // ccx reads a cavity's name as a number. Closed, its faces see
+                // nothing past the others: the temperature there means nothing.
+                const int cavity = int(cavityNames.indexOf(l.cavity)) + 1;
+                deck += QString("** step %1: %2 radiates, emissivity %3, in cavity %4 (%5), %6\n")
+                            .arg(step.name, l.group, inpNumber(l.heat)).arg(cavity)
+                            .arg(l.cavity, l.closed ? QString("closed") : QString("open to %1").arg(inpNumber(l.temperature)));
+                cavityCards += QString("*RADIATE, CAVITY=%1\n").arg(cavity);
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    cavityCards += QString("%1, R%2CR, %3, %4\n")
+                                       .arg(elementId(f.cell))
+                                       .arg(f.side)
+                                       .arg(inpNumber(l.closed ? hot->startTemperature : l.temperature), inpNumber(l.heat));
             } else if (l.kind == Kind::Radiation) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     radiationCard += QString("%1, R%2, %3, %4\n")
@@ -947,8 +976,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
+        if (!cavityNames.isEmpty())
+            deck += "** what the faces of cavities see of each other: written by ccx (this deck with WRITE ONLY for READ), then\n"
+                    "** fitted by GridForge so that what one face gives another is what that one takes\n"
+                    "*VIEWFACTOR, READ\n";
         QString heats = (films.isEmpty() ? QString() : "*FILM\n" + films)
-                        + (radiations.isEmpty() ? QString() : "*RADIATE\n" + radiations)
+                        + (radiations.isEmpty() ? QString() : "*RADIATE\n" + radiations) + cavityCards
                         + (fluxes.isEmpty() ? QString() : "*DFLUX\n" + fluxes) + changing;
         // The steady state's own dropped: on the first card of each kind.
         if (resumed)
@@ -1045,6 +1078,199 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     return std::max(1.0, std::round(most));  // a start, said shortly
 }
 
+std::vector<CavityFace> cavityFaces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
+{
+    std::vector<CavityFace> out;
+    if (setup.steps.empty() || mesh.points.empty())
+        return out;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkDataArray *ids = grid->GetCellData()->GetArray("element id");
+    const auto sides = gf::core::sideFaces(grid);
+    QStringList names;
+    bool byNodes = false;
+    for (const gf::core::Load &l : setup.steps.front().loads) {
+        if (l.cavity.isEmpty())
+            continue;
+        if (!names.contains(l.cavity))
+            names << l.cavity;
+        for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes)) {
+            CavityFace one{ids ? static_cast<long long>(ids->GetTuple1(f.cell)) : f.cell + 1, f.side, int(names.indexOf(l.cavity)) + 1, 0};
+            for (const GaussPoint &p : pointsOf(grid, f))
+                one.area += p.size;
+            out.push_back(one);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const CavityFace &a, const CavityFace &b) {
+        return std::pair(a.element, a.side) < std::pair(b.element, b.side);
+    });
+    return out;
+}
+
+std::vector<Cavity> cavities(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
+{
+    std::vector<Cavity> out;
+    if (setup.steps.empty() || mesh.points.empty())
+        return out;
+    const auto sides = gf::core::sideFaces(mesh.points.front().grid);
+    std::vector<std::map<std::pair<vtkIdType, vtkIdType>, int>> edges;
+    bool byNodes = false;
+    for (const gf::core::Load &l : setup.steps.front().loads) {
+        if (l.cavity.isEmpty())
+            continue;
+        auto at = std::find_if(out.begin(), out.end(), [&](const Cavity &c) { return c.name == l.cavity; });
+        if (at == out.end()) {
+            at = out.insert(out.end(), Cavity{l.cavity, l.closed, 0});
+            edges.emplace_back();
+        }
+        if (l.closed)
+            for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                for (size_t k = 0; k < f.corners.size(); ++k)
+                    ++edges[size_t(at - out.begin())][std::minmax(f.corners[k], f.corners[(k + 1) % f.corners.size()])];
+    }
+    for (size_t c = 0; c < out.size(); ++c)
+        for (const auto &[edge, uses] : edges[c])
+            out[c].openEdges += uses == 1 ? 1 : 0;
+    return out;
+}
+
+std::vector<double> balancedSolids(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                   const gf::core::ResultsSeries &mesh)
+{
+    using Kind = gf::core::Load::Kind;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    const size_t nodes = size_t(grid->GetNumberOfPoints());
+    if (std::none_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) { return !l.cavity.isEmpty(); }))
+        return {};
+    // The solids: what hangs together by its elements.
+    std::vector<size_t> up(nodes);
+    std::iota(up.begin(), up.end(), size_t(0));
+    auto top = [&](size_t p) {
+        while (up[p] != p)
+            p = up[p] = up[up[p]];
+        return p;
+    };
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        vtkIdType n;
+        const vtkIdType *pts;
+        grid->GetCellPoints(c, n, pts);
+        for (vtkIdType k = 1; k < n; ++k)
+            up[top(size_t(pts[k]))] = top(size_t(pts[0]));
+    }
+    std::map<size_t, size_t> number;
+    std::vector<size_t> solid(nodes);
+    for (size_t p = 0; p < nodes; ++p)
+        solid[p] = number.emplace(top(p), number.size()).first->second;
+    const size_t count = number.size();
+
+    // Each solid's heat in but for cavities, all at T: a - b T - c T^4.
+    auto in = [&](double t) {
+        const std::vector<double> each = heatAtNodes(setup, step, mesh, std::vector<double>(nodes, t));
+        std::vector<double> sum(count, 0);
+        for (size_t p = 0; p < nodes; ++p)
+            sum[solid[p]] += each[p];
+        return sum;
+    };
+    const std::vector<double> at0 = in(0), at100 = in(100), at1000 = in(1000);
+    std::vector<double> heldAt(count, 0);
+    std::vector<int> held(count, 0);
+    // What each solid shows each cavity: its emissivities times its areas. A
+    // cavity's faces all look into one common middle, which passes it all on.
+    struct Side {
+        size_t solid, cavity;
+        double shows;
+    };
+    std::vector<Side> shown;
+    QStringList names;
+    std::vector<double> past, around;
+    const auto sides = gf::core::sideFaces(grid);
+    const double sigma = gf::core::stefanBoltzmann(setup.units);
+    bool byNodes = false;
+    for (const gf::core::Load &l : step.loads) {
+        if (l.kind == Kind::Temperature) {
+            if (const gf::core::NamedSet *set = find(mesh, l.group, true))
+                for (vtkIdType p : set->members) {
+                    heldAt[solid[size_t(p)]] += l.temperature;
+                    ++held[solid[size_t(p)]];
+                }
+        } else if (!l.cavity.isEmpty()) {
+            if (!names.contains(l.cavity)) {
+                names << l.cavity;
+                past.push_back(0);
+                around.push_back(l.temperature);
+            }
+            const size_t cavity = size_t(names.indexOf(l.cavity));
+            for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes)) {
+                const size_t of = solid[size_t(f.corners.front())];
+                auto at = std::find_if(shown.begin(), shown.end(), [&](const Side &x) { return x.solid == of && x.cavity == cavity; });
+                if (at == shown.end())
+                    at = shown.insert(shown.end(), Side{of, cavity, 0});
+                at->shows += sigma * l.heat * f.area;
+                if (!l.closed)
+                    past[cavity] += sigma * f.area / 2;  // how much is open is not known here: half
+            }
+        }
+    }
+    std::vector<double> kelvins(count, 0);
+    for (size_t s = 0; s < count; ++s)
+        if (held[s])
+            kelvins[s] = heldAt[s] / held[s];
+    double least = 1e300, most = 0;  // the cavities' middles begin between what is known
+    for (const gf::core::Load &l : step.loads)
+        if (l.kind == Kind::Temperature || l.kind == Kind::Film || (l.kind == Kind::Radiation && !l.closed)) {
+            least = std::min(least, l.temperature);
+            most = std::max(most, l.temperature);
+        }
+    if (!(most > 0))
+        return {};
+    std::vector<double> middle(past.size(), std::pow((least + most) / 2, 4));
+    // Solid by solid, then cavity by cavity, till nothing moves.
+    constexpr double kHottest = 1e5;
+    for (int round = 0; round < 100000; ++round) {
+        double moved = 0;
+        for (size_t s = 0; s < count; ++s) {
+            if (held[s])
+                continue;
+            const double low = (at0[s] - at100[s]) / 100, high = (at0[s] - at1000[s]) / 1000;
+            double a = at0[s], c = std::max(0.0, (high - low) / (1e9 - 1e6));
+            const double b = std::max(0.0, low - c * 1e6);
+            for (const Side &x : shown)
+                if (x.solid == s) {
+                    a += x.shows * middle[x.cavity];
+                    c += x.shows;
+                }
+            double cold = 0, hot = kHottest;
+            for (int k = 0; k < 60; ++k) {
+                const double t = (cold + hot) / 2;
+                (a - b * t - c * t * t * t * t > 0 ? cold : hot) = t;
+            }
+            moved = std::max(moved, std::abs(hot - kelvins[s]));
+            kelvins[s] = hot;
+        }
+        std::vector<double> sum(past.size()), weight(past.size());
+        for (size_t v = 0; v < past.size(); ++v) {
+            weight[v] = past[v];
+            sum[v] = past[v] * std::pow(around[v], 4);
+        }
+        for (const Side &x : shown) {
+            weight[x.cavity] += x.shows;
+            sum[x.cavity] += x.shows * std::pow(kelvins[x.solid], 4);
+        }
+        for (size_t v = 0; v < past.size(); ++v)
+            middle[v] = weight[v] > 0 ? sum[v] / weight[v] : middle[v];
+        if (moved < 0.01)
+            break;
+    }
+    for (double &t : kelvins) {
+        if (!(t < 0.99 * kHottest) || !(t > 0))
+            return {};
+        t = std::max(1.0, std::round(t));  // a start, said shortly
+    }
+    std::vector<double> out(nodes);
+    for (size_t p = 0; p < nodes; ++p)
+        out[p] = kelvins[solid[p]];
+    return out;
+}
+
 std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
                                 const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature)
 {
@@ -1059,7 +1285,7 @@ std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::An
                 for (const GaussPoint &p : pointsOf(grid, c))
                     for (const auto &[node, share] : p.shape)
                         out[size_t(node)] += heat * p.size * share;
-        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film || l.kind == Kind::Radiation) {
+        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film || (l.kind == Kind::Radiation && l.cavity.isEmpty())) {
             bool byNodes = false;
             for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                 for (const GaussPoint &p : pointsOf(grid, f)) {

@@ -18,6 +18,7 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
+#include "gui/MeasuredForm.h"
 #include "gui/MaterialWindow.h"
 #include "gui/MetricPlot.h"
 #include "gui/PlasticCurveView.h"
@@ -433,7 +434,7 @@ void MainWindow::buildDocks()
 
     m_properties = new QWidget(this);
     m_properties->setObjectName(QStringLiteral("properties"));
-    m_propertyForm = new QFormLayout(m_properties);
+    m_propertyForm = new MeasuredForm(m_properties);
     // A long label over its field where the panel is too narrow for both.
     m_propertyForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_information = new QLabel(this);
@@ -2927,6 +2928,9 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
         context.heat = core::isHeat(m_study.setup.steps.front());
         context.mechanical = m_study.setup.steps.front().kind != "heat";
         context.overTime = m_study.setup.steps.front().overTime.has_value();
+        for (const core::Load &l : m_study.setup.steps.front().loads)
+            if (!l.cavity.isEmpty() && !context.cavities.contains(l.cavity))
+                context.cavities << l.cavity;
     }
     context.power = metres ? "W" : "mW";
     context.firstFace = faces.empty() ? 0 : faces.front();

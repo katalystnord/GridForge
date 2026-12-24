@@ -103,8 +103,8 @@ To what is around the face, at one temperature: an emissivity and that
 temperature, which is what Ansys asks for as
 [To Ambient](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/wb_sim/ds_Radiation.html)
 (all of it exchanged with the surroundings) and what ccx's
-[*RADIATE](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node234.html) takes. Radiation from face to face, inside a cavity,
-needs view factors: left for later.
+[*RADIATE](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node234.html) takes. Radiation from face to face, inside a
+cavity, is below.
 
 Tried in ccx 2.23, on the column, against exact answers:
 
@@ -122,6 +122,61 @@ the right temperature it was there in one increment. So a steady heat step with
 nothing held starts at the temperature at which the whole part would balance. In a
 thermal stress step the start is where the part is free of strain, and stays; if
 ccx gives up there, the Job log says to take the step over time.
+
+## Radiation from face to face (2026-12-25, on the branch for after 1.0)
+
+Faces that see each other are given one cavity, by name. Ansys asks for the same
+as [an enclosure](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/wb_sim/ds_Radiation.html):
+"Perfect", closed, with no temperature around it, or "Open", with one. ccx has
+both in [*RADIATE](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node234.html)
+(`RnCR`, `CAVITY`; closed by a temperature below absolute zero).
+
+Tried on a ball of 10 mm, emissivity 0.8, heated by 2000 mW inside a sphere of
+20 mm, 0.6, held at 300 K. The ball's surface is at 467.73 K by hand. ccx 2.23:
+
+| faces | ccx, closed | heat into the sphere | ccx, open to 300 K | heat into the sphere |
+|---|---|---|---|---|
+| 502 | 469.58 | 2329 | 466.44 | 1792 |
+| 732 | 468.81 | 2192 | 466.84 | 1859 |
+| 1764 | 468.35 | 2109 | 467.21 | 1916 |
+| 2482 | 468.05 | 2055 | 467.40 | 1948 |
+
+The temperature is good; the heat is not kept. ccx looks from one point of each
+flat triangle, and closes a cavity by scaling each face's views to 1 by
+themselves, so that what one gives another is not what that one takes. Ansys
+says the same of its "Perfect". Others mend this before they solve:
+[NASA compared ways to](https://ntrs.nasa.gov/citations/19950020932),
+[AcuSolve does it by default](https://help.altair.com/hwcfdsolvers/acusolve/topics/acusolve/training_manual/acusolve_enclosure_radiation_r.htm),
+[Sandia's Aria offers it](https://www.sandia.gov/files/sierra/Aria_Users_5_24/command_summary/enclosure_radiation.html).
+
+So here. ccx writes its view factors in a first run (`*VIEWFACTOR, WRITE ONLY`);
+each pair's area times factor is made one number for both; in a closed cavity all
+are scaled together, a number to each face, till every face sees 1 in all; and
+ccx solves with those (`*VIEWFACTOR, READ`). On the coarsest mesh above that gave
+467.67 K and 1994 mW, on the third 467.73 K and 2000 mW. Through GridForge:
+
+| | by hand | GridForge |
+|---|---|---|
+| 2000 mW, the sphere 6 mm thick: the ball's surface | 467.74 | 467.80 |
+| 200 W | 1412.87 | 1413.04 |
+| the sphere cooled by a film, held nowhere | 474.58 | 474.63 |
+| over time from its steady state, 4000 s | 467.74 | 467.96 |
+
+An open cavity is made alike both ways and no more: a view ccx missed and a real
+opening look the same. The ball's sphere called open lost 2.7 % of its heat. The
+Job log says how much of all round the faces saw. Where an opening is small, a
+face put over it at the temperature outside, and the cavity closed, keeps the
+heat.
+
+Told besides: what each group gives or takes in its cavity; a cavity said to be
+closed whose faces leave edges of the mesh open. ccx does not mirror a cavity cut
+at a plane of symmetry, so it has to be whole. Time and memory go with the square
+of the number of faces: 2482 took 16 s and 0.4 GB; over 15000 is refused.
+
+From 300 K ccx gave up on the 200 W ball, as it does with radiation to what is
+around. A steady heat step therefore starts each solid where its heat in and out
+would balance were it all at one temperature, with every cavity taken as one
+common middle its faces look into.
 
 ## Values that change with temperature (2026-12-24, on the branch for after 1.0)
 

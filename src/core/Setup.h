@@ -95,7 +95,7 @@ struct Load {
     // The last five are heat's ("heat" and "thermal stress" steps, study
     // spec 4.11): a face held at a temperature, heat into a face, a film of
     // moving fluid on a face, heat made inside the solids, radiation between
-    // a face and what is around it.
+    // a face and what is around it, or the other faces of its cavity.
     enum class Kind { Displacement, Force, Pressure, Gravity, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity, empty: every solid
@@ -108,6 +108,11 @@ struct Load {
                             // HeatSource: per volume; Film: the coefficient,
                             // per area and kelvin; Radiation: the emissivity
     bool total = false;     // HeatSource: in all, spread over the solids' volume
+    // Radiation: with the other faces of this cavity, by what each sees of the
+    // rest; what it sees past them is at `temperature`, or, closed, there is
+    // nothing past them and no temperature is given.
+    QString cavity;
+    bool closed = false;
     // Over time (study spec 4.11): the values themselves against time, K and as
     // `heat` is, in place of `temperature` and `heat`, which are then the first.
     ShareOverTime temperatures, heats;

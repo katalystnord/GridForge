@@ -1020,6 +1020,7 @@ part's before, where it is free of thermal stress; 293.15 if absent.
 | `"heat flux": 5` | heat into the group's faces, per area (mW/mm2 or W/m2); negative: out | `*DFLUX`, `Sn` |
 | `"film": {"coefficient": 1, "temperature": 293.15}` | a fluid moving past the faces: the coefficient times the difference to its temperature (mW/(mm2 K), 1 of them 1000 W/(m2 K); or W/(m2 K)) | `*FILM`, `Fn` |
 | `"radiation": {"emissivity": 0.8, "temperature": 293.15}` | (added 2026-12-24) heat radiated between the faces and what is around them, all of it at one temperature: emissivity (above 0, up to 1) times the Stefan-Boltzmann constant times the difference of the fourth powers. A face may have a film too | `*RADIATE`, `Rn`, and `*PHYSICAL CONSTANTS` |
+| `"radiation": {"emissivity": 0.8, "cavity": "Oven"}` | (added 2026-12-25) heat radiated between the faces and all others whose radiation names the same cavity, by what they see of each other. Without `"temperature"` the cavity is closed: its faces see only each other. With it the cavity is open, and what they see past each other is at that one temperature, which may not be a table. All faces of a cavity are given alike in this. It has to be whole, not cut at a plane of symmetry | `*RADIATE, CAVITY`, `RnCR`, and `*VIEWFACTOR, READ`: ccx's own view factors, fitted (docs/heat.md) |
 | `"heat source": 0.1` | heat made in the group's solids, or in every solid without a group, per volume (mW/mm3 or W/m3) | `*DFLUX`, `BF` |
 | `"heat source": {"power": 5000}` | the same, given as the heat they make in all (mW or W); spread evenly over their volume in the mesh, which the deck's comments say | `*DFLUX`, `BF` |
 
@@ -1032,10 +1033,13 @@ the heat it gives the part (below 0: takes), in `"unit"` (mW or W): ccx's
 RFL over the face's nodes, less the heat that sources, fluxes, films
 and radiation put in at those nodes. A node two of them share is counted with the first. The Job log says the same.
 
-Refused by name: no temperature, film or radiation in a steady step (nothing sets the level; ccx
+What each group gives or takes in its cavity is in results.json's `"cavities"`, beside the held faces, unless a node of it is
+held at a temperature; a held face that is in a cavity counts what it radiates there.
+
+Refused by name: no temperature, film or radiation in a steady step (a closed cavity sets no level either; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
-hyperfoam, large displacements, not checked yet. Left out of version 1:
-radiation from face to face (docs/heat.md).
+hyperfoam, large displacements, not checked yet; a cavity closed in one group and
+open in another; more than 15000 element faces in cavities.
 
 A steady heat step with radiation and nothing held starts its search at the
 one temperature at which the part would balance, not at `"start temperature"`,

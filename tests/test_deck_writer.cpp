@@ -643,6 +643,13 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     b = body(deckWith(with(hotMaterial.toUtf8(), R"({"name": "R", "kind": "heat", "over time": {"duration": 100, "time step": 2},
         "loads": [{"group": "Pulled", "radiation": {"emissivity": 0.8, "temperature": [[0, 300], [50, 400]]}}]})"), &error));
     CHECK(error.isEmpty() && b.contains("NALL, 293.15") && b.value(b.indexOf("*RADIATE, AMPLITUDE=T1") + 1).endsWith(", 1, 0.8"));
+    // In a cavity: ccx's own number for it, what the faces see read from a file.
+    b = body(deckWith(with(hotMaterial.toUtf8(), R"({"name": "R", "kind": "heat", "loads": [
+        {"group": "Back", "temperature": 300}, {"group": "Pulled", "radiation": {"emissivity": 0.8, "cavity": "Oven"}},
+        {"group": "Side", "radiation": {"emissivity": 0.5, "temperature": 310}}]})"), &error));
+    CHECK(error.isEmpty() && b.contains("*VIEWFACTOR, READ") && b.indexOf("*VIEWFACTOR, READ") < b.indexOf("*RADIATE, CAVITY=1"));
+    CHECK(b.value(b.indexOf("*RADIATE, CAVITY=1") + 1).contains(QRegularExpression("^\\d+, R\\dCR, 293.15, 0.8$")));
+    CHECK(b.value(b.indexOf("*RADIATE") + 1).contains(QRegularExpression("^\\d+, R\\d, 310, 0.5$")));
     // From a steady state: that first, keeping nothing; then supports and forces
     // stand, and heat's loads are given anew.
     b = body(deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,

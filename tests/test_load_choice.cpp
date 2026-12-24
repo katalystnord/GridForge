@@ -169,6 +169,8 @@ CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
                              R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
                              R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})",
                              R"({"group": "G", "radiation": {"emissivity": 0.8, "temperature": 303.15}})",
+                             R"({"group": "G", "radiation": {"emissivity": 0.8, "cavity": "A"}})",
+                             R"({"group": "G", "radiation": {"emissivity": 0.8, "cavity": "A", "temperature": 303.15}})",
                              R"({"group": "G", "radiation": {"emissivity": 1, "temperature": [[0, 303.15], [9, 313.15]]}, "repeats": true})",
                              R"({"group": "G", "temperature": [[0, 303.15], [5, 313.15]]})",
                              R"({"group": "G", "heat flux": [[0, 1], [5, 1]], "repeats": true})",

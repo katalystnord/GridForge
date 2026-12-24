@@ -1,4 +1,5 @@
 #include "gui/LoadForm.h"
+#include "gui/MeasuredForm.h"
 #include "gui/ShareView.h"
 
 #include "gui/Style.h"
@@ -81,7 +82,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
                       .arg(ember.green())
                       .arg(ember.blue())
                       .arg(emberTint.name()));
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
 
     // What: supports and loads as two rows of choices.
@@ -183,6 +184,22 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     sizes->addWidget(m_per, 1);
     m_sizeLabel = new QLabel(tr("Size"), this);
     form->addRow(m_sizeLabel, sizeRow);
+
+    // Radiation: what the faces see, and the cavity they are in.
+    m_sees = new QComboBox(this);
+    m_sees->setObjectName(QStringLiteral("sees"));
+    m_sees->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_sees->setMinimumContentsLength(10);
+    m_sees->addItems({tr("What is around them"), tr("Only each other: a closed cavity"), tr("Each other and what is around: an open cavity")});
+    m_sees->setCurrentIndex(start.cavity.isEmpty() ? 0 : start.closed ? 1 : 2);
+    form->addRow(tr("They see"), m_sees);
+    m_cavity = new QComboBox(this);
+    m_cavity->setObjectName(QStringLiteral("cavity"));
+    m_cavity->setEditable(true);
+    m_cavity->addItems(m_context.cavities);
+    m_cavity->setToolTip(tr("One name for all the faces that see each other; choose or type it"));
+    m_cavity->setCurrentText(!start.cavity.isEmpty() ? start.cavity : m_context.cavities.value(0, tr("Cavity 1")));
+    form->addRow(tr("Cavity"), m_cavity);
 
     // A film: the temperature of what moves past the faces.
     m_aroundRow = new QWidget(this);
@@ -377,7 +394,7 @@ bool LoadForm::byTable(bool around) const
 {
     // A film may have either; radiation only what is around it, its one choice.
     const int k = m_kinds->checkedId();
-    if (!m_context.overTime || !isHeat(k) || (k == int(Kind::Radiation) && !around))
+    if (!m_context.overTime || !isHeat(k) || (k == int(Kind::Radiation) && (!around || m_sees->currentIndex() != 0)))
         return false;
     return m_varies->currentIndex() == (around && k != int(Kind::Radiation) ? 2 : 1);
 }
@@ -387,7 +404,8 @@ bool LoadForm::byTable(bool around) const
 void LoadForm::showTable()
 {
     const int k = m_kinds->checkedId();
-    const bool timed = m_context.overTime && isHeat(k), film = k == int(Kind::Film);
+    const bool cavity = k == int(Kind::Radiation) && m_sees->currentIndex() != 0;  // one temperature around it, or none
+    const bool timed = m_context.overTime && isHeat(k) && !cavity, film = k == int(Kind::Film);
     if (timed && m_varies->count() != (film ? 3 : 2)) {
         if (film)
             m_varies->addItem(QString());
@@ -438,7 +456,10 @@ void LoadForm::showKind()
     form->setRowVisible(m_directionRow, directed);
     form->setRowVisible(m_directionText, directed);
     form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k));
-    form->setRowVisible(m_aroundRow, k == int(Kind::Film) || k == int(Kind::Radiation));
+    const bool radiates = k == int(Kind::Radiation);
+    form->setRowVisible(m_sees, radiates);
+    form->setRowVisible(m_cavity, radiates && m_sees->currentIndex() != 0);
+    form->setRowVisible(m_aroundRow, k == int(Kind::Film) || (radiates && m_sees->currentIndex() != 1));
     m_per->setVisible(k == int(Kind::HeatSource));
     m_unit->setVisible(k != int(Kind::HeatSource));
     m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient")
@@ -472,7 +493,10 @@ void LoadForm::showKind()
         note = m_context.solids.isEmpty() ? tr("The mesh does not say which solid these faces are of.")
                                           : tr("Made evenly throughout %1.").arg(m_context.solids);
     else if (k == int(Kind::Radiation))
-        note = tr("How well the faces radiate: polished metal is low, paint and oxide high.");
+        note = m_sees->currentIndex() == 0
+                   ? tr("How well the faces radiate: polished metal is low, paint and oxide high.")
+                   : tr("How well the faces radiate: polished metal is low, paint and oxide high. Give every face of the cavity "
+                        "radiation with its name; it has to be whole, not cut at a plane of symmetry.");
     else if (k == int(Kind::Fixed))
         note = tr("Held in x, y and z.");
     else if (k == int(Kind::Symmetry))
@@ -600,6 +624,10 @@ core::LoadChoice LoadForm::choice() const
     }
     c.magnitude = m_size->text().trimmed().toDouble();
     c.around = m_around->text().trimmed().toDouble();
+    if (c.kind == Kind::Radiation && m_sees->currentIndex() != 0) {
+        c.cavity = m_cavity->currentText().trimmed();
+        c.closed = m_sees->currentIndex() == 1;
+    }
     c.total = m_per->currentIndex() == 0;
     if (m_context.overTime && isHeat(int(c.kind))) {
         QString why;
@@ -659,7 +687,10 @@ QString LoadForm::problem() const
     }
     if (k == int(Kind::HeatSource) && m_context.solids.isEmpty())
         return tr("the mesh does not say which solid these faces are of");
-    if ((k == int(Kind::Film) || k == int(Kind::Radiation)) && !byTable(true) && !number(m_around, false))
+    if (k == int(Kind::Radiation) && m_sees->currentIndex() != 0 && m_cavity->currentText().trimmed().isEmpty())
+        return tr("the cavity has no name");
+    if ((k == int(Kind::Film) || (k == int(Kind::Radiation) && m_sees->currentIndex() != 1)) && !byTable(true)
+        && !number(m_around, false))
         return tr("the temperature around it is not a number");
     if ((directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k)) {
         if (!byTable(false) && !number(m_size, false))

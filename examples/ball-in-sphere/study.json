@@ -1,0 +1,36 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Ball": {"solids": [1]},
+   "Shell": {"solids": [2]},
+   "Ball surface": {"faces": [1]},
+   "Shell outside": {"faces": [2]},
+   "Shell inside": {"faces": [3]}
+  },
+  "materials": {"Steel": {"values": {"ThermalConductivity": 50}}},
+  "assign": {"Ball": "Steel", "Shell": "Steel"},
+  "steps": [
+   {
+    "name": "Heated ball",
+    "kind": "heat",
+    "loads": [
+     {"group": "Ball", "heat source": {"power": 2000}},
+     {"group": "Ball surface", "radiation": {"emissivity": 0.8, "cavity": "Between"}},
+     {"group": "Shell inside", "radiation": {"emissivity": 0.6, "cavity": "Between"}},
+     {"group": "Shell outside", "temperature": 300}
+    ],
+    "output": ["temperature", "heat flux", "heat flow"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "ball.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 5, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

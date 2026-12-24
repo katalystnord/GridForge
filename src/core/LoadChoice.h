@@ -55,6 +55,8 @@ struct LoadChoice {
                              // Radiation: the emissivity
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
     double around = 20;      // Film, Radiation: the temperature around it, degrees C
+    QString cavity;          // Radiation: with the other faces of this one; empty, with what is around it
+    bool closed = false;     // the cavity: nothing is seen past its faces, so `around` is not asked for
     // Over time, against time in s, as the magnitude and `around` are given;
     // empty: the one value. Both may repeat.
     std::vector<std::array<double, 2>> magnitudes, arounds;

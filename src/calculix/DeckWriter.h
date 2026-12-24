@@ -26,7 +26,8 @@
 // *EXPANSION, *INITIAL CONDITIONS; *HEAT TRANSFER or *UNCOUPLED
 // TEMPERATURE-DISPLACEMENT, STEADY STATE, or over time with a longest step,
 // *SPECIFIC HEAT, *DENSITY and *TIME POINTS; temperatures as *BOUNDARY on
-// degree of freedom 11, films as *FILM, radiation as *RADIATE, fluxes and sources as *DFLUX.
+// degree of freedom 11, films as *FILM, radiation as *RADIATE (in a cavity with
+// *VIEWFACTOR, READ: ViewFactors.h), fluxes and sources as *DFLUX.
 // Refused by name: no face held at a temperature and no film; a material
 // without conductivity (or expansion, for the stress); contact.
 //
@@ -43,6 +44,7 @@
 // a step with large displacements turned off; a contact group with no
 // face on the outside of the mesh (solids joined where they touch).
 
+#include "calculix/ViewFactors.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
 
@@ -63,9 +65,28 @@ QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries 
 std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
                                           const gf::core::ResultsSeries &mesh);
 
+// The faces of the first step's cavities, as ccx orders them: by element, then
+// by side. Empty without radiation in a cavity.
+std::vector<CavityFace> cavityFaces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh);
+// The cavities themselves, cavity 1 first: named, closed, and for a closed one
+// the edges only one of its faces is on. None: its faces do shut it in.
+struct Cavity {
+    QString name;
+    bool closed = false;
+    int openEdges = 0;
+};
+std::vector<Cavity> cavities(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh);
+
+// Where the search for a steady state starts when solids radiate to each other
+// in cavities: for each point of the mesh, the temperature, K, its solid would
+// have were every solid all at one, as far as a cavity's faces see each other
+// alike. Empty without cavities, or when some solid has nothing to settle it.
+std::vector<double> balancedSolids(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                   const gf::core::ResultsSeries &mesh);
+
 // The heat a step's sources, fluxes, films and radiation put in at each point of the
 // mesh, summed as ccx sums it (mW or W); a film's by the temperature found
-// there, in kelvin, one for each point.
+// there, in kelvin, one for each point. What cavities bring is not in it.
 std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
                                 const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature);
 

@@ -205,9 +205,18 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
     case LoadChoice::Kind::Radiation:
         if (!(c.magnitude > 0 && c.magnitude <= 1))
             return fail("an emissivity is above 0, up to 1");
-        if (const double least = coldest(c.around, c.arounds); !(toKelvin(least) > 0))
+        if (const double least = coldest(c.around, c.arounds); !c.closed && !(toKelvin(least) > 0))
             return fail(QString("%1 degrees C is below absolute zero").arg(least));
-        e["radiation"] = QJsonObject{{"emissivity", c.magnitude}, {"temperature", written(c.around, c.arounds, true)}};
+        if (c.closed && c.cavity.trimmed().isEmpty())
+            return fail("the cavity has no name");
+        {
+            QJsonObject radiation{{"emissivity", c.magnitude}};
+            if (!c.cavity.trimmed().isEmpty())
+                radiation["cavity"] = c.cavity.trimmed();
+            if (!c.closed)
+                radiation["temperature"] = written(c.around, c.arounds, true);
+            e["radiation"] = radiation;
+        }
         break;
     case LoadChoice::Kind::HeatSource: {
         if (c.magnitude == 0 && c.magnitudes.empty())
@@ -262,7 +271,10 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
     } else if (e.contains("radiation")) {
         c.kind = LoadChoice::Kind::Radiation;
         c.magnitude = e["radiation"].toObject()["emissivity"].toDouble();
-        c.around = read(e["radiation"].toObject()["temperature"], &c.arounds, true);
+        c.cavity = e["radiation"].toObject()["cavity"].toString();
+        c.closed = !c.cavity.isEmpty() && !e["radiation"].toObject().contains("temperature");
+        if (!c.closed)
+            c.around = read(e["radiation"].toObject()["temperature"], &c.arounds, true);
     } else if (e.contains("heat source")) {
         c.kind = LoadChoice::Kind::HeatSource;
         c.total = e["heat source"].isObject();

@@ -132,6 +132,74 @@ int main(int argc, char *argv[])
         return refuse("ccx not found: " + named, 2);
     for (const char *old : {"job.sta", "job.cvg", "job.frd", "job.dat"})
         QFile::remove(work.filePath(old));
+    // What the faces of cavities see of each other, first: ccx writes it, it is
+    // fitted, and the solve reads it (ViewFactors.h).
+    const std::vector<gf::calculix::Cavity> cavities = gf::calculix::cavities(setup, solve.mesh);
+    QStringList cavityNotes;
+    if (!cavities.empty()) {
+        const std::vector<gf::calculix::CavityFace> faces = gf::calculix::cavityFaces(setup, solve.mesh);
+        // Time and memory go with the square of the faces: 2482 took 16 s and
+        // 0.4 GB on 8 threads (2026-12-25), and past some 16000 the file's
+        // records no longer fit in one piece.
+        constexpr size_t kMostFaces = 15000;
+        if (faces.size() > kMostFaces)
+            return refuse(QString("%1 element faces look into cavities; %2 is the most, as each is held against every other: a coarser "
+                                  "mesh on those faces is enough for radiation").arg(faces.size()).arg(kMostFaces), 2);
+        for (const gf::calculix::Cavity &c : cavities)
+            if (c.openEdges > 0)
+                cavityNotes << QString("cavity %1 is said to be closed, but its faces leave %2 edges of the mesh open: a face is "
+                                       "missing, or it is cut at a plane of symmetry, whose other half the solver does not see. All "
+                                       "its heat is shared among the faces named").arg(c.name).arg(c.openEdges);
+        say({{"type", "log"}, {"level", "info"},
+             {"text", QString("what %1 element faces in %2 see of each other, by ccx").arg(faces.size())
+                          .arg(cavities.size() == 1 ? QString("a cavity") : QString("%1 cavities").arg(cavities.size()))}});
+        for (const char *old : {"views.vwf", "job.vwf"})
+            QFile::remove(work.filePath(old));
+        if (!writeText(work.filePath("views.inp"), QString(deck).replace("*VIEWFACTOR, READ", "*VIEWFACTOR, WRITE ONLY")))
+            return refuse("cannot write " + work.filePath("views.inp"), 2);
+        QProcess looking;
+        looking.setWorkingDirectory(work.path());
+        looking.setStandardOutputFile(work.filePath("views.log"));
+        looking.setProcessChannelMode(QProcess::MergedChannels);
+        gf::core::endsWithThisProcess(looking);
+        looking.start(ccx, {"-i", "views"});
+        if (!looking.waitForStarted(10000))
+            return refuse("ccx did not start: " + ccx, 2);
+        while (!looking.waitForFinished(200))
+            if (cancelled) {
+                gf::core::stopAndWait(looking, 5000);
+                return refuse("cancelled: before ccx had what the faces see of each other", 3);
+            }
+        // It stops by itself once they are written, with no word on how it went.
+        gf::calculix::ViewFactors views = gf::calculix::readViewFactors(work.filePath("views.vwf"), faces, &error);
+        if (!error.isEmpty()) {
+            const QString log = QString::fromUtf8(readAll(work.filePath("views.log")));
+            const qsizetype at = log.indexOf("*ERROR");
+            return refuse("what the faces see of each other: " + (at >= 0 ? log.mid(at).section('\n', 0, 1).simplified() : error), 1);
+        }
+        std::vector<bool> closed;
+        for (const gf::calculix::Cavity &c : cavities)
+            closed.push_back(c.closed);
+        const std::vector<gf::calculix::FittedViews> fitted = gf::calculix::fitViewFactors(views, faces, closed);
+        for (size_t c = 0; c < cavities.size(); ++c) {
+            const QString seen = QString::number(100 * fitted[c].seen, 'f', 1);
+            if (cavities[c].closed && !fitted[c].fits)
+                return refuse(fitted[c].seen < 1e-3
+                                  ? QString("cavity %1: its faces see nothing of each other; name the faces around them too, or give the "
+                                            "temperature around it").arg(cavities[c].name)
+                                  : QString("cavity %1: its faces cannot see each other alone, as one is larger than all it sees; name the "
+                                      "missing faces, or give the temperature around it").arg(cavities[c].name), 1);
+            say({{"type", "log"}, {"level", "info"},
+                 {"text", cavities[c].closed
+                              ? QString("cavity %1: its faces saw %2 % of all round in each other; closed, so fitted to 100 %, what one "
+                                        "gives another being what that one takes").arg(cavities[c].name, seen)
+                              : QString("cavity %1: its faces see %2 % of all round in each other, the rest is around it; some of "
+                                        "that may be views ccx misses, fewer on a finer mesh").arg(cavities[c].name, seen)}});
+        }
+        if (!gf::calculix::writeViewFactors(views, work.filePath("job.vwf"), &error))
+            return refuse(error, 1);
+        QFile::remove(work.filePath("views.vwf"));
+    }
     QProcess process;
     process.setWorkingDirectory(work.path());
     process.setStandardOutputFile(work.filePath("ccx.log"));
@@ -195,6 +263,7 @@ int main(int argc, char *argv[])
         }
     }
     follow();
+    QFile::remove(work.filePath("job.vwf"));  // large, and made again the same from the deck
     // A Stop that comes once ccx has finished is a Stop all the same (review
     // 2026-11-28: it was lost, and the results offered): nothing is offered,
     // ccx's files are kept, and results not yet offered are taken away, so
@@ -236,7 +305,7 @@ int main(int argc, char *argv[])
             t.time -= over->duration;  // ccx's time runs on from the steady state's step
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
-    QStringList notes = gf::calculix::extrapolationNotes(results);
+    QStringList notes = gf::calculix::extrapolationNotes(results) + cavityNotes;
     // Heat over time: its table, and whether the mesh kept up with it.
     const gf::core::TimeTable warming = gf::calculix::heatOverTime(results, setup, solve.mesh);
     if (const QString beyond = gf::calculix::heatBeyondItsBounds(warming, setup); !beyond.isEmpty())
@@ -283,12 +352,16 @@ int main(int argc, char *argv[])
     const std::vector<gf::calculix::HeldHeat> held =
         gf::calculix::heatThroughHeld(results, setup, solve.mesh);
     QStringList said;
-    if (!held.empty() || warming.rows() > 0) {
+    const std::vector<gf::calculix::CavityHeat> passed = gf::calculix::heatFromCavities(results, setup, solve.mesh);
+    if (!held.empty() || !passed.empty() || warming.rows() > 0) {
         QJsonArray faces;
         for (const gf::calculix::HeldHeat &h : held)
             faces.append(QJsonObject{{"group", h.group}, {"temperature", h.temperature}, {"heat in", h.flow}});
+        QJsonArray among;
+        for (const gf::calculix::CavityHeat &h : passed)
+            among.append(QJsonObject{{"group", h.group}, {"cavity", h.cavity}, {"heat in", h.flow}});
         report["heat"] = QJsonObject{
-            {"held", faces}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
+            {"held", faces}, {"cavities", among}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
     }
     if (warming.rows() > 0) {
         if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(warming)))
@@ -330,6 +403,10 @@ int main(int argc, char *argv[])
         say({{"type", "log"}, {"level", "info"},
              {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
                           + gf::calculix::heldHeatWords(h, setup.units)}});
+    for (const gf::calculix::CavityHeat &h : passed)
+        say({{"type", "log"}, {"level", "info"},
+             {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
+                          + gf::calculix::cavityHeatWords(h, setup.units)}});
     for (const QString &s : said)
         say({{"type", "log"}, {"level", "info"}, {"text", s}});
     for (const QString &note : notes)
