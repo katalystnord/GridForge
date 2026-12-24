@@ -23,7 +23,9 @@ import json
 import os
 import signal
 import subprocess
+import shutil
 import sys
+import sysconfig
 import traceback
 
 DONE, FAILED, NOT_STARTED, STOPPED = 0, 1, 2, 3
@@ -39,14 +41,31 @@ class Stopped(BaseException):
     toolkit does not swallow it."""
 
 
+def lacking(missing, *wanted, managed=None, apt=None):
+    """What to say when a package is missing: how to get it where this is.
+    pip refuses a Python the system looks after (PEP 668), as Ubuntu's."""
+    if managed is None:
+        managed = os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED"))
+    if apt is None:
+        apt = shutil.which("apt") is not None
+    archive = {"vtk": "python3-vtk9", "numpy": "python3-numpy", "scikit-learn": "python3-sklearn"}
+    if managed and apt:
+        how = f"sudo apt install {' '.join(archive[w] for w in wanted)}"
+    elif managed:
+        how = (f"make one of your own with python3 -m venv FOLDER, install {', '.join(wanted)} in it with its pip, "
+               "and name its python in GF_PYTHON3")
+    else:
+        how = f'"{sys.executable}" -m pip install {" ".join(wanted)}'
+    return f"the Python at {sys.executable} has no {missing}: {how}"
+
+
 def _packages():
     try:
         import numpy
         import vtk
         from vtk.util import numpy_support
     except ImportError as e:
-        raise Refused(f"the Python at {sys.executable} has no {e.name}: install it with "
-                      f'"{sys.executable}" -m pip install vtk numpy, or name another Python in GF_PYTHON') from e
+        raise Refused(lacking(e.name, "vtk", "numpy")) from e
     return numpy, vtk, numpy_support
 
 

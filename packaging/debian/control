@@ -35,7 +35,10 @@ Recommends: gridforge-calculix
 Suggests: gridforge-gmsh,
           gridforge-openfoam,
           freecad,
-          paraview
+          paraview,
+          python3-numpy,
+          python3-sklearn,
+          python3-vtk9
 Description: meshing and simulation workbench
  GridForge takes a part's geometry (STEP, or a .brep from FreeCAD with its
  named groups), meshes it, sets up materials, loads and supports, solves

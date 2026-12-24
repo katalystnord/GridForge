@@ -12,7 +12,11 @@ stands ready beside them:
 | [`safety-factor`](toolkits/safety-factor/run.py) | derive | a solve's results read, a field added, written again |
 
 They need a Python with VTK (9.5 or later) and numpy. GridForge uses
-`python3` on PATH, or the one `GF_PYTHON` names:
+`python3` on PATH, or the one `GF_PYTHON` names. On Ubuntu 26.04:
+
+    sudo apt install python3-vtk9 python3-numpy
+
+Elsewhere:
 
     python3 -m venv my-python
     my-python/bin/python -m pip install vtk numpy

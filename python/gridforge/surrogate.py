@@ -25,7 +25,7 @@ import shutil
 import sys
 import warnings
 
-from gridforge.toolkit import Refused, Results
+from gridforge.toolkit import Refused, Results, lacking
 
 LEAST = 10  # solved cases: 8 to learn from and 2 held out
 
@@ -35,7 +35,7 @@ def _packages():
         import numpy
         import sklearn.gaussian_process as gaussian
     except ImportError as e:
-        raise Refused(f"training a model needs numpy and scikit-learn ({e}): python3 -m pip install numpy scikit-learn")
+        raise Refused(f"training a model: {lacking(e.name, 'numpy', 'scikit-learn', 'vtk')}") from e
     return numpy, gaussian
 
 

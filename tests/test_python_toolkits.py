@@ -338,7 +338,17 @@ def the_box_is_meshed_from_python():
         check(what + " is refused", words in why, why)
 
 
+def a_missing_package_is_said_with_what_gets_it():
+    ubuntu = toolkit.lacking("sklearn", "numpy", "scikit-learn", managed=True, apt=True)
+    check("on Ubuntu, from its archive", "sudo apt install python3-numpy python3-sklearn" in ubuntu, ubuntu)
+    other = toolkit.lacking("vtk", "vtk", "numpy", managed=True, apt=False)
+    check("a Python the system looks after: never pip in it", "venv" in other and "GF_PYTHON3" in other, other)
+    own = toolkit.lacking("vtk", "vtk", "numpy", managed=False, apt=True)
+    check("one's own: pip", "-m pip install vtk numpy" in own, own)
+
+
 the_box_by_hand()
+a_missing_package_is_said_with_what_gets_it()
 the_box_is_meshed_from_python()
 a_model_is_trained_on_a_parameter_study()
 a_study_is_changed_and_run_from_python()

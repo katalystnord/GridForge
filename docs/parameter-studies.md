@@ -134,7 +134,8 @@ Prediction dock takes it up and says how far off it was. Without a window:
 
 on the folder of any parameter study whose cases share one mesh: forces,
 pressures and material values may vary, not the part's dimensions, which are
-refused. It needs Python with numpy, VTK and scikit-learn, not a graphics
+refused. It needs Python with numpy, VTK and scikit-learn (on Ubuntu 26.04
+`sudo apt install python3-vtk9 python3-numpy python3-sklearn`), not a graphics
 card. Sample the cases rather than combine them (`"cases": {"sample": 50}`).
 Every fifth is held out, and the error measured on those is what the model
 says of itself.
