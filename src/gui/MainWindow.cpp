@@ -24,6 +24,7 @@
 #include "gui/Markers.h"
 #include "gui/Style.h"
 #include "gui/TimePlot.h"
+#include "gui/WrapLayout.h"
 
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
@@ -3714,8 +3715,7 @@ void MainWindow::showPlasticCurve(const QString &material)
     m_propertyForm->addRow(QString(), m_plasticCheck);
 
     auto *rowButtons = new QWidget(m_properties);
-    auto *rowLayout = new QHBoxLayout(rowButtons);
-    rowLayout->setContentsMargins(0, 0, 0, 0);
+    auto *rowLayout = new WrapLayout(rowButtons);  // in one line they pushed the form past the panel's edge
     auto *read = new QPushButton(tr("Read from file..."), rowButtons);
     read->setObjectName(QStringLiteral("plasticRead"));
     read->setToolTip(tr("Rows from TenSense's plastic curve (a *PLASTIC block) or a text file of two columns, stress "
@@ -3727,7 +3727,6 @@ void MainWindow::showPlasticCurve(const QString &material)
     rowLayout->addWidget(read);
     rowLayout->addWidget(addRow);
     rowLayout->addWidget(removeRow);
-    rowLayout->addStretch(1);
     m_propertyForm->addRow(QString(), rowButtons);
 
     auto *applyRow = new QWidget(m_properties);

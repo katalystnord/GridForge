@@ -2213,6 +2213,30 @@ private slots:
         QCOMPARE(s.setup.materials[0].values["ThermalConductivity"], 50.0);
     }
 
+    void a_materials_properties_stay_inside_the_panel()
+    {
+        // At the panel's own width the plastic curve's three buttons in one
+        // line pushed the form past its edge, and what stood there was cut
+        // (2026-12-24: 335 wide in 266).
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        MainWindow w;
+        w.resize(1400, 1100);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QString error;
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY(!s.setup.materials.empty());
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, s.setup.materials[0].name));
+        auto *props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QPushButton *>("plasticRemoveRow") && props->findChild<QPushButton *>("plasticRemoveRow")->isVisible());
+        QTest::qWait(100);
+        auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
+        QVERIFY2(props->width() <= panel->width(), qPrintable(QString("%1 in %2").arg(props->width()).arg(panel->width())));
+    }
+
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
     {
         // box-tension's groups, signed on the box; the box then replaced by
