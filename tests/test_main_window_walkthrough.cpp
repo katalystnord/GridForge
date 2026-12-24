@@ -3020,7 +3020,9 @@ private slots:
         qputenv("FAKE_MODEL", made.toLocal8Bit());
         QTRY_VERIFY(train->isEnabled());
         clickLaidOut(train);
-        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("The model is trained; on 24 solves it had not seen"), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(
+            messages->toPlainText().contains("The model is trained; on 24 solves it had not seen"),
+            qPrintable(messages->toPlainText() + "\n" + w.findChild<QPlainTextEdit *>("job")->toPlainText()), 30000);
         qunsetenv("FAKE_MODEL");
         qunsetenv("GF_PYTHON3");
         QVERIFY(QFile::exists(sweep + "/models/1/model.json"));

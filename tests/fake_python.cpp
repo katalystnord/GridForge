@@ -24,8 +24,12 @@ int main(int argc, char **argv)
         return 2;
     }
     std::error_code e;
-    std::filesystem::create_directories(std::filesystem::path(argv[5]).parent_path(), e);
-    std::filesystem::copy(model, argv[5], std::filesystem::copy_options::recursive, e);
+    // File by file into a folder made new: not std::filesystem::copy on the
+    // folder itself, which on Windows copies its attributes too.
+    std::filesystem::create_directories(argv[5], e);
+    for (const auto &file : std::filesystem::directory_iterator(model))
+        if (!e)
+            std::filesystem::copy_file(file.path(), std::filesystem::path(argv[5]) / file.path().filename(), e);
     if (e)
         std::fprintf(stderr, "fake python: %s\n", e.message().c_str());
     return e ? 1 : 0;
