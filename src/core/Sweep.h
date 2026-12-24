@@ -13,8 +13,8 @@
 //    "cases": "all"}
 //
 // A parameter is a value the window's Properties edit (core/StudyEdit's
-// keys and names, in their units), or a constant of a Gmsh script that
-// draws the study's geometry. Its values are listed, or evenly spaced
+// keys and names, in their units), or a dimension of the Gmsh script or the
+// FreeCAD file that draws the study's geometry (core/DrawnPart). Its values are listed, or evenly spaced
 // ("from", "to", "steps"), or, for sampled cases, a range.
 // "cases": "all", every combination; "listed", the first values together,
 // then the second, ...; or {"sample": 100, "seed": 1}, a Latin hypercube:
@@ -78,6 +78,7 @@ struct ScriptConstant {
     QString name;
     double value = 0;
     bool number = false;  // its default is a plain number (else 0 here)
+    QString unit;         // "mm", "deg": a FreeCAD file's; a script does not say
 };
 std::vector<ScriptConstant> scriptConstants(const QString &script);
 

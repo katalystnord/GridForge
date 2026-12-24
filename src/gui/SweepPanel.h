@@ -9,10 +9,12 @@
 #include "core/Study.h"
 #include "core/Sweep.h"
 
+#include <QDateTime>
 #include <QTimer>
 #include <QPointer>
 #include <QWidget>
 
+#include <map>
 #include <vector>
 
 class QComboBox;
@@ -74,7 +76,8 @@ public:
 
     QString study() const { return m_study.folder; }  // the one varied
     const core::SweepTable &table() const { return m_table; }
-    // A Gmsh script's constants offered as dimensions of the part.
+    // A Gmsh script's or a FreeCAD file's dimensions offered; a FreeCAD
+    // file's once FreeCAD has read them.
     bool addScript(const QString &path);
 
     // The plan as the rows say it; *error if it cannot be run yet.
@@ -109,6 +112,16 @@ private:
     QString m_opened;  // the study open in the window, m_study's or a case's
     std::vector<Choice> m_choices;
     QStringList m_scripts;
+    // A FreeCAD file's dimensions, read by FreeCAD (seconds, so not on this
+    // thread), and the time of the file they were read from.
+    struct Dimensions {
+        std::vector<core::ScriptConstant> are;
+        QDateTime of;
+    };
+    std::map<QString, Dimensions> m_dimensions;
+    QStringList m_reading;  // files being read
+    void readDimensions(const QString &file);
+    void showReading();
     core::SweepTable m_table;
     bool m_busy = false, m_filling = false, m_isOld = false;
     QTimer m_soon;

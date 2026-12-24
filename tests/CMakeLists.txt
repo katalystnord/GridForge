@@ -22,6 +22,9 @@ set(GF_FAKE_CCX "${CMAKE_CURRENT_BINARY_DIR}/fake-ccx/ccx${CMAKE_EXECUTABLE_SUFF
 add_compile_definitions(GF_FAKE_CCX="${GF_FAKE_CCX}")
 # The stand-in for the Python that trains a model (fake_python.cpp).
 add_executable(gf_fake_python fake_python.cpp)
+# The stand-in for freecadcmd (fake_freecadcmd.cpp).
+add_executable(gf_fake_freecadcmd fake_freecadcmd.cpp)
+target_link_libraries(gf_fake_freecadcmd PRIVATE Qt6::Core)
 # The stand-in mesher (stand_in_mesher.cpp): a test copies it in under the
 # name saying what it does (crashing, slow, else done at once).
 add_executable(gf_stand_in_mesher stand_in_mesher.cpp)
@@ -374,9 +377,22 @@ set_tests_properties(cli_predicts_and_says_it_is_a_prediction PROPERTIES
 add_executable(test_sweep_run test_sweep_run.cpp)
 target_link_libraries(test_sweep_run PRIVATE gf_core)
 target_compile_definitions(test_sweep_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-    GF_STUDY="$<TARGET_FILE:gf-study>" GF_FAKE_CCX="$<TARGET_FILE:gf_fake_ccx>")
-add_dependencies(test_sweep_run gf-study gf-calculix gf_fake_ccx)
+    GF_STUDY="$<TARGET_FILE:gf-study>" GF_FAKE_CCX="$<TARGET_FILE:gf_fake_ccx>"
+    GF_FAKE_FREECADCMD="$<TARGET_FILE:gf_fake_freecadcmd>")
+add_dependencies(test_sweep_run gf-study gf-calculix gf_fake_ccx gf_fake_freecadcmd)
 add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_run)
+# A FreeCAD file's dimensions, by FreeCAD itself where there is one.
+add_executable(test_drawn_part test_drawn_part.cpp)
+target_link_libraries(test_drawn_part PRIVATE gf_mesh)
+target_compile_definitions(test_drawn_part PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME freecad_draws_a_part_with_other_dimensions COMMAND test_drawn_part)
+set_tests_properties(freecad_draws_a_part_with_other_dimensions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+# NEGATIVE CHECKS, 2026-12-24, each undone in core/DrawnPart and put back,
+# test_drawn_part red: the features' states not looked at (a hole of radius -1
+# "drawn", with the hole it had before); what expressions work out offered too.
+# The window's Dimensions button came on again while FreeCAD still read the
+# file, once a mesh ended: found by a_dimension_of_the_part_is_offered_from_
+# its_freecad_file, red until the button's state was kept in one place.
 # NEGATIVE CHECKS, 2026-12-23, parameter studies, each broken in
 # gf-study sweep and put back, test_sweep_run red: a drawn geometry's faces
 # not compared with the first case's; a geometry drawn again though it was
@@ -1742,8 +1758,9 @@ target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${C
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
-add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh gf_fake_python)
-target_compile_definitions(test_main_window_walkthrough PRIVATE GF_FAKE_PYTHON="$<TARGET_FILE:gf_fake_python>")
+add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh gf_fake_python gf_fake_freecadcmd)
+target_compile_definitions(test_main_window_walkthrough PRIVATE GF_FAKE_PYTHON="$<TARGET_FILE:gf_fake_python>"
+    GF_FAKE_FREECADCMD="$<TARGET_FILE:gf_fake_freecadcmd>")
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
 # HEADLESS BY CONSTRUCTION (TenSense's and SurView's lesson): the test shows
 # real windows, so it runs on its own private X server (xvfb-run, 24-bit

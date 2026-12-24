@@ -3154,6 +3154,51 @@ private slots:
         QVERIFY(!said->isVisibleTo(panel));
     }
 
+    // FreeCAD takes seconds to read a file: the window goes on meanwhile.
+    void a_dimension_of_the_part_is_offered_from_its_freecad_file()
+    {
+        qputenv("GF_FREECADCMD", GF_FAKE_FREECADCMD);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        const QString file = QDir(dir.path()).filePath("box.FCStd");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        MainWindow w;
+        QVERIFY(w.openStudy(study));
+        auto *panel = w.findChild<gf::gui::SweepPanel *>();
+        QVERIFY(panel->addScript(file));
+        auto *button = panel->findChild<QPushButton *>("sweepScript");
+        QCOMPARE(button->text(), QString("Reading box.FCStd..."));
+        QVERIFY(!button->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 20000);
+        panel->findChild<QPushButton *>("sweepAdd")->click();
+        auto *what = panel->findChild<QComboBox *>("sweepWhat");
+        QVERIFY2(what && what->findText("VarSet.length, in box.FCStd") >= 0,
+                 qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText()));
+        what->setCurrentIndex(what->findText("VarSet.length, in box.FCStd"));
+        QCOMPARE(panel->findChild<QTableWidget *>("sweepPlan")->item(0, 1)->text(), QString("10 mm"));
+        panel->findChild<QLineEdit *>("sweepValues")->setText("8, 12");
+        QString error;
+        const gf::core::Sweep plan = panel->plan(&error);
+        QVERIFY2(error.isEmpty() && plan.parameters.size() == 1, qPrintable(error));
+        QCOMPARE(plan.parameters[0].name, QString("length"));
+        QCOMPARE(plan.parameters[0].constant, QString("VarSet.length"));
+        // A kept plan is on screen at once, its value now once FreeCAD has said it.
+        QVERIFY(QDir().mkpath(study + "-sweep"));
+        QFile kept(study + "-sweep/plan.json");
+        QVERIFY(kept.open(QIODevice::WriteOnly));
+        kept.write(QJsonDocument(gf::core::sweepJson(plan)).toJson());
+        kept.close();
+        MainWindow again;
+        QVERIFY(again.openStudy(study));
+        auto *same = again.findChild<gf::gui::SweepPanel *>();
+        QCOMPARE(same->plan(&error).parameters.size(), size_t(1));
+        QTRY_COMPARE_WITH_TIMEOUT(same->findChild<QTableWidget *>("sweepPlan")->item(0, 1)->text(), QString("10 mm"),
+                                  20000);
+        qunsetenv("GF_FREECADCMD");
+    }
+
     void a_dimension_of_the_part_is_offered_from_its_script()
     {
         QTemporaryDir dir;

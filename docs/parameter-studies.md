@@ -29,8 +29,8 @@ is not worth much, and a model needs the fields.
 ## In the window
 
 Run, Parameter Study opens its dock. Add what varies and type the values
-(`1000, 2000` or `1000 to 3000 in 5`); Dimensions... offers those a Gmsh
-script lets be set. The number of cases is said before anything runs. The
+(`1000, 2000` or `1000 to 3000 in 5`); Dimensions... offers those of the
+Gmsh script or the FreeCAD file that draws the part. The number of cases is said before anything runs. The
 cases are listed as they are solved, and one quantity is drawn against one
 value, a line for each of the others. Open Case opens that case's own
 study, with the way back. The plan is kept in `<study>-sweep/plan.json`,
@@ -39,6 +39,7 @@ the cases beside it, and they are said to be old once the study is changed.
 ## The plan
 
     gf-study parameters STUDY            what may vary, as a plan names it
+    gf-study parameters PART.FCStd       a FreeCAD file's dimensions, or a .geo script's
     gf-study sweep PLAN.json -o DIR      run it (--jobs N: cases at once, 2)
 
 ```json
@@ -61,12 +62,45 @@ the cases beside it, and they are said to be old once the study is changed.
   geometry of the input step named by `geometry`. The script declares it
   with `DefineConstant[ r = 2.5 ];`, or Gmsh would not take it from
   outside; a script that does not is refused.
+- Or a **dimension in a FreeCAD file**, `"script": "plate.FCStd"`, its
+  `constant` named as FreeCAD's expressions name it: see below.
 - Its values: `values`, or `from`, `to` and `steps` (how many, evenly).
 - `cases`: `"all"`, every combination (the default); `"listed"`, the first
   values together, then the second; or `{"sample": 100, "seed": 1}`, a
   Latin hypercube over each `from` and `to`: each range cut in as many
   parts as there are cases, one case in each. The same seed gives the same
   cases on every computer. At most 10000 cases.
+
+## Dimensions from a FreeCAD file
+
+FreeCAD itself draws each case, without its window; GridForge keeps the file
+and the STEP file it gave beside the case, with FreeCAD's version. What may be
+set is what is typed in the file and has a name there:
+
+| in FreeCAD | `constant` |
+|---|---|
+| a spreadsheet's cell with an [alias](https://wiki.freecad.org/Spreadsheet%20Workbench) | `Spreadsheet.radius` |
+| a property of a [VarSet](https://reqrefusion.github.io/FreeCAD-Documentation-html/wiki/Std_VarSet.html) | `VarSet.thickness` |
+| a sketch's named constraint | `Sketch.Constraints.width` |
+
+- Numbers, lengths (mm) and angles (degrees). A value that an expression works
+  out from others is not offered: set the others.
+- The file shows one part: hide the rest, and save it.
+- The study's geometry is the same part, exported from FreeCAD as STEP: its
+  faces are known by number, and another program may number them otherwise.
+- A case whose values cannot be built fails, with the feature that could not
+  be. FreeCAD itself then keeps the shape it had before, so every feature's
+  state is looked at, and each value is read back.
+- FreeCAD is found as `freecadcmd` on PATH, as the Flatpak or the Snap, or in
+  Windows' Program Files; `GF_FREECADCMD` names another. It takes its own time
+  to start, for each case: 6 s on the computer this was tried on (FreeCAD 26.3,
+  Flatpak, with an add-on of many materials), nearly all of it before the part
+  is touched.
+
+Tried on a box pulled 0.01 mm at 10, 20 and 40 mm of length, by FreeCAD 26.3
+and CalculiX: 210.0, 105.0 and 52.5 MPa, as E x 0.01 / length gives (2026-12-24).
+Checked on Linux only; the Windows and Snap places are where those packages
+put it, not tried.
 
 ## What it leaves
 
@@ -196,4 +230,4 @@ where the formulas written for that plate give 0.41 (worst 0.94) (2026-12-24).
 
 ## Next
 
-A dimension from a FreeCAD file, as well as from a Gmsh script.
+One start of FreeCAD for many cases, instead of one for each.

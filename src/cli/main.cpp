@@ -84,6 +84,7 @@
 #include "core/Refine.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
+#include "core/DrawnPart.h"
 #include "core/Sweep.h"
 #include "core/TestCurve.h"
 #include "core/Study.h"
@@ -1432,9 +1433,31 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
 
 // What a parameter study may vary: every number of the study that the
 // window's Properties edit, as a plan names it.
+// Of a file that draws a part, the dimensions it lets be set.
 int studyParameters(const QString &path, bool json)
 {
     QString error;
+    if (gf::core::isFreeCadFile(path) || path.endsWith(".geo")) {
+        const auto dimensions = gf::core::dimensionsOf(path, &error);
+        if (!error.isEmpty()) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+            return 1;
+        }
+        QJsonArray all;
+        for (const gf::core::ScriptConstant &c : dimensions)
+            all.append(QJsonObject{{"constant", c.name}, {"unit", c.unit}, {"value", c.number ? QJsonValue(c.value) : QJsonValue()}});
+        if (json) {
+            std::printf("%s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
+            return 0;
+        }
+        std::printf(dimensions.empty() ? "%s lets no dimension be set\n" : "The dimensions %s lets be set, and their values now:\n",
+                    qPrintable(QFileInfo(path).fileName()));
+        for (const gf::core::ScriptConstant &c : dimensions)
+            std::printf("  \"constant\": \"%s\"   %s%s\n", qPrintable(c.name),
+                        qPrintable(c.number ? gf::core::tableNumber(c.value) : QString("worked out")),
+                        qPrintable(c.unit.isEmpty() ? QString() : " " + c.unit));
+        return 0;
+    }
     const gf::core::Study study = gf::core::readStudy(path, &error);
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
@@ -1637,9 +1660,10 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     const QJsonObject asked = QJsonDocument::fromJson(file.readAll()).object();
     file.close();
 
-    // A geometry drawn anew for each case, by Gmsh from the plan's script.
+    // A geometry drawn anew for each case, from the plan's Gmsh script or
+    // FreeCAD file.
     std::map<QString, QString> drawn;  // the geometry's file in the study, and its script
-    QString gmsh;
+    std::map<QString, std::vector<gf::core::ScriptConstant>> dimensions;  // each script's
     for (const gf::core::SweepParameter &p : sweep.parameters) {
         if (p.geometry.isEmpty())
             continue;
@@ -1648,22 +1672,29 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             return fail(QString("parameter \"%1\": the study has no input step %2").arg(p.name, p.geometry));
         const QString name = from.relativeFilePath(from.absoluteFilePath(input->file));
         const QString script = planDir.absoluteFilePath(p.script);
-        QFile text(script);
-        if (!text.open(QIODevice::ReadOnly))
-            return fail(QString("parameter \"%1\": cannot read %2").arg(p.name, script));
+        if (!dimensions.count(script)) {
+            dimensions[script] = gf::core::dimensionsOf(script, &error);
+            if (!error.isEmpty())
+                return fail(QString("parameter \"%1\": %2").arg(p.name, error));
+        }
         // Gmsh takes a value from outside only for a constant declared so;
         // any other would keep its own, every case the same, unsaid.
-        const auto constants = gf::core::scriptConstants(QString::fromUtf8(text.readAll()));
-        if (std::none_of(constants.begin(), constants.end(), [&](const auto &c) { return c.name == p.constant; }))
-            return fail(QString("parameter \"%1\": %2 has no DefineConstant[ %3 = ... ], which is what lets it be set")
-                            .arg(p.name, p.script, p.constant));
+        const auto &constants = dimensions[script];
+        if (std::none_of(constants.begin(), constants.end(), [&](const auto &c) { return c.name == p.constant; })) {
+            if (!gf::core::isFreeCadFile(script))
+                return fail(QString("parameter \"%1\": %2 has no DefineConstant[ %3 = ... ], which is what lets it be set")
+                                .arg(p.name, p.script, p.constant));
+            QStringList has;
+            for (const auto &c : constants)
+                has << c.name;
+            return fail(QString("parameter \"%1\": %2 has no dimension %3 that can be set; it has %4")
+                            .arg(p.name, p.script, p.constant, has.isEmpty() ? QString("none") : has.join(", ")));
+        }
         if (drawn.count(name) && drawn[name] != script)
             return fail(QString("%1 is drawn by two scripts").arg(name));
         drawn[name] = script;
-        gmsh = qEnvironmentVariable("GF_GMSH");
-        if (gmsh.isEmpty())
-            gmsh = QStandardPaths::findExecutable("gmsh");
-        if (gmsh.isEmpty())
+        if (!gf::core::isFreeCadFile(script) && qEnvironmentVariable("GF_GMSH").isEmpty()
+            && QStandardPaths::findExecutable("gmsh").isEmpty())
             return fail(QString("parameter \"%1\" needs Gmsh to draw the geometry, and there is none on PATH").arg(p.name));
     }
 
@@ -1719,21 +1750,24 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             }
             const QByteArray lines = text.readAll();
             QJsonObject constants;
-            QStringList arguments;
+            std::map<QString, double> values;
             for (size_t p = 0; p < sweep.parameters.size(); ++p)
                 if (const gf::core::SweepParameter &of = sweep.parameters[p];
                     !of.geometry.isEmpty() && planDir.absoluteFilePath(of.script) == script) {
                     constants[of.constant] = cases[k][p];
-                    arguments << "-setnumber" << of.constant << exact(cases[k][p]);
+                    values[of.constant] = cases[k][p];
                 }
             const QString step = dir.filePath(name), kept = dir.filePath("geometry/" + QFileInfo(script).fileName());
-            const QJsonObject now{{"script sha256", QString::fromLatin1(
+            QJsonObject now{{"script sha256", QString::fromLatin1(
                                                         QCryptographicHash::hash(lines, QCryptographicHash::Sha256).toHex())},
-                                  {"constants", constants}};
+                            {"constants", constants}};
             QFile was(kept + ".json");
-            if (QFile::exists(step) && was.open(QIODevice::ReadOnly)
-                && QJsonDocument::fromJson(was.readAll()).object() == now)
-                continue;  // drawn already: Gmsh writes the time into a STEP file, so again would be other bytes
+            if (QFile::exists(step) && was.open(QIODevice::ReadOnly)) {
+                QJsonObject then = QJsonDocument::fromJson(was.readAll()).object();
+                then.remove("drawn by");
+                if (then == now)
+                    continue;  // drawn already: a STEP file holds the time, so again would be other bytes
+            }
             was.close();
             QDir().mkpath(QFileInfo(kept).absolutePath());
             QDir().mkpath(QFileInfo(step).absolutePath());
@@ -1745,14 +1779,11 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 return false;
             }
             copy.close();
-            QProcess draw;
-            gf::core::endsWithThisProcess(draw);
-            draw.setProcessChannelMode(QProcess::MergedChannels);
-            draw.start(gmsh, QStringList{kept, "-0", "-o", step} + arguments);
-            if (!draw.waitForFinished(120000) || draw.exitCode() != 0 || !QFile::exists(step)) {
-                *why = "Gmsh did not draw the geometry: " + QString::fromUtf8(draw.readAll()).trimmed().right(300);
+            QString by;
+            if (!gf::core::drawPart(kept, values, step, why, &by))
                 return false;
-            }
+            if (!by.isEmpty())
+                now["drawn by"] = by;
             QSaveFile record(kept + ".json");
             if (!record.open(QIODevice::WriteOnly) || record.write(QJsonDocument(now).toJson()) < 0 || !record.commit()) {
                 *why = "cannot write " + record.fileName();
@@ -1800,6 +1831,10 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 for (const gf::core::EditableField &f : gf::core::editableFields(study, p.item))
                     if (f.name == p.field)
                         unit = f.unit;
+            if (const auto of = dimensions.find(planDir.absoluteFilePath(p.script)); !p.constant.isEmpty() && of != dimensions.end())
+                for (const auto &c : of->second)
+                    if (c.name == p.constant)
+                        unit = c.unit;
             if (!unit.isEmpty())
                 units[p.name] = unit;
             head << (unit.isEmpty() ? p.name : QString("%1 (%2)").arg(p.name, unit));
@@ -1859,12 +1894,12 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             if (!p.item.isEmpty() && v.item == p.item && v.field == p.field)
                 inputs.append(QJsonObject{{"name", p.name}, {"value", v.value}, {"unit", v.unit}, {"from card", v.fromCard}});
     // A dimension's own value is its script's, if that is a plain number; its
-    // unit is the script's too, which does not say it (it may be an angle).
+    // unit is the script's too, and a Gmsh script does not say it.
     for (const gf::core::SweepParameter &p : sweep.parameters)
-        if (QFile script(planDir.absoluteFilePath(p.script)); !p.constant.isEmpty() && script.open(QIODevice::ReadOnly))
-            for (const auto &c : gf::core::scriptConstants(QString::fromUtf8(script.readAll())))
+        if (!p.constant.isEmpty())
+            for (const auto &c : dimensions[planDir.absoluteFilePath(p.script)])
                 if (c.name == p.constant)
-                    inputs.append(QJsonObject{{"name", p.name}, {"unit", ""},
+                    inputs.append(QJsonObject{{"name", p.name}, {"unit", c.unit},
                                               {"value", c.number ? QJsonValue(c.value) : QJsonValue()}});
     QDir().mkpath(to.absolutePath());
     if (!write())  // the folder is this sweep's from the start, and can be gone on with
@@ -2156,7 +2191,8 @@ int main(int argc, char *argv[])
                                      "times: a flow's pressure drop and the forces on its walls, a part's "
                                      "displacement and stress\n"
                                      "  parameters STUDY   what of a study a parameter study may vary; "
-                                     "--json for a program to read\n"
+                                     "--json for a program to read; of a .geo or .FCStd file, the "
+                                     "dimensions it lets be set\n"
                                      "  set STUDY ITEM FIELD VALUE   one of those numbers set in study.json\n"
                                      "  trust STUDY        a toolkit the study brings with it allowed to run "
                                      "(a program its maker chose), until it changes\n"

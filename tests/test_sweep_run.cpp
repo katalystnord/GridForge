@@ -6,6 +6,7 @@
 
 #include "core/Sweep.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -99,6 +100,42 @@ void every_case_is_kept_and_a_second_go_leaves_them()
     r = gfStudy(sweep);
     CHECK(r.code == 0);
     CHECK(QDir(dir.filePath("out/cases/001/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
+}
+
+// The same from a FreeCAD file, whose dimensions have units and are drawn by
+// FreeCAD (here its stand-in): a length it cannot build fails that case.
+void a_freecad_files_dimension_is_varied()
+{
+    qputenv("GF_FREECADCMD", GF_FAKE_FREECADCMD);
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    qputenv("GF_FAKE_STEP", (box.folder + "/box.step").toUtf8());
+    put(dir.filePath("box.FCStd"), "a FreeCAD file");
+    Ran r = gfStudy({"parameters", dir.filePath("box.FCStd")});
+    CHECK(r.code == 0 && r.said.contains("\"constant\": \"VarSet.length\"   10 mm"));
+    const char *length = R"({"name": "length", "geometry": "part", "script": "box.FCStd",
+                             "constant": "VarSet.length", "values": [10, -1]})";
+    put(dir.filePath("plan.json"), plan(length));
+    const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out")};
+    r = gfStudy(sweep);
+    const QStringList table = QString::fromUtf8(text(dir.filePath("out/table.csv"))).split('\n', Qt::SkipEmptyParts);
+    if (table.size() != 3)
+        std::printf("%s\n", qPrintable(r.said));
+    CHECK(r.code == 1 && table.size() == 3);
+    CHECK(table.value(0).startsWith("case,length (mm),state,") && table.value(1).startsWith("1,10,solved,"));
+    CHECK(table.value(2).startsWith("2,-1,failed,") && table.value(2).contains("Length of box too small"));
+    const QJsonObject drawn = json(dir.filePath("out/cases/001/geometry/box.FCStd.json"));
+    CHECK(drawn["drawn by"].toString() == "FreeCAD 0.0.0");
+    CHECK(drawn["constants"].toObject()["VarSet.length"].toDouble() == 10);
+    CHECK(json(dir.filePath("out/sweep.json"))["inputs"].toArray()[0].toObject()["unit"].toString() == "mm");
+    // Again: drawn already, whoever drew it.
+    const QDateTime was = QFileInfo(dir.filePath("out/cases/001/box.step")).lastModified();
+    r = gfStudy(sweep);
+    CHECK(QFileInfo(dir.filePath("out/cases/001/box.step")).lastModified() == was);
+    put(dir.filePath("plan.json"), plan(R"({"name": "r", "geometry": "part", "script": "box.FCStd",
+                                             "constant": "VarSet.r", "values": [1]})"));
+    r = gfStudy(sweep);
+    CHECK(r.code == 1 && r.said.contains("box.FCStd has no dimension VarSet.r that can be set; it has VarSet.length"));
 }
 
 // The second case cannot keep its runs: a file stands where their folder goes.
@@ -231,6 +268,7 @@ int main()
     a_case_that_fails_is_said_and_the_others_go_on();
     a_sweep_that_cannot_be_right_is_refused_before_anything_runs();
     a_geometry_is_drawn_for_each_case_and_other_faces_are_caught();
+    a_freecad_files_dimension_is_varied();
 #ifndef Q_OS_WIN
     a_sweep_stopped_ends_its_solvers_and_goes_on_later();
 #endif

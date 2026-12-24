@@ -727,7 +727,7 @@ sign that warns of it.
   script ([docs/python-toolkits.md](docs/python-toolkits.md)). Then studies
   run from a script (`gridforge.study`), a mesher of the user's own, and a
   model trained on any parameter study, of a part or a flow, its dimensions
-  varied too, from the window as well
+  varied too, from a Gmsh script or a FreeCAD file, from the window as well
   ([docs/parameter-studies.md](docs/parameter-studies.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
   acoustics. Elmer as a whole is large (147 solver modules, mostly

@@ -32,6 +32,7 @@ add_library(gf_core STATIC
     core/MeshRun.cpp
     core/Convergence.cpp
     core/Sweep.cpp
+    core/DrawnPart.cpp
     core/ReducedModel.cpp
     core/Refine.cpp
     core/TestCurve.cpp

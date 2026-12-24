@@ -1,11 +1,14 @@
 #include "gui/SweepPanel.h"
 
+#include "core/DrawnPart.h"
 #include "core/Convergence.h"
 #include "core/FileWrite.h"
 #include "gui/CurvePlot.h"
 #include "gui/Style.h"
 #include "gui/Tone.h"
 
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QEvent>
 #include <QComboBox>
 #include <QDir>
@@ -254,8 +257,9 @@ SweepPanel::SweepPanel(QWidget *parent) : QWidget(parent)
     m_remove->setObjectName(QStringLiteral("sweepRemove"));
     m_script = new QPushButton(tr("Dimensions..."), left);
     m_script->setObjectName(QStringLiteral("sweepScript"));
-    m_script->setToolTip(tr("Dimensions of the part, from the Gmsh script (.geo) that draws it: those it sets with "
-                            "DefineConstant[ ]"));
+    m_script->setToolTip(tr("Dimensions of the part, from what draws it: a Gmsh script's (.geo) set with "
+                            "DefineConstant[ ], or a FreeCAD file's (.FCStd): a spreadsheet's cells with an alias, a "
+                            "VarSet's properties, a sketch's named constraints"));
     for (QPushButton *b : {m_add, m_remove, m_script})
         buttons->addWidget(b);
     buttons->addStretch();
@@ -376,8 +380,8 @@ SweepPanel::SweepPanel(QWidget *parent) : QWidget(parent)
         changed();
     });
     connect(m_script, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("The Gmsh script that draws the part"), m_study.folder,
-                                                          tr("Gmsh scripts (*.geo)"));
+        const QString path = QFileDialog::getOpenFileName(this, tr("The Gmsh script or FreeCAD file that draws the part"), m_study.folder,
+                                                          tr("What draws the part (*.geo *.FCStd)"));
         if (!path.isEmpty())
             addScript(path);
     });
@@ -471,14 +475,22 @@ void SweepPanel::fillChoices()
             if (!it->second.isEmpty())
                 geometry = it->second.front().section('.', 0, 0);
     for (const QString &script : m_scripts) {
-        QFile f(script);
-        if (geometry.isEmpty() || !f.open(QIODevice::ReadOnly))
+        if (geometry.isEmpty())
             continue;
-        for (const core::ScriptConstant &k : core::scriptConstants(QString::fromUtf8(f.readAll()))) {
+        std::vector<core::ScriptConstant> dimensions;
+        if (core::isFreeCadFile(script)) {
+            if (m_dimensions[script].of != QFileInfo(script).lastModified())
+                readDimensions(script);  // what is known of it meanwhile
+            dimensions = m_dimensions[script].are;
+        } else {
+            QString unread;
+            dimensions = core::dimensionsOf(script, &unread);
+        }
+        for (const core::ScriptConstant &k : dimensions) {
             Choice c;
             c.text = tr("%1, in %2").arg(k.name, QFileInfo(script).fileName());
-            c.now = k.number ? core::tableNumber(k.value) : QString();
-            c.parameter.name = k.name;
+            c.now = k.number ? core::tableNumber(k.value) + (k.unit.isEmpty() ? QString() : " " + k.unit) : QString();
+            c.parameter.name = k.name.section('.', -1);  // "radius" of "Spreadsheet.radius"
             c.parameter.geometry = geometry;
             c.parameter.script = script;
             c.parameter.constant = k.name;
@@ -576,6 +588,10 @@ bool SweepPanel::addScript(const QString &path)
         emit problem(tr("Cannot read %1").arg(path));
         return false;
     }
+    if (core::isFreeCadFile(path)) {
+        readDimensions(QFileInfo(path).absoluteFilePath());  // offered once they are read
+        return true;
+    }
     if (core::scriptConstants(QString::fromUtf8(f.readAll())).empty()) {
         emit problem(tr("%1 sets no dimension that can be varied: write it as DefineConstant[ r = 2.5 ];")
                          .arg(QFileInfo(path).fileName()));
@@ -587,6 +603,58 @@ bool SweepPanel::addScript(const QString &path)
     fillChoices();
     changed();
     return true;
+}
+
+void SweepPanel::showReading()
+{
+    m_script->setEnabled(!m_study.folder.isEmpty() && m_reading.isEmpty());
+    m_script->setText(m_reading.isEmpty() ? tr("Dimensions...")
+                                          : tr("Reading %1...").arg(QFileInfo(m_reading.first()).fileName()));
+}
+
+void SweepPanel::readDimensions(const QString &file)
+{
+    if (m_reading.contains(file))
+        return;
+    m_reading << file;
+    showReading();
+    struct Read {
+        std::vector<core::ScriptConstant> are;
+        QString error;
+    };
+    const QDateTime of = QFileInfo(file).lastModified();
+    auto *watch = new QFutureWatcher<Read>(this);
+    connect(watch, &QFutureWatcher<Read>::finished, this, [this, watch, file, of, study = m_study.folder] {
+        watch->deleteLater();
+        m_reading.removeAll(file);
+        showReading();
+        const Read read = watch->result();
+        // Kept even if it failed, so that it is not tried again and again.
+        Dimensions &known = m_dimensions[file];
+        known.of = of;
+        if (!read.error.isEmpty()) {
+            emit problem(read.error);
+            return;
+        }
+        known.are = read.are;
+        if (study != m_study.folder)
+            return;
+        if (read.are.empty()) {
+            emit problem(tr("%1 has no dimension that can be varied: give a spreadsheet's cell an alias, a VarSet a "
+                            "property, or a sketch's constraint a name")
+                             .arg(QFileInfo(file).fileName()));
+            return;
+        }
+        if (!m_scripts.contains(file))
+            m_scripts << file;
+        fillChoices();
+        changed();
+    });
+    watch->setFuture(QtConcurrent::run([file] {
+        Read read;
+        read.are = core::dimensionsOf(file, &read.error);
+        return read;
+    }));
 }
 
 void SweepPanel::readPlan()
@@ -608,6 +676,10 @@ void SweepPanel::readPlan()
             p.script = QDir::cleanPath(folder.absoluteFilePath(p.script));
             if (!m_scripts.contains(p.script))
                 m_scripts << p.script;
+            // What the plan varies is known before FreeCAD has read the file.
+            if (auto &known = m_dimensions[p.script]; core::isFreeCadFile(p.script) && !known.of.isValid()
+                && std::none_of(known.are.begin(), known.are.end(), [&](const auto &k) { return k.name == p.constant; }))
+                known.are.push_back({p.constant});
         }
     fillChoices();
     m_filling = true;
@@ -668,8 +740,9 @@ void SweepPanel::changed()
             ->setPlaceholderText(sampled ? tr("1000 to 3000") : tr("1000, 2000 or 1000 to 3000 in 5"));
     }
     m_sample->setVisible(sampled);
-    for (QWidget *w : std::initializer_list<QWidget *>{m_add, m_script, m_kind, m_sample, m_jobs, m_rows})
+    for (QWidget *w : std::initializer_list<QWidget *>{m_add, m_kind, m_sample, m_jobs, m_rows})
         w->setEnabled(open);
+    showReading();
     m_add->setEnabled(open && !m_choices.empty());
     m_remove->setEnabled(open && m_rows->rowCount() > 0);
     QString error;
