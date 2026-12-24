@@ -541,8 +541,8 @@ fitted to. Steps seen so far:
 
 GridForge 1.0 is one trustworthy path from a geometry file to a result
 that can be defended, for the two everyday jobs: the strength of a part
-(CalculiX) and the flow through or around it (OpenFOAM®), on Linux,
-Windows and macOS. Nothing beyond that until both paths are solid.
+(CalculiX) and the flow through or around it (OpenFOAM®), on Linux and
+Windows. macOS does not hold it up (David, 2026-12-24). Nothing beyond that until both paths are solid.
 
 **The rule against ballooning.** Work goes in only if it completes one
 of the two paths end to end, from geometry to a result checked against a
@@ -571,8 +571,7 @@ What 1.0 holds, and where each part stands:
    pressure drop and the force on each group of walls: `gf-study converge
    STUDY -o DIR`), from the window too (Run, Check Against the Mesh).
 7. A study that runs again: the study folder and gf-study. Done.
-8. Packages: Linux now; Windows and macOS installers with the solvers
-   inside.
+8. Packages: Linux and Windows, with CalculiX inside.
 9. Worked examples, each checked against a known answer: five, all
    structural, now. Flow needs two: pipe flow and flow around a body.
 
@@ -622,7 +621,7 @@ In priority order:
    2026-12-23, laminar and turbulent within 0.3 % of the Foundation's, its
    official Linux build here; its Windows build is found where its
    installer puts it and tried in CI (tools/windows/openfoam-test.ps1); it
-   needs Microsoft MPI even on one processor. Left: macOS. A
+   needs Microsoft MPI even on one processor. A
    flow through a hollow part is checked too since 2026-12-23
    (`examples/pipe-bend`, a bent tube within 0.3 % of White's friction).
    A turbulence model is in since 2026-12-23: k-omega SST with Spalding's
@@ -662,7 +661,8 @@ In priority order:
    clamped bar 100 degrees hotter at -252 MPa, as by hand; the heat
    through each held face said; a worked example (examples/tube-heat).
    A heat source, as a power or per volume, from the window too.
-10. **Installers for Windows and macOS (M).** With the solvers inside.
+10. **The Windows installer (M).** With CalculiX inside. Done 2026-12-21
+    (docs/windows-installer.md). The Mac one is not part of 1.0.
     Unsigned (David, 2026-12-14): no Apple notarisation, no Windows
     certificate; the README says how to open them past the warning.
 
@@ -734,6 +734,8 @@ AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.
 
 ## Windows and macOS (David, 2026-12-12: target platforms)
+
+macOS is parked and no release waits for it (David, 2026-12-24).
 
 GridForge is to run on Windows and macOS as well as Linux. The code is
 mostly portable already (processes, files and paths go through Qt).

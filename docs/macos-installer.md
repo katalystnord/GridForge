@@ -1,5 +1,7 @@
 # The macOS disk image: the plan
 
+**Parked, and not part of 1.0 (David, 2026-12-24).**
+
 DRAFT, 2026-12-20. The macOS half of ROADMAP release 1.0 item 10, after
 the Windows installer (docs/windows-installer.md), by the same steps.
 Unsigned, as David decided for both (2026-12-14): no Apple Developer ID,

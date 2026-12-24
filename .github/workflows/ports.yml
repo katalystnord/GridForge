@@ -7,12 +7,13 @@ name: ports
 on:
   push:
     branches: [main, ports]
-  # By hand on a branch: gh workflow run ports.yml --ref BRANCH -f 'os=["windows-2025"]'
+  # By hand on a branch: gh workflow run ports.yml --ref BRANCH. macOS only
+  # when asked for (David, 2026-12-24): -f 'os=["macos-15"]'
   workflow_dispatch:
     inputs:
       os:
         description: Which systems, as a JSON list
-        default: '["windows-2025", "macos-15"]'
+        default: '["windows-2025"]'
   # release.yml, on a version tag: the same builds, kept as its artifacts
   workflow_call:
 
@@ -30,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.os || '["windows-2025", "macos-15"]') }}
+        os: ${{ fromJSON(inputs.os || '["windows-2025"]') }}
     defaults:
       run:
         shell: bash -el {0}

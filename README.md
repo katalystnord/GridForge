@@ -30,8 +30,8 @@ archive):
 
 0.1 is for Linux. The Windows installer, with CalculiX inside, is built
 and tested with the source and comes with the next release
-([docs/windows-installer.md](docs/windows-installer.md)); macOS is being
-worked on. The installer is not signed: where Windows says it "protected
+([docs/windows-installer.md](docs/windows-installer.md)); there is
+no macOS download yet. The installer is not signed: where Windows says it "protected
 your PC", choose More info, then Run anyway
 ([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
 
