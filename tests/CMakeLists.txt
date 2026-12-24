@@ -20,6 +20,8 @@ set_target_properties(gf_fake_ccx PROPERTIES OUTPUT_NAME ccx
     RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/fake-ccx>")
 set(GF_FAKE_CCX "${CMAKE_CURRENT_BINARY_DIR}/fake-ccx/ccx${CMAKE_EXECUTABLE_SUFFIX}")
 add_compile_definitions(GF_FAKE_CCX="${GF_FAKE_CCX}")
+# The stand-in for the Python that trains a model (fake_python.cpp).
+add_executable(gf_fake_python fake_python.cpp)
 # The stand-in mesher (stand_in_mesher.cpp): a test copies it in under the
 # name saying what it does (crashing, slow, else done at once).
 add_executable(gf_stand_in_mesher stand_in_mesher.cpp)
@@ -65,6 +67,9 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # value set not written, 5 checks red; the model's scales left out, 2 red
 # (204 MPa for 210); a part's dimension let through, 1; a model written over
 # another, 1.
+# Trained from the window, 2026-12-24: a_model_is_trained_from_the_window
+# red before the button was there; and with the Prediction dock refusing
+# every value not above 0, as it did, at "-5 is asked".
 # What a derive step made, shown in its solve's place, 2026-12-24: with
 # derivedResults giving none, test_study_run 4 checks red and the
 # walkthrough's what_is_derived_from_a_solve_is_shown_in_its_place red;
@@ -1697,7 +1702,8 @@ target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${C
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
-add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh)
+add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh gf_fake_python)
+target_compile_definitions(test_main_window_walkthrough PRIVATE GF_FAKE_PYTHON="$<TARGET_FILE:gf_fake_python>")
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
 # HEADLESS BY CONSTRUCTION (TenSense's and SurView's lesson): the test shows
 # real windows, so it runs on its own private X server (xvfb-run, 24-bit

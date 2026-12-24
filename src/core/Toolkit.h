@@ -157,5 +157,8 @@ QStringList commandFor(const Toolkit &t, const QString &jobFolder);
 QProcessEnvironment environmentFor(const Toolkit &t);
 // Where that module is: beside an installed GridForge, else in the source.
 QString pythonLibraryFolder();
+// The Python found: the one GF_PYTHON3 or GF_PYTHON names, else on PATH;
+// empty for none. Run with environmentFor a toolkit whose command it starts.
+QString pythonProgram();
 
 } // namespace gf::core

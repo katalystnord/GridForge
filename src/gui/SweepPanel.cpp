@@ -319,6 +319,16 @@ SweepPanel::SweepPanel(QWidget *parent) : QWidget(parent)
     m_open->setObjectName(QStringLiteral("sweepOpen"));
     m_open->setToolTip(tr("The chosen case's own study, with its mesh and results (or double-click its line)"));
     under->addWidget(m_open);
+    m_train = new QPushButton(tr("Train a Model"), middle);
+    m_train->setObjectName(QStringLiteral("sweepTrain"));
+    under->addWidget(m_train);
+    connect(m_train, &QPushButton::clicked, this, [this] {
+        const QDir models(QDir(core::sweepFolder(m_study.folder)).filePath("models"));
+        int n = 1;
+        while (QFileInfo::exists(models.filePath(QString::number(n))))
+            ++n;
+        emit trainAsked(core::sweepFolder(m_study.folder), models.filePath(QString::number(n)));
+    });
     under->addStretch();
     list->addWidget(m_old);
     list->addWidget(m_cases, 1);
@@ -667,6 +677,27 @@ void SweepPanel::changed()
     const size_t n = open && error.isEmpty() ? core::sweepCases(s).size() : 0;
     m_count->setText(!open ? QString() : !error.isEmpty() ? error : n == 1 ? tr("1 case") : tr("%1 cases").arg(n));
     m_run->setEnabled(n > 0 && !m_busy);
+    const QString why = whyNotTrained();
+    m_train->setEnabled(why.isEmpty() && !m_busy);
+    m_train->setToolTip(!why.isEmpty() ? why
+                                       : tr("A model of these cases, asked in the Prediction dock in place of a solve. Every "
+                                            "fifth case is held out, to say how far off it is. Needs Python with "
+                                            "scikit-learn."));
+}
+
+QString SweepPanel::whyNotTrained() const
+{
+    const auto solved =
+        std::count_if(m_table.cases.begin(), m_table.cases.end(), [](const auto &c) { return c.state == "solved"; });
+    if (solved < 10)
+        return tr("A model is trained on 10 solved cases or more; there are %1").arg(solved);
+    if (m_isOld)
+        return tr("The study was changed since these cases were solved: Run solves them again");
+    for (const QJsonValue &p : m_table.plan["parameters"].toArray())
+        if (p.toObject().contains("constant"))
+            return tr("A dimension of the part varies, and the mesh with it: a model is trained here only on cases that "
+                      "share one mesh");
+    return {};
 }
 
 void SweepPanel::run()
@@ -703,7 +734,9 @@ void SweepPanel::reload()
                   != m_table.fingerprint;
     }
     m_old->setVisible(old);
+    m_isOld = old;
     fillTable();
+    changed();
 }
 
 void SweepPanel::fillTable()

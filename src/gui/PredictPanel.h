@@ -43,6 +43,8 @@ public:
     bool setModel(const QString &folder);
 
     QString study() const { return m_study.folder; }
+    // The error the model showed on the solves held out of its training.
+    QString measured() const;
     // How the prediction did against its solve; empty before one.
     QString checked() const { return m_checked; }
 

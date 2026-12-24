@@ -226,6 +226,20 @@ bool PredictPanel::setModel(const QString &folder)
     return true;
 }
 
+QString PredictPanel::measured() const
+{
+    const QJsonObject held = m_model.json["measured error"].toObject()["held out"].toObject();
+    if (held["cases"].toInt() < 1)
+        return tr("its error was not measured");
+    auto percent = [&](const char *what) {
+        const double v = held[what].toDouble();
+        return v < 0.01 ? tr("under 0.01") : core::tableNumber(QString::number(v, 'g', 2).toDouble());
+    };
+    return tr("on %1 solves it had not seen, its peak von Mises stress was %2 % off on average, %3 % at worst")
+        .arg(held["cases"].toInt())
+        .arg(percent("peak von Mises, mean %"), percent("peak von Mises, worst %"));
+}
+
 void PredictPanel::setBusy(bool busy)
 {
     m_busy = busy;
@@ -281,8 +295,10 @@ std::map<QString, double> PredictPanel::inputs(QString *error) const
     for (const Row &r : m_rows) {
         bool ok = false;
         const double v = r.value->text().trimmed().toDouble(&ok);
-        if ((!ok || !std::isfinite(v) || !(v > 0)) && error->isEmpty())
-            *error = tr("%1: a number above 0").arg(r.name);
+        // What it learnt over a range may be of either sign (a force along
+        // -z); what it scales by is above 0.
+        if ((!ok || !std::isfinite(v) || !(r.ranged || v > 0)) && error->isEmpty())
+            *error = (r.ranged ? tr("%1: a number") : tr("%1: a number above 0")).arg(r.name);
         out[r.name] = v;
     }
     return out;
@@ -292,9 +308,9 @@ void PredictPanel::changed()
 {
     m_of->setText(m_study.folder.isEmpty() ? tr("Open a study to ask a model of it.")
                   : m_folder.isEmpty()     ? tr("No model of this study. One is trained on a parameter study's solves "
-                                                "(examples/plate-hole-model); choose its folder.")
-                                           : tr("Model: %1, trained on %2")
-                                             .arg(m_model.name, m_model.json["trained on"].toString()));
+                                                "(Parameter Study, Train a Model); or choose its folder.")
+                                           : tr("Model: %1, trained on %2; %3")
+                                             .arg(m_model.name, m_model.json["trained on"].toString(), measured()));
     QString error;
     inputs(&error);
     bool outside = false;

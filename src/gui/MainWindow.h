@@ -367,12 +367,14 @@ private:
     class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
     bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
     void sweepStudy(const QString &plan, const QString &folder, int jobs);
+    void trainModel(const QString &sweep, const QString &model);
     // What a toolkit lacks, fetched from its maker (core/ToolkitInstall):
     // asked first; `missing`: said to be, as when a run needs it.
     void offerInstall(const core::Toolkit &toolkit, bool missing);
     core::ToolkitInstaller *m_installer = nullptr;
     class PredictPanel *m_predict = nullptr;  // the Prediction dock
-    enum class Predicting { No, Asked, Solving } m_restPredict = Predicting::No;  // it is that dock's
+    QString m_training;  // the folder its model goes to
+    enum class Predicting { No, Asked, Solving, Training } m_restPredict = Predicting::No;  // it is that dock's
     void runForPrediction(Predicting what, const QStringList &arguments);
     void showPrediction(const QString &resultsFile);
     // Read on the worker, drawn when read; `reading` said meanwhile.

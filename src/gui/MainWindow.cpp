@@ -501,6 +501,7 @@ void MainWindow::buildDocks()
     m_sweep = new SweepPanel(this);
     QDockWidget *sweep = dock(this, tr("Parameter Study"), "sweepDock", m_sweep);
     connect(m_sweep, &SweepPanel::runAsked, this, &MainWindow::sweepStudy);
+    connect(m_sweep, &SweepPanel::trainAsked, this, &MainWindow::trainModel);
     connect(m_sweep, &SweepPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
     connect(m_sweep, &SweepPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     addDockWidget(Qt::BottomDockWidgetArea, messages);
@@ -2059,6 +2060,18 @@ void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs
     updateActions();
 }
 
+void MainWindow::trainModel(const QString &sweep, const QString &model)
+{
+    appendLine(m_job, tr("A model trained, by gf-study train %1 -o %2").arg(sweep, model), Tone::Detail);
+    say(tr("Training a model on the solved cases..."));
+    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::Training;
+    m_training = model;
+    m_progressText.clear();
+    m_studyRun.start(studyProgram(), {"train", sweep, "-o", model}, m_sweep->study());
+    updateActions();
+}
+
 void MainWindow::offerInstall(const core::Toolkit &toolkit, bool missing)
 {
     if (m_installer->running()) {
@@ -2278,6 +2291,24 @@ void MainWindow::onRestFinished(int exitCode)
 {
     m_progressText.clear();
     const bool here = m_studyRun.folder() == m_study.folder;
+    if (m_restPredict == Predicting::Training) {
+        m_sweep->reload();
+        if (m_studyRun.stopped()) {
+            say(tr("The training was stopped"), Tone::Warning);
+        } else if (exitCode != 0) {
+            say(tr("No model was trained (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        } else if (m_predict->study() != m_studyRun.folder()) {
+            say(tr("The model of %1 is trained: %2").arg(m_studyRun.folder(), m_training), Tone::Done);
+        } else if (m_predict->setModel(m_training)) {
+            say(tr("The model is trained; %1").arg(m_predict->measured()), Tone::Done);
+            if (auto *d = findChild<QDockWidget *>("predictDock")) {
+                d->show();
+                d->raise();
+            }
+        }
+        updateActions();
+        return;
+    }
     if (m_restPredict != Predicting::No) {
         const bool asked = m_restPredict == Predicting::Asked;
         m_predict->reload();

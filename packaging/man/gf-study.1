@@ -122,6 +122,12 @@ point in the CSV given with \-o.
 .B size
 The largest element suggested for a part (a 25th of its size), in mm.
 .TP
+.B train
+A model trained on the cases of a sweep (its \-o folder), all on one mesh,
+into a new folder, \-o; asked by predict, and by the window. Every fifth
+case is held out to measure its error on. Needs Python with numpy, VTK and
+scikit\-learn; GF_PYTHON3 names one.
+.TP
 .B set
 One number of a study (STUDY ITEM FIELD VALUE, as parameters lists them)
 set in its study.json, checked first as the window's Apply checks it.

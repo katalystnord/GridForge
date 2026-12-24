@@ -53,26 +53,6 @@ QString locateRequired(const QString &folder, const QString &program)
     return locate(folder, program);
 }
 
-// The Python a toolkit's "{python}" stands for: GF_PYTHON3 or GF_PYTHON
-// names one (that of a venv holding what the toolkit imports), else the one
-// on PATH. On Windows a python3 in WindowsApps may be only the Store's
-// offer to install one: any other comes first.
-QString pythonProgram()
-{
-    for (const char *name : {"python3", "python"})
-        if (const std::optional<QString> named = namedProgram(name))
-            return *named;
-    QString last;
-    for (const char *name : {"python3", "python"}) {
-        const QString found = QStandardPaths::findExecutable(name);
-        if (!found.isEmpty() && !found.contains("WindowsApps", Qt::CaseInsensitive))
-            return found;
-        if (last.isEmpty())
-            last = found;
-    }
-    return last;
-}
-
 // GF_<PROGRAM>, the variable that names a program.
 QString variableFor(const QString &program)
 {
@@ -491,6 +471,26 @@ QProcessEnvironment environmentFor(const Toolkit &t)
         e.insert("PYTHONIOENCODING", "utf-8");
     }
     return e;
+}
+
+// The Python a toolkit's "{python}" stands for: GF_PYTHON3 or GF_PYTHON
+// names one (that of a venv holding what the toolkit imports), else the one
+// on PATH. On Windows a python3 in WindowsApps may be only the Store's
+// offer to install one: any other comes first.
+QString pythonProgram()
+{
+    for (const char *name : {"python3", "python"})
+        if (const std::optional<QString> named = namedProgram(name))
+            return *named;
+    QString last;
+    for (const char *name : {"python3", "python"}) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty() && !found.contains("WindowsApps", Qt::CaseInsensitive))
+            return found;
+        if (last.isEmpty())
+            last = found;
+    }
+    return last;
 }
 
 QString pythonLibraryFolder()

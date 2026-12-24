@@ -126,15 +126,22 @@ Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
 
 ### Training one
 
-    python3 -m gridforge.surrogate DIR -o DIR/model
+In the window: Parameter Study, Train a Model, once ten cases or more are
+solved. The model is kept in `<study>-sweep/models/1`, `2`, and so on, and the
+Prediction dock takes it up and says how far off it was. Without a window:
+
+    gf-study train DIR -o MODEL
 
 on the folder of any parameter study whose cases share one mesh: forces,
 pressures and material values may vary, not the part's dimensions, which are
-refused. It needs numpy, VTK and scikit-learn, not a graphics card, and
-gridforge's own Python on `PYTHONPATH` ([python-toolkits.md](python-toolkits.md)).
-Sample the cases (`"cases": {"sample": 50}`), ten or more. Every fifth is held
-out, and the error measured on those is what the model says of itself. A
-folder `model` beside the study is taken up by the window.
+refused. It needs Python with numpy, VTK and scikit-learn, not a graphics
+card. Sample the cases rather than combine them (`"cases": {"sample": 50}`).
+Every fifth is held out, and the error measured on those is what the model
+says of itself.
+
+Altair's PhysicsAI goes the same way, [train, test on what was held out,
+predict](https://help.altair.com/hwdesktop/hwx/topics/tutorials/hwx/physicsai_model_train_c.htm),
+the held-out part chosen by the user; here it is always there.
 
 The bent dogbone (`examples/dogbone-bend`), its force, Young's modulus and
 Poisson's ratio varied over 50 CalculiX solves: trained in 27 s; on the ten
@@ -144,7 +151,7 @@ easily; plasticity and contact have not been measured yet. Only the last time
 point is learnt.
 
 A part whose dimensions vary needs its meshes brought onto one, as the plate's
-own `train.py` does; training from the window is not built.
+own `train.py` does.
 
 ## Next
 

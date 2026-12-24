@@ -1421,6 +1421,55 @@ int studyParameters(const QString &path, bool json)
     return 0;
 }
 
+// A model trained on a parameter study's cases (python/gridforge/surrogate.py)
+// by the Python found here: what the window's Train a Model runs.
+int trainModel(const QString &sweep, const QString &model)
+{
+    if (model.isEmpty()) {
+        std::fprintf(stderr, "gf-study: train needs -o MODEL, a new folder for the model\n");
+        return 1;
+    }
+    const QString python = gf::core::pythonProgram();
+    if (python.isEmpty()) {
+        std::fprintf(stderr, "gf-study: training a model needs Python with numpy, VTK and scikit-learn, and no Python is "
+                             "found here; GF_PYTHON3 names one. Asking a trained model needs none\n");
+        return 1;
+    }
+    gf::core::Toolkit as;
+    as.command = QStringList{"{python}"};
+    QProcess run;
+    gf::core::endsWithThisProcess(run);
+    run.setProcessEnvironment(gf::core::environmentFor(as));
+    run.setProcessChannelMode(QProcess::ForwardedChannels);
+    gf::core::catchSignals({SIGINT, SIGTERM}, onInterrupt);
+    QEventLoop loop;
+    QObject::connect(&run, &QProcess::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&run, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            loop.quit();
+    });
+    QTimer watch;
+    bool stopped = false;
+    QObject::connect(&watch, &QTimer::timeout, [&] {
+        if (!interrupted || stopped)
+            return;
+        stopped = true;
+        gf::core::askToStop(run);
+        QTimer::singleShot(5000, &run, [&run] { run.kill(); });
+    });
+    watch.start(100);
+    QTimer::singleShot(0, [&] {
+        run.start(python, {"-m", "gridforge.surrogate", QFileInfo(sweep).absoluteFilePath(), "-o",
+                           QFileInfo(model).absoluteFilePath()});
+    });
+    loop.exec();
+    if (run.error() == QProcess::FailedToStart) {
+        std::fprintf(stderr, "gf-study: %s cannot be started\n", qPrintable(python));
+        return 1;
+    }
+    return !stopped && run.exitStatus() == QProcess::NormalExit ? run.exitCode() : 1;
+}
+
 // One of those numbers set in study.json, checked as the window's Apply
 // checks it: refused, the file is left as it was.
 int setNumber(const QString &path, const QString &item, const QString &field, const QString &value)
@@ -2073,6 +2122,8 @@ int main(int argc, char *argv[])
                                      "  size PART          the largest element suggested for a STEP or .brep, mm\n"
                                      "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
                                      "changed from case to case: every case kept, and a table of what each gave\n"
+                                     "  train DIR -o MODEL   a model trained on a sweep's cases, all on one mesh, "
+                                     "to be asked in place of a solve; needs Python with scikit-learn\n"
                                      "  predict MODEL -o DIR   what a trained model predicts in place of a "
                                      "solve, at --set NAME=VALUE; labelled a prediction\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
@@ -2291,6 +2342,7 @@ int main(int argc, char *argv[])
             {"trust", QStringList{}},
             {"sweep", out + QStringList{"jobs"}},
             {"predict", out + QStringList{"set"}},
+            {"train", out},
             {"status", QStringList{}},
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
@@ -2362,6 +2414,8 @@ int main(int argc, char *argv[])
         return setNumber(args[1], args[2], args[3], args[4]);
     if (args.size() == 2 && args[0] == "predict")
         return predictWith(args[1], parser.values(setOpt), parser.value(outOpt));
+    if (args.size() == 2 && args[0] == "train")
+        return trainModel(args[1], parser.value(outOpt));
     if (args.size() == 2 && args[0] == "sweep")
         return sweepStudy(args[1], parser.value(outOpt), parser.value(jobsOpt));
     if (args.size() == 3 && args[0] == "converge")

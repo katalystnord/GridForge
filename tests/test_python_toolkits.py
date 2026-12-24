@@ -221,7 +221,9 @@ def a_model_is_trained_on_a_parameter_study():
         json.dump(plan, f)
     gf_study("sweep", plan_file, "-o", where, "--jobs", "4")
     model = os.path.join(HERE, "model")
-    said = surrogate.train(where, model, line=lambda text: None)
+    gf_study("train", where, "-o", model)
+    with open(os.path.join(model, "model.json")) as f:
+        said = json.load(f)["measured error"]["held out"]
     check("held-out peak within 0.1 %", said["peak von Mises, worst %"] < 0.1, str(said))
     check("three held out", said["cases"] == 3)
     kept = json.load(open(os.path.join(model, "model.json")))["parameters"]

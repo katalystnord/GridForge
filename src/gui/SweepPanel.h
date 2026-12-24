@@ -85,6 +85,8 @@ signals:
     void runAsked(const QString &plan, const QString &folder, int jobs);
     // A study to open: a case's, or the one varied.
     void openAsked(const QString &folder);
+    // To be run by gf-study train: a model of the cases, in a new folder.
+    void trainAsked(const QString &sweep, const QString &model);
     void problem(const QString &message);
 
 private:
@@ -96,6 +98,8 @@ private:
     void addRow(const core::SweepParameter *parameter = nullptr);
     void readPlan();
     void changed();
+    // Why no model can be trained on the cases; empty if one can.
+    QString whyNotTrained() const;
     void run();
     void fillTable();
     void draw();
@@ -106,7 +110,7 @@ private:
     std::vector<Choice> m_choices;
     QStringList m_scripts;
     core::SweepTable m_table;
-    bool m_busy = false, m_filling = false;
+    bool m_busy = false, m_filling = false, m_isOld = false;
     QTimer m_soon;
 
     QLabel *m_of = nullptr, *m_count = nullptr, *m_old = nullptr;
@@ -115,7 +119,7 @@ private:
     QSpinBox *m_sample = nullptr, *m_jobs = nullptr;
     bool eventFilter(QObject *watched, QEvent *event) override;
     QPointer<QWidget> m_touched;  // the plan's cell last clicked or typed in
-    QPushButton *m_run = nullptr, *m_remove = nullptr, *m_add = nullptr, *m_script = nullptr, *m_open = nullptr,
+    QPushButton *m_run = nullptr, *m_remove = nullptr, *m_add = nullptr, *m_script = nullptr, *m_open = nullptr, *m_train = nullptr,
                 *m_back = nullptr;
     SweepPlot *m_plot = nullptr;
 };

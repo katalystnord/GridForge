@@ -2946,6 +2946,101 @@ private slots:
         QVERIFY(kept.size() == 2 && kept[0]->text() == "0.01, 0.02, 0.03" && kept[1]->text() == "100000, 200000");
     }
 
+    // Parameter Study, Train a Model (gf-study train, its Python stood in
+    // for): offered once there is enough to learn from; the model taken up
+    // by the Prediction dock, with the error it showed; and a force along -x
+    // can be asked for.
+    void a_model_is_trained_from_the_window()
+    {
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir), sweep = gf::core::sweepFolder(study), made = dir.filePath("made");
+        auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        };
+        auto write = [](const QString &path, const QJsonObject &o) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(o).toJson()) > 0;
+        };
+        const QString fingerprint = gf::core::studyFingerprint(study, read(study + "/study.json"));
+        const QJsonObject pull{{"name", "pull"}, {"item", "load:0:0"}, {"field", "x"}};
+        auto cases = [&](int solved, const QJsonObject &parameter) {
+            QJsonArray list;
+            for (int k = 1; k <= 12; ++k)
+                list.append(QJsonObject{{"case", k}, {"folder", QString("cases/%1").arg(k)},
+                                        {"state", k <= solved ? "solved" : "failed"}, {"parameters", QJsonObject{{"pull", k}}}});
+            return write(sweep + "/sweep.json", {{"format", "gridforge-sweep"}, {"version", "1.0"}, {"fingerprint", fingerprint},
+                                                 {"plan", QJsonObject{{"parameters", QJsonArray{parameter}}}}, {"cases", list}});
+        };
+        // What the training will give: the plate's model as one of this study.
+        QDir().mkpath(sweep);
+        QDir().mkpath(made);
+        const QString plate = QString(GF_EXAMPLES) + "/plate-hole-model/model";
+        for (const char *f : {"mesh.vtu", "arrays.bin"})
+            QVERIFY(QFile::copy(plate + "/" + f, made + "/" + f));
+        QJsonObject model = read(plate + "/model.json");
+        double usual = 0;
+        QString error;
+        for (const auto &v : gf::core::studyVariables(gf::core::readStudy(study, &error)))
+            if (v.item == "load:0:0" && v.field == "x")
+                usual = v.value;
+        model["study fingerprint"] = fingerprint;
+        model["parameters"] = QJsonArray{QJsonObject{{"name", "pull"}, {"unit", "mm"}, {"range", QJsonArray{-10, 10}},
+                                                     {"usual", usual}, {"study", pull}}};
+        model["factors"] = QJsonArray();
+        model["cases"] = QJsonArray{QJsonArray{0.5}};
+        QVERIFY(write(made + "/model.json", model));
+
+        qputenv("GF_PYTHON3", GF_FAKE_PYTHON);
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("parameterStudy")->trigger();
+        auto *panel = w.findChild<gf::gui::SweepPanel *>();
+        QTRY_VERIFY(panel->isVisible());
+        auto *train = panel->findChild<QPushButton *>("sweepTrain");
+        QVERIFY2(!train->isEnabled() && train->toolTip().contains("there are 0"), qPrintable(train->toolTip()));
+        QVERIFY(cases(9, pull));
+        panel->reload();
+        QVERIFY2(!train->isEnabled() && train->toolTip().contains("there are 9"), qPrintable(train->toolTip()));
+        QVERIFY(cases(12, {{"name", "pull"}, {"geometry", "part"}, {"constant", "r"}}));
+        panel->reload();
+        QVERIFY2(!train->isEnabled() && train->toolTip().contains("dimension"), qPrintable(train->toolTip()));
+        QVERIFY(cases(12, pull));
+        panel->reload();
+        QVERIFY2(train->isEnabled(), qPrintable(train->toolTip()));
+
+        // Refused by the trainer: its reason in the Job dock.
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        clickLaidOut(train);
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("No model was trained (exit code 2)"), 30000);
+        QTRY_VERIFY(w.findChild<QPlainTextEdit *>("job")->toPlainText().contains("a case has no stress"));
+
+        qputenv("FAKE_MODEL", made.toLocal8Bit());
+        QTRY_VERIFY(train->isEnabled());
+        clickLaidOut(train);
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("The model is trained; on 24 solves it had not seen"), 30000);
+        qunsetenv("FAKE_MODEL");
+        qunsetenv("GF_PYTHON3");
+        QVERIFY(QFile::exists(sweep + "/models/1/model.json"));
+        auto *predict = w.findChild<gf::gui::PredictPanel *>();
+        QTRY_VERIFY(predict->isVisible());
+        const QString said = predict->findChild<QLabel *>("predictModel")->text();
+        QVERIFY2(said.contains("0.48 % off on average, 0.95 % at worst"), qPrintable(said));
+        auto *ask = predict->findChild<QPushButton *>("predictRun");
+        QTRY_VERIFY(ask->isEnabled());
+        auto *value = predict->findChild<QLineEdit *>("predictValue");
+        value->setText("-5");
+        QVERIFY2(ask->isEnabled(), "-5 is asked");
+        value->setText("five");
+        QVERIFY(!ask->isEnabled());
+        // The study changed: its cases, and a model of them, are of another.
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 4.0}}, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QVERIFY2(!train->isEnabled() && train->toolTip().contains("changed since"), qPrintable(train->toolTip()));
+    }
+
     // A dimension of the part varied: a Gmsh script's constants offered
     // beside the study's own values, and a script with none refused in words.
     // A trained model asked in place of a solve (examples/plate-hole-model):
@@ -2983,7 +3078,7 @@ private slots:
         QVERIFY2(ask->isEnabled() && !solve->isEnabled() && !state->isVisibleTo(panel),
                  qPrintable(QString("%1 %2 %3").arg(ask->isEnabled()).arg(solve->isEnabled()).arg(state->text())));
         value["radius"]->setText("wide");
-        QVERIFY(!ask->isEnabled() && state->text().contains("radius: a number above 0"));
+        QVERIFY(!ask->isEnabled() && state->text() == "radius: a number");
         value["radius"]->setText("2.2");
         value["thickness"]->setText("4.4");
         clickLaidOut(ask);
