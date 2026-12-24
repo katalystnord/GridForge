@@ -235,6 +235,16 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             const AnalysisStep &st = study.setup.steps[i];
             if (isHeat(st)) {
                 out.push_back({"start temperature", "Temperature before", kCelsius, toCelsius(st.startTemperature), {}});
+                out.push_back({"over time", "Temperatures", {}, st.overTime ? 1.0 : 0.0, {}, {"steady", "over time"}});
+                if (st.overTime) {
+                    const QJsonObject given =
+                        study.setupJson["steps"].toArray().at(i).toObject()["over time"].toObject();
+                    out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
+                    out.push_back({"time step", "Longest time step", "s", st.overTime->timeStep, {}});
+                    out.push_back({"keep every", "Keep every", "s",
+                                   given.contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
+                                   QString::number(st.overTime->keepEvery, 'g', 6)});
+                }
                 return out;
             }
             if (st.kind == "flow") {
@@ -342,12 +352,15 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                   std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")},
                   std::tuple{"KinematicViscosity", "Kinematic viscosity", u.length + "2/s"},
                   std::tuple{"ThermalConductivity", "Thermal conductivity", QString("W/(m K)")},
-                  std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")}}) {
+                  std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")},
+                  std::tuple{"SpecificHeat", "Specific heat", valueUnit("SpecificHeat", study.setup.units)}}) {
                 if (foam && QString(name) != "Density")
                     continue;
                 // Heat's values, and a fluid's, where the study is one, or
                 // has them.
-                if ((QString(name).startsWith("Thermal") || QString(name) == "KinematicViscosity") && !m->values.count(name)
+                if ((QString(name).startsWith("Thermal") || QString(name) == "KinematicViscosity"
+                     || QString(name) == "SpecificHeat")
+                    && !m->values.count(name)
                     && !neededValues(study.setup).contains(name))
                     continue;
                 const auto it = m->values.find(name);
@@ -650,8 +663,29 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 }
                 continue;
             }
-            if (heat != (name == "start temperature"))
+            const bool timed = name == "duration" || name == "time step" || name == "keep every";
+            if (heat != (name == "start temperature" || name == "over time" || timed))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
+            if (name == "over time") {
+                if (!value || (*value != 0 && *value != 1))
+                    return fail("over time is one of 0 (steady), 1 (over time)");
+                if (*value == 0)
+                    step.remove("over time");
+                else if (!step.contains("over time"))
+                    step["over time"] = QJsonObject{{"duration", 600}, {"time step", 5}};
+                continue;
+            }
+            if (timed) {
+                if (!step.contains("over time"))
+                    return fail(QString("%1 is steady; it has no %2 to edit").arg(key, name));
+                QJsonObject t = step["over time"].toObject();
+                if (value)
+                    t[name] = *value;
+                else
+                    t.remove(name);
+                step["over time"] = t;
+                continue;
+            }
             if (heat) {
                 if (value)
                     step[name] = toKelvin(*value);

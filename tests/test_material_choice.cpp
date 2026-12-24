@@ -102,6 +102,13 @@ CASE(gravity_needs_a_density_too)
     CHECK(neededValues(withSteps({"static"}, true)) == QStringList({"YoungsModulus", "PoissonRatio", "Density"}));
 }
 
+CASE(heat_over_time_needs_what_warming_takes)
+{
+    Setup s = withSteps({"heat"});
+    s.steps[0].overTime = gf::core::OverTime{10, 1, false, {}, 1};
+    CHECK(neededValues(s) == QStringList({"Density", "ThermalConductivity", "SpecificHeat"}));
+}
+
 CASE(natural_frequencies_need_a_density_too)
 {
     CHECK(neededValues(withSteps({"heat"})) == QStringList({"ThermalConductivity"}));

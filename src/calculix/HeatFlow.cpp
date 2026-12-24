@@ -2,6 +2,7 @@
 
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
+#include "core/Stress.h"
 #include "core/Temperature.h"
 
 #include <vtkDataArray.h>
@@ -15,17 +16,18 @@
 namespace gf::calculix {
 
 std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
-                                      const gf::core::ResultsSeries &mesh)
+                                      const gf::core::ResultsSeries &mesh, int point)
 {
     std::vector<HeldHeat> out;
     if (setup.steps.empty() || !gf::core::isHeat(setup.steps.front()) || series.points.empty() || mesh.points.empty())
         return out;
     const gf::core::AnalysisStep &step = setup.steps.front();
-    vtkDataArray *rfl = series.points.back().grid->GetPointData()->GetArray("RFL");
+    const gf::core::TimePoint &at = point < 0 ? series.points.back() : series.points.at(size_t(point));
+    vtkDataArray *rfl = at.grid->GetPointData()->GetArray("RFL");
     if (!rfl)
         return out;
     // The results' nodes are the mesh's by their numbers in the deck.
-    vtkPointData *found = series.points.back().grid->GetPointData();
+    vtkPointData *found = at.grid->GetPointData();
     vtkDataArray *ids = found->GetArray("node id"), *temperature = found->GetArray("NDTEMP");
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
     vtkDataArray *meshIds = grid->GetPointData()->GetArray("node id");
@@ -35,10 +37,10 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
     std::vector<vtkIdType> onMesh(size_t(rfl->GetNumberOfTuples()), -1);
     std::vector<double> kelvins(size_t(grid->GetNumberOfPoints()), 0);
     for (vtkIdType p = 0; p < rfl->GetNumberOfTuples(); ++p)
-        if (const auto at = byId.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); at != byId.end()) {
-            onMesh[size_t(p)] = at->second;
+        if (const auto one = byId.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); one != byId.end()) {
+            onMesh[size_t(p)] = one->second;
             if (temperature)
-                kelvins[size_t(at->second)] = temperature->GetTuple1(p);
+                kelvins[size_t(one->second)] = temperature->GetTuple1(p);
         }
     // A film's heat is by the temperature: without it, nothing true to say.
     if (!temperature && std::any_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
@@ -66,6 +68,94 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
         out.push_back(h);
     }
     return out;
+}
+
+gf::core::TimeTable heatOverTime(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                 const gf::core::ResultsSeries &mesh)
+{
+    gf::core::TimeTable out;
+    if (setup.steps.empty() || !setup.steps.front().overTime || !gf::core::isHeat(setup.steps.front())
+        || series.points.empty() || mesh.points.empty())
+        return out;
+    const bool metres = setup.units == gf::core::Units::MetreNewtonSecond;
+    // Each node's share of the volume: what a source of 1 puts in at it.
+    gf::core::AnalysisStep whole;
+    gf::core::Load one;
+    one.kind = gf::core::Load::Kind::HeatSource;
+    one.heat = 1;
+    whole.loads = {one};
+    const std::vector<double> share = heatAtNodes(setup, whole, mesh, {});
+    vtkDataArray *meshIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
+    std::map<long long, double> shareOf;
+    for (size_t p = 0; p < share.size(); ++p)
+        shareOf[meshIds ? static_cast<long long>(meshIds->GetTuple1(vtkIdType(p))) : static_cast<long long>(p) + 1] = share[p];
+    auto put = [&](const QString &head, double value) {
+        qsizetype c = out.heads.indexOf(head);
+        if (c < 0) {
+            c = out.heads.size();
+            out.heads << head;
+            out.columns.emplace_back();
+        }
+        out.columns[size_t(c)].push_back(value);
+    };
+    for (size_t k = 0; k < series.points.size(); ++k) {
+        vtkPointData *pd = series.points[k].grid->GetPointData();
+        put("time s", series.points[k].time);
+        if (vtkDataArray *t = pd->GetArray("NDTEMP")) {
+            vtkDataArray *ids = pd->GetArray("node id");
+            double sum = 0, volume = 0;
+            for (vtkIdType p = 0; p < t->GetNumberOfTuples(); ++p) {
+                const auto of = shareOf.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1);
+                if (of == shareOf.end())
+                    continue;
+                sum += of->second * t->GetTuple1(p);
+                volume += of->second;
+            }
+            put("hottest K", t->GetRange(0)[1]);
+            put("coldest K", t->GetRange(0)[0]);
+            if (volume > 0)
+                put("average K", sum / volume);
+        }
+        for (const HeldHeat &h : heatThroughHeld(series, setup, mesh, int(k)))
+            put(QString("heat in at %1 %2").arg(h.group, metres ? "W" : "mW"), h.flow);
+        if (vtkDataArray *u = pd->GetArray("DISP"))
+            put(QString("largest displacement ") + (metres ? "m" : "mm"), u->GetRange(-1)[1]);
+        if (vtkDataArray *m = pd->GetArray(gf::core::kVonMisesName))
+            put(QString("largest von Mises stress ") + (metres ? "Pa" : "MPa"), m->GetRange(0)[1]);
+    }
+    return out;
+}
+
+QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Setup &setup)
+{
+    using Kind = gf::core::Load::Kind;
+    const qsizetype hot = table.heads.indexOf("hottest K"), cold = table.heads.indexOf("coldest K");
+    if (hot < 0 || cold < 0 || setup.steps.empty())
+        return {};
+    const gf::core::AnalysisStep &step = setup.steps.front();
+    double least = step.startTemperature, most = least;
+    bool made = false, taken = false;
+    for (const gf::core::Load &l : step.loads) {
+        if (l.kind == Kind::Temperature || l.kind == Kind::Film) {
+            least = std::min(least, l.temperature);
+            most = std::max(most, l.temperature);
+        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::HeatSource) {
+            made = made || l.heat > 0;
+            taken = taken || l.heat < 0;
+        }
+    }
+    const double allowed = 0.01 * (most - least);
+    for (size_t k = 0; k < table.rows() && allowed > 0; ++k) {
+        const double below = taken ? 0 : least - table.columns[size_t(cold)][k];
+        const double above = made ? 0 : table.columns[size_t(hot)][k] - most;
+        if (std::max(below, above) > allowed)
+            return QString("at %1 s it is %2 K %3 than anything that could make it so: the mesh is too coarse there for "
+                           "so quick a change; a finer one, or a longer time step, takes that away")
+                .arg(table.columns[0][k], 0, 'g', 6)
+                .arg(std::max(below, above), 0, 'g', 3)
+                .arg(below > above ? "colder" : "hotter");
+    }
+    return {};
 }
 
 QString heldHeatWords(const HeldHeat &held, gf::core::Units units)

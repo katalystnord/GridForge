@@ -131,6 +131,19 @@ CASE(a_study_without_a_stress_is_not_refined)
     }
 }
 
+CASE(a_stress_that_comes_and_goes_is_not_refined_by_its_last_moment)
+{
+    AnalysisStep step;
+    step.name = "Quench";
+    step.kind = "thermal stress";
+    Setup s;
+    s.steps = {step};
+    CHECK(whyNotRefined(s).isEmpty());
+    s.steps[0].overTime = gf::core::OverTime{10, 1, false, {}, 1};
+    CHECK(whyNotRefined(s)
+          == "refining goes by the stress at the end, and in Quench, over time, it is largest somewhere on the way there");
+}
+
 CASE(the_passes_stop_when_no_node_is_over_the_target)
 {
     const std::vector<RefinePass> passes{{"solve", 508, 210, 0, 3.2}};

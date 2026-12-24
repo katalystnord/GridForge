@@ -584,6 +584,21 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     at = b.indexOf("*STEP");
     CHECK(b.value(at + 1) == "*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE" && b.indexOf("*BOUNDARY") < at);
     CHECK(b.value(b.indexOf("*EXPANSION, ZERO=300") + 1) == "1.2e-05" && b.contains("*ELASTIC") && b.contains("*CLOAD"));
+    // Over time: what warms is weighed, the first step a tenth of the longest,
+    // the times kept met exactly.
+    const char *warms = R"({"ThermalConductivity": 50, "Density": 7.85e-9, "SpecificHeat": 4.6e8})";
+    const char *rising = R"({"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 50},
+        "loads": [{"group": "Back", "heat flux": 5}], "output": ["temperature", "heat flux"]})";
+    b = body(deckWith(with(warms, rising), &error));
+    CHECK(error.isEmpty());  // no face held at a temperature: over time none is needed
+    CHECK(b.value(b.indexOf("*DENSITY") + 1) == "7.85e-09" && b.value(b.indexOf("*SPECIFIC HEAT") + 1) == "4.6e+08");
+    at = b.indexOf("*TIME POINTS, NAME=KEPT");
+    CHECK(at > 0 && b.value(at + 1) == "50" && b.value(at + 2) == "100" && b.value(at + 3).startsWith("*"));
+    at = b.indexOf("*STEP, INC=1000000");
+    CHECK(at > 0 && b.value(at + 1) == "*HEAT TRANSFER" && b.value(at + 2) == "0.2, 100, 0.001, 2");
+    CHECK(b.contains("*NODE FILE, TIME POINTS=KEPT") && b.contains("*EL FILE, TIME POINTS=KEPT"));
+    deckWith(with(R"({"ThermalConductivity": 50, "Density": 7.85e-9})", rising), &error);
+    CHECK(error == "material Steel: no SpecificHeat given in the study, and it has no card");
     // What ccx would stop on, or climb to 6e11 degrees with, said first.
     const char *held = R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15}]})";
     deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3})", held), &error);

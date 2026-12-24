@@ -24,10 +24,11 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, mass = false, heat = false, thermal = false;
+    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false;
     for (const AnalysisStep &step : setup.steps) {
         heat = heat || isHeat(step);
         thermal = thermal || step.kind == "thermal stress";
+        warming = warming || (isHeat(step) && step.overTime);
         if (step.kind != "heat")
             (step.kind == "flow" ? flow : solid) = true;
         mass = mass || step.kind == "frequency";
@@ -37,7 +38,7 @@ QStringList neededValues(const Setup &setup)
     QStringList out;
     if (solid || (!flow && !heat))
         out << "YoungsModulus" << "PoissonRatio";
-    if (mass || flow)
+    if (mass || flow || warming)
         out << "Density";
     if (flow)
         out << "KinematicViscosity";
@@ -45,6 +46,8 @@ QStringList neededValues(const Setup &setup)
         out << "ThermalConductivity";
     if (thermal)
         out << "ThermalExpansionCoefficient";
+    if (warming)
+        out << "SpecificHeat";  // with the density: the heat that warms it
     return out;
 }
 

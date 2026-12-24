@@ -372,6 +372,48 @@ CASE(a_heat_run_says_the_heat_through_each_held_face)
     CHECK(said.contains(QString::fromUtf8("Base, held at 120 \u00b0C: 2000 mW into the part")));
 }
 
+// The column's base at 120 C from the first moment, kept at four times: a row
+// to each in its table, and what was largest, and when.
+CASE(a_warming_column_is_kept_as_a_table_over_time)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-warming", {}, "warming", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-warming", "warming");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject heat = QJsonDocument::fromJson(f.readAll()).object()["heat"].toObject(),
+                      over = heat["over time"].toObject();
+    CHECK(over["duration"].toDouble() == 2000 && over["steps"].toInt() == 105);
+    QFile csv(QDir(dir.path()).filePath(over["table"].toString()));
+    CHECK(csv.open(QIODevice::ReadOnly));
+    QString error;
+    const gf::core::TimeTable t = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
+    CHECK(t.heads == QStringList({"time s", "hottest K", "coldest K", "average K", "heat in at Base mW"}));
+    CHECK(t.rows() == 4 && t.columns[0][3] == 2000 && std::abs(t.columns[1][0] - 393.15) < 1e-3);
+    // Heat in, by hand k A 100 / L times 2 sum exp(-b^2 a t): 905.9 mW after
+    // 2000 s.
+    CHECK(t.rows() == 4 && std::abs(t.columns[4][3] / 905.9 - 1) < 0.02);
+    // What ccx brings to balance there is heat; "force residual: 0" was said.
+    QStringList balanced;
+    double most = 0;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "metric") {
+            balanced << o["name"].toString();
+            most = std::max(most, o["value"].toDouble());
+        }
+    CHECK(balanced.size() == 210 && balanced.count("heat residual") == 210 && most == 9683);
+    // The log says when.
+    QStringList said;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "log")
+            said << o["text"].toString();
+    CHECK(said.filter(QRegularExpression(QString::fromUtf8("^at 2000 s: Base, held at 120 \u00b0C: 9[0-9.]+ mW into the part$"))).size() == 1);
+    CHECK(said.filter(QRegularExpression(QString::fromUtf8("^on average 10[0-9.]+ \u00b0C at its end, 2000 s$"))).size() == 1);
+    if (said.filter("on average").size() == 1)
+        std::printf("  (%s)\n", qPrintable(said.filter("on average").first()));
+}
+
 // A ball held at 120 C all over, 2000 mW made inside it: 2000 mW out. ccx's
 // own sum at the held nodes is 1558, the heat made at them left out.
 CASE(heat_made_inside_leaves_whole_through_the_held_face)

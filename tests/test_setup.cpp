@@ -739,7 +739,26 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
     CHECK(refused(R"([{"name": "S", "start temperature": 300}])")
           == "steps[0].start temperature: only a heat or a thermal stress step has one");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "increments": {"initial": 0.1}}])")
-          == "steps[0].increments: a heat step is steady; it has none");
+          == "steps[0].increments: a heat step has none; it is steady, or has an \"over time\"");
+    // Over time: how long, how fine, and what is kept, as a flow's.
+    s = read(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 25},
+        "loads": [{"group": "Back", "heat flux": 5}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].overTime && s.steps[0].overTime->duration == 100
+          && s.steps[0].overTime->timeStep == 2 && s.steps[0].overTime->keepEvery == 25);
+    // Warmed by a flux alone: no level is needed, which a steady one wants.
+    CHECK(!s.steps.empty() && !gf::core::setsTemperature(s.steps[0]) && gf::core::hasHeat(s.steps[0]));
+    if (!s.steps.empty()) {
+        s.steps[0].overTime.reset();
+        CHECK(!gf::core::hasHeat(s.steps[0]));
+    }
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100}}])")
+          == "steps[0].over time.time step: not given; the longest step in time, in seconds, above 0");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 30}}])")
+              .startsWith("steps[0].over time.keep every: 30 s does not divide the duration, 100 s"));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 1, "time step": 1, "largest Courant number": 1}}])")
+          == "steps[0].over time.largest Courant number: not a word of a heat over time's; those are duration, time step, keep every");
+    CHECK(refused(R"([{"name": "S", "over time": {"duration": 1, "time step": 1}}])")
+          == "steps[0].over time: only a flow, a heat or a thermal stress step has it");
     CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);
 }
 
@@ -1106,7 +1125,7 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 3})").contains("would not be kept"));
     CHECK(over(R"({"duration": 1, "time step": 0.1}, "iterations": 5)").startsWith("steps[0].iterations: a steady flow's"));
     CHECK(over(R"({"duration": 1, "time step": 0.1}, "turbulence": "k-omega SST")").startsWith("steps[0].over time: a flow over time is laminar"));
-    CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow step has them"));
+    CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow, a heat or a thermal stress step has it"));
     CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "total pressure": 1}], )" + out))
           == "steps[0].inlets[0].total pressure: a turbulent flow needs its inlet's speed, which its turbulence is given by");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Pipe", "speed": 1}], )" + out))

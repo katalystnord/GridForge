@@ -426,6 +426,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             written << "ThermalConductivity";
         if (hot && !heatOnly)
             written << "ThermalExpansionCoefficient";
+        // Over time, what warms is weighed: density and specific heat.
+        const bool warming = hot && hot->overTime;
+        if (warming)
+            written << (heatOnly ? QStringList{"Density", "SpecificHeat"} : QStringList{"SpecificHeat"});
         for (const QString &key : written)
             if (m.values.count(key) && (!foam || key == "Density" || key.startsWith("Thermal"))) {
                 const auto source = m.source.find(key);
@@ -440,6 +444,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             needed << "ThermalConductivity";
         if (hot && used && !heatOnly)
             needed << "ThermalExpansionCoefficient";
+        if (warming && used)
+            needed << "Density" << "SpecificHeat";
         for (const QString &key : needed)
             if (!m.values.count(key))
                     fault(m.card.isEmpty()
@@ -486,7 +492,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*EXPANSION, ZERO=%1\n%2\n")
                              .arg(inpNumber(hot->startTemperature),
                                   inpNumber(m.values.at("ThermalExpansionCoefficient")));
-        if (!heatOnly && m.values.count("Density"))
+        if (warming && m.values.count("SpecificHeat"))
+            materials += QString("*SPECIFIC HEAT\n%1\n").arg(inpNumber(m.values.at("SpecificHeat")));
+        if ((!heatOnly || warming) && m.values.count("Density"))
             materials += QString("*DENSITY\n%1\n").arg(inpNumber(m.values.at("Density")));
         if (!heatOnly && !m.plastic.isEmpty())
             materials += QString("*INCLUDE, INPUT=%1\n").arg(m.plastic);
@@ -510,8 +518,17 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                       .arg(hot->name, largeName, largeWhy));
         // A flux or a source alone sets no level: ccx climbs to 6e11 degrees
         // and stops, "too many cutbacks" (2.23).
-        if (!gf::core::setsTemperature(*hot))
-            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, or a film").arg(hot->name));
+        // Over time heat alone is enough: the part warms as long as it lasts.
+        if (!gf::core::hasHeat(*hot))
+            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, or a film%2")
+                      .arg(hot->name, hot->overTime ? ", or heat put in" : ""));
+        if (hot->overTime) {
+            // The times kept, met exactly, one a line.
+            deck += "*TIME POINTS, NAME=KEPT\n";
+            const int kept = int(std::lround(hot->overTime->duration / hot->overTime->keepEvery));
+            for (int k = 1; k <= kept; ++k)
+                deck += inpNumber(k == kept ? hot->overTime->duration : k * hot->overTime->keepEvery) + "\n";
+        }
         deck += QString("** temperatures in K; before the step %1 throughout\n*INITIAL CONDITIONS, TYPE=TEMPERATURE\n"
                         "NALL, %1\n")
                     .arg(inpNumber(hot->startTemperature));
@@ -689,9 +706,19 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             // Uncoupled: the temperatures first, then the stress they
             // cause. The same answers as coupled where the deformation does
             // not change the heat's path (docs/heat.md).
-            deck += QString("** step %1: %2, steady\n*STEP\n%3, STEADY STATE\n")
-                        .arg(step.name, step.kind,
-                             heatOnly ? QString("*HEAT TRANSFER") : QString("*UNCOUPLED TEMPERATURE-DISPLACEMENT"));
+            const QString card = heatOnly ? "*HEAT TRANSFER" : "*UNCOUPLED TEMPERATURE-DISPLACEMENT";
+            if (step.overTime) {
+                // ccx's steps are backward differences, true to the first
+                // order, and with no longest one it lets them grow to where
+                // they are 5 K in 100 off (docs/heat.md). The first a tenth:
+                // what is held is held at once.
+                const gf::core::OverTime &t = *step.overTime;
+                deck += QString("** step %1: %2 over %3 s, in steps of at most %4 s\n*STEP, INC=1000000\n%5\n%6, %3, %7, %4\n")
+                            .arg(step.name, step.kind, inpNumber(t.duration), inpNumber(t.timeStep), card,
+                                 inpNumber(t.timeStep / 10), inpNumber(std::min(1e-5 * t.duration, t.timeStep / 10)));
+            } else {
+                deck += QString("** step %1: %2, steady\n*STEP\n%3, STEADY STATE\n").arg(step.name, step.kind, card);
+            }
         } else {
             deck += stepLine + "\n" + staticLines;
         }
@@ -860,10 +887,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }
+        const QString when = step.overTime ? ", TIME POINTS=KEPT" : "";
         if (!node.isEmpty())
-            deck += "*NODE FILE\n" + node.join(", ") + "\n";
+            deck += "*NODE FILE" + when + "\n" + node.join(", ") + "\n";
         if (!element.isEmpty())
-            deck += "*EL FILE\n" + element.join(", ") + "\n";
+            deck += "*EL FILE" + when + "\n" + element.join(", ") + "\n";
         if (contactOut)
             deck += "*CONTACT FILE\nCDIS, CSTR\n";
         if (!step.raw.isEmpty())

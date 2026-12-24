@@ -25,6 +25,60 @@ summed at ccx's own Gauss points. Against hand answers, ccx 2.23:
 | the column, 0.25 mW/mm2 in at its sides | 2000 out | not looked at | 2000 |
 | the column as a cooling fin, 0.01 mW/(mm2 K) on its sides | 4229.0 in | not looked at | 4228.8 |
 
+## Over time (built 2026-12-24, for after 1.0)
+
+A heat or a thermal stress step over time: how long, the longest step, what is
+kept, in the same words as a flow over time (study spec 4.11), set in the
+step's Properties. The temperatures and stresses are drawn against time in the
+Over Time tab.
+
+How others do it: FreeCAD has one switch, thermo-mechanical steady state, and
+its own tutorial turns it off for results over time
+([its wiki](https://wiki.freecad.org/Transient_FEM_analysis/it)); ccx takes a
+step as over time unless it is told STEADY STATE, and then needs the specific
+heat ([its manual](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node211.html));
+Abaqus lets the steps be set by the largest change of temperature in one
+([DELTMX](https://abaqus-docs.mit.edu/2017/English/SIMACAEKEYRefMap/simakey-r-heattransfer.htm)),
+and warns that a step can be too short for the size of a quadratic element
+([its guide](https://classes.engineering.wustl.edu/2009/spring/mase5513/abaqus/docs/v6.5/books/usb/pt03ch06s05at17.html)).
+
+Tried in ccx 2.23 on the 200 mm steel column, 5 mm quadratic elements, its base
+100 K hotter from the first moment, against the exact series; the largest error
+at any node, in K:
+
+| steps | 100 s | 500 s | 2000 s | coldest, below its start |
+|---|---|---|---|---|
+| ccx's own, no longest one, from 1 s | 2.6 | 2.1 | 5.7 | 0 |
+| at most 20 K a step (DELTMX) | 2.6 | 2.2 | 5.0 | 10.6 |
+| at most 5 K a step | 1.2 | 1.0 | 1.7 | 14.0 |
+| at most 50 s, the first 5 | 2.8 | 1.0 | 0.8 | 0 |
+| at most 20 s, the first 2 | 2.0 | 0.4 | 0.3 | 0 |
+| at most 5 s, the first 0.5 | 0.7 | 0.1 | 0.1 | 0 |
+
+So GridForge gives ccx a longest step, whose halving halves the error, and not
+a largest change: that one begins with steps of thousandths of a second, for
+which the elements are too large (14 K colder than it can be), and does not
+hold the error later. Asked for
+at most 1 K a step, ccx stopped at its first one, "increment size smaller than
+minimum". The
+sizes that go with a step are not worked out beforehand; a part colder or hotter
+than it can be is told afterwards.
+
+The energy: from the second step on, the heat ccx says goes in at the held face
+is what the part has taken up, to five digits. In the first it leaves out what
+warms the held nodes themselves, 3.9e4 of 6.0e5 mJ there.
+
+The stress: the column between two walls, unevenly warm, pushes on each by
+E A alpha times its average rise (exact, by Betti's theorem): within 1e-6 at
+all four times kept. The mesh check compares the largest stress over the times
+kept, the average rise and the heat then going in at each held face. Its time step
+stays as given, and it says so: on the column its three meshes settle at 918 mW
+within 0.04 %, where the exact answer is 906. Refining by the stress error is refused over time: it goes
+by the last moment.
+
+Left: loads that change over time (a table, as an inlet has), and starting from
+a steady state.
+
 ## How others do it (looked at 2026-12-22)
 
 - **FreeCAD FEM** (1.1, its code read: `write_step_equation.py`,
@@ -67,7 +121,7 @@ Conductivity 50 W/(m K), expansion 1.2e-5 /K, E 210000 MPa.
 
 ## Proposed for 1.0
 
-- Steady only. Transient later.
+- Steady only. (Over time since 2026-12-24, on the branch for after 1.0.)
 - On faces: a temperature, a heat flux, a film (coefficient and the
   temperature around it). In a solid: heat per volume.
 - Material: conductivity, and expansion for the stress; from FreeCAD's
@@ -77,7 +131,7 @@ Conductivity 50 W/(m K), expansion 1.2e-5 /K, E 210000 MPa.
 - Results: temperature, heat flux, the heat through each held face, and
   the displacement and stress the expansion causes.
 
-Left out: transient heat, temperature-dependent values, and radiation. Two
+Left out: temperature-dependent values, and radiation. Two
 users report cavity radiation in ccx off from their hand answers
 (calculix.discourse.group 1241, prepomax.discourse.group 1979); not checked.
 

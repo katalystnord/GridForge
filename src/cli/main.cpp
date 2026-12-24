@@ -1273,6 +1273,26 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
             *error = results + ": no modes to compare";
         return values;
     }
+    // Heat over time: its largest along the way, and what it has taken up by
+    // the end; its last moment alone says little of its worst.
+    const QJsonObject warmed = report["heat"].toObject()["over time"].toObject();
+    if (!warmed.isEmpty()) {
+        error->clear();
+        for (const QJsonValue &v : warmed["extremes"].toArray()) {
+            const QJsonObject o = v.toObject();
+            const QString quantity = o["quantity"].toString(), unit = o["unit"].toString();
+            if (quantity.startsWith("largest "))
+                values.push_back({quantity, unit, o["most"].toDouble()});
+            else if (quantity == "average")  // in kelvin, so of its own size: the rise
+                values.push_back({"average temperature's rise", unit,
+                                  o["at the end"].toDouble() - setup.steps.front().startTemperature});
+            else if (quantity.startsWith("heat in at "))
+                values.push_back({quantity + ", at the end", unit, o["at the end"].toDouble()});
+        }
+        if (values.empty())
+            *error = results + ": no temperature, displacement or stress to compare";
+        return values;
+    }
     const gf::core::ResultPeaks peaks = gf::core::resultPeaks(results);
     *error = peaks.error;
     if (!error->isEmpty())
@@ -1416,6 +1436,11 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         settles[v.quantity] = gf::core::convergence(v.value, solved[1].values[q].value, solved[2].values[q].value,
                                                     rCoarse, rFine).settles();
     }
+    // Three meshes, one time step: what the steps cost is in all of them.
+    if (const std::optional<gf::core::OverTime> &over = study.setup.steps.back().overTime; over)
+        std::printf("  the time step was %s s on every mesh, so what it costs is not in this: solve once more with half of "
+                    "it to see\n",
+                    qPrintable(QString::number(over->timeStep)));
     QSaveFile report(QDir(to).filePath("convergence.json"));
     const QJsonObject json{{"study", from.absolutePath()},
                            {"ratio asked", ratio},

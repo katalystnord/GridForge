@@ -136,7 +136,8 @@ struct Outlet {
 };
 
 // A flow over time rather than a steady one (study spec 4.10): from rest, for
-// `duration` seconds.
+// `duration` seconds. A heat or a thermal stress step's too (4.11): from its
+// start temperature throughout; it has no Courant number and no steady start.
 struct OverTime {
     double duration = 0;
     double timeStep = 0;                 // the longest, s
@@ -158,7 +159,7 @@ struct AnalysisStep {
                    // the lowest natural frequencies and their shapes; "flow":
                    // incompressible flow, steady or over time, of the fluid
                    // that fills the solids (study spec 4.10); "heat": the
-                   // steady temperatures; "thermal stress": those and the
+                   // temperatures, steady or over time; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11)
     std::optional<bool> nonlinearGeometry;
     Increments increments;
@@ -211,6 +212,8 @@ bool isHeat(Load::Kind kind);
 // Whether something sets the step's temperature: a face held at one, or a
 // film. A flux or a source alone sets no level.
 bool setsTemperature(const AnalysisStep &step);
+// A heat step may go without one over time: heat put in warms it as it goes.
+bool hasHeat(const AnalysisStep &step);
 
 struct Setup {
     Units units = Units::MillimetreNewtonSecond;

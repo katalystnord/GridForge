@@ -32,6 +32,8 @@
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
 #include "core/Setup.h"
+#include "core/Temperature.h"
+#include "core/TimeTable.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -144,8 +146,10 @@ int main(int argc, char *argv[])
     // Each step by its own period (review 2026-11-28: all were taken as 1).
     std::vector<double> periods;
     for (const gf::core::AnalysisStep &step : setup.steps)
-        periods.push_back(step.increments.period.value_or(1));
+        periods.push_back(step.overTime ? step.overTime->duration : step.increments.period.value_or(1));
+    const bool heatAlone = setup.steps.front().kind == "heat";
     size_t staSeen = 0, cvgSeen = 0;
+    int increments = 0;
     QString reached;  // the last increment done, for a cancel
     QString staSaid, cvgSaid;  // a row not read, said once
     auto unread = [&](const char *file, const QString &error, QString *said) {
@@ -161,6 +165,7 @@ int main(int argc, char *argv[])
             const auto &row = sta.rows[staSeen];
             if (!row.converged)
                 continue;
+            increments = row.increment;
             reached = QString("step %1, increment %2").arg(row.step).arg(row.increment);
             say({{"type", "progress"}, {"fraction", gf::calculix::solvedFraction(row, periods)}, {"text", reached}});
         }
@@ -168,8 +173,9 @@ int main(int argc, char *argv[])
         unread("job.cvg", cvg.error, &cvgSaid);
         for (; cvgSeen < cvg.rows.size(); ++cvgSeen)
             say({{"type", "metric"},
-                 {"name", "force residual"},
-                 {"value", cvg.rows[cvgSeen].forceResidual},
+                 // Temperatures alone balance heat, not force.
+                 {"name", heatAlone ? "heat residual" : "force residual"},
+                 {"value", heatAlone ? cvg.rows[cvgSeen].fluxResidual : cvg.rows[cvgSeen].forceResidual},
                  {"text", QString("step %1, increment %2, iteration %3")
                               .arg(cvg.rows[cvgSeen].step)
                               .arg(cvg.rows[cvgSeen].increment)
@@ -224,7 +230,11 @@ int main(int argc, char *argv[])
     const gf::calculix::InpSets sets = gf::calculix::readInpSets(work.filePath("mesh.inp"));
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
-    const QStringList notes = gf::calculix::extrapolationNotes(results);
+    QStringList notes = gf::calculix::extrapolationNotes(results);
+    // Heat over time: its table, and whether the mesh kept up with it.
+    const gf::core::TimeTable warming = gf::calculix::heatOverTime(results, setup, solve.mesh);
+    if (const QString beyond = gf::calculix::heatBeyondItsBounds(warming, setup); !beyond.isEmpty())
+        notes << beyond;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     results.provenance << QString("toolkit: gf-calculix (%1 %2, build %3)")
@@ -266,12 +276,40 @@ int main(int argc, char *argv[])
     // What each face held at a temperature gives the part, or takes.
     const std::vector<gf::calculix::HeldHeat> held =
         gf::calculix::heatThroughHeld(results, setup, solve.mesh);
-    if (!held.empty()) {
+    QStringList said;
+    if (!held.empty() || warming.rows() > 0) {
         QJsonArray faces;
         for (const gf::calculix::HeldHeat &h : held)
             faces.append(QJsonObject{{"group", h.group}, {"temperature", h.temperature}, {"heat in", h.flow}});
         report["heat"] = QJsonObject{
             {"held", faces}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
+    }
+    if (warming.rows() > 0) {
+        if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(warming)))
+            return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
+        // The largest and the least of each, among the times kept, and when.
+        QJsonArray extremes;
+        for (qsizetype c = 1; c < warming.heads.size(); ++c) {
+            const std::vector<double> &v = warming.columns[size_t(c)];
+            const auto [least, most] = std::minmax_element(v.begin(), v.end());
+            auto when = [&](auto it) { return warming.columns[0][size_t(it - v.begin())]; };
+            const QString quantity = warming.heads[c].section(' ', 0, -2), unit = warming.heads[c].section(' ', -1);
+            extremes.append(QJsonObject{{"quantity", quantity}, {"unit", unit}, {"least", *least},
+                                        {"least at", when(least)}, {"most", *most}, {"most at", when(most)},
+                                        {"at the end", v.back()}});
+            if (quantity.startsWith("largest "))
+                said << QString("%1: %2 %3, at %4 s (of the times kept)").arg(quantity).arg(*most, 0, 'g', 6).arg(unit).arg(when(most));
+            else if (quantity == "average")
+                said << QString::fromUtf8("on average %1 \u00b0C at its end, %2 s")
+                            .arg(gf::core::toCelsius(v.back()), 0, 'g', 6)
+                            .arg(warming.columns[0].back());
+        }
+        QJsonObject heat = report["heat"].toObject();
+        heat["over time"] = QJsonObject{{"duration", warming.columns[0].back()},
+                                        {"steps", increments},
+                                        {"extremes", extremes},
+                                        {"table", "results/over-time.csv"}};
+        report["heat"] = heat;
     }
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);
@@ -282,7 +320,11 @@ int main(int argc, char *argv[])
         if (t.name.startsWith("mode "))
             say({{"type", "log"}, {"level", "info"}, {"text", t.name}});
     for (const gf::calculix::HeldHeat &h : held)
-        say({{"type", "log"}, {"level", "info"}, {"text", gf::calculix::heldHeatWords(h, setup.units)}});
+        say({{"type", "log"}, {"level", "info"},
+             {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
+                          + gf::calculix::heldHeatWords(h, setup.units)}});
+    for (const QString &s : said)
+        say({{"type", "log"}, {"level", "info"}, {"text", s}});
     for (const QString &note : notes)
         say({{"type", "log"}, {"level", "warning"}, {"text", note}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});

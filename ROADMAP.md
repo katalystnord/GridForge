@@ -729,6 +729,8 @@ sign that warns of it.
   model trained on any parameter study, of a part or a flow, its dimensions
   varied too, from a Gmsh script or a FreeCAD file, from the window as well
   ([docs/parameter-studies.md](docs/parameter-studies.md)).
+- CalculiX, further: heat and thermal stress over time (2026-12-24, for after
+  1.0; [docs/heat.md](docs/heat.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
   acoustics. Elmer as a whole is large (147 solver modules, mostly
   Fortran, ElmerGUI on top) and Ubuntu does not package it. The toolkit

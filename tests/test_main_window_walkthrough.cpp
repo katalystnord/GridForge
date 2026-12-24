@@ -1977,6 +1977,78 @@ private slots:
         }
     }
 
+    // The same column, over time: set so in its step's Properties, solved, and
+    // its temperatures drawn against time in degrees Celsius.
+    void a_column_that_warms_is_set_over_time_and_drawn_against_it()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/column-warming");
+        qputenv("FAKE_CCX_JOB", "warming");
+        const auto asBefore = qScopeGuard([] { qunsetenv("FAKE_CCX_JOB"); });
+        QTemporaryDir dir;
+        const QString study = QDir(dir.path()).filePath("column");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/column.step", 5, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Column", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Base", {5}, &error));
+        QVERIFY2(gf::core::addMaterial(study, "Steel", {{"ThermalConductivity", 50}, {"Density", 7.85e-9}, {"SpecificHeat", 4.6e8}},
+                                       {}, &error), qPrintable(error));
+        QVERIFY(gf::core::assignMaterial(study, "Column", "Steel", &error));
+        QVERIFY2(gf::core::addStep(study, "Warming", &error, "heat"), qPrintable(error));
+        QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Base"}, {"temperature", 393.15}}, &error).isEmpty(),
+                 qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Warming"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *over = props->findChild<QComboBox *>("edit:over time");
+        QVERIFY(over);
+        QCOMPARE(over->currentText(), QString("steady"));
+        QVERIFY(!props->findChild<QLineEdit *>("edit:duration"));
+        over->setCurrentText("over time");
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Warming")->text(1), QString::fromUtf8("heat, over 600 s, from 20 \u00b0C"));
+        tree->setCurrentItem(findItem(tree, "Warming"));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QLineEdit *>("edit:duration"));
+        for (const auto &[field, value] : {std::pair{"edit:duration", "2000"}, {"edit:time step", "20"}, {"edit:keep every", "500"}}) {
+            auto *line = props->findChild<QLineEdit *>(field);
+            QVERIFY(line);
+            line->selectAll();
+            QTest::keyClicks(line, value);
+        }
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-warming-form.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].overTime->duration, 2000.0);
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty() && s.setup.steps[0].overTime, qPrintable(error));
+        QCOMPARE(s.setup.steps[0].overTime->keepEvery, 500.0);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        auto *plot = w.findChild<gf::gui::TimePlot *>("timePlot");
+        QCOMPARE(plot->table().heads.value(plot->column()), QString::fromUtf8("coldest \u00b0C"));  // the hottest does not change
+        const std::vector<double> &coldest = plot->table().columns.at(size_t(plot->column()));
+        QVERIFY2(coldest.size() == 4 && coldest.front() > 19.9 && coldest.back() > 90 && coldest.back() < 100,
+                 qPrintable(QString::number(coldest.back())));
+        QVERIFY2(w.findChild<QLabel *>("incrementLabel")->text().contains("2000 s (time 4 of 4)"),
+                 qPrintable(w.findChild<QLabel *>("incrementLabel")->text()));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(500);
+            w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-warming-result.png");
+        }
+    }
+
     void heat_made_inside_a_solid_is_set_on_a_face_of_it()
     {
         QTemporaryDir dir;

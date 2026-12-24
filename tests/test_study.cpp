@@ -1319,6 +1319,17 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     CHECK(editStudy(folder, "step:0", {{"start temperature", 25.0}}, &error));
     CHECK(std::abs(readStudy(folder, &error).setup.steps[0].startTemperature - 298.15) < 1e-12);
     CHECK(!editStudy(folder, "step:0", {{"modes", 2.0}}, &error) && error == "step:0 has no modes to edit");
+    // Over time and back.
+    CHECK(!editStudy(folder, "step:0", {{"duration", 5.0}}, &error) && error == "step:0 is steady; it has no duration to edit");
+    CHECK(editStudy(folder, "step:0", {{"over time", 1.0}}, &error));
+    CHECK(editStudy(folder, "step:0", {{"duration", 60.0}, {"time step", 0.5}, {"keep every", 12.0}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].overTime && s.setup.steps[0].overTime->duration == 60 && s.setup.steps[0].overTime->keepEvery == 12);
+    CHECK(lines(studyOutline(s)).contains("  Hot | thermal stress, over 60 s, from 25 " + deg));
+    CHECK(editableFields(s, "step:0").size() == 5);
+    CHECK(editStudy(folder, "step:0", {{"over time", 0.0}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(!s.setup.steps[0].overTime && editableFields(s, "step:0").size() == 2);
     rewrite([](QJsonObject &step) {
         step["loads"] = QJsonDocument::fromJson(R"([{"group": "Pulled grip", "temperature": 393.15},
             {"group": "Fixed grip", "film": {"coefficient": 1, "temperature": 293.15}},

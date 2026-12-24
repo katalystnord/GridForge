@@ -32,6 +32,7 @@
 
 #include "CellChecks.h"
 #include "calculix/FrdToVtk.h"
+#include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/InpWriter.h"
@@ -132,6 +133,10 @@ const Fixture fixtures[] = {
     // The column heated: temperatures alone, then between two walls.
     {"column-heat", "heat", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
     {"column-thermal-stress", "hot", true, false, "Face5", 2, 25200, 1, "column.step", 844, 1859, 20000, 0},
+    // Its base hot at once: the temperatures as they rise, and the push on
+    // two walls that hold it as they do. Four times kept.
+    {"column-warming", "warming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-warming-stress", "warming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -628,6 +633,119 @@ CASE(a_hot_column_between_walls_is_pressed_as_by_hand)
     CHECK(along < 252e-4 && other < 1e-3 && moved < 1e-7);
 }
 
+// A column at 293.15 K, its base at 393.15 from the first moment on, the rest
+// insulated: at x from the base, after t,
+// 100 (1 - sum 4 / ((2n+1) pi) sin(b x) exp(-b^2 a t)), b = (2n+1) pi / 2 / L,
+// a = k / (rho c) = 50 / (7.85e-9 x 4.6e8) = 13.85 mm2/s.
+double warmed(double x, double t)
+{
+    const double pi = 3.14159265358979323846, L = 200, a = 50 / (7.85e-9 * 4.6e8);
+    double left = 0;
+    for (int n = 0; n < 200; ++n) {
+        const double b = (2 * n + 1) * pi / 2 / L;
+        left += 4 / ((2 * n + 1) * pi) * std::sin(b * x) * std::exp(-b * b * a * t);
+    }
+    return 100 * (1 - left);
+}
+
+// The average of it along the column.
+double warmedOnAverage(double t)
+{
+    double sum = 0;
+    for (int k = 0; k < 2000; ++k)
+        sum += warmed((k + 0.5) * 0.1, t) / 2000;
+    return sum;
+}
+
+CASE(the_column_warms_as_the_series_says)
+{
+    if (!QString(dir).startsWith("column-warming"))
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    double worst = 0;
+    for (size_t k = 0; k < s.points.size(); ++k) {
+        CHECK(std::abs(s.points[k].time - 500 * double(k + 1)) < 1e-6);
+        vtkUnstructuredGrid *g = s.points[k].grid;
+        vtkDataArray *t = g->GetPointData()->GetArray("NDTEMP");
+        CHECK(t);
+        for (vtkIdType p = 0; t && p < g->GetNumberOfPoints(); ++p)
+            worst = std::max(worst, std::abs(t->GetTuple1(p) - 293.15 - warmed(gf::test::point(g, p)[2], s.points[k].time)));
+    }
+    std::printf("  (off by %.2g K of 100)\n", worst);
+    CHECK(worst < 0.5);  // steps of 20 s, true to the first order in them
+}
+
+// Its ends held apart, its sides free, unevenly warm: the push on each wall is
+// E A alpha times the average rise, exactly (Betti: against an even pull along
+// it), whatever the temperatures are along it.
+CASE(a_warming_column_pushes_its_walls_by_its_average_rise)
+{
+    if (QString(dir) != "column-warming-stress")
+        return;
+    const ResultsSeries s = results();
+    const InpSets sets = readInpSets(fixture("mesh.inp"));
+    const InpSet *base = sets.find("Base", true);
+    CHECK(s.points.size() == 4 && base);
+    if (!base)
+        return;
+    QFile f(job(".json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QString error;
+    const gf::core::Setup setup =
+        gf::core::readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), &error);
+    ResultsSeries named = s;
+    gf::calculix::addSets(named, sets, "mesh.inp");
+    const gf::core::TimeTable table = gf::calculix::heatOverTime(named, setup, named);
+    const qsizetype average = table.heads.indexOf("average K"), stress = table.heads.indexOf("largest von Mises stress MPa");
+    CHECK(table.rows() == 4 && average > 0 && stress > 0 && table.heads.contains("heat in at Base mW"));
+    if (average < 0 || table.rows() != 4)
+        return;
+    CHECK(gf::calculix::heatBeyondItsBounds(table, setup).isEmpty());
+    const std::set<int> held(base->ids.begin(), base->ids.end());
+    double worst = 0, off = 0;
+    for (size_t k = 0; k < s.points.size(); ++k) {
+        vtkPointData *pd = s.points[k].grid->GetPointData();
+        vtkDataArray *force = pd->GetArray("FORC"), *ids = pd->GetArray("node id");
+        double push = 0;
+        for (vtkIdType p = 0; p < ids->GetNumberOfTuples(); ++p)
+            if (held.count(int(ids->GetTuple1(p))))
+                push += force->GetComponent(p, 2);
+        const double rise = table.columns[size_t(average)][k] - 293.15;
+        worst = std::max(worst, std::abs(push / (210000 * 100 * 1.2e-5 * rise) - 1));
+        off = std::max(off, std::abs(rise - warmedOnAverage(s.points[k].time)));
+    }
+    std::printf("  (the push off by %.2g of itself, the average rise by %.2g K)\n", worst, off);
+    CHECK(worst < 1e-4 && off < 0.4);
+}
+
+// What cannot be is said: colder than all that is about, from too coarse a
+// mesh for the change.
+CASE(a_part_colder_than_all_about_it_is_told)
+{
+    if (QString(dir) != "column-warming")
+        return;
+    gf::core::Setup setup;
+    gf::core::AnalysisStep step;
+    step.kind = "heat";
+    step.startTemperature = 293.15;
+    gf::core::Load l;
+    l.kind = gf::core::Load::Kind::Temperature;
+    l.temperature = 393.15;
+    step.loads = {l};
+    setup.steps = {step};
+    gf::core::TimeTable t{{"time s", "hottest K", "coldest K"}, {{1, 2}, {393.15, 393.15}, {279.15, 292.5}}};
+    CHECK(gf::calculix::heatBeyondItsBounds(t, setup).startsWith("at 1 s it is 14 K colder than anything"));
+    t.columns[2] = {292.5, 293.15};  // under a hundredth of the 100 between them
+    CHECK(gf::calculix::heatBeyondItsBounds(t, setup).isEmpty());
+    t.columns[1] = {396, 393.15};
+    CHECK(gf::calculix::heatBeyondItsBounds(t, setup).contains("hotter"));
+    l.kind = gf::core::Load::Kind::HeatSource;  // heat made in it: hotter is no wonder
+    l.heat = 1;
+    setup.steps[0].loads.push_back(l);
+    CHECK(gf::calculix::heatBeyondItsBounds(t, setup).isEmpty());
+}
+
 CASE(a_preload_takes_its_share_of_the_buckling_load)
 {
     if (QString(dir) != "column-preload")
@@ -658,7 +776,8 @@ CASE(a_preload_takes_its_share_of_the_buckling_load)
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
-        || QString(dir) == "column-frequency" || QString(dir) == "column-heat")
+        || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
+        || QString(dir).startsWith("column-warming"))
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

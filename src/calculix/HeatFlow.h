@@ -8,6 +8,7 @@
 
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
+#include "core/TimeTable.h"
 
 #include <QString>
 
@@ -22,13 +23,27 @@ struct HeldHeat {
     int shared = 0;          // nodes counted with a group before it, not here
 };
 
-// One per temperature load of the step, in its order, at the last time
-// point. A node two of them hold is counted once, with the first, so that
+// One per temperature load of the step, in its order, at one time point, the
+// last if none is named. A node two of them hold is counted once, with the first, so that
 // the flows add up to the whole. Empty when the step is not one of heat's
 // or its results hold no RFL (not asked for as an output). `mesh` is the
 // one the deck was written from, its groups' sets with it.
 std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
-                                      const gf::core::ResultsSeries &mesh);
+                                      const gf::core::ResultsSeries &mesh, int point = -1);
+
+// A step over time, a row to each time kept: the hottest, the coldest and the
+// average over the volume, in kelvin; the heat into the part at each held
+// face; the largest displacement and von Mises stress, where there are any.
+// ccx's heat at a held face leaves out what warms its own nodes in the first
+// instant (3.9e4 of 6.0e5 mJ on the column); from then on it is all of it.
+gf::core::TimeTable heatOverTime(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                 const gf::core::ResultsSeries &mesh);
+
+// Heat runs from hot to cold, so with none made or taken in the part nothing
+// in it gets hotter or colder than what it began at, is held at or is bathed
+// in. Quadratic elements overshoot that where they are too large for a step in
+// time: said where it is over a hundredth of that span. Empty: it does not.
+QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Setup &setup);
 
 // "Base, held at 120 °C: 2000 mW into the part".
 QString heldHeatWords(const HeldHeat &held, gf::core::Units units);

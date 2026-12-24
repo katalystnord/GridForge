@@ -1,0 +1,91 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Column": {
+    "solids": [
+     1
+    ]
+   },
+   "Base": {
+    "faces": [
+     5
+    ]
+   },
+   "Top": {
+    "faces": [
+     6
+    ]
+   }
+  },
+  "materials": {
+   "Steel": {
+    "values": {
+     "ThermalConductivity": 50,
+     "Density": 7.85e-09,
+     "SpecificHeat": 460000000.0
+    }
+   }
+  },
+  "assign": {
+   "Column": "Steel"
+  },
+  "steps": [
+   {
+    "name": "Heat",
+    "kind": "heat",
+    "loads": [
+     {
+      "group": "Base",
+      "temperature": 393.15
+     }
+    ],
+    "output": [
+     "temperature",
+     "heat flux",
+     "heat flow"
+    ],
+    "over time": {
+     "duration": 2000,
+     "time step": 20,
+     "keep every": 500
+    }
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "column.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 10,
+    "order": 1,
+    "throughWall": 0
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "calculix"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  }
+ ]
+}

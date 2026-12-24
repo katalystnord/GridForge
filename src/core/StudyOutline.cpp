@@ -285,8 +285,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
                                    : QString("natural frequencies, %1 modes").arg(st.modes);
         else if (isHeat(st))
-            detail = QString("%1, steady, from %2 %3")
-                         .arg(st.kind, number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
+            detail = QString("%1, %2, from %3 %4")
+                         .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
         else if (st.nonlinearGeometry.value_or(anyPlastic))
             detail += ", large displacements";
         if (st.replace)
@@ -354,7 +354,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             steps.status = "missing",
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
     } else if (hot) {
-        const bool level = setsTemperature(setup.steps.front());
+        const bool level = hasHeat(setup.steps.front());
         steps.status = level ? "done" : "missing";
         if (!level)
             steps.statusNote = "Nothing sets the temperature: hold a face at one, or give it a film";

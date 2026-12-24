@@ -1358,6 +1358,22 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
     ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/column-heat;FAKE_CCX_JOB=heat"
     PASS_REGULAR_EXPRESSION "\n  hottest less coldest: 80 K on the finest mesh. the same on all three meshes\n"
     FAIL_REGULAR_EXPRESSION "displacement")
+# NEGATIVE CHECKS, 2026-12-24, heat over time: test_deck_writer and
+# test_mesh_to_ccx red with no longest step given to ccx;
+# test_calculix_adapter's warming column with the first time's heat in every
+# row, and with ccx's force residual said for its heat; the walls' push with an
+# average over the nodes instead of the volume; the walkthrough's warming column
+# with its table left in kelvin; test_deck_writer with a face at a temperature
+# asked for where heat alone warms the part.
+# Over time: by its average rise at the end and the heat then going in, not by
+# how far apart its last temperatures are.
+add_test(NAME cli_checks_a_warming_study_by_what_it_took_up
+    COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-warming
+            -o ${CMAKE_CURRENT_BINARY_DIR}/converge-warming-out)
+set_tests_properties(cli_checks_a_warming_study_by_what_it_took_up PROPERTIES
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/column-warming;FAKE_CCX_JOB=warming"
+    PASS_REGULAR_EXPRESSION "\n  average temperature's rise: 85[^\n]*\n  heat in at Base, at the end: [^\n]*\n  the time step was 20 s on every mesh"
+    FAIL_REGULAR_EXPRESSION "hottest less coldest")
 # A mode's size is arbitrary, so its largest movement is no result to compare:
 # the frequencies are, and the buckling factors. Red, 2026-12-23, as "largest
 # displacement" (review).

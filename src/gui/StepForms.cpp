@@ -52,13 +52,13 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             return;
         }
         if (kind->currentData().toString() == "heat") {
-            about->setText(tr("Heat: the temperatures the part settles at. The study's one step. Its faces are held at "
+            about->setText(tr("Heat: the temperatures the part settles at; over time, once its Properties say so. The study's one step. Its faces are held at "
                               "a temperature, heated or cooled by a film; every other face is insulated. Every "
                               "material needs a thermal conductivity."));
             return;
         }
         if (kind->currentData().toString() == "thermal stress") {
-            about->setText(tr("Thermal stress: the temperatures the part settles at, then the stress its expansion "
+            about->setText(tr("Thermal stress: the temperatures the part settles at, or as they change over time, then the stress its expansion "
                               "causes where it is held. The study's one step; it takes supports and forces too. Every "
                               "material needs a thermal conductivity and expansion."));
             return;

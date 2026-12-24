@@ -24,7 +24,8 @@
 //
 // A heat or a thermal stress step (study spec 4.11): *CONDUCTIVITY and
 // *EXPANSION, *INITIAL CONDITIONS; *HEAT TRANSFER or *UNCOUPLED
-// TEMPERATURE-DISPLACEMENT, STEADY STATE; temperatures as *BOUNDARY on
+// TEMPERATURE-DISPLACEMENT, STEADY STATE, or over time with a longest step,
+// *SPECIFIC HEAT, *DENSITY and *TIME POINTS; temperatures as *BOUNDARY on
 // degree of freedom 11, films as *FILM, fluxes and sources as *DFLUX.
 // Refused by name: no face held at a temperature and no film; a material
 // without conductivity (or expansion, for the stress); contact.

@@ -226,6 +226,46 @@ std::vector<FoamTerm> foamTerms(const QJsonObject &m, const QString &where)
 
 // A flow step's inlets, outlets, symmetry planes and iterations (study
 // spec 4.10), each face given one condition at most.
+// How long, how fine and what is kept of a step over time: its duration, its
+// longest step and the seconds between the times kept (study spec 4.10, 4.11).
+OverTime readOverTime(const QJsonObject &st, const QString &at, const QString &whose, const QStringList &more = {})
+{
+    if (!st["over time"].isObject())
+        fault(at, "not an object: {\"duration\": 10, \"time step\": 0.05}, in seconds");
+    const QJsonObject o = st["over time"].toObject();
+    const QStringList words = QStringList{"duration", "time step", "keep every"} + more;
+    for (const QString &key : o.keys())
+        if (!words.contains(key))
+            fault(at + "." + key, QString("not a word of a %1 over time's; those are ").arg(whose) + words.join(", "));
+    auto above = [&](const char *key, const char *what) {
+        if (!o.contains(key))
+            fault(at + "." + key, QString("not given; ") + what);
+        const double v = o[key].toDouble();
+        if (!o[key].isDouble() || !(v > 0) || !std::isfinite(v))
+            fault(at + "." + key, o[key].toVariant().toString() + "; " + what);
+        return v;
+    };
+    OverTime t;
+    t.duration = above("duration", "how long, in seconds, above 0");
+    t.timeStep = above("time step", "the longest step in time, in seconds, above 0");
+    if (t.timeStep > t.duration)
+        fault(at + ".time step", "longer than the duration");
+    if (more.contains("largest Courant number") && o.contains("largest Courant number"))
+        t.largestCourant = above("largest Courant number", "how many cells the fluid may cross in a step, above 0");
+    if (o.contains("keep every")) {
+        t.keepEvery = above("keep every", "the seconds between the times kept, above 0");
+        const double times = t.duration / t.keepEvery;
+        if (times < 1 - 1e-6 || std::abs(times - std::round(times)) > 1e-6 * times)
+            fault(at + ".keep every", QString("%1 s does not divide the duration, %2 s, into whole parts, so its end would not be kept")
+                                          .arg(t.keepEvery)
+                                          .arg(t.duration));
+    } else {
+        // Twenty times, or as many as there are steps.
+        t.keepEvery = t.duration / std::clamp(std::floor(t.duration / t.timeStep + 1e-9), 1.0, 20.0);
+    }
+    return t;
+}
+
 void readFlow(const Setup &s, const QJsonObject &st, const QString &where, AnalysisStep &step)
 {
     if (st.contains("loads"))
@@ -357,26 +397,12 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     }
     if (st.contains("over time")) {
         const QString at = where + ".over time";
-        if (!st["over time"].isObject())
-            fault(at, "not an object: {\"duration\": 10, \"time step\": 0.05}, in seconds");
         if (!step.turbulence.isEmpty())
             fault(at, "a flow over time is laminar here; a turbulent one is solved steady");
         if (st.contains("iterations"))
             fault(where + ".iterations", "a steady flow's; one over time ends with its duration");
+        OverTime t = readOverTime(st, at, "flow", {"largest Courant number", "starts from"});
         const QJsonObject o = st["over time"].toObject();
-        static const QStringList words{"duration", "time step", "largest Courant number", "keep every", "starts from"};
-        for (const QString &key : o.keys())
-            if (!words.contains(key))
-                fault(at + "." + key, "not a word of a flow over time's; those are " + words.join(", "));
-        auto above = [&](const char *key, const char *what) {
-            if (!o.contains(key))
-                fault(at + "." + key, QString("not given; ") + what);
-            const double v = o[key].toDouble();
-            if (!o[key].isDouble() || !(v > 0) || !std::isfinite(v))
-                fault(at + "." + key, o[key].toVariant().toString() + "; " + what);
-            return v;
-        };
-        OverTime t;
         if (o.contains("starts from")) {
             const QString from = o["starts from"].toString();
             if (from != "rest" && from != "steady flow")
@@ -386,23 +412,6 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
                 && std::all_of(step.inlets.begin(), step.inlets.end(),
                                [](const Inlet &i) { return !i.share.points.empty() && i.share.points.front()[1] == 0; }))
                 fault(at + ".starts from", "every inlet starts at a share of 0, so the steady flow of that moment is rest");
-        }
-        t.duration = above("duration", "how long, in seconds, above 0");
-        t.timeStep = above("time step", "the longest step in time, in seconds, above 0");
-        if (t.timeStep > t.duration)
-            fault(at + ".time step", "longer than the duration");
-        if (o.contains("largest Courant number"))
-            t.largestCourant = above("largest Courant number", "how many cells the fluid may cross in a step, above 0");
-        if (o.contains("keep every")) {
-            t.keepEvery = above("keep every", "the seconds between the times kept, above 0");
-            const double times = t.duration / t.keepEvery;
-            if (times < 1 - 1e-6 || std::abs(times - std::round(times)) > 1e-6 * times)
-                fault(at + ".keep every", QString("%1 s does not divide the duration, %2 s, into whole parts, so its end would not be kept")
-                                              .arg(t.keepEvery)
-                                              .arg(t.duration));
-        } else {
-            // Twenty times, or as many as there are steps.
-            t.keepEvery = t.duration / std::clamp(std::floor(t.duration / t.timeStep + 1e-9), 1.0, 20.0);
         }
         step.overTime = t;
     }
@@ -611,9 +620,11 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
         if (step.kind != "flow")
-            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence", "over time"})
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
+        if (step.kind != "flow" && !heat && !thermal && st.contains("over time"))
+            fault(where + ".over time", "only a flow, a heat or a thermal stress step has it");
         if (step.kind == "flow") {
             readFlow(s, st, where, step);
             s.steps.push_back(step);
@@ -671,9 +682,13 @@ Setup read(const QJsonObject &o)
                 fault(where, "a frequency step is the last step");
         }
         if (heat || thermal) {
-            // Steady and linear: one increment, no large displacements.
+            // Linear, no large displacements; steady in one increment, or
+            // over time by steps of its own.
             if (st.contains("increments"))
-                fault(where + ".increments", QString("a %1 step is steady; it has none").arg(step.kind));
+                fault(where + ".increments",
+                      QString("a %1 step has none; it is steady, or has an \"over time\"").arg(step.kind));
+            if (st.contains("over time"))
+                step.overTime = readOverTime(st, where + ".over time", step.kind);
             if (st["nonlinear geometry"].toBool())
                 fault(where + ".nonlinear geometry",
                       QString("with a %1 step, large displacements are not checked yet").arg(step.kind));
@@ -907,6 +922,13 @@ bool setsTemperature(const AnalysisStep &step)
     return std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) {
         return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film;
     });
+}
+
+bool hasHeat(const AnalysisStep &step)
+{
+    return setsTemperature(step)
+           || (step.overTime
+               && std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) { return isHeat(l.kind); }));
 }
 
 bool isHeat(Load::Kind kind)

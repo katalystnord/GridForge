@@ -114,7 +114,9 @@ bool ResultsFile::open(const QString &path, QString *error)
         m_solver = listed.value("solver").toString();
         m_trust = listed.value("trust").toString();
         m_show = listed.value("show").toString();
-        const QJsonObject over = listed.value("flow").toObject().value("over time").toObject();
+        QJsonObject over = listed.value("flow").toObject().value("over time").toObject();
+        if (over.isEmpty())
+            over = listed.value("heat").toObject().value("over time").toObject();
         m_overTime = !over.isEmpty();
         m_table = {};
         // Beside the results, whatever folder the run has been moved to.
@@ -122,6 +124,13 @@ bool ResultsFile::open(const QString &path, QString *error)
         if (over.contains("table") && table.open(QIODevice::ReadOnly)) {
             QString why;  // a table not read is no plot; the results are whole without it
             m_table = core::readTimeTable(QString::fromUtf8(table.readAll()), &why);
+            // Kelvin in the files, degrees Celsius in the window.
+            for (qsizetype c = 1; c < m_table.heads.size(); ++c)
+                if (m_table.heads[c].endsWith(" K")) {
+                    m_table.heads[c] = m_table.heads[c].chopped(1) + QString::fromUtf8("\u00b0C");
+                    for (double &t : m_table.columns[size_t(c)])
+                        t = core::toCelsius(t);
+                }
         }
         m_prediction = listed.value("trust").toString() == "surrogate" ? core::predictionWords(listed) : QStringList();
         // Short in the view, over the part: its measured error is in the

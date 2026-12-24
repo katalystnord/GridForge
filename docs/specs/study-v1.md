@@ -947,11 +947,33 @@ Naumann's correlation, with wall layers and without.
 
 Two step kinds, each the only step of its set-up:
 
-- `"heat"`: the steady temperatures (ccx's `*HEAT TRANSFER, STEADY STATE`).
+- `"heat"`: the temperatures, steady (ccx's `*HEAT TRANSFER, STEADY STATE`)
+  or over time (below).
   It takes heat's loads only; supports from the start are left out.
 - `"thermal stress"`: those temperatures, then the stress their expansion
   causes (`*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE`). It takes
   the loads and supports of 4.6 too.
+
+**Over time** (added 2026-12-24): `"over time": {"duration": 600, "time step":
+5, "keep every": 60}`, in seconds, as a flow's (4.10): how long, the longest
+step, and the time between the results kept, a whole number of them (absent:
+twenty, or as many as there are steps). The part begins at its start
+temperature throughout, and every load is on from the first moment. Without
+STEADY STATE, ccx's steps are backward differences; the first is a tenth of
+the longest, and the times kept are met exactly (`*TIME POINTS`). Every
+material in use needs `Density` and `SpecificHeat` too. No face has to be held
+at a temperature: heat put in is enough. The stress is worked out at each step
+from its temperatures, at rest: no inertia. `results/over-time.csv` has a row
+to each time kept: `hottest K`, `coldest K`, `average K` (over the volume),
+`heat in at GROUP mW` for each held face, and, where there are any, `largest
+displacement mm` and `largest von Mises stress MPa`. In results.json under
+`"heat"`, `"over time"`: `"duration"`, `"steps"`, `"table"` and `"extremes"`,
+the least and the most of each among the times kept, when, and `"at the end"`;
+`"held"` is then the last moment's. A largest value between two times kept is
+not seen: keep more of them where it matters. ccx's heat in at a held face
+leaves out what warms the face's own nodes in the first instant. If a part
+gets colder, or hotter, than anything that could make it so, by over a
+hundredth of the span, a note says the mesh is too coarse for the change.
 
 **Temperatures are in kelvin in every file** and in degrees Celsius in the
 window. `"start temperature"`, of the step, is the
@@ -974,13 +996,14 @@ the heat it gives the part (below 0: takes), in `"unit"` (mW or W): ccx's
 RFL over the face's nodes, less the heat that sources, fluxes and films put
 in at those nodes. A node two of them share is counted with the first. The Job log says the same.
 
-Refused by name: no temperature and no film (nothing sets the level; ccx
+Refused by name: no temperature and no film in a steady step (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
 hyperfoam, large displacements, not checked yet. Left out of version 1:
-heat that changes over time, values that change with temperature, and
+loads that change over time, values that change with temperature, and
 radiation (docs/heat.md).
 
-Checked by hand: `fixtures/calculix/column-heat` and `column-thermal-stress`.
+Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
+`column-warming` and `column-warming-stress`.
 
 ## 5. Settled with the approval (2026-11-17)
 
