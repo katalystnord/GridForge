@@ -15,6 +15,39 @@ QString n(double x, int digits) { return QString::number(x, 'g', digits); }
 
 } // namespace
 
+QString whyNotRefined(const Setup &setup)
+{
+    if (setup.steps.empty())
+        return {};
+    const AnalysisStep &last = setup.steps.back();
+    if (last.kind == "static" || last.kind == "thermal stress")
+        return {};
+    return QString("refining goes by the stress, and the study's last step, %1 (%2), gives none to go by")
+        .arg(last.name, last.kind);
+}
+
+QJsonObject withStressError(QJsonObject study)
+{
+    QJsonObject setup = study.value("setup").toObject();
+    QJsonArray steps = setup.value("steps").toArray();
+    bool changed = false;
+    for (int i = 0; i < steps.size(); ++i) {
+        QJsonObject step = steps.at(i).toObject();
+        QJsonArray output = step.value("output").toArray();
+        if (!output.contains("stress") || output.contains("stress error"))
+            continue;
+        output.append("stress error");
+        step["output"] = output;
+        steps[i] = step;
+        changed = true;
+    }
+    if (!changed)
+        return study;
+    setup["steps"] = steps;
+    study["setup"] = setup;
+    return study;
+}
+
 QJsonObject withRefinePass(const QJsonObject &study, const QString &solveId, double target, QString *meshId,
                            QString *newSolveId, QString *error)
 {

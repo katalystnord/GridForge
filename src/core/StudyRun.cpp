@@ -259,7 +259,7 @@ QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonOb
         out["setup"] = study.setupJson;
         QJsonObject files;
         for (const Material &m : study.setup.materials)
-            for (const QString &f : {m.card, m.plastic})
+            for (const QString &f : QStringList{m.card, m.plastic} + m.parents)
                 if (!f.isEmpty())
                     files[f] = hashOf(QDir(study.folder).filePath(f));
         out["files"] = files;
@@ -309,12 +309,28 @@ QStringList stepsAfter(const Study &study, const QString &failed)
     return out;
 }
 
+namespace {
+
+// The files a run's record names that are no longer there, as its record
+// names them: "mesh.vtu".
+QStringList gone(const RunRecord &run)
+{
+    QStringList out;
+    const QJsonObject outputs = run.json["outputs"].toObject();
+    for (const QString &name : outputs.keys())
+        if (const QString file = run.output(name); !file.isEmpty() && !QFileInfo::exists(file))
+            out << outputs[name].toObject()["file"].toString();
+    return out;
+}
+
+} // namespace
+
 bool outOfDate(const Study &study, const StudyStep &step, const QJsonObject &fingerprintNow, QString *note)
 {
     if (note)
         note->clear();
     const RunRecord last = latestRun(study, step.id);
-    if (last.run == 0 || fingerprintNow.isEmpty())
+    if (last.run == 0 || fingerprintNow.isEmpty() || !gone(last).isEmpty())
         return true;
     const QJsonObject then = last.json["fingerprint"].toObject();
     // A program not found here now: taken as it was when run, and said.
@@ -482,8 +498,11 @@ std::vector<StepState> studyState(const Study &study,
             st.problem = why;
         } else if (!fp.isEmpty()) {
             const bool out = outOfDate(study, step, fp, &st.note);
-            if (out && last.run)
+            if (out && last.run) {
                 st.changed = whatChanged(last.json["fingerprint"].toObject(), fp);
+                if (const QStringList files = gone(last); !files.isEmpty())
+                    st.changed << QString("its %1 %2 gone").arg(files.join(", "), files.size() == 1 ? "is" : "are");
+            }
             st.upToDate = !out && st.waitsOn.isEmpty();
         }
         if (!st.upToDate)

@@ -1,0 +1,46 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Tube": {"solids": [1]},
+   "Outside": {"faces": [1]},
+   "Inside": {"faces": [6]},
+   "Cut 1": {"faces": [2]},
+   "Cut 2": {"faces": [3]},
+   "Cut 3": {"faces": [4]},
+   "Cut 4": {"faces": [5]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3,
+                         "ThermalConductivity": 50, "ThermalExpansionCoefficient": 1.2e-05}}
+  },
+  "assign": {"Tube": "Steel"},
+  "supports": [
+   {"group": "Cut 1", "symmetry": true},
+   {"group": "Cut 2", "symmetry": true},
+   {"group": "Cut 3", "symmetry": true},
+   {"group": "Cut 4", "symmetry": true}
+  ],
+  "steps": [
+   {
+    "name": "Hot inside",
+    "kind": "thermal stress",
+    "start temperature": 293.15,
+    "loads": [
+     {"group": "Inside", "temperature": 393.15},
+     {"group": "Outside", "temperature": 293.15}
+    ],
+    "output": ["displacement", "reaction", "stress", "temperature", "heat flux", "heat flow"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "tube.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 2, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

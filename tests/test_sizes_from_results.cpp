@@ -201,6 +201,19 @@ CASE(sizes_are_read_from_a_results_file_and_found_anywhere_in_the_part)
     // Inside, between the sizes at the nodes.
     const double inside = sizeAt(s, {0.3, 0.3, 0.3});
     CHECK(inside > 0.5 && inside < 2 * std::sqrt(2.0));
+    // Fine at the middle nodes and coarse at the corners: a quadratic
+    // element's own weights gave -0.67 at the middle of a side, a size no
+    // mesher can make (review 2026-12-23).
+    vtkDataArray *wanted = s.grid->GetPointData()->GetArray("size wanted");
+    std::vector<double> kept;
+    for (vtkIdType p = 0; p < 10; ++p) {
+        kept.push_back(wanted->GetTuple1(p));
+        wanted->SetTuple1(p, p < 4 ? 4 : 0.5);
+    }
+    const double middle = sizeAt(s, {2.0 / 3, 2.0 / 3, 0.001});
+    CHECK(middle >= 0.5 && middle <= 4);
+    for (vtkIdType p = 0; p < 10; ++p)
+        wanted->SetTuple1(p, kept[size_t(p)]);
 
     // A file without the estimate is refused, saying how to get one; and
     // without the stress it is weighted by.

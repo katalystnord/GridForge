@@ -21,6 +21,14 @@ QString facesText(const std::vector<int> &faces)
     return (faces.size() == 1 ? QStringLiteral("face ") : QStringLiteral("faces ")) + n.join(", ");
 }
 
+QString solidsText(const std::vector<int> &solids)
+{
+    QStringList n;
+    for (int v : solids)
+        n << QString::number(v);
+    return (solids.size() == 1 ? QStringLiteral("solid ") : QStringLiteral("solids ")) + n.join(", ");
+}
+
 GroupForm::GroupForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
@@ -78,7 +86,7 @@ GroupForm::GroupForm(const Context &context, QWidget *parent)
                         selectThis);
         };
         connect(setFiner, &QPushButton::clicked, this, doFiner);
-        connect(finer, &QLineEdit::returnPressed, this, doFiner);
+        connect(finer, &QLineEdit::returnPressed, this, doFiner, Qt::QueuedConnection);  // the form goes with it
     }
 
     // Faces no longer those it was made on: said, and kept as they are
@@ -153,7 +161,7 @@ GroupForm::GroupForm(const Context &context, QWidget *parent)
         emit edited(tr("Group %1 renamed %2, wherever the study uses it").arg(group, to), "group:" + to);
     };
     connect(rename, &QPushButton::clicked, this, doRename);
-    connect(name, &QLineEdit::returnPressed, this, doRename);
+    connect(name, &QLineEdit::returnPressed, this, doRename, Qt::QueuedConnection);
     connect(remove, &QPushButton::clicked, this, [this, group] {
         QStringList what;
         if (!m_context.faces.empty())

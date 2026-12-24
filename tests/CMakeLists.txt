@@ -54,6 +54,12 @@ target_compile_definitions(test_toolkits PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
 add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
+add_executable(test_toolkit_install test_toolkit_install.cpp)
+target_link_libraries(test_toolkit_install PRIVATE gf_core)
+target_compile_definitions(test_toolkit_install PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
+add_test(NAME an_installer_is_opened_only_if_it_is_the_one_checked COMMAND test_toolkit_install)
+# NEGATIVE CHECK, 2026-12-23: with the file's sha256 not compared,
+# test_toolkit_install red (4 checks: another file opened, a broken one kept).
 # NEGATIVE CHECK, 2026-11-28, the job's log and results: a_toolkits_standard_
 # error_is_kept_as_its_log red before the fix (the traceback printed by the
 # test program itself), results_named_outside_the_job_folder_are_not_taken
@@ -293,10 +299,58 @@ add_test(NAME a_measured_curve_is_set_beside_the_predicted_one COMMAND test_test
 add_executable(test_refine test_refine.cpp)
 target_link_libraries(test_refine PRIVATE gf_core)
 add_test(NAME a_study_is_meshed_by_its_error_until_its_peak_settles COMMAND test_refine)
+# NEGATIVE CHECK, 2026-12-23: before withStressError, gf-study refine on a
+# study made in the window solved it and stopped: "steps[3].inputs.sizeFrom:
+# the set-up's steps ask no "stress error"".
 add_executable(test_convergence test_convergence.cpp)
 target_link_libraries(test_convergence PRIVATE gf_core)
 add_test(NAME a_mesh_convergence_check_says_how_far_a_result_can_be_trusted COMMAND test_convergence)
-# NEGATIVE CHECKS, 2026-11-18, the convergence check: the cases written
+# A parameter study's plan and its cases (core/Sweep).
+add_executable(test_sweep test_sweep.cpp)
+target_link_libraries(test_sweep PRIVATE gf_core)
+add_test(NAME a_parameter_studys_plan_is_read_and_its_cases_made COMMAND test_sweep)
+# A trained model run without Python, against the Python that trained it.
+add_executable(test_reduced_model test_reduced_model.cpp)
+target_link_libraries(test_reduced_model PRIVATE gf_core)
+target_compile_definitions(test_reduced_model PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME a_trained_model_predicts_as_the_python_that_trained_it COMMAND test_reduced_model)
+add_test(NAME cli_predicts_and_says_it_is_a_prediction
+    COMMAND gf-study predict ${CMAKE_SOURCE_DIR}/examples/plate-hole-model/model --set radius=5
+            -o ${CMAKE_CURRENT_BINARY_DIR}/predict-out)
+set_tests_properties(cli_predicts_and_says_it_is_a_prediction PROPERTIES
+    PASS_REGULAR_EXPRESSION "PREDICTION, not solved.*OUTSIDE the range it was trained over: radius 5 mm.*how far off is not known")
+# The running of it, through gf-study with the stand-in ccx.
+add_executable(test_sweep_run test_sweep_run.cpp)
+target_link_libraries(test_sweep_run PRIVATE gf_core)
+target_compile_definitions(test_sweep_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_STUDY="$<TARGET_FILE:gf-study>" GF_FAKE_CCX="$<TARGET_FILE:gf_fake_ccx>")
+add_dependencies(test_sweep_run gf-study gf-calculix gf_fake_ccx)
+add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_run)
+# NEGATIVE CHECKS, 2026-12-23, parameter studies, each broken in
+# gf-study sweep and put back, test_sweep_run red: a drawn geometry's faces
+# not compared with the first case's; a geometry drawn again though it was
+# drawn for the same values; a failed run called solved. The sampled cases'
+# first (test_sweep) was worked out by a Mersenne twister written apart, in
+# Python, itself checked by the C++ standard's own value for mt19937_64.
+# A Poisson's ratio of 0.7 or a Young's modulus of 0 went through to ccx,
+# found by this test: test_setup's elastic_constants_no_solid_can_have red
+# until core/Setup refused them.
+# NEGATIVE CHECKS, 2026-12-23, parameter studies in the window, each broken
+# and put back: gf-study sweep not catching the signal a Stop sends,
+# test_sweep_run red; a script's comments read as its constants, test_sweep
+# red; a plan's own names dropped for the script's, and the open case's
+# ring lost from the plot, the walkthrough red in its two cases.
+# NEGATIVE CHECK, 2026-12-23, results files mostly of empty room:
+# test_results_handoff's small_sets_do_not_fill_the_file red (102 MB)
+# before the writer's blocks were made smaller.
+# NEGATIVE CHECKS, 2026-12-23, a trained model without Python, each broken
+# in core/ReducedModel and put back, test_reduced_model red: how sure it is
+# worked out wrong (against scikit-learn's); a case outside the range not
+# said; a mesh turned inside out let through; an array file too long. And
+# of the Prediction dock: a study it was not trained on let through (red
+# here and in a_prediction_is_never_taken_for_a_solve), a solve at other
+# values set against the prediction.
 # first, red against a stub (14, then the peaks' 3). Then each rule broken,
 # the test run, restored: the band's 1.25 as Roache's two-mesh 3.0: red
 # (2); oscillation not told apart: red (2); the extrapolation's sign
@@ -347,7 +401,7 @@ add_test(NAME a_job_folder_holds_everything_a_toolkit_needs COMMAND test_job)
 
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
-target_link_libraries(test_calculix_adapter PRIVATE gf_mesh)
+target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_calculix_adapter PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_ADAPTER="$<TARGET_FILE:gf-calculix>"
@@ -697,6 +751,11 @@ add_test(NAME a_core_of_cubes_fills_the_part_with_its_shell COMMAND test_hex_cor
 # netgen_recovers red on the fork without the release of fixed elements
 # (87.3 and 87.2 at most), green with it (72.9 and 68.0); the benchmark's
 # meshes the same either way.
+# The benchmark baseline written again, 2026-12-23, for the wedge rule in
+# measureWalls: bracket 33411 to 17248 cells (2.78 mm was measured into the
+# corner of the rib's slope and its side; its walls are 8), duct 34866 to
+# 29076 (4.57 into where the rod meets the pipe; the gap is 7). Smallest
+# mean ratios 0.418 to 0.452 and 0.495 to 0.499; the other three the same.
 # NEGATIVE CHECK, 2026-12-08 (review 2026-11-28):
 # the_drawn_surface_is_the_parts_outside_and_not_the_cores_squares red
 # without the split in Surface's outerFaces (area 4500 drawn against the
@@ -1192,6 +1251,63 @@ add_test(NAME cli_checks_the_results_against_the_mesh
 set_tests_properties(cli_checks_the_results_against_the_mesh PROPERTIES
     ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup"
     PASS_REGULAR_EXPRESSION "mesh 1 of 3: every size over 1\n.*mesh 2 of 3: every size over 1\\.5\n.*mesh 3 of 3: every size over 2\\.25\n.*mesh convergence \\(ratio 1\\.5; Celik et al\\. 2008, grid convergence index\\):\n.*  largest displacement: [0-9.e-]+ mm on the finest mesh; the same on all three meshes\n.*wrote [^\n]*converge-out/convergence\\.json")
+# NEGATIVE CHECKS, 2026-12-23, heat made inside: test_calculix_adapter's
+# heat_made_inside_leaves_whole_through_the_held_face red with ccx's RFL
+# alone (-1557.6 mW for the ball's 2000). test_deck_writer's power and
+# test_load_choice's heat source written first, red until each was right.
+# A heat study has no displacement: its temperatures and the heat through
+# its held faces are compared (the stand-in gives column-heat's, 120 to 40
+# degrees C, on every mesh). Red, 2026-12-23, as "largest displacement -1 mm".
+add_test(NAME cli_checks_a_heat_study_by_its_temperatures
+    COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat
+            -o ${CMAKE_CURRENT_BINARY_DIR}/converge-heat-out)
+set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/column-heat;FAKE_CCX_JOB=heat"
+    PASS_REGULAR_EXPRESSION "\n  hottest less coldest: 80 K on the finest mesh. the same on all three meshes\n"
+    FAIL_REGULAR_EXPRESSION "displacement")
+# A mode's size is arbitrary, so its largest movement is no result to compare:
+# the frequencies are, and the buckling factors. Red, 2026-12-23, as "largest
+# displacement" (review).
+foreach(gf_kind ring buckle)
+    if(gf_kind STREQUAL ring)
+        set(gf_from column-frequency)
+        set(gf_said "natural frequency 1: 209\\.26 Hz on the finest mesh. the same on all three meshes\n.*natural frequency 3: 1296\\.7 Hz")
+    else()
+        set(gf_from column-buckle)
+        set(gf_said "buckling factor 1: 10814  on the finest mesh. the same on all three meshes\n")
+    endif()
+    add_test(NAME cli_checks_a_${gf_kind}_study_by_its_modes
+        COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-${gf_kind}
+                -o ${CMAKE_CURRENT_BINARY_DIR}/converge-${gf_kind}-out)
+    set_tests_properties(cli_checks_a_${gf_kind}_study_by_its_modes PROPERTIES
+        ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/${gf_from};FAKE_CCX_JOB=${gf_kind}"
+        PASS_REGULAR_EXPRESSION "${gf_said}"
+        FAIL_REGULAR_EXPRESSION "displacement")
+endforeach()
+# Faults of the command line found in review, each red first (2026-12-23):
+# a ratio of inf meshed at size 0; the study under -o, whose own inputs were
+# then deleted (here a copy made for this test); run called no
+# command when its study was not given.
+add_test(NAME cli_refuses_an_infinite_convergence_ratio
+    COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat --ratio inf
+            -o ${CMAKE_CURRENT_BINARY_DIR}/converge-inf)
+set_tests_properties(cli_refuses_an_infinite_convergence_ratio PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: --ratio is 1.3 or more, not inf")
+add_test(NAME cli_says_what_a_command_takes
+    COMMAND gf-study run)
+set_tests_properties(cli_says_what_a_command_takes PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: run takes other arguments than were given"
+    FAIL_REGULAR_EXPRESSION "not a command")
+set(gf_nested ${CMAKE_CURRENT_BINARY_DIR}/converge-nested)
+add_test(NAME cli_nested_study_copied
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/studies/column-heat ${gf_nested}/mesh-1)
+set_tests_properties(cli_nested_study_copied PROPERTIES FIXTURES_SETUP gf_nested_study)
+add_test(NAME cli_refuses_a_convergence_check_over_its_own_study
+    COMMAND gf-study converge ${gf_nested}/mesh-1 -o ${gf_nested})
+set_tests_properties(cli_refuses_a_convergence_check_over_its_own_study PROPERTIES
+    FIXTURES_REQUIRED gf_nested_study
+    PASS_REGULAR_EXPRESSION "gf-study: converge writes its studies there. -o is a folder the study does not lie in")
+
 add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
     COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
@@ -1442,6 +1558,14 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
 add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
+# The camera outside the part however long it is along the view: the fit
+# before, stepping nearer the part's middle, went inside a plate seen end
+# on (2026-12-23, found by walking the first study).
+# NEGATIVE CHECK, 2026-12-23: with that fit, the first study's walkthrough
+# clicked face 4, the hole, through the plate's open end, and not face 6.
+add_executable(test_camera_fit test_camera_fit.cpp)
+target_link_libraries(test_camera_fit PRIVATE gf_gui)
+add_test(NAME the_camera_sees_the_whole_part_from_outside_it COMMAND test_camera_fit)
 
 add_executable(test_legend test_legend.cpp)
 target_link_libraries(test_legend PRIVATE gf_gui)
@@ -1717,6 +1841,43 @@ endif()
 # NEGATIVE CHECK, 2026-11-18, the mesh's settings and kernel in its
 # provenance: before they were written, the provenance case red at both;
 # the committed meshes then differed at the new header lines only.
+# NEGATIVE CHECKS, 2026-12-23, the window's part of the review
+# (docs/review/2026-12-23.md), each case first run against the window as
+# reviewed and red: return_in_a_properties_field_applies_it (a crash),
+# a_mesh_still_being_made_is_not_taken_for_another_study, a_geometry_
+# replaced_on_disk_is_meshed_on_reload, a_pasted_plastic_curve_keeps_its_
+# units (301 MPa read as 0.000301), what_is_typed_stays_when_another_part_
+# is_applied, a_group_left_unnamed_takes_the_name_shown, a_study_changed_
+# since_its_solve_is_not_called_solved, the_last_studys_mesh_report_goes_
+# with_it, refining_is_offered_only_where_there_is_a_stress. remove_takes_
+# the_parameter_studys_chosen_row red with the cell last clicked not looked
+# at (the last row went, not the one clicked).
+# NEGATIVE CHECKS, 2026-12-23, the rest of the review's first two parts, each
+# red against the code as reviewed: a_group_named_by_a_number_..., a_later_
+# steps_force_leaves_the_earlier_ones_whole (1000 of 1500 N kept, less the
+# shared edge; against ccx 2.23 1875 N of 1958, and 1958 since), what_a_step_
+# cannot_take_is_refused_not_dropped, a_step_whose_output_is_gone_..., a_group_
+# is_renamed_wherever_it_is_used, the plastic curve in changing_a_materials_
+# card_..., the lost face in a_groups_faces_follow_..., the five cli_ tests
+# named for theirs. With SIGINT not caught by the adapter, ctrl_c_reaching_
+# the_adapter_is_a_cancel red; with the old results left, an_earlier_solves_
+# results_are_not_left_in_the_job red.
+# NEGATIVE CHECK, 2026-12-24: bends_with_sharp_inner_edges_are_sound_with_
+# layers red on the code before (elbow, tee and mitre each with face
+# pyramids turned inside out).
+# NEGATIVE CHECK, 2026-12-24: run_is_prepared_beside_the_window_and_stop_
+# ends_it_there red with Stop's flag not heeded ("running (run 1)").
+# NEGATIVE CHECKS, 2026-12-23, the review's mesher and flow parts, each red
+# against the code as reviewed: a_rod_through_the_water_..., a_sealed_cavity_
+# takes_no_fluid, a_cone_that_comes_to_a_point_..., faces_that_meet_in_a_
+# wedge_are_no_thin_wall (test_mesher did not end in 150 s), a_narrow_ducts_
+# dual_is_sound_with_layers (32 cells not closed), a size below 0 in sizes_
+# are_read_from_a_results_file_..., the pressure solved about in
+# the_pipe_becomes_a_flow_case_... and in each wall's force (mutated), a_turbulent_flow_that_no_longer_moves_has_settled (against
+# a stub), the turbulent layers in a_study_is_made_finer_with_its_wall_
+# layers; the pipe flow example in "openfoam pipe's water". In the core: two
+# forces of a kind in the step table, 273.15 added by an empty edit, a model
+# with no measured error said 0.00 % off, a damaged imports.json lost.
 # On Linux on the private X server; on Windows and macOS (CI's runners
 # only, no one's desktop) on the platform's own window system, as xcb is
 # Linux's alone.
@@ -1939,6 +2100,14 @@ set_tests_properties(cli_writes_the_dual_with_wall_layers_as_a_case PROPERTIES
 # of negative volume (the dual with layers where the fluid turns 270
 # degrees round the part's edges; ROADMAP Phase 6); the mesh's own cells
 # pass.
+# NEGATIVE CHECKS, 2026-12-23, a part that reaches its box (test_mesher's
+# block, half ball, cut and refusal cases): written first; then each rule
+# undone, restored after: the walk's face numbers for the part's: all three
+# red; a side only just touched let through: Netgen never came to an end
+# (test_mesher stopped by hand, twice). A set of no members refused when
+# read back: gf-study mesh on the grounded block red. The layers refusing a
+# dry face: red as first found. A group's force left out for its dry face:
+# test_openfoam_flow's a_group_with_a_dry_face_keeps_its_force red.
 # The fluid around a part from the command line (Recipe::around): the box
 # inside a box 30 x 40 x 50, its dual a sound case of 60000 - 6000 mm3,
 # a patch for each of the part's six faces and the box's six sides.
@@ -1947,10 +2116,11 @@ add_test(NAME cli_writes_the_fluid_around_a_part_as_a_case
             --around -10,-10,-10,20,30,40 --dual -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out)
 set_tests_properties(cli_writes_the_fluid_around_a_part_as_a_case PROPERTIES
     PASS_REGULAR_EXPRESSION "fluid-out/box-dual \\(the polyhedral dual: [0-9]+ cells, [0-9]+ faces, 12 patches.*\n  sound: 0 cells not closed \\(by area or by edge\\), 0 of no or negative volume, 0 faces out of order; volume 54000;")
-add_test(NAME cli_refuses_a_box_that_does_not_hold_the_part
+add_test(NAME cli_refuses_a_box_the_part_is_not_in
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5
-            --around -10,-10,-10,5,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
-set_tests_properties(cli_refuses_a_box_that_does_not_hold_the_part PROPERTIES WILL_FAIL TRUE)
+            --around 20,-10,-10,40,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
+set_tests_properties(cli_refuses_a_box_the_part_is_not_in PROPERTIES
+    PASS_REGULAR_EXPRESSION "does not reach into the box")
 
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
 # FieldFile, DualResults; the adapter gf-openfoam): the set-up as its
@@ -1989,11 +2159,41 @@ target_compile_definitions(test_openfoam_flow PRIVATE GF_FIXTURES="${CMAKE_CURRE
 add_test(NAME openfoams_flow_solver_takes_a_flow_step_as_its_case COMMAND test_openfoam_flow)
 # The pipe flow example solved end to end by gf-study run through the
 # OpenFOAM toolkit, where OpenFOAM is installed (skipped elsewhere, as in
-# CI), held to Hagen-Poiseuille where the flow is developed.
+# CI), held to Hagen-Poiseuille where the flow is developed. In a folder
+# with a space and an apostrophe in its name, which OpenFOAM does not take:
+# red, 2026-12-23, until its case was reached by a plain path (review).
 add_test(NAME openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
     COMMAND test_openfoam_flow --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
-            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe)
+            "${CMAKE_CURRENT_BINARY_DIR}/openfoam pipe's water")
 set_tests_properties(openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# A bent tube given hollow (examples/pipe-bend), its water found inside it,
+# held to White's friction in curved pipes. NEGATIVE CHECK, 2026-12-23: red
+# at 0.8 mm (-7.7 %).
+add_test(NAME openfoam_solves_the_bent_tube_to_whites_friction
+    COMMAND test_openfoam_flow --solve-bent-tube $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-bend)
+set_tests_properties(openfoam_solves_the_bent_tube_to_whites_friction PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# The turbulent pipe (examples/pipe-turbulent) by k-omega SST, held to
+# Prandtl's law.
+# NEGATIVE CHECKS, 2026-12-23, each seen red: k without its 1.5; no warning
+# from y+ 0.2 to 30; the convection's gradient unlimited; an inlet's
+# turbulence taken on a laminar step, or over 1 (test_setup); left behind
+# when the step is made laminar, and "First increment" offered on a flow
+# (test_study); the inlet's field hidden, and "Symmetry" cut at the panel's
+# edge (the walkthrough; that last one green at first, asked before the
+# form was laid out).
+# OpenCFD's line of the same case, 2026-12-23, each seen red: the inlet
+# blowing outward, its force.dat read as the Foundation's, the version of
+# its Windows build with the folder's name; and test_toolkits' places by
+# the alphabet (openfoam9 over 14), or taken over a program the user named.
+# The toolkit a step names: the walkthrough's no_ccx_is_said_and_nothing_runs
+# red while the window took any ready one.
+add_test(NAME openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
+    COMMAND test_openfoam_flow --solve-turbulent-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-turbulent)
+set_tests_properties(openfoam_solves_the_turbulent_pipe_example_to_prandtls_law PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The sphere's drag (examples/sphere-flow) the same way. NEGATIVE CHECKS,
 # 2026-12-22: the force's cases and the sphere red before the code; the run
@@ -2016,7 +2216,13 @@ set_tests_properties(openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
 add_test(NAME openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
     COMMAND test_openfoam_flow --solve-sphere-layers $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere-layers)
-set_tests_properties(openfoam_solves_the_sphere_flow_example_to_its_published_drag
+# Half of it, the box's side through its middle a plane of symmetry (a part
+# that reaches its box, mesh/Mesher's fluidCut): twice its drag.
+add_test(NAME openfoam_solves_half_the_sphere_to_half_its_drag
+    COMMAND test_openfoam_flow --solve-half-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-half-sphere)
+set_tests_properties(openfoam_solves_half_the_sphere_to_half_its_drag
+    openfoam_solves_the_sphere_flow_example_to_its_published_drag
     openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The box solved end to end by gf-study run through the OpenFOAM toolkit,
@@ -2032,7 +2238,10 @@ set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_ans
 if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
+        openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
+        openfoam_solves_the_bent_tube_to_whites_friction
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
+        openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
         openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
@@ -2067,7 +2276,7 @@ endif()
 # measures (non-orthogonality at most and on average, skewness, aspect
 # ratio) the same as checkMesh's to the places gf-study gives them. First
 # run 2026-12-11 on OpenFOAM 14 (the Foundation's package for Ubuntu 26.04).
-foreach(kind tetrahedra dual layers core fluid)
+foreach(kind tetrahedra dual layers core fluid ground)
     set(name box-case)
     if(kind STREQUAL "tetrahedra")
         set(args --size 5 --case)
@@ -2078,6 +2287,9 @@ foreach(kind tetrahedra dual layers core fluid)
         set(args --size 5 --layers 3,4,5,6 --first-layer 0.5 --case)
     elseif(kind STREQUAL "core")
         set(args --size 2.5 --hex-core 2.5 --case)
+    elseif(kind STREQUAL "ground")
+        # The box standing on the ground, layers on its five wet faces.
+        set(args --size 5 --around -10,-10,0,20,30,40 --layers 1,2,3,4,5,6 --first-layer 0.5 --case)
     else()
         # The fluid around the box, wall layers on the box's six faces,
         # the mesh's own cells (tetrahedra and prisms).
@@ -2287,3 +2499,27 @@ add_test(NAME the_build_reported_is_the_source_built
 # red against gf-study itself, the test expecting the input step "part"
 # among the states, which gf-study status does not list: the test mended
 # to what gf-study says (mesh, solve).
+# NEGATIVE CHECKS, 2026-12-23, heat (study spec 4.11), each rule broken and
+# put back: a temperature written as typed, not in kelvin, test_load_choice
+# red; a heat step with nothing setting its temperature let through,
+# test_deck_writer red; a support asked for in a heat step, test_next_step
+# and the heat walkthrough red; the results left in kelvin, the heat
+# walkthrough red (its range). The walkthrough was also red against the
+# load form as it was: "Film" cut off at the panel's edge.
+# NEGATIVE CHECK, 2026-12-23, the heat through held faces: a shared edge's
+# nodes counted with both faces, and the heat's sign turned, each broken in
+# calculix/HeatFlow and put back: test_calculix_adapter red in the edge
+# case, then in both.
+# NEGATIVE CHECKS, 2026-12-23, the fluid inside a part (mesh/FluidInside),
+# each broken and put back, test_mesher red: every hole of an opening's
+# face capped (the bolt holes' too); an opening whose outer border the
+# fluid reaches let through; the space's volume not looked at (first green,
+# until the case with no openings given was written).
+# NEGATIVE CHECKS, 2026-12-23, the fluid inside picked in the window: groups
+# of faces carried over unasked, test_study red; the banner still asking for
+# a part's material, test_next_step red; the mesh's Properties wider than
+# their panel (282 in 266, before long labels wrapped), the walkthrough red.
+# NEGATIVE CHECKS, 2026-12-23, the check against the mesh from the window:
+# the hot tube's 0.1 % scatter called a sharp corner's growth, seen with
+# the real ccx before it was mended (test_convergence holds it). The
+# fingerprint not compared: test_convergence red.

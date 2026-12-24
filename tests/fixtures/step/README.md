@@ -15,12 +15,13 @@ any mesher.
 | `boxhole.step` | `box.step` with a 4 mm round hole through it along z, at x 5, y 10 | 6000 - 120 pi mm3; the box's faces x = 0, x = 10, y = 0, y = 20 unchanged but numbered 1, 6, 2, 4; z = 0 and z = 30 pierced (200 - 4 pi mm2) |
 | `column.step` | a column 10 x 10 mm square, 200 mm tall, standing on the origin (base face 5 at z = 0, top face 6 at z = 200) | 20000 mm3; I = 833.33 mm4 about either axis |
 | `pipe.step` | a round pipe's water, radius 5 mm, 200 mm long along z from the origin: its wall face 1, outlet face 2 at z = 200, inlet face 3 at z = 0 | 5000 pi = 15707.96 mm3; laminar flow by Hagen-Poiseuille: dp = 8 mu L U / R^2, centre speed 2U |
+| `flange.step` | a pipe along z, 40 mm long, radius 8 outside, on a flange of radius 20 and 5 mm thick with four bolt holes of radius 1.5; its bore of radius 5 to z = 25, then 3 (faces: 12 the wide bore, 11 the step at z = 25, 9 the narrow bore, 10 the flange's underside, 3 the ring at z = 40, 5 to 8 the bolt holes) | the space in its bore, pi (25 x 25 + 9 x 15) = 2387.61 mm3 |
 | `slanted.step` | a block y 0 to 20, z 0 to 30, x from 0 to the slanted plane x = 10 + y / 2 (faces 1: y = 0, 2: the slant, 3: y = 20, 4: x = 0, 5: z = 0, 6: z = 30) | 9000 mm3; the slant 30 x 500^0.5 = 670.82 mm2, at other than a right angle to y = 0 and y = 20 |
 | `torus.step` | a ring around the z axis, radius 10, its tube 1.2 in radius | 2 pi^2 R r^2 = 284.245 mm3; Netgen folded a quadratic element of it at every size tried |
 | `shell.step` | a thin spherical shell at the origin, radius 10 outside, 9.6 inside | 4/3 pi (10^3 - 9.6^3) = 482.81 mm3; at size 5 with no elements through the wall, its two spheres' triangles cross and Netgen cannot fill it |
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step` and `pipe.step` come from the `.geo` files through Gmsh
+`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step` and `flange.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

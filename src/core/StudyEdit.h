@@ -79,11 +79,13 @@ bool addGroup(const QString &folder, const Group &group, QString *error);
 // Adds a material (study spec 4.3): its values, as the study's units,
 // and, if `card` names a FreeCAD .FCMat, that card copied into inputs/
 // (values given override the card's). False with *error, the file kept,
-// for a name taken or a material with neither a card nor Young's modulus.
+// for a name taken or a material with no card, Young's modulus or thermal
+// conductivity (all a heat step needs).
 // `library` is the card's key in its library (core::cardKey), kept as
-// the material's link to it, or empty.
+// the material's link to it, or empty. `parents`: the cards it takes values
+// from (core::parentCards), copied into inputs/ too.
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error, const QString &library = {});
+                 const QString &card, QString *error, const QString &library = {}, const QStringList &parents = {});
 
 // Adds an analysis step after the last (study spec 4.5), static,
 // "buckle" or "frequency", with no loads and the last step's outputs (a
@@ -151,7 +153,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 // card there, or inputs/ holding another card of that file name.
 // The link becomes `library`, the new card's key, or none.
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error, const QString &library = {});
+                     QString *error, const QString &library = {}, const QStringList &parents = {});
 
 // The library's card, changed since it was chosen, in place of the
 // study's copy: copied into inputs/ beside the old copy, which stays
@@ -159,7 +161,7 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
 // in *kept); the typed values and the link kept. False with *error for
 // no such material or no card there.
 bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
-                        QString *error);
+                        QString *error, const QStringList &parents = {});
 
 // The material's link to its library card dropped; its card stays.
 bool unlinkMaterial(const QString &folder, const QString &name, QString *error);
@@ -212,6 +214,14 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
 // A finer mesh on a group of faces: its largest element there, in the
 // GridForge mesh step's "refine" (study spec 2.1); 0 takes it out.
 bool setFinerMesh(const QString &folder, const QString &group, double size, QString *error);
+
+// The fluid inside the part meshed instead of the part (study spec 2.1,
+// "inside"): from face `wet`, one the fluid touches, closed at the flat
+// faces around its openings; wet 0: the part itself again. In the study's
+// GridForge mesh step. The two number their faces differently, so with
+// groups of faces in the study it is refused, the groups named: they
+// would come to lie on other faces.
+bool setFluidInside(const QString &folder, int wet, const std::vector<int> &openings, QString *error);
 
 // A comparison with a test (study spec 2.1, kind "compare"): the test's
 // curve (TenSense's .vtp) copied into inputs/, an input step for it, and a

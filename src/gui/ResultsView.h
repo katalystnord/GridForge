@@ -69,9 +69,9 @@ public:
 
     // The frame coloured by its field ("shown", Cool to Warm over its
     // range), the legend titled `title` with `labels` on it, and `caption`
-    // top left.
+    // top left; `warns`: in amber (a prediction, never taken for a solve).
     void draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
-              const QString &caption);
+              const QString &caption, bool warns = false);
 
     // Into r, in the order the view keeps them: the model, its edges, the
     // outline when the shape has moved far enough; the legend, its title,

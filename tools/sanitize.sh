@@ -7,8 +7,9 @@
 # and their housekeeping would bury anything of ours. The target here is
 # memory errors and undefined arithmetic, which ASan and UBSan report exactly.
 set -eu
+. "$(dirname -- "$0")/limited.sh"
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build="$here/build-sanitize"
 cmake -S "$here" -B "$build" -G Ninja -DGF_SANITIZE=ON >/dev/null
-cmake --build "$build"
+cmake --build "$build" --parallel "${GF_BUILD_JOBS:-6}"
 ( cd "$build" && ASAN_OPTIONS=detect_leaks=0 ctest --output-on-failure )

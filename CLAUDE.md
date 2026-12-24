@@ -60,6 +60,8 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   manifest and a job folder (`docs/specs/toolkits-v1.md`, DRAFT). Every
   toolkit is optional and installable (David, 2026-11-16). AI surrogates
   come into GridForge after 1.0 (David, 2026-12-13, reversing 2026-12-12),
+  save one small model of the plate with a hole, brought forward with
+  parameter studies on 2026-12-23 (docs/parameter-studies.md);
   PhysicsNeMo first; trained in the Python toolkit, run without Python;
   their results labelled as predictions everywhere.
 - **Python (David, 2026-11-17):** GridForge runs without Python. Python
@@ -87,14 +89,17 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   shared or linked with them.
 - **Release 1.0 (David, 2026-12-13):** minimal and complete: one
   trustworthy path from geometry to a defended result for strength
-  (CalculiX) and for flow (OpenFOAM®), on Linux, Windows and macOS. Work
+  (CalculiX) and for flow (OpenFOAM®), on Linux and Windows. macOS does not hold it up
+  (David, 2026-12-24). Work
   goes in only if it completes one of the two paths end to end; the rest
   waits (ROADMAP, Release 1.0).
 - **Platforms (David, 2026-12-12):** Linux, Windows and macOS are the
   target platforms. On Linux, the AppImage and the Ubuntu .deb packages
   for now; other distributions' packages (Flatpak, RPM) wait. The
   Windows and macOS installers ship unsigned (David, 2026-12-14): no
-  Apple notarisation, no Windows certificate.
+  Apple notarisation, no Windows certificate. macOS is parked (David,
+  2026-12-24): no release waits for it, CI builds it only when asked, and
+  it is not brought up as open work.
 - **Stack:** C++20, Qt 6 (LGPL modules only: never Qt Charts, Graphs,
   Quick 3D or Data Visualization), VTK, CMake.
   Kept over newer toolkits such as egui (David, 2026-11-16): engineering

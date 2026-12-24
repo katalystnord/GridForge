@@ -199,6 +199,13 @@ CASE(a_mesh_steps_refine_is_resolved_to_its_groups_faces)
     CHECK(given("around", QJsonArray{20, -10, -10, -10, 30, 40}) == aroundFault);
     CHECK(given("around", QJsonArray{-10, -10, -10, 20, 30, "40"}) == aroundFault);
     CHECK(given("around", 5) == aroundFault);
+    // The fluid inside it: a wetted face and the openings' (2026-12-23).
+    CHECK(given("inside", QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 3}}}).isEmpty());
+    CHECK(given("inside", QJsonObject{{"openings", QJsonArray{10, 3}}})
+          == "the mesh's inside: wet is the number of a face the fluid touches");
+    CHECK(given("inside", QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 2.5}}})
+          == "the mesh's inside: openings are the numbers of the flat faces around the openings, one or more");
+    CHECK(given("inside", QJsonObject{{"wet", 12}}).contains("one or more"));
 }
 
 // Wall layers in a study (study spec 2.1, "layers"): a mesh step names
@@ -435,6 +442,7 @@ CASE(supports_and_step_details_are_read)
     CHECK(!s.steps.empty() && s.steps[0].supports.size() == 1 && s.steps[0].supports[0].group == "Bottom");
 }
 
+#define HEAT_AND_FORCE "displacement, force, pressure, gravity, temperature, heat flux, film or heat source"
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith("units", "\"in-lbf-s\"") == "units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");
@@ -447,12 +455,12 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
-          == "steps[0].loads[0]: says none of displacement, force, pressure or gravity");
+          == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
     CHECK(errorWith("steps[0].loads[0].pressure", "5")
-          == "steps[0].loads[0]: says more than one of displacement, force, pressure or gravity");
+          == "steps[0].loads[0]: says more than one of " HEAT_AND_FORCE);
     CHECK(errorWith("steps[0].loads[0]", "{\"group\": \"Steel part\", \"pressure\": 5}")
           == "steps[0].loads[0]: a pressure acts on faces; group \"Steel part\" has none");
     CHECK(errorWith("steps[0].loads[0]", "{\"group\": \"Pulled\", \"gravity\": {\"z\": -9810}}")
@@ -619,7 +627,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency and flow are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -667,6 +675,112 @@ CASE(a_frequency_step_is_read_and_checked)
           == "steps[0].preload: only a buckling step takes a preload");
     CHECK(refused(R"([{"name": "F", "kind": "frequency"}, {"name": "After", "kind": "static"}])")
           == "steps[0]: a frequency step is the last step");
+}
+
+// Heat (study spec 4.11): temperatures in kelvin in the file; a heat step
+// takes heat's loads only, a thermal stress step the others too.
+CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
+{
+    using Kind = gf::core::Load::Kind;
+    auto read = [](const char *steps, QString *e) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        return readSetup(x, e);
+    };
+    QString error;
+    Setup s = read(R"([{"name": "H", "kind": "heat", "start temperature": 300, "loads": [
+        {"group": "Back", "temperature": 393.15},
+        {"group": "Pulled", "film": {"coefficient": 1, "temperature": 293.15}},
+        {"group": "Pulled", "heat flux": -5},
+        {"heat source": 0.1}], "output": ["temperature"]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].loads.size() == 4);
+    if (s.steps.size() == 1 && s.steps[0].loads.size() == 4) {
+        const auto &l = s.steps[0].loads;
+        CHECK(s.steps[0].startTemperature == 300);
+        CHECK(l[0].kind == Kind::Temperature && l[0].temperature == 393.15);
+        CHECK(l[1].kind == Kind::Film && l[1].heat == 1 && l[1].temperature == 293.15);
+        CHECK(l[2].kind == Kind::HeatFlux && l[2].heat == -5);
+        CHECK(l[3].kind == Kind::HeatSource && l[3].heat == 0.1 && l[3].group.isEmpty());
+    }
+    CHECK(!s.steps.empty() && !s.steps[0].loads.back().total);
+    // The heat a solid makes in all, as a component's power is known.
+    s = read(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15},
+        {"group": "Steel part", "heat source": {"power": 5000}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].loads.size() == 2 && s.steps[0].loads[1].total
+          && s.steps[0].loads[1].heat == 5000 && s.steps[0].loads[1].group == "Steel part");
+    s = read(R"([{"name": "T", "kind": "thermal stress", "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "force": {"x": 10}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].startTemperature == 293.15);
+    auto refused = [&](const char *steps) {
+        QString e;
+        read(steps, &e);
+        return e;
+    };
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"heat source": {"watts": 5}}]}])")
+          == "steps[0].loads[0].heat source: a number, per volume, or {\"power\": the heat in all}");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": -20}]}])")
+          == "steps[0].loads[0].temperature: -20; a temperature in kelvin, above 0");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 0, "temperature": 300}}]}])")
+          == "steps[0].loads[0].film.coefficient: a heat per area and kelvin, above 0");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 1}}]}])")
+          == "steps[0].loads[0].film.temperature: a temperature in kelvin");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "force": {"x": 1}}]}])")
+          == "steps[0].loads[0]: a heat step finds temperatures only; a thermal stress step takes forces and movements");
+    CHECK(refused(R"([{"name": "S", "loads": [{"group": "Back", "temperature": 300}]}])")
+          == "steps[0].loads[0]: heat, which a heat or a thermal stress step takes, not a static step");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 300}, {"group": "Back", "temperature": 400}]}])")
+          == "steps[0].loads[1]: face 1 is held at a temperature in \"Back\" already");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Steel part", "temperature": 300}]}])")
+          == "steps[0].loads[0]: a temperature is on faces; group \"Steel part\" has none");
+    CHECK(refused(R"([{"name": "H", "kind": "heat"}, {"name": "After"}])")
+          == "steps[1]: a heat step is the only step of its set-up");
+    CHECK(refused(R"([{"name": "Before"}, {"name": "T", "kind": "thermal stress"}])")
+          == "steps[1]: a thermal stress step is the only step of its set-up");
+    CHECK(refused(R"([{"name": "S", "start temperature": 300}])")
+          == "steps[0].start temperature: only a heat or a thermal stress step has one");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "increments": {"initial": 0.1}}])")
+          == "steps[0].increments: a heat step is steady; it has none");
+    CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);
+}
+
+// Review 2026-12-23: what would have been dropped, or solved as another
+// problem, without a word.
+CASE(what_a_step_cannot_take_is_refused_not_dropped)
+{
+    auto refused = [](const char *steps) {
+        QJsonObject x = json(example);
+        x["steps"] = json((QByteArray(R"({"s": )") + steps + "}").constData())["s"];
+        QString e;
+        readSetup(x, &e);
+        return e;
+    };
+    CHECK(refused(R"([{"name": "P", "loads": {"group": "Pulled", "pressure": 5}}])") == "steps[0].loads: not a list");
+    CHECK(refused(R"([{"name": "P", "supports": {"group": "Back", "fixed": true}}])") == "steps[0].supports: not a list");
+    CHECK(refused(R"([{"name": "P", "load": [{"group": "Pulled", "pressure": 5}]}])").startsWith(
+        "steps[0].load: not a word of a step's"));
+    CHECK(refused(R"([{"name": "W", "kind": "flow", "inlet": []}])").startsWith("steps[0].inlet: not a word of a step's"));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [
+        {"group": "Pulled", "film": {"coefficient": 10, "temperature": 300}},
+        {"group": "Pulled", "film": {"coefficient": 20, "temperature": 300}}]}])")
+          == "steps[0].loads[1]: face 2 has a film in \"Pulled\" already");
+    QJsonObject x = json(example);
+    x["supports"] = QJsonObject{};
+    QString e;
+    readSetup(x, &e);
+    CHECK(e == "supports: not a list");
+    for (const char *key : {"Density", "ThermalConductivity", "SpecificHeat"}) {
+        x = json(example);
+        QJsonObject materials = x["materials"].toObject();
+        QJsonObject m = materials.begin().value().toObject();
+        const QString name = materials.begin().key();
+        QJsonObject v = m["values"].toObject();
+        v[key] = -1;
+        m["values"] = v;
+        materials[name] = m;
+        x["materials"] = materials;
+        readSetup(x, &e);
+        CHECK(e == QString("materials.%1.values.%2: -1; it is above 0").arg(name, key));
+    }
 }
 
 CASE(a_contact_pair_is_read_and_checked)
@@ -792,6 +906,18 @@ CASE(a_foams_terms_are_read_and_checked)
     CHECK(error.isEmpty());
 }
 
+// No such solid is stable, and ccx refuses it only once the part is meshed.
+CASE(elastic_constants_no_solid_can_have_are_refused)
+{
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": 0.7})")
+          == "materials.Steel.values.PoissonRatio: 0.7; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": 0.5})")
+          == "materials.Steel.values.PoissonRatio: 0.5; a Poisson's ratio lies above -1 and below 0.5");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 0, "PoissonRatio": 0.3})")
+          == "materials.Steel.values.YoungsModulus: 0; a Young's modulus is above 0");
+    CHECK(errorWith("materials.Steel.values", R"({"YoungsModulus": 210000, "PoissonRatio": -0.2})").isEmpty());
+}
+
 CASE(a_loads_direction_is_read_and_checked_against_its_numbers)
 {
     QJsonObject o = json(example);
@@ -875,6 +1001,33 @@ CASE(a_flow_step_is_read_with_its_inlets_and_outlets)
     const Setup t = readSetup(o, &error);
     CHECK(error.isEmpty() && t.steps[0].outlets[0].pressure == 0 && t.steps[0].symmetryPlanes == QStringList{"Middle"}
           && t.steps[0].iterations == 500);
+    CHECK(t.steps[0].turbulence.isEmpty());  // laminar unless said
+}
+
+CASE(a_turbulent_flow_names_its_model_and_what_comes_in)
+{
+    QString error;
+    auto with = [&](const QByteArray &step) {
+        QJsonObject o = json(pipeFlow);
+        o["steps"] = json("{\"s\": [" + step + "]}")["s"];
+        return readSetup(o, &error);
+    };
+    const QByteArray rest = R"("outlets": [{"group": "Outlet"}], "turbulence": "k-omega SST"})";
+    const Setup plain = with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2}], )" + rest);
+    CHECK(error.isEmpty() && plain.steps.size() == 1 && plain.steps[0].turbulence == kOmegaSst
+          && plain.steps[0].inlets[0].turbulenceIntensity == 0.05 && plain.steps[0].inlets[0].viscosityRatio == 10);
+    const Setup given = with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2,
+                                 "turbulence intensity": 0.01, "viscosity ratio": 2}], )" + rest);
+    CHECK(error.isEmpty() && given.steps.size() == 1 && given.steps[0].inlets[0].turbulenceIntensity == 0.01
+          && given.steps[0].inlets[0].viscosityRatio == 2);
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "turbulence intensity": 5}], )" + rest);
+    CHECK(error == "steps[0].inlets[0].turbulence intensity: 5; a number above 0 and at most 1 (0.05: 5 %)");
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "viscosity ratio": 0}], )" + rest);
+    CHECK(error == "steps[0].inlets[0].viscosity ratio: 0; a number above 0 (absent: 10)");
+    with(R"({"name": "F", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 2, "turbulence intensity": 0.05}]})");
+    CHECK(error == "steps[0].inlets[0].turbulence intensity: a laminar flow has none; the step names no turbulence model");
+    with(R"({"name": "F", "kind": "flow", "turbulence": "k-epsilon"})");
+    CHECK(error == "steps[0].turbulence: \"k-epsilon\" is not a turbulence model here; \"k-omega SST\" is, and absent is laminar");
 }
 
 CASE(a_flow_steps_faults_are_refused_saying_what_and_where)

@@ -23,14 +23,22 @@ struct WindowState {
     bool hasLoad = true;      // a load in a step
     bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
     bool hasInlet = true, hasOutlet = true;
+    bool fluid = false;       // the mesh is the fluid in or around a part
+    bool heat = false;        // a heat or thermal stress step (study spec 4.11)
+    bool needsSupport = true; // not in a heat step: temperatures need nothing held
     QString toolkit;          // the solve toolkit's name
     bool running = false;
+    bool steps = false;       // running, by gf-study: its steps, a refinement, a check
+    QString elsewhere;        // another study being worked on, which Run waits for
+    bool resultsOld = false;  // the study has changed since the run solved
     int run = 0;              // the run running, or the last
     QString progress;         // "step 1, increment 7"
     int percent = 0;
     // Unrecorded: results shown whose run has no record (run.json), so it
     // cannot be traced (tenet 10).
-    enum class Outcome { None, Solved, Unrecorded, Cancelled, Failed } outcome = Outcome::None;
+    // Predicted: a trained model's results shown, not solved.
+    bool predictionSolved = false;  // the same values solved too
+    enum class Outcome { None, Solved, Unrecorded, Predicted, Cancelled, Failed } outcome = Outcome::None;
 };
 
 QString nextStep(const WindowState &s);

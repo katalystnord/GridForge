@@ -191,16 +191,20 @@ MeshRun::~MeshRun()
     }
 }
 
+void MeshRun::drop()
+{
+    if (!running())
+        return;
+    m_process.blockSignals(true);
+    m_process.kill();
+    m_process.waitForFinished(2000);
+    m_process.blockSignals(false);
+}
+
 void MeshRun::start(const QString &program, const QString &geometry, const QJsonObject &parameters,
                     const QString &out)
 {
-    if (running()) {
-        // The run replaced is not said: its end would be taken for this one's.
-        m_process.blockSignals(true);
-        m_process.kill();
-        m_process.waitForFinished(2000);
-        m_process.blockSignals(false);
-    }
+    drop();  // the run replaced is not said: its end would be taken for this one's
     m_stopping = false;
     m_file = QFileInfo(geometry).fileName();
     QFile::remove(out);

@@ -1,5 +1,6 @@
 #include "mesh/Dual.h"
 
+#include "core/SideFaces.h"
 #include "mesh/Boundary.h"
 
 #include <vtkCell.h>
@@ -526,7 +527,12 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
     return out;
 }
 
-gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QString *error)
+namespace {
+
+// dualWithLayers' work, the columns of the wall nodes in `alsoCut` cut too;
+// *wallNode: each node of a column (and so its cells') wall node.
+gf::core::PolyMesh layeredDual(const gf::core::ResultsSeries &layered, const std::set<vtkIdType> &alsoCut,
+                               std::map<vtkIdType, vtkIdType> *wallNode, QString *error)
 {
     auto fail = [&](const QString &why) {
         *error = why;
@@ -610,6 +616,8 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
                     c.push_back(it->second);
                 }
                 column[v] = c;
+                for (int k = 0; k < layers; ++k)
+                    (*wallNode)[c[size_t(k)]] = v;
             }
 
     // The tetrahedra alone, their nodes numbered anew; the layers' inner
@@ -659,6 +667,28 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
     }
     std::sort(inner.members.begin(), inner.members.end());
     tetrahedra.sets.push_back(inner);
+    // Which face each side is on, as the mesher said it: by its nodes alone
+    // a side in a narrow channel lies on two.
+    {
+        std::map<gf::core::SideKey, int> said;
+        for (const auto &[key, face] : gf::core::sideFaces(grid)) {
+            std::vector<vtkIdType> corners;
+            for (vtkIdType v : key)
+                if (v >= 0 && subOf[size_t(v)] >= 0)
+                    corners.push_back(subOf[size_t(v)]);
+            if (corners.size() == 3 && key[3] < 0)
+                said[gf::core::sideKey(corners)] = face;
+        }
+        if (!said.empty()) {
+            for (const Wall &t : wall) {
+                std::vector<vtkIdType> corners;
+                for (vtkIdType v : t.corners)
+                    corners.push_back(subOf[size_t(column[v].back())]);
+                said[gf::core::sideKey(corners)] = split;
+            }
+            gf::core::setSideFaces(subGrid, said);
+        }
+    }
     DualBuild b;
     if (const QString why = buildDual(tetrahedra, split, b); !why.isEmpty())
         return fail(why);
@@ -750,9 +780,16 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
         if (turnsAway(n, m, beyond))
             sharp.insert(e);
     }
-    // Each wall node's pieces: its fan of triangles, in order, cut at the
-    // sharp edges; one, unless it has two sharp edges or more (or one, on
-    // an open fan).
+    // The wall nodes whose polyhedron above is parted (buildDual).
+    std::set<vtkIdType> partedAbove;
+    for (const DualFace &f : b.faces)
+        if (f.neighbour < 0 && f.patch == split && f.splitTriangle >= 0)
+            partedAbove.insert(wallNodeOf.at(full[size_t(f.owner < b.cells ? f.owner : b.extraCellNodes[size_t(f.owner - b.cells)])]));
+    // Each wall node's pieces: its fan of triangles, whole; at a sharp edge
+    // (or under a parted polyhedron) a piece for each triangle. Larger ones,
+    // from sharp edge to sharp edge, had their centres outside themselves:
+    // round the end of an edge on another wall (an elbow's), and where the
+    // walls are curved, a thin shell (a tee's, a mitred bend's).
     struct Piece {
         std::vector<int> fan;
         std::vector<vtkIdType> crossed;  // the edge (v, w) after each triangle
@@ -793,24 +830,17 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
             if (fan.size() > tris.size())
                 return fail("a wall node's triangles do not go round it");
         }
-        size_t cuts = 0, firstCut = 0;
-        for (size_t r = 0; r < fan.size(); ++r)
-            if (sharp.count(edge(v, crossed[r])) && cuts++ == 0)
-                firstCut = r;
+        bool cut = partedAbove.count(v) > 0 || alsoCut.count(v) > 0;
+        for (vtkIdType w : crossed)
+            cut = cut || sharp.count(edge(v, w));
         std::vector<Piece> &pieces = piecesAt[v];
-        if (cuts == 0 || (!open && cuts == 1)) {
+        if (!cut) {
             pieces.push_back({fan, crossed, open, open ? openStart : vtkIdType(-1)});
         } else {
-            // From the open start, or from just after the first cut.
-            const size_t s0 = open ? 0 : (firstCut + 1) % fan.size();
-            vtkIdType start = open ? openStart : crossed[firstCut];
-            pieces.push_back({{}, {}, true, start});
-            for (size_t k = 0; k < fan.size(); ++k) {
-                const size_t r = (s0 + k) % fan.size();
-                pieces.back().fan.push_back(fan[r]);
-                pieces.back().crossed.push_back(crossed[r]);
-                if (k + 1 < fan.size() && sharp.count(edge(v, crossed[r])))
-                    pieces.push_back({{}, {}, true, crossed[r]});
+            vtkIdType start = open ? openStart : crossed.back();
+            for (size_t r = 0; r < fan.size(); ++r) {
+                pieces.push_back({{fan[r]}, {crossed[r]}, true, start});
+                start = crossed[r];
             }
         }
         for (size_t q = 0; q < pieces.size(); ++q)
@@ -843,7 +873,6 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
     std::map<int, int> wallOf;
     for (size_t t = 0; t < wall.size(); ++t)
         wallOf[centrePoint(wall[t], layers) - b.outsideAt] = int(t);
-    std::set<vtkIdType> partedAbove;
 
     std::vector<DualFace> faces;
     // The dual's faces; those around the inner ends now between each
@@ -860,7 +889,6 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
             int piece = 0;
             if (f.splitTriangle >= 0) {
                 piece = pieceOf.at({v, wallOf.at(f.splitTriangle)});
-                partedAbove.insert(v);
             } else if (piecesAt.at(v).size() > 1) {
                 continue;
             }
@@ -901,25 +929,17 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
                 if (!partedAbove.count(v))
                     faces.push_back({turned(loopAt(layers), times(outward, -1)), cellOf(v, int(q), layers),
                                      int(at(v, layers)), 0, -1});
-                // Between this piece and the next, at the sharp edge.
+                // Between this piece and the next, at the edge they share.
                 const Piece &next = pieces[(q + 1) % pieces.size()];
                 const vtkIdType w = piece.crossed.back();
-                if (next.start == w && sharp.count(edge(v, w))) {
+                if (next.start == w) {
                     const V across = sub(points[size_t(centrePoint(wall[size_t(next.fan.front())], 0))],
                                          points[size_t(centrePoint(wall[size_t(piece.fan.back())], 0))]);
-                    // Two pieces all the way round v meet at two edges: one
-                    // side through both, once.
-                    const bool both = pieces.size() == 2 && next.crossed.back() == piece.start
-                                      && sharp.count(edge(v, piece.start));
-                    for (int k = 1; k <= layers && !(both && q == 1); ++k) {
-                        std::vector<int> loop{nodePoint(v, k - 1), middlePoint(v, w, k - 1), middlePoint(v, w, k),
-                                              nodePoint(v, k)};
-                        if (both) {
-                            loop.push_back(middlePoint(v, piece.start, k));
-                            loop.push_back(middlePoint(v, piece.start, k - 1));
-                        }
-                        faces.push_back({turned(std::move(loop), across), cellOf(v, int(q), k), cellOf(v, int((q + 1) % pieces.size()), k), 0, -1});
-                    }
+                    for (int k = 1; k <= layers; ++k)
+                        faces.push_back({turned({nodePoint(v, k - 1), middlePoint(v, w, k - 1), middlePoint(v, w, k),
+                                                 nodePoint(v, k)},
+                                                across),
+                                         cellOf(v, int(q), k), cellOf(v, int((q + 1) % pieces.size()), k), 0, -1});
                 }
             }
             // The wall (level 0): a face for each run of the piece on one
@@ -968,7 +988,8 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
         const V along = sub(position(w), position(v));
         for (int k = 1; k <= layers; ++k) {
             // Through one triangle's centre alone at the wall's end and at
-            // a sharp edge (there one side for each triangle).
+            // an edge an end's fan is cut at (there one side for each
+            // triangle).
             auto side = [&](std::vector<int> loop, int t) {
                 const int a = cellOf(v, pieceOf.at({v, t}), k), c = cellOf(w, pieceOf.at({w, t}), k);
                 faces.push_back({turned(std::move(loop), along), a, c, 0, -1});
@@ -978,12 +999,10 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
                       centrePoint(wall[size_t(t)], k)},
                      t);
             };
-            // (Neither end parted, as at a sharp edge's lone stretch: one
-            // side, or two cells would share two faces.)
-            if (tris.size() == 2
-                && (!sharp.count(e)
-                    || (pieceOf.at({v, tris[0]}) == pieceOf.at({v, tris[1]})
-                        && pieceOf.at({w, tris[0]}) == pieceOf.at({w, tris[1]}))))
+            // (Neither end cut there: one side, or two cells would share two
+            // faces.)
+            if (tris.size() == 2 && pieceOf.at({v, tris[0]}) == pieceOf.at({v, tris[1]})
+                && pieceOf.at({w, tris[0]}) == pieceOf.at({w, tris[1]}))
                 side({centrePoint(wall[size_t(tris[0])], k - 1), middlePoint(v, w, k - 1),
                       centrePoint(wall[size_t(tris[1])], k - 1), centrePoint(wall[size_t(tris[1])], k),
                       middlePoint(v, w, k), centrePoint(wall[size_t(tris[0])], k)},
@@ -1035,6 +1054,29 @@ gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QStrin
     for (const QString &line : layered.provenance)
         out.provenance << "mesh: " + line;
     return out;
+}
+
+} // namespace
+
+gf::core::PolyMesh dualWithLayers(const gf::core::ResultsSeries &layered, QString *error)
+{
+    // Where a sharp edge fades into a smooth wall (a mitred bend's), or a
+    // wall bends within a thin layer, how much is too much for one cell
+    // depends on how thin it is. So a column with a cell whose centre lies
+    // outside it is cut as at a sharp edge, and the mesh built again.
+    std::set<vtkIdType> cut;
+    for (int pass = 0;; ++pass) {
+        std::map<vtkIdType, vtkIdType> wallNode;
+        gf::core::PolyMesh out = layeredDual(layered, cut, &wallNode, error);
+        if (out.faces.empty() || pass == 3)
+            return out;
+        const size_t before = cut.size();
+        for (int c : measure(out).wrongCells)
+            if (const auto v = wallNode.find(out.nodeOfCell(c)); v != wallNode.end())
+                cut.insert(v->second);
+        if (cut.size() == before)
+            return out;
+    }
 }
 
 gf::core::PolyMesh cellsAsPolyMesh(const gf::core::ResultsSeries &mesh, QString *error)
@@ -1270,11 +1312,13 @@ PolyQuality measure(const gf::core::PolyMesh &mesh, double toMetres)
     // into that cell; wrong below minus machine epsilon in cubic metres.
     const double least = -std::numeric_limits<double>::epsilon() / (toMetres * toMetres * toMetres);
     for (size_t f = 0; f < mesh.faces.size(); ++f) {
-        q.wrongPyramids += dot(area[f], sub(centre[f], cellCentre[size_t(mesh.owner[f])])) / 3 < least ? 1 : 0;
-        if (int(f) < mesh.internalFaces())
-            q.wrongPyramids +=
-                dot(area[f], sub(cellCentre[size_t(mesh.neighbour[f])], centre[f])) / 3 < least ? 1 : 0;
+        if (dot(area[f], sub(centre[f], cellCentre[size_t(mesh.owner[f])])) / 3 < least)
+            q.wrongCells.push_back(mesh.owner[f]);
+        if (int(f) < mesh.internalFaces()
+            && dot(area[f], sub(cellCentre[size_t(mesh.neighbour[f])], centre[f])) / 3 < least)
+            q.wrongCells.push_back(mesh.neighbour[f]);
     }
+    q.wrongPyramids = int(q.wrongCells.size());
     // A closed boundary (meshCheck::checkClosedBoundary): its faces' area
     // vectors sum to nothing, against the sum of their magnitudes.
     {

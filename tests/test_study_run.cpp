@@ -170,6 +170,21 @@ CASE(a_step_never_run_is_out_of_date_and_once_recorded_is_not)
     CHECK(outOfDate(s, mesh, fingerprint(s, mesh, QJsonObject{{"program", "GridForge"}, {"version", "other"}}, &why)));
 }
 
+CASE(a_step_whose_output_is_gone_is_out_of_date)
+{
+    // Review 2026-12-23: a results file deleted, and the step "up to date".
+    Copy c;
+    const Study s = c.read();
+    recordRun(s, "mesh", "mesh", "abc");
+    QString why;
+    const QJsonObject fp = fingerprint(s, *s.step("mesh"), who, &why);
+    CHECK(!outOfDate(s, *s.step("mesh"), fp));
+    CHECK(QFile::remove(latestRun(s, "mesh").output("mesh")));
+    CHECK(outOfDate(s, *s.step("mesh"), fp));
+    const auto states = studyState(s, [](const StudyStep &, QString *) { return who; });
+    CHECK(!states.empty() && !states[0].upToDate && states[0].changed == QStringList({"its mesh.vtu is gone"}));
+}
+
 CASE(a_changed_input_or_parameter_puts_a_step_out_of_date)
 {
     Copy c;

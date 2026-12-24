@@ -7,6 +7,8 @@
 // a solve on it, and runs them as gf-study run does. Every pass stays in
 // the study, recorded like any other step.
 
+#include "core/Setup.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -23,6 +25,16 @@ namespace gf::core {
 // when the solve is not one, or its mesh is not a mesh step.
 QJsonObject withRefinePass(const QJsonObject &study, const QString &solveId, double target, QString *meshId,
                            QString *newSolveId, QString *error);
+
+// The study with the output "stress error" asked of each analysis step that
+// asks for the stress, which a mesh sized by a solve needs; as it was where
+// each does already.
+QJsonObject withStressError(QJsonObject study);
+
+// Why a study with this set-up cannot be refined by its stress error, in
+// words; empty if it can. A pass reads the last step's stress, so that step
+// must give one: not a flow, heat alone, or a mode's shape of no size.
+QString whyNotRefined(const Setup &setup);
 
 // What a pass's solve gave.
 struct RefinePass {

@@ -362,13 +362,85 @@ CASE(an_output_not_known_is_refused)
         o["steps"] = steps;
     }, &error);
     CHECK(error == "step Pull: output \"vorticity\" is not one of displacement, reaction, stress, strain, "
-                   "plastic strain, stress error, contact");
+                   "plastic strain, stress error, contact, temperature, heat flux, heat flow");
 }
 
 // "stress error": ccx's estimate of the stress error at each node
 // (*EL FILE ERR; its results hold ERROR, "STR(%)"), which a later mesh
 // step can be sized by (mesh/ResultsSizes). ccx 2.23 writes it beside the
 // stresses (checked 2026-12-10 on the box-setup deck).
+// Review 2026-12-23: ccx reads a set name of digits as a node's number.
+CASE(a_group_named_by_a_number_is_not_taken_for_a_node)
+{
+    QString error;
+    const QString deck = deckWith([](QJsonObject &o) {
+        QJsonObject groups = o["groups"].toObject();
+        groups["7"] = groups.take("Pulled");
+        groups["-12"] = groups.take("Back");
+        o["groups"] = groups;
+        QJsonArray supports = o["supports"].toArray();
+        supports[0] = QJsonObject{{"group", "-12"}, {"symmetry", true}};
+        o["supports"] = supports;
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject st = steps[0].toObject();
+        st["loads"] = QJsonArray{QJsonObject{{"group", "7"}, {"displacement", QJsonObject{{"x", 0.01}}}}};
+        steps[0] = st;
+        o["steps"] = steps;
+    }, &error);
+    CHECK(error.isEmpty());
+    CHECK(deck.contains("\nSET_7, 1, 1, 0.01\n"));
+    CHECK(deck.contains("\nSET_-12, 1, 1\n") || deck.contains("\nSET_-12, 1, 1, 0\n"));
+    CHECK(!deck.contains("\n7, ") && !deck.contains("\n-12, "));
+}
+
+// Review 2026-12-23: *CLOAD on a node in a later step replaces what an
+// earlier step put there, so two groups sharing an edge lost force. What
+// ccx holds at the end is worked out here by its rule (forcadd.f, 2.23):
+// added in one step, replaced over steps.
+CASE(a_later_steps_force_leaves_the_earlier_ones_whole)
+{
+    auto held = [&](const QJsonArray &steps, int axis) {
+        QString error;
+        const QString deck = deckWith([&](QJsonObject &o) { o["steps"] = steps; }, &error);
+        CHECK(error.isEmpty());
+        std::map<int, double> total, inStep;
+        bool cload = false;
+        for (const QString &line : deck.split('\n')) {
+            if (line.startsWith("**"))
+                continue;
+            if (line.startsWith("*")) {
+                cload = line.startsWith("*CLOAD");
+                if (line.startsWith("*STEP"))
+                    inStep.clear();
+                continue;
+            }
+            const QStringList f = line.split(',');
+            if (!cload || f.size() != 3 || f[1].toInt() != axis)
+                continue;
+            inStep[f[0].toInt()] += f[2].toDouble();
+            total[f[0].toInt()] = inStep[f[0].toInt()];
+        }
+        double sum = 0;
+        for (const auto &[n, v] : total)
+            sum += v;
+        return sum;
+    };
+    auto step = [](const char *name, const char *group, double x) {
+        return QJsonObject{{"name", name}, {"kind", "static"},
+                           {"loads", QJsonArray{QJsonObject{{"group", group}, {"force", QJsonObject{{"x", x}}}}}}};
+    };
+    const QJsonObject one = step("One", "Pulled", 1000), two = step("Two", "Side", 500);
+    CHECK(std::abs(held({one, two}, 1) - 1500) < 1e-9);
+    // The same group again: its new force in place of the old.
+    CHECK(std::abs(held({one, two, step("Three", "Pulled", 200)}, 1) - 700) < 1e-9);
+    // Taken off by 0.
+    CHECK(std::abs(held({one, two, step("Three", "Pulled", 0)}, 1) - 500) < 1e-9);
+    // Replacing: what came before is gone.
+    QJsonObject alone = step("Three", "Side", 300);
+    alone["replace"] = true;
+    CHECK(std::abs(held({one, two, alone, step("Four", "Pulled", 50)}, 1) - 350) < 1e-9);
+}
+
 CASE(a_step_can_ask_for_the_stress_error)
 {
     QString error;
@@ -469,6 +541,61 @@ CASE(a_frequency_step_is_written_as_ccxs_frequency_with_its_modes)
         o["contact"] = QJsonDocument::fromJson(R"([{"between": ["Back", "Pulled"], "stiffness": 1e6}])").array();
     }, &error);
     CHECK(error == "step Ring: natural frequencies with contact are not checked yet");
+}
+
+// Heat, steady (study spec 4.11), as ccx 2.23 reads it: tried by hand on
+// the 10 x 10 x 200 mm column, 2026-12-23.
+CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
+{
+    auto with = [](const char *values, const char *step) {
+        return [=](QJsonObject &o) {
+            o["materials"] = QJsonDocument::fromJson(QByteArray(R"({"Steel": {"values": )") + values + "}}").object();
+            o["steps"] = QJsonDocument::fromJson(QByteArray("[") + step + "]").array();
+        };
+    };
+    const char *all = R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,
+                          "ThermalExpansionCoefficient": 1.2e-5})";
+    QString error;
+    // Temperatures alone: no stiffness needed or written, no supports.
+    QStringList b = body(deckWith(with(R"({"ThermalConductivity": 50})", R"({"name": "H", "kind": "heat", "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "film": {"coefficient": 1, "temperature": 293.15}},
+        {"group": "Side", "heat flux": 5}, {"heat source": 0.1}], "output": ["temperature", "heat flux", "heat flow"]})"), &error));
+    CHECK(error.isEmpty());
+    CHECK(b.value(b.indexOf("*CONDUCTIVITY") + 1) == "50" && !b.contains("*ELASTIC"));
+    CHECK(b.value(b.indexOf("*INITIAL CONDITIONS, TYPE=TEMPERATURE") + 1) == "NALL, 293.15");
+    int at = b.indexOf("*STEP");
+    CHECK(b.value(at + 1) == "*HEAT TRANSFER, STEADY STATE" && b.value(at + 2) == "*BOUNDARY"
+          && b.value(at + 3) == "Back, 11, 11, 393.15");
+    CHECK(b.indexOf("*BOUNDARY") > at);  // the supports left out
+    CHECK(QRegularExpression("^[0-9]+, F[1-4], 293.15, 1$").match(b.value(b.indexOf("*FILM") + 1)).hasMatch());
+    CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch()
+          && b.contains("EALL, BF, 0.1"));
+    CHECK(b.value(b.indexOf("*NODE FILE") + 1) == "NT, RFL" && b.value(b.indexOf("*EL FILE") + 1) == "HFL");
+    // A power is spread over its solids' volume (the box's, 6000 mm3).
+    b = body(deckWith(with(R"({"ThermalConductivity": 50})", R"({"name": "H", "kind": "heat", "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Steel part", "heat source": {"power": 3000}}]})"), &error));
+    const QStringList made = b.value(b.indexOf("*DFLUX") + 1).split(", ");
+    CHECK(error.isEmpty() && made.size() == 3 && made[1] == "BF" && std::abs(made[2].toDouble() - 0.5) < 1e-9);
+    // With the stress: expansion from the start temperature, supports held.
+    b = body(deckWith(with(all, R"({"name": "T", "kind": "thermal stress", "start temperature": 300, "loads": [
+        {"group": "Back", "temperature": 393.15}, {"group": "Pulled", "force": {"x": 10}}],
+        "output": ["displacement", "stress", "temperature"]})"), &error));
+    CHECK(error.isEmpty());
+    at = b.indexOf("*STEP");
+    CHECK(b.value(at + 1) == "*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE" && b.indexOf("*BOUNDARY") < at);
+    CHECK(b.value(b.indexOf("*EXPANSION, ZERO=300") + 1) == "1.2e-05" && b.contains("*ELASTIC") && b.contains("*CLOAD"));
+    // What ccx would stop on, or climb to 6e11 degrees with, said first.
+    const char *held = R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15}]})";
+    deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3})", held), &error);
+    CHECK(error == "material Steel: no ThermalConductivity given in the study, and it has no card");
+    deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50})",
+                  R"({"name": "T", "kind": "thermal stress", "loads": [{"group": "Back", "temperature": 393.15}]})"), &error);
+    CHECK(error == "material Steel: no ThermalExpansionCoefficient given in the study, and it has no card");
+    deckWith(with(all, R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "heat flux": 5}]})"), &error);
+    CHECK(error == "step H: nothing sets the temperature; it needs a face held at one, or a film");
+    deckWith(with(all, R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15}],
+                          "output": ["stress"]})"), &error);
+    CHECK(error == "step H: output \"stress\"; a heat step gives temperature, heat flux and heat flow");
 }
 
 // A flow is not CalculiX's to solve (study spec 4.10): refused by name,
@@ -883,6 +1010,25 @@ CASE(gravity_on_a_material_without_density_is_refused)
     CHECK(error == "step Pull: gravity of size 0");
 }
 
+CASE(a_face_says_which_solids_it_bounds)
+{
+    // Two boxes joined at x = 10: that face bounds both, every other one.
+    const ResultsSeries m = mesh("twoboxes.step");
+    int shared = 0, alone = 0;
+    for (int f = 1; setOf(m, QString("Face%1").arg(f), true); ++f) {
+        const std::vector<int> of = gf::mesh::solidsOfFace(m, f);
+        shared += of == std::vector<int>{1, 2} ? 1 : 0;
+        alone += of.size() == 1 ? 1 : 0;
+        for (int v : of) {
+            const std::vector<int> faces = gf::mesh::facesOfSolid(m, v);
+            CHECK(std::find(faces.begin(), faces.end(), f) != faces.end());
+        }
+    }
+    CHECK(shared == 1 && alone == 10);
+    CHECK(gf::mesh::facesOfSolid(m, 1).size() == 6 && gf::mesh::facesOfSolid(m, 2).size() == 6);
+    CHECK(gf::mesh::solidsOfFace(m, 99).empty() && gf::mesh::facesOfSolid(m, 3).empty());
+}
+
 CASE(a_load_on_a_face_inside_the_mesh_is_refused)
 {
     // The two boxes, joined, share their contact face (x = 10): it has no
@@ -1019,7 +1165,7 @@ CASE(contact_results_are_asked_for_as_ccxs_contact_file)
     s = setup(o);
     analysisInp(s, m, "mesh.inp", &error);
     CHECK(error == "step Push: output \"heat\" is not one of displacement, reaction, stress, strain, plastic strain, "
-                   "stress error, contact");
+                   "stress error, contact, temperature, heat flux, heat flow");
 }
 
 CASE(tied_contact_is_written_with_the_friction_card_ccx_needs)

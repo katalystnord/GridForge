@@ -394,6 +394,8 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     r.targetError = 5;
     r.sizeFromScale = 1000;
     r.around = {-1, -2, -3, 4, 5, 6};
+    r.insideWet = 12;
+    r.insideOpenings = {10, 3};
     const QJsonObject j = recipeJson(r);
     const Recipe back = recipeFrom(j);
     CHECK(back.maxSize == 3 && back.order == 2 && back.throughWall == 4 && back.finer == 1.5);
@@ -403,6 +405,7 @@ CASE(a_recipe_goes_to_a_toolkit_and_back_whole)
     CHECK(back.hexCore == 2.5 && back.hexCoreRoom == 1.25);
     CHECK(back.regions == r.regions);
     CHECK(back.around == r.around);
+    CHECK(back.insideWet == 12 && back.insideOpenings == r.insideOpenings);
     CHECK(j.value("hexCore").toDouble() == 2.5 && j.value("hexCoreRoom").toDouble() == 1.25);
     // The defaults stay out, as study.json keeps them.
     const QJsonObject plain = recipeJson(Recipe{5, 1});
@@ -491,6 +494,136 @@ CASE(the_space_around_a_part_is_meshed_as_its_fluid)
     CHECK(!setOf(s, "Solid2", false));
 }
 
+// The fluid inside a part (Recipe::insideWet): flange.step is a pipe with
+// a stepped bore (radius 5 to z = 25, then 3, to 40) on a flange with four
+// bolt holes. Face 12 is the wide bore, 11 the step, 9 the narrow bore, 10
+// the flange's underside with its bolt holes, 3 the far end's ring.
+ResultsSeries meshInside(const char *file, double size, int wet, std::vector<int> openings, QString *error)
+{
+    Recipe r{size, 1};
+    r.throughWall = 0;
+    r.insideWet = wet;
+    r.insideOpenings = std::move(openings);
+    return meshStep(QString(GF_FIXTURES) + "/step/" + file, r, error);
+}
+
+CASE(the_water_in_a_flanged_pipe_is_meshed_and_its_bolt_holes_are_not)
+{
+    QString error;
+    const ResultsSeries s = meshInside("flange.step", 1, 12, {10, 3}, &error);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  (%s)\n", qPrintable(error));
+    vtkUnstructuredGrid *g = s.points.empty() ? nullptr : grid(s);
+    CHECK(g);
+    if (!g)
+        return;
+    CHECK(misplacedCells(g) == 0);
+    // By hand pi (25 x 25 + 9 x 15) = 2387.61; the flat triangles of the
+    // mesh lie inside the bore, so a little less.
+    const double v = enclosedVolume(g), exact = 3.14159265358979 * 760;
+    CHECK(v < exact && relative(v, exact) < 0.02);
+    // The wetted faces in the part's order (9, 11, 12), then the caps in
+    // the order asked: at z = 0, radius 5, and at z = 40, radius 3.
+    const double bounds[5][3] = {{25, 40, 3}, {25, 25, 5}, {0, 25, 5}, {0, 0, 5}, {40, 40, 3}};
+    for (int k = 1; k <= 5; ++k) {
+        const auto b = boundsOf(s, QString("Face%1").arg(k));
+        CHECK(std::abs(b[4] - bounds[k - 1][0]) < 1e-6 && std::abs(b[5] - bounds[k - 1][1]) < 1e-6);
+        CHECK(std::abs(b[1] - bounds[k - 1][2]) < 0.05);
+    }
+    CHECK(!setOf(s, "Face6", true));
+    // The same water whichever wetted face is named.
+    const ResultsSeries other = meshInside("flange.step", 1, 11, {10, 3}, &error);
+    CHECK(error.isEmpty() && !other.points.empty() && relative(enclosedVolume(grid(other)), v) < 1e-12);
+}
+
+CASE(water_that_would_get_out_is_refused_saying_where)
+{
+    QString error;
+    auto refused = [&](const char *file, int wet, std::vector<int> openings) {
+        CHECK(meshInside(file, 2, wet, std::move(openings), &error).points.empty());
+        return error;
+    };
+    // The far end not given: out over its ring and down the outside.
+    CHECK(refused("flange.step", 12, {10}).contains("the fluid inside flange.step: it would get out of the part; is an opening not given, at one of faces 2, 3 and 11?"));
+    // None given: all of the part's faces, inside out.
+    CHECK(refused("flange.step", 12, {}).contains("it would get out of the part"));
+    // Started on the outside.
+    CHECK(refused("flange.step", 1, {10, 3}).contains("it would get out of the part"));
+    CHECK(refused("flange.step", 12, {10, 3, 4}).contains("the opening at face 4 is not flat"));
+    CHECK(refused("flange.step", 12, {10, 12}).contains("face 12 is given both as wetted and as an opening"));
+    CHECK(refused("flange.step", 12, {10, 30}).contains("there is no face 30; the part has faces 1 to 12"));
+    CHECK(refused("box.step", 1, {2}).contains("face 2 has no hole in it"));
+    // From a bolt hole, the pipe's end is no opening of it: said, not
+    // passed over.
+    CHECK(refused("flange.step", 5, {2, 10, 3}).contains("face 3 has no opening onto the space at face 5"));
+    // Both at once.
+    Recipe r{2, 1};
+    r.insideWet = 12;
+    r.insideOpenings = {10, 3};
+    r.around = {-30, -30, -30, 30, 30, 60};
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/flange.step", r, &error).points.empty()
+          && error.contains("both inside flange.step and around it"));
+}
+
+// Review 2026-12-23: a rod as long as its pipe, its ends in the openings'
+// planes, was filled with water; only one corner of what lies loose was
+// looked at, and that lay on the water's own end.
+CASE(a_rod_through_the_water_is_never_taken_for_water)
+{
+    QString error;
+    for (const char *file : {"pipe-with-rod.step", "pipe-with-long-rod.step"}) {
+        CHECK(meshInside(file, 4, 4, {2, 3}, &error).points.empty());
+        CHECK(error.contains("something lies loose in it, with face "));
+    }
+}
+
+// A cavity closed inside a part has no way to the fluid around it: it was
+// filled, and OpenFOAM crashed on the space of its own (review 2026-12-23).
+CASE(a_sealed_cavity_takes_no_fluid)
+{
+    const ResultsSeries s = meshAround("hollow-box.step", 10, {-30, -30, -30, 30, 30, 30});
+    CHECK(!s.points.empty());
+    if (s.points.empty())
+        return;
+    CHECK(relative(enclosedVolume(grid(s)), 60.0 * 60 * 60 - 20.0 * 20 * 20) < 1e-12);
+    // The cavity's faces keep their numbers, with nothing on them.
+    int dry = 0;
+    for (int k = 1; k <= 12; ++k) {
+        const NamedSet *f = setOf(s, QString("Face%1").arg(k), true);
+        dry += !f || f->members.empty() ? 1 : 0;
+    }
+    CHECK(dry == 6);
+    bool said = false;
+    for (const QString &line : s.provenance)
+        said = said || line.startsWith("fluid: around hollow-box.step, in the box from (-30, -30, -30) to (30, 30, 30)");
+    CHECK(said);
+}
+
+// Two faces that meet at an edge are as near each other as one likes there,
+// and are no thin wall for it: a cone's end was meshed with 220762 elements,
+// where 420 do, and the fluid under a roller never came to an end (review
+// 2026-12-23).
+CASE(faces_that_meet_in_a_wedge_are_no_thin_wall)
+{
+    QString error;
+    const ResultsSeries cone = meshStep(QString(GF_FIXTURES) + "/step/frustum.step", {5, 1}, &error);
+    CHECK(error.isEmpty() && !cone.points.empty());
+    if (!cone.points.empty())
+        CHECK(grid(cone)->GetNumberOfCells() < 3000);
+    const ResultsSeries roller = meshAround("roller-sunk.step", 10, {-20, -10, 0, 20, 30, 30});
+    CHECK(!roller.points.empty());
+    if (!roller.points.empty())
+        CHECK(grid(roller)->GetNumberOfCells() < 60000);
+}
+
+CASE(a_cone_that_comes_to_a_point_says_why_it_is_not_meshed)
+{
+    QString error;
+    CHECK(meshStep(QString(GF_FIXTURES) + "/step/cone.step", {4, 1}, &error).points.empty());
+    CHECK(error.contains("comes to a point, which Netgen does not mesh; Gmsh's mesher does"));
+}
+
 CASE(a_ball_leaves_its_shape_in_the_fluid_around_it)
 {
     const ResultsSeries s = meshAround("ball.step", 4, {-20, -20, -20, 20, 20, 20});
@@ -536,24 +669,121 @@ CASE(two_parts_apart_are_both_taken_out_of_the_fluid)
     CHECK(!setOf(s, "Face19", true));
 }
 
-CASE(a_box_that_does_not_hold_the_part_is_refused)
+// A part on the box's side (a car on the road, half a model on its
+// symmetry plane), or through it: cut out of the box, its faces' numbers
+// and records kept, a face with no fluid on it left with no nodes.
+CASE(a_block_standing_on_the_ground_leaves_its_footprint_in_it)
+{
+    // The block's underside z = 0 on the box's: 30 x 40 x 40 less 6000.
+    QString error;
+    const ResultsSeries s = meshAround("box.step", 5, {-10, -10, 0, 20, 30, 40}, &error), part = mesh("box.step", 5, 1);
+    CHECK(error.isEmpty() && !s.points.empty());
+    if (s.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(misplacedCells(g) == 0);
+    CHECK(relative(enclosedVolume(g), 30.0 * 40 * 40 - 6000) < 1e-12);
+    int gone = 0;
+    for (int k = 1; k <= 6; ++k) {
+        const QString name = QString("Face%1").arg(k);
+        const auto there = boundsOf(part, name);
+        CHECK(setOf(s, name, true));
+        if (there[4] == 0 && there[5] == 0) {
+            CHECK(setOf(s, name, true) && setOf(s, name, true)->members.empty());
+            ++gone;
+        } else {
+            const auto here = boundsOf(s, name);
+            for (size_t a = 0; a < 6; ++a)
+                CHECK(std::abs(here[a] - there[a]) < 1e-12);
+        }
+        // Its record is the part's, so a group made on the part still fits.
+        const auto was = faceSignature(part, k), now = faceSignature(s, k);
+        CHECK(was && now && sameFace(*was, *now));
+    }
+    CHECK(gone == 1);
+    const double side[6] = {-10, 20, -10, 30, 0, 40};
+    for (int k = 0; k < 6; ++k) {
+        const auto at = boundsOf(s, QString("Face%1").arg(7 + k));
+        CHECK(at[size_t(k / 2 * 2)] == side[k] && at[size_t(k / 2 * 2 + 1)] == side[k]);
+    }
+    CHECK(!setOf(s, "Face13", true));
+    // Every outside side on a face, none on the one that is gone.
+    double ground = 0;
+    for (const auto &[key, f] : gf::core::sideFaces(g)) {
+        CHECK(f >= 1 && f <= 12 && !setOf(s, QString("Face%1").arg(f), true)->members.empty());
+        ground += f == 11 ? 1 : 0;
+    }
+    CHECK(ground > 0);
+}
+
+CASE(half_a_ball_on_a_symmetry_plane_takes_half_its_volume)
+{
+    // ball.step: radius 10 at the origin, one face; the plane y = 0.
+    QString error;
+    const ResultsSeries s = meshAround("ball.step", 2, {-20, 0, -20, 20, 20, 20}, &error);
+    CHECK(error.isEmpty() && !s.points.empty());
+    if (s.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    const double half = 2.0 / 3 * 3.14159265358979 * 1000;
+    const double taken = 40.0 * 20 * 40 - enclosedVolume(grid(s));
+    CHECK(taken < half && relative(taken, half) < 0.02);  // flat facets inside the ball
+    const auto b = boundsOf(s, "Face1");
+    CHECK(std::abs(b[2]) < 1e-9 && b[3] > 9.7 && b[3] < 10 + 1e-9 && b[0] < -9.7 && b[0] > -10 - 1e-9);
+    CHECK(boundsOf(s, "Face4")[3] == 0);  // y0, the box's third side
+    const auto was = faceSignature(mesh("ball.step", 4, 1), 1), now = faceSignature(s, 1);
+    CHECK(was && now && sameFace(*was, *now));
+}
+
+CASE(a_part_through_the_box_is_cut_there_and_its_sizes_still_hold)
+{
+    // The box at x = 5 cuts the block: 5 x 20 x 30 of it is in the fluid.
+    // Face sizes go by the part's numbers: 1 mm on the face at z = 30.
+    int top = 0;
+    const ResultsSeries part = mesh("box.step", 5, 1);
+    for (int k = 1; k <= 6; ++k)
+        if (boundsOf(part, QString("Face%1").arg(k))[4] == 30)
+            top = k;
+    Recipe r{5, 1};
+    r.around = {-10, -10, -10, 5, 30, 40};
+    QString error;
+    const QString file = QString(GF_FIXTURES) + "/step/box.step", name = QString("Face%1").arg(top);
+    const ResultsSeries plain = meshStep(file, r, &error);
+    CHECK(error.isEmpty() && !plain.points.empty());
+    r.faceSizes[top] = 1;
+    const ResultsSeries fine = meshStep(file, r, &error);
+    CHECK(error.isEmpty() && !fine.points.empty());
+    if (plain.points.empty() || fine.points.empty()) {
+        std::printf("  (%s)\n", qPrintable(error));
+        return;
+    }
+    CHECK(relative(enclosedVolume(grid(plain)), 15.0 * 40 * 50 - 3000) < 1e-12);
+    const auto b = boundsOf(plain, name);
+    CHECK(b[0] == 0 && b[1] == 5 && b[4] == 30 && b[5] == 30);
+    // 5 x 20 at 1 mm: over a hundred nodes, a handful at 5 mm.
+    CHECK(setOf(plain, name, true)->members.size() < 60 && setOf(fine, name, true)->members.size() > 100);
+}
+
+CASE(a_box_the_fluid_cannot_fill_is_refused)
 {
     QString error;
-    // Cuts through the box at x = 5.
-    meshAround("box.step", 5, {-10, -10, -10, 5, 30, 40}, &error);
-    CHECK(error.contains("around") && error.contains("box.step"));
-    // Touches it at x = 10: no room for the fluid there.
-    error.clear();
-    meshAround("box.step", 5, {-10, -10, -10, 10, 30, 40}, &error);
-    CHECK(!error.isEmpty());
-    // Inside out.
-    error.clear();
-    meshAround("box.step", 5, {20, -10, -10, -10, 30, 40}, &error);
-    CHECK(error.contains("x0 < x1"));
-    // Not six numbers.
-    error.clear();
-    meshAround("box.step", 5, {-10, -10, -10, 20, 30}, &error);
-    CHECK(error.contains("six"));
+    auto refused = [&](const char *file, std::vector<double> around) {
+        error.clear();
+        CHECK(meshAround(file, 5, std::move(around), &error).points.empty());
+        return error;
+    };
+    // A ball resting on the ground, on one point.
+    CHECK(refused("ball.step", {-20, -20, -10, 20, 20, 20}).contains("only just touches the box's side at z = -10"));
+    // Right outside, inside the part, and a block from wall to wall.
+    CHECK(refused("box.step", {20, -10, -10, 40, 30, 40}).contains("does not reach into the box"));
+    CHECK(refused("box.step", {2, 2, 2, 8, 8, 8}).contains("fills the box"));
+    CHECK(refused("box.step", {-10, 0, 0, 20, 20, 30}).contains("splits the fluid in 2"));
+    // Inside out, and not six numbers.
+    CHECK(refused("box.step", {20, -10, -10, -10, 30, 40}).contains("x0 < x1"));
+    CHECK(refused("box.step", {-10, -10, -10, 20, 30}).contains("six"));
 }
 
 CASE(touching_parts_are_not_yet_taken_out_of_a_fluid)

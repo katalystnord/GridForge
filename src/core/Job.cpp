@@ -50,6 +50,11 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
     for (const char *sub : {"mesh", "materials", "results", "work"})
         if (!job.mkpath(sub))
             return fail(QString("cannot make %1").arg(job.filePath(sub)));
+    // An earlier solve's in this folder: were this one to fail, they would
+    // be taken for its.
+    for (const char *old : {"results/results.json", "results/results.vtkhdf"})
+        if (job.exists(old) && !QFile::remove(job.filePath(old)))
+            return fail(QString("cannot remove the earlier %1").arg(job.filePath(old)));
 
     // The set-up, resolved: values in, cards out, plastic blocks copied in.
     QJsonObject resolved = setupJson;

@@ -1,0 +1,25 @@
+** written by GridForge 0.1.0 (build v0.1.0-131-g7aca696d6744-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material M: ThermalConductivity 50 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=M
+*CONDUCTIVITY
+50
+*SOLID SECTION, ELSET=Ball, MATERIAL=M
+** temperatures in K; before the step 293.15 throughout
+*INITIAL CONDITIONS, TYPE=TEMPERATURE
+NALL, 293.15
+** step Heat
+** step Heat: heat, steady
+*STEP
+*HEAT TRANSFER, STEADY STATE
+** step Heat: 2000 in all made in Ball, over its volume of 4188.1228702770595
+*BOUNDARY
+Skin, 11, 11, 393.15
+*DFLUX
+Ball, BF, 0.47754090840885305
+*NODE FILE
+NT, RFL
+*EL FILE
+HFL
+*END STEP

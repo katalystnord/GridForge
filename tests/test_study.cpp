@@ -1,6 +1,7 @@
 // A study read from study.json (study spec, sections 1 and 2): the dogbone
 // example as written, then each fault refused, saying what and where.
 
+#include "core/MaterialLibrary.h"
 #include "core/Study.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
@@ -90,6 +91,17 @@ void setStep(QJsonObject &o, int i, const QJsonObject &s)
 }
 
 } // namespace
+
+// study.json changed by hand, as an editor would.
+bool changeStudy(const QString &folder, const std::function<QJsonObject(const QJsonObject &)> &change)
+{
+    QFile f(folder + "/study.json");
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject root = change(QJsonDocument::fromJson(f.readAll()).object());
+    f.close();
+    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(root).toJson()) > 0;
+}
 
 CASE(the_dogbone_study_is_read_as_written)
 {
@@ -502,7 +514,7 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!addMaterial(folder, "Steel", {{"YoungsModulus", 1}}, {}, &error)
           && error == "there is a material named Steel already");
     CHECK(!addMaterial(folder, "Bare", {{"PoissonRatio", 0.3}}, {}, &error)
-          && error == "a material needs a FreeCAD card or its Young's modulus");
+          && error == "a material needs a FreeCAD card, its Young's modulus or its thermal conductivity");
     CHECK(!assignMaterial(folder, "Ghost", "Steel", &error) && error == "there is no group named Ghost");
     CHECK(!assignMaterial(folder, "Part", "Brass", &error) && error == "there is no material named Brass");
     CHECK(addFaceGroup(folder, "Top", {6}, &error));
@@ -586,6 +598,50 @@ CASE(a_material_given_a_group_that_would_split_another_is_refused)
 // Change card...: the new card in place of the old, copied into inputs/;
 // values typed over the old card are dropped, as COMSOL and ANSYS replace
 // a material whole, and said.
+CASE(a_group_is_renamed_wherever_it_is_used)
+{
+    // Review 2026-12-23: wall layers and a flow's openings kept the old
+    // name, and the study could no longer be read.
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("tube");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/freecad/box.brep", 2, &error));
+    CHECK(addFaceGroup(folder, "Skin", {1}, &error) && addFaceGroup(folder, "In", {2}, &error)
+          && addFaceGroup(folder, "Out", {3}, &error) && addFaceGroup(folder, "Middle", {4}, &error));
+    CHECK(changeStudy(folder, [](const QJsonObject &o) {
+        QJsonObject root = o, setup = o["setup"].toObject();
+        setup["steps"] = QJsonArray{QJsonObject{
+            {"name", "Water"}, {"kind", "flow"},
+            {"inlets", QJsonArray{QJsonObject{{"group", "In"}, {"speed", 1}}}},
+            {"outlets", QJsonArray{QJsonObject{{"group", "Out"}}}},
+            {"symmetry", QJsonArray{QJsonObject{{"group", "Middle"}}}}}};
+        root["setup"] = setup;
+        QJsonArray steps = root["steps"].toArray();
+        for (int i = 0; i < steps.size(); ++i) {
+            QJsonObject s = steps[i].toObject();
+            if (s["kind"].toString() != "mesh")
+                continue;
+            QJsonObject p = s["parameters"].toObject();
+            p["order"] = 1;
+            p["layers"] = QJsonObject{{"on", QJsonArray{"Skin"}}, {"firstThickness", 0.1}};
+            s["parameters"] = p;
+            steps[i] = s;
+        }
+        root["steps"] = steps;
+        return root;
+    }));
+    CHECK(error.isEmpty());
+    for (const auto &[name, use] : std::map<QString, QString>{{"Skin", "the mesh's wall layers"}, {"In", "step Water's inlets"},
+                                                              {"Out", "step Water's outlets"}, {"Middle", "step Water's symmetry"}}) {
+        CHECK(!deleteGroup(folder, name, &error) && error == QString("%1 is used by %2; take that out first").arg(name, use));
+        CHECK(renameGroup(folder, name, name + " new", &error) && error.isEmpty());
+    }
+    const Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1);
+    CHECK(s.setup.steps[0].inlets[0].group == "In new" && s.setup.steps[0].outlets[0].group == "Out new");
+    CHECK(s.setup.steps[0].symmetryPlanes == QStringList({"Middle new"}));
+}
+
 CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
 {
     QTemporaryDir dir;
@@ -598,6 +654,18 @@ CASE(changing_a_materials_card_drops_the_values_typed_over_the_old_one)
     CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error)
           && error.isEmpty());
     CHECK(dropped == QStringList({"YoungsModulus"}));
+    // The old card's plastic curve goes with it (review 2026-12-23).
+    CHECK(changeStudy(folder, [](const QJsonObject &o) {
+        QJsonObject root = o, setup = o["setup"].toObject(), all = setup["materials"].toObject(), m = all["Generic"].toObject();
+        m["plastic"] = "inputs/old.inp";
+        all["Generic"] = m;
+        setup["materials"] = all;
+        root["setup"] = setup;
+        return root;
+    }));
+    CHECK(setMaterialCard(folder, "Generic", QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat", &dropped, &error));
+    CHECK(dropped == QStringList({"plastic curve"}));
+    CHECK(readStudy(folder, &error).setup.material("Generic")->plastic.isEmpty());
     CHECK(QFile::exists(folder + "/inputs/Steel-S235JR.FCMat"));
     const Study s = readStudy(folder, &error);
     const Material *m = s.setup.material("Generic");
@@ -856,6 +924,30 @@ CASE(a_mesh_steps_finite_volume_case_is_chosen_from_properties)
     CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("finiteVolume"));
 }
 
+// The fluid inside the part (study spec 2.1, "inside"), and the part again.
+// Their faces are numbered apart, so groups of faces are not carried over.
+CASE(the_fluid_inside_a_part_is_set_and_taken_back)
+{
+    QTemporaryDir dir;
+    const QString folder = QDir(dir.path()).filePath("flange");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/flange.step", 2, &error));
+    CHECK(setFluidInside(folder, 12, {10, 3}, &error) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.step("mesh")->parameters["inside"]
+          == QJsonValue(QJsonObject{{"wet", 12}, {"openings", QJsonArray{10, 3}}}));
+    CHECK(lines(studyOutline(s)).join("\n").contains("the fluid inside it, from face 12, closed at faces 10, 3"));
+    CHECK(setFluidInside(folder, 0, {}, &error));
+    CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("inside"));
+    CHECK(!setFluidInside(folder, 12, {}, &error)
+          && error == "the fluid inside needs a face it touches and the flat faces around its openings");
+    CHECK(addFaceGroup(folder, "Ring", {3}, &error));
+    CHECK(!setFluidInside(folder, 12, {10, 3}, &error)
+          && error == "the fluid's faces are numbered apart from the part's, and group Ring would come to lie on other "
+                      "faces: delete it first, and make it again after");
+    CHECK(!readStudy(folder, &error).step("mesh")->parameters.contains("inside"));
+}
+
 // The fluid around the part (study spec 2.1, "around"), set in Properties
 // as the box's two corners, six numbers given together or none.
 CASE(the_fluid_around_a_part_is_set_from_properties_as_a_box)
@@ -1016,7 +1108,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency or flow, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, flow, heat or thermal stress, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // A frequency step: ten modes to start with, its shapes the one
     // output, and its modes the one thing to edit.
@@ -1192,6 +1284,80 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(f.open(QIODevice::ReadOnly) && !QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject().contains("contact"));
 }
 
+// Heat (study spec 4.11): the study's one step, kelvin in the file and
+// degrees Celsius for people; never in place of loads already set.
+CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir);
+    QString error;
+    CHECK(!addStep(folder, "Hot", &error, "heat")
+          && error.startsWith("heat is its study's only step, and step Pull has loads or supports"));
+    auto rewrite = [&](const std::function<void(QJsonObject &)> &change) {
+        QFile f(folder + "/study.json");
+        CHECK(f.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(f.readAll()).object(), setup = root["setup"].toObject();
+        f.close();
+        QJsonObject step = setup["steps"].toArray()[0].toObject();
+        change(step);
+        setup["steps"] = QJsonArray{step};
+        root["setup"] = setup;
+        CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+    };
+    rewrite([](QJsonObject &step) { step.remove("loads"); });
+    CHECK(addStep(folder, "Hot", &error, "thermal stress") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.setup.steps.size() == 1 && s.setup.steps[0].kind == "thermal stress"
+          && s.setup.steps[0].output.contains("temperature") && s.setup.steps[0].output.contains("stress"));
+    CHECK(!addStep(folder, "After", &error) && error == "a thermal stress step is the only step of its study");
+    const QString deg = QString::fromUtf8("\u00b0C");
+    CHECK(lines(studyOutline(s)).contains("  Hot | thermal stress, steady, from 20 " + deg));
+    CHECK(editStudy(folder, "step:0", {{"start temperature", 25.0}}, &error));
+    CHECK(std::abs(readStudy(folder, &error).setup.steps[0].startTemperature - 298.15) < 1e-12);
+    CHECK(!editStudy(folder, "step:0", {{"modes", 2.0}}, &error) && error == "step:0 has no modes to edit");
+    rewrite([](QJsonObject &step) {
+        step["loads"] = QJsonDocument::fromJson(R"([{"group": "Pulled grip", "temperature": 393.15},
+            {"group": "Fixed grip", "film": {"coefficient": 1, "temperature": 293.15}},
+            {"group": "Fixed grip", "heat flux": 5}, {"heat source": 0.1}])").array();
+    });
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty());
+    const QStringList out = lines(studyOutline(s));
+    CHECK(out.contains("    Temperature: Pulled grip | 120 " + deg));
+    CHECK(out.contains("    Film: Fixed grip | 1 mW/(mm^2 K) to 20 " + deg));
+    CHECK(out.contains("    Heat flux: Fixed grip | 5 mW/mm^2 in"));
+    CHECK(out.contains("    Heat source: every solid | 0.1 mW/mm^3"));
+    const auto held = editableFields(s, "load:0:0"), film = editableFields(s, "load:0:1");
+    CHECK(held.size() == 1 && held[0].value == 120.0 && held[0].unit == deg);
+    CHECK(film.size() == 2 && film[0].value == 1.0 && film[1].value == 20.0);
+    CHECK(editStudy(folder, "load:0:0", {{"temperature", 80.0}}, &error)
+          && editStudy(folder, "load:0:1", {{"coefficient", 2.0}}, &error)
+          && editStudy(folder, "load:0:1", {{"temperature", 30.0}}, &error)
+          && editStudy(folder, "load:0:2", {{"heat flux", -3.0}}, &error)
+          && editStudy(folder, "load:0:3", {{"heat source", 0.2}}, &error));
+    s = readStudy(folder, &error);
+    const auto &l = s.setup.steps[0].loads;
+    CHECK(l.size() == 4 && l[0].temperature == toKelvin(80) && l[1].heat == 2 && l[1].temperature == toKelvin(30)
+          && l[2].heat == -3 && l[3].heat == 0.2);
+    rewrite([](QJsonObject &step) {
+        QJsonArray loads = step["loads"].toArray();
+        loads[3] = QJsonObject{{"heat source", QJsonObject{{"power", 5000}}}};
+        step["loads"] = loads;
+    });
+    CHECK(lines(studyOutline(readStudy(folder, &error))).contains("    Heat source: every solid | 5000 mW in all"));
+    CHECK(editStudy(folder, "load:0:3", {{"power", 6000.0}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].loads[3].total && s.setup.steps[0].loads[3].heat == 6000);
+    // Nothing given, nothing changed: 273.15 was added again (review
+    // 2026-12-23).
+    CHECK(editStudy(folder, "load:0:0", {}, &error)
+          && readStudy(folder, &error).setup.steps[0].loads[0].temperature == toKelvin(80));
+    CHECK(!editStudy(folder, "load:0:0", {{"temperature", -300.0}}, &error)
+          && error.contains("a temperature in kelvin, above 0"));
+}
+
 CASE(a_frequency_step_reads_as_such_and_needs_no_load)
 {
     QTemporaryDir dir;
@@ -1256,6 +1422,33 @@ CASE(a_buckling_step_reads_as_such_and_keeps_no_earlier_load)
     }
     CHECK(supportHolds && pullGone && ownForce);
 
+    // Two forces on one group in one step add up, so both are shown, not
+    // the last alone; given anew in the next step, one stands for them
+    // (review 2026-12-23).
+    {
+        QTemporaryDir other;
+        const QString twice = copyDogbone(other);
+        CHECK(changeStudy(twice, [](const QJsonObject &o) {
+            QJsonObject root = o, setup = o["setup"].toObject();
+            auto force = [](double x) {
+                return QJsonObject{{"group", "Pulled grip"}, {"force", QJsonObject{{"x", x}}}};
+            };
+            setup["steps"] = QJsonArray{
+                QJsonObject{{"name", "A"}, {"kind", "static"}, {"loads", QJsonArray{force(10), force(20)}}},
+                QJsonObject{{"name", "B"}, {"kind", "static"}, {"loads", QJsonArray{force(5)}}}};
+            root["setup"] = setup;
+            return root;
+        }));
+        const StepTable both = stepTable(readStudy(twice, &error));
+        QStringList shown;
+        for (const StepTable::Row &r : both.rows)
+            if (r.title.startsWith("Force: "))
+                shown << r.title + "|" + r.cells[0].text + "|" + r.cells[1].text;
+        CHECK(shown == QStringList({"Force: Pulled grip|x 10 N|x 5 N", "Force: Pulled grip (2)|x 20 N|"}));
+        if (shown.size() != 2 || shown[0] != "Force: Pulled grip|x 10 N|x 5 N")
+            std::printf("  (%s)\n", qPrintable(shown.join(" ; ")));
+    }
+
     // Preloaded: Pull's displacement stands in it, as its preload.
     const auto fields = editableFields(s, "step:1");
     CHECK(fields.size() == 2 && fields[1].name == "preload" && fields[1].label == "Preload: the loads before it"
@@ -1290,6 +1483,10 @@ CASE(a_groups_faces_follow_to_their_new_numbers_signatures_and_all)
     CHECK(g && g->signatures.size() == 2 && g->signatures.count(6) && g->signatures.at(6).area == 600
           && g->signatures.count(2) && g->signatures.at(2).area == 300);
     CHECK(!moveGroupFaces(folder, "Pulled", {{9, 1}}, &error) && error == "group Pulled has no face 9");
+    // One face found at the number of another not found: that one would be
+    // lost from the group (review 2026-12-23).
+    CHECK(!moveGroupFaces(folder, "Pulled", {{2, 6}}, &error)
+          && error == "face 2 is face 6 now, and face 6 of the group is not found on this geometry: pick the group's faces anew");
     CHECK(!moveGroupFaces(folder, "Nobody", {{2, 1}}, &error) && error == "there is no group named Nobody");
 }
 
@@ -1395,6 +1592,37 @@ CASE(a_foams_terms_are_offered_and_edited)
           && error == "setup.materials.Measured steel.hyperfoam[0].nu: 0.5; a Poisson's ratio lies above -1 and below 0.5");
 }
 
+// A card that inherits takes its parent into the study with it: its density
+// and Poisson's ratio were lost, and the solve stopped (review 2026-12-23).
+CASE(a_card_that_inherits_brings_its_parent_into_the_study)
+{
+    QTemporaryDir dir;
+    const QString folder = copyDogbone(dir), root = QString(GF_FIXTURES) + "/material-library";
+    const std::vector<LibraryFolder> folders{{"Built-in", root + "/builtin"}, {"Mine", root + "/user"}};
+    const QString child = root + "/user/Mine/My-S235.FCMat";
+    // Only the parent that gives values: S235JR's own gives colors.
+    const QStringList parents = parentCards(folders, child);
+    CHECK(parents.size() == 1 && parents.value(0).endsWith("/Steel-S235JR.FCMat"));
+    CHECK(parentCards(folders, parents.value(0)).isEmpty());
+    QString error;
+    CHECK(addMaterial(folder, "Mine", {}, child, &error, {}, parents) && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    const Material *m = s.setup.material("Mine");
+    CHECK(m && m->parents == QStringList{"inputs/Steel-S235JR.FCMat"});
+    CHECK(fillFromCards(s.setup, folder, &error) && error.isEmpty());
+    m = s.setup.material("Mine");
+    CHECK(m && m->values.count("Density") && std::abs(m->values.at("Density") - 7.8e-9) < 1e-20);
+    CHECK(m && m->values.count("YoungsModulus") && m->values.at("YoungsModulus") == 205000);  // its own
+    CHECK(m && m->source.count("Density")
+          && m->source.at("Density") == "7800 kg/m^3 in Steel-S235JR.FCMat, which My-S235.FCMat inherits");
+    // Another card in its place leaves no parent behind; and back again.
+    QStringList dropped;
+    CHECK(setMaterialCard(folder, "Mine", parents.value(0), &dropped, &error)
+          && readStudy(folder, &error).setup.material("Mine")->parents.isEmpty());
+    CHECK(setMaterialCard(folder, "Mine", child, &dropped, &error, {}, parents)
+          && readStudy(folder, &error).setup.material("Mine")->parents.size() == 1);
+}
+
 CASE(an_edit_the_study_cannot_take_is_refused_and_the_file_kept)
 {
     QTemporaryDir dir;
@@ -1407,6 +1635,7 @@ CASE(an_edit_the_study_cannot_take_is_refused_and_the_file_kept)
     CHECK(!editStudy(folder, "mesh:mesh", {{"maxSize", -1.0}}, &error));
     CHECK(error == "the largest element must be above 0");
     CHECK(!editStudy(folder, "mesh:mesh", {{"order", 3.0}}, &error));
+    CHECK(!editStudy(folder, "mesh:mesh", {{"order", 1.5}}, &error));  // taken, and refused by the mesher only
     CHECK(error == "the order is 1 or 2");
     CHECK(!editStudy(folder, "mesh:mesh", {{"throughWall", -1.0}}, &error));
     CHECK(error == "the elements through a wall are a whole number, 0 or more (0: none added)");
@@ -1741,6 +1970,29 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     CHECK(s.setup.steps[0].inlets[0].speed == 20 && s.setup.steps[0].symmetryPlanes.isEmpty());
     // An outlet made an inlet moves to the inlets.
     CHECK(replaceItem(folder, "outlet:0:0", QJsonObject{{"group", "Outlet"}, {"speed", 5}}, &error) == "inlet:0:1");
+
+    // Made turbulent, and laminar again, from its own settings: a step in
+    // time has no place in a steady flow (it offered "First increment").
+    s = readStudy(folder, &error);
+    QStringList offered;
+    for (const EditableField &f : editableFields(s, "step:0"))
+        offered << f.name;
+    CHECK(offered == (QStringList{"turbulence", "iterations"}));
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 1.0}, {"iterations", 500.0}}, &error));
+    CHECK(replaceItem(folder, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 20}, {"turbulence intensity", 0.1}}, &error)
+          == "inlet:0:0");
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].turbulence == kOmegaSst && s.setup.steps[0].iterations == 500
+          && s.setup.steps[0].inlets[0].turbulenceIntensity == 0.1);
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Flow | steady flow, turbulent, k-omega SST\n"
+                                                    "    Inlet: Inlet | 20 mm/s in, turbulence 10 %\n"));
+    CHECK(!editStudy(folder, "step:0", {{"period", 1.0}}, &error) && error == "step:0 has no period to edit");
+    CHECK(!editStudy(folder, "step:0", {{"turbulence", 2.0}}, &error)
+          && error == "turbulence is one of 0 (laminar), 1 (k-omega SST)");
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 0.0}, {"iterations", std::nullopt}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].turbulence.isEmpty() && s.setup.steps[0].iterations == 2000
+          && itemEntry(s.setupJson, "inlet:0:0") == (QJsonObject{{"group", "Inlet"}, {"speed", 20}}));
 
     // What a flow does not take.
     CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Wall"}, {"fixed", true}}, &error).isEmpty()

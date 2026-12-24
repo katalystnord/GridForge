@@ -1,6 +1,7 @@
 #include "core/Setup.h"
 #include "core/JsonNumber.h"
 
+#include <tuple>
 #include <cmath>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -148,6 +149,16 @@ Direction direction(const Load &load, const QJsonValue &v, const QString &where)
     return *d;
 }
 
+// A temperature in kelvin, above absolute zero.
+double kelvins(const QJsonValue &v, const QString &where)
+{
+    if (!v.isDouble())
+        fault(where, "a temperature in kelvin");
+    if (!(v.toDouble() > 0) || !std::isfinite(v.toDouble()))
+        fault(where, QString("%1; a temperature in kelvin, above 0").arg(v.toDouble()));
+    return v.toDouble();
+}
+
 void needGroup(const Setup &s, const QString &name, const QString &where)
 {
     if (!s.group(name))
@@ -240,6 +251,12 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
                                  .arg(at->second, said));
         }
     };
+    if (st.contains("turbulence")) {
+        step.turbulence = st["turbulence"].toString();
+        if (step.turbulence != kOmegaSst)
+            fault(where + ".turbulence", QString("\"%1\" is not a turbulence model here; \"%2\" is, and absent is "
+                                                 "laminar").arg(st["turbulence"].toVariant().toString(), kOmegaSst));
+    }
     const QString speedWants = "a speed above 0, into the fluid across the face";
     const QJsonArray inlets = st["inlets"].toArray();
     for (int k = 0; k < inlets.size(); ++k) {
@@ -252,6 +269,18 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
         if (!o["speed"].isDouble() || !(o["speed"].toDouble() > 0) || !std::isfinite(o["speed"].toDouble()))
             fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
         inlet.speed = o["speed"].toDouble();
+        for (const auto &[key, into, wants] :
+             {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
+              std::tuple{"viscosity ratio", &inlet.viscosityRatio, "above 0 (absent: 10)"}}) {
+            if (!o.contains(key))
+                continue;
+            const double v = o[key].toDouble(-1);
+            if (step.turbulence.isEmpty())
+                fault(at + "." + key, "a laminar flow has none; the step names no turbulence model");
+            if (!(v > 0) || !std::isfinite(v) || (into == &inlet.turbulenceIntensity && v > 1))
+                fault(at + "." + key, o[key].toVariant().toString() + "; a number " + wants);
+            *into = v;
+        }
         take(g, "inlet");
         step.inlets.push_back(inlet);
     }
@@ -362,6 +391,15 @@ Setup read(const QJsonObject &o)
             if (v.key() == "KinematicViscosity" && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(),
                       QString::number(v.value().toDouble()) + "; a viscosity is above 0");
+            if (const double nu = v.value().toDouble(); v.key() == "PoissonRatio" && !(nu > -1 && nu < 0.5))
+                fault(where + ".values." + v.key(),
+                      QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(nu));
+            if ((v.key() == "Density" || v.key() == "ThermalConductivity" || v.key() == "SpecificHeat")
+                && !(v.value().toDouble() > 0))
+                fault(where + ".values." + v.key(), QString::number(v.value().toDouble()) + "; it is above 0");
+            if (v.key() == "YoungsModulus" && !(v.value().toDouble() > 0))
+                fault(where + ".values." + v.key(),
+                      QString::number(v.value().toDouble()) + "; a Young's modulus is above 0");
             material.values[v.key()] = v.value().toDouble();
         }
         // Where the values came from, in a job's resolved set-up.
@@ -370,6 +408,16 @@ Setup read(const QJsonObject &o)
             material.source[v.key()] = v.value().toString();
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
+        // The cards the card inherits from (spec 4.3).
+        if (m.contains("parents")) {
+            if (!m["parents"].isArray() || material.card.isEmpty())
+                fault(where + ".parents", "a list of the cards that \"card\" inherits from");
+            for (const QJsonValue &p : m["parents"].toArray()) {
+                if (p.toString().isEmpty())
+                    fault(where + ".parents", "a list of card files");
+                material.parents << p.toString();
+            }
+        }
         // The library card the study's copy came from (spec 4.3).
         if (m.contains("library")) {
             material.library = m["library"].toString();
@@ -413,6 +461,9 @@ Setup read(const QJsonObject &o)
         s.assign[it.key()] = material;
     }
 
+    for (const char *key : {"supports", "steps"})
+        if (o.contains(key) && !o[key].isArray())
+            fault(key, "not a list");
     const QJsonArray supports = o["supports"].toArray();
     for (int i = 0; i < supports.size(); ++i)
         s.supports.push_back(support(s, supports[i].toObject(), QString("supports[%1]").arg(i)));
@@ -423,17 +474,42 @@ Setup read(const QJsonObject &o)
     for (int i = 0; i < steps.size(); ++i) {
         const QString where = QString("steps[%1]").arg(i);
         const QJsonObject st = steps[i].toObject();
+        // A word misread is a load lost: "load" for "loads", or one load not
+        // in a list (review 2026-12-23).
+        static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
+                                       "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
+                                       "symmetry", "iterations", "turbulence"};
+        for (const QString &key : st.keys())
+            if (!words.contains(key))
+                fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
+        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry"})
+            if (st.contains(key) && !st[key].isArray())
+                fault(where + "." + key, "not a list");
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
-        if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow")
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency and flow are").arg(step.kind));
+        if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
+            && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, flow, heat and thermal "
+                                 "stress are")
+                             .arg(step.kind));
+        const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
+        // Checked alone only: what a heat step leaves behind for a step
+        // after it, or takes from one before, is not.
+        if (i > 0 && (heat || thermal || isHeat(s.steps.front())))
+            fault(where, QString("a %1 step is the only step of its set-up")
+                             .arg(heat || thermal ? step.kind : s.steps.front().kind));
+        if (st.contains("start temperature")) {
+            if (!heat && !thermal)
+                fault(where + ".start temperature", "only a heat or a thermal stress step has one");
+            step.startTemperature = kelvins(st["start temperature"], where + ".start temperature");
+        }
         // A flow is the whole of its set-up: the fluid's own, not a stage
         // of a part's loading.
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
         if (step.kind != "flow")
-            for (const char *key : {"inlets", "outlets", "symmetry", "iterations"})
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
         if (step.kind == "flow") {
@@ -492,6 +568,18 @@ Setup read(const QJsonObject &o)
             if (i + 1 < steps.size())
                 fault(where, "a frequency step is the last step");
         }
+        if (heat || thermal) {
+            // Steady and linear: one increment, no large displacements.
+            if (st.contains("increments"))
+                fault(where + ".increments", QString("a %1 step is steady; it has none").arg(step.kind));
+            if (st["nonlinear geometry"].toBool())
+                fault(where + ".nonlinear geometry",
+                      QString("with a %1 step, large displacements are not checked yet").arg(step.kind));
+            if (st["replace"].toBool())
+                fault(where + ".replace", QString("a %1 step has no step before it to replace").arg(step.kind));
+        }
+        if (heat && !st["supports"].toArray().isEmpty())
+            fault(where + ".supports", "a heat step finds temperatures only; a thermal stress step takes supports");
         if (st.contains("nonlinear geometry"))
             step.nonlinearGeometry = st["nonlinear geometry"].toBool();
         step.replace = st["replace"].toBool();
@@ -521,14 +609,16 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "pressure", "gravity"})
+            for (const char *key : {"displacement", "force", "pressure", "gravity", "temperature", "heat flux", "film",
+                                    "heat source"})
                 kinds += l.contains(key) ? 1 : 0;
+            const QString all = "displacement, force, pressure, gravity, temperature, heat flux, film or heat source";
             if (kinds == 0)
-                fault(at, "says none of displacement, force, pressure or gravity");
+                fault(at, "says none of " + all);
             if (kinds > 1)
-                fault(at, "says more than one of displacement, force, pressure or gravity");
+                fault(at, "says more than one of " + all);
             load.group = l["group"].toString();
-            if (load.group.isEmpty() && !l.contains("gravity"))
+            if (load.group.isEmpty() && !l.contains("gravity") && !l.contains("heat source"))
                 fault(at, "no group");
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
@@ -547,6 +637,37 @@ Setup read(const QJsonObject &o)
                     fault(at + ".pressure", "not a number");
                 else
                     load.pressure = l["pressure"].toDouble();
+            } else if (l.contains("temperature") || l.contains("heat flux") || l.contains("film")) {
+                const char *what = l.contains("temperature") ? "temperature" : l.contains("film") ? "film" : "heat flux";
+                if (g->faces.empty())
+                    fault(at, QString("a %1 is on faces; group \"%2\" has none").arg(what, load.group));
+                if (l.contains("temperature")) {
+                    load.kind = Load::Kind::Temperature;
+                    load.temperature = kelvins(l["temperature"], at + ".temperature");
+                } else if (l.contains("film")) {
+                    const QJsonObject film = l["film"].toObject();
+                    load.kind = Load::Kind::Film;
+                    load.heat = film["coefficient"].toDouble();
+                    if (!(load.heat > 0) || !std::isfinite(load.heat))
+                        fault(at + ".film.coefficient", "a heat per area and kelvin, above 0");
+                    load.temperature = kelvins(film["temperature"], at + ".film.temperature");
+                } else {
+                    load.kind = Load::Kind::HeatFlux;
+                    if (!l["heat flux"].isDouble())
+                        fault(at + ".heat flux", "not a number");
+                    load.heat = l["heat flux"].toDouble();
+                }
+            } else if (l.contains("heat source")) {
+                if (g && g->solids.empty())
+                    fault(at, QString("a heat source is in solids; group \"%1\" has none").arg(load.group));
+                QJsonValue source = l["heat source"];
+                load.total = source.isObject();
+                if (load.total)
+                    source = source.toObject()["power"];
+                if (!source.isDouble())
+                    fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
+                load.kind = Load::Kind::HeatSource;
+                load.heat = source.toDouble();
             } else {
                 if (g && g->solids.empty())
                     fault(at, QString("gravity acts on solids; group \"%1\" has none").arg(load.group));
@@ -555,6 +676,26 @@ Setup read(const QJsonObject &o)
             }
             if (l.contains("direction"))
                 load.direction = direction(load, l["direction"], at);
+            if (isHeat(load.kind) && !heat && !thermal)
+                fault(at, "heat, which a heat or a thermal stress step takes, not a " + step.kind + " step");
+            if (heat && !isHeat(load.kind))
+                fault(at, "a heat step finds temperatures only; a thermal stress step takes forces and movements");
+            // A face held at two temperatures: ccx takes the last without a word.
+            if (load.kind == Load::Kind::Temperature)
+                for (const Load &other : step.loads)
+                    if (other.kind == Load::Kind::Temperature)
+                        for (int f : s.group(other.group)->faces)
+                            if (std::count(g->faces.begin(), g->faces.end(), f))
+                                fault(at, QString("face %1 is held at a temperature in \"%2\" already")
+                                              .arg(f)
+                                              .arg(other.group));
+            // Two films on a face: the same, the last alone.
+            if (load.kind == Load::Kind::Film)
+                for (const Load &other : step.loads)
+                    if (other.kind == Load::Kind::Film)
+                        for (int f : s.group(other.group)->faces)
+                            if (std::count(g->faces.begin(), g->faces.end(), f))
+                                fault(at, QString("face %1 has a film in \"%2\" already").arg(f).arg(other.group));
             step.loads.push_back(load);
         }
         for (const QJsonValue &v : st["output"].toArray())
@@ -644,6 +785,21 @@ Setup read(const QJsonObject &o)
 
 } // namespace
 
+bool isHeat(const AnalysisStep &step) { return step.kind == "heat" || step.kind == "thermal stress"; }
+
+bool setsTemperature(const AnalysisStep &step)
+{
+    return std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) {
+        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film;
+    });
+}
+
+bool isHeat(Load::Kind kind)
+{
+    return kind == Load::Kind::Temperature || kind == Load::Kind::HeatFlux || kind == Load::Kind::Film
+           || kind == Load::Kind::HeatSource;
+}
+
 Setup readSetup(const QJsonObject &setup, QString *error)
 {
     try {
@@ -729,6 +885,26 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
                 *error = "the mesh's around: " + regionProblem("box", {}, 1);
             return {};
         }
+    }
+    // The fluid inside the part (mesh::Recipe::insideWet).
+    if (given.contains("inside")) {
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's inside: " + why;
+            return QJsonObject();
+        };
+        auto face = [](const QJsonValue &v) { return v.isDouble() && v.toDouble() >= 1 && v.toDouble() == v.toInt(); };
+        const QJsonObject inside = given.value("inside").toObject();
+        for (const QString &key : inside.keys())
+            if (key != "wet" && key != "openings")
+                return fail(QString("unknown %1; it takes wet and openings").arg(key));
+        if (!face(inside.value("wet")))
+            return fail("wet is the number of a face the fluid touches");
+        const QJsonArray openings = inside.value("openings").toArray();
+        if (openings.isEmpty() || !std::all_of(openings.begin(), openings.end(), face))
+            return fail("openings are the numbers of the flat faces around the openings, one or more");
+        if (given.contains("around"))
+            return fail("the fluid is inside the part or around it, not both");
     }
     if (given.contains("refine")) {
         auto fail = [&](const QString &why) {

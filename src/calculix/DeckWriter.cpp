@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include <vtkCell.h>
 #include <vtkCellData.h>
 #include <vtkCellType.h>
 #include <vtkDataArray.h>
@@ -101,24 +102,138 @@ const std::vector<FaceTable> &facesOf(int cell)
     return none;
 }
 
-// A quadrilateral face's area and each node's share of it under an even
-// load: the shape functions of a 4-node face (corners) or an 8-node one
-// (corners, then the middles of sides 1-2, 2-3, 3-4, 4-1) integrated over
-// the face, 3 x 3 Gauss points. On a flat rectangle: a quarter at each
-// corner of a 4-node face; -1/12 at each corner and 1/3 at each middle of
-// an 8-node one.
-void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
+// One point of a sum over a face or an element: how much of its area or
+// volume it stands for, and each node's shape function there.
+struct GaussPoint {
+    double size = 0;
+    std::vector<std::pair<vtkIdType, double>> shape;
+};
+
+// An element's Gauss points: ccx's own 1 and 4 of a 4 and a 10-node
+// tetrahedron; 3 along each side of the others, enough for their volume.
+std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, vtkIdType c)
+{
+    std::vector<std::array<double, 4>> at;  // where, and the weight
+    const double g[3] = {0.5 - std::sqrt(0.15), 0.5, 0.5 + std::sqrt(0.15)}, w[3] = {5.0 / 18, 8.0 / 18, 5.0 / 18};
+    switch (grid->GetCellType(c)) {
+    case VTK_TETRA:
+        at = {{0.25, 0.25, 0.25, 1.0 / 6}};
+        break;
+    case VTK_QUADRATIC_TETRA: {
+        const double near = 0.585410196624969, far = 0.138196601125011;
+        for (int k = 0; k < 4; ++k)
+            at.push_back({k == 1 ? near : far, k == 2 ? near : far, k == 3 ? near : far, 1.0 / 24});
+        break;
+    }
+    case VTK_WEDGE:
+    case VTK_QUADRATIC_WEDGE:
+        for (const auto &[r, t] : {std::pair{1.0 / 6, 1.0 / 6}, std::pair{2.0 / 3, 1.0 / 6}, std::pair{1.0 / 6, 2.0 / 3}})
+            for (int k = 0; k < 3; ++k)
+                at.push_back({r, t, g[k], w[k] / 6});
+        break;
+    case VTK_HEXAHEDRON:
+    case VTK_QUADRATIC_HEXAHEDRON:
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                for (int k = 0; k < 3; ++k)
+                    at.push_back({g[i], g[j], g[k], w[i] * w[j] * w[k]});
+        break;
+    default:
+        return {};
+    }
+    vtkCell *cell = grid->GetCell(c);
+    const int n = int(cell->GetNumberOfPoints());
+    std::vector<GaussPoint> out;
+    for (const std::array<double, 4> &a : at) {
+        std::vector<double> N(size_t(n), 0), d(size_t(3 * n), 0);
+        cell->InterpolateFunctions(a.data(), N.data());
+        cell->InterpolateDerivs(a.data(), d.data());
+        double j[3][3] = {};
+        GaussPoint p;
+        for (int k = 0; k < n; ++k) {
+            double x[3];
+            cell->GetPoints()->GetPoint(k, x);
+            for (int r = 0; r < 3; ++r)
+                for (int m = 0; m < 3; ++m)
+                    j[r][m] += d[size_t(n * r + k)] * x[m];
+            p.shape.push_back({cell->GetPointId(k), N[size_t(k)]});
+        }
+        p.size = a[3]
+                 * std::abs(j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1])
+                            - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0])
+                            + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0]));
+        out.push_back(p);
+    }
+    return out;
+}
+
+// The cells a heat source is in: its group's, or every one.
+std::vector<vtkIdType> cellsOf(const gf::core::ResultsSeries &mesh, const QString &group)
+{
+    if (const gf::core::NamedSet *cells = group.isEmpty() ? nullptr : find(mesh, group, false))
+        return cells->members;
+    std::vector<vtkIdType> all;
+    if (group.isEmpty())
+        for (vtkIdType c = 0; c < mesh.points.front().grid->GetNumberOfCells(); ++c)
+            all.push_back(c);
+    return all;
+}
+
+double volumeOf(const gf::core::ResultsSeries &mesh, const QString &group)
+{
+    double volume = 0;
+    for (vtkIdType c : cellsOf(mesh, group))
+        for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c))
+            volume += p.size;
+    return volume;
+}
+
+// A face's Gauss points on its own shape, curved where its middles are off
+// the line: 1 on a 3-node triangle and 3 on a 6-node one, as ccx has them;
+// 3 x 3 on a quadrilateral of 4 or 8 (corners, then the middles of sides
+// 1-2, 2-3, ...).
+std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &face)
 {
     std::vector<vtkIdType> nodes = face.corners;
     nodes.insert(nodes.end(), face.middles.begin(), face.middles.end());
-    const bool eight = nodes.size() == 8;
-    static const double a[8] = {-1, 1, 1, -1, 0, 1, 0, -1}, b[8] = {-1, -1, 1, 1, -1, 0, 1, 0};
-    static const double g[3] = {-std::sqrt(0.6), 0, std::sqrt(0.6)}, w[3] = {5.0 / 9, 8.0 / 9, 5.0 / 9};
     std::vector<std::array<double, 3>> x(nodes.size());
     for (size_t k = 0; k < nodes.size(); ++k)
         grid->GetPoint(nodes[k], x[k].data());
-    std::vector<double> share(nodes.size(), 0);
-    face.area = 0;
+    std::vector<GaussPoint> out;
+    auto add = [&](const std::vector<double> &N, const std::vector<double> &dXi, const std::vector<double> &dEta,
+                   double w1, double w2) {
+        double u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
+        for (size_t k = 0; k < nodes.size(); ++k)
+            for (int d = 0; d < 3; ++d) {
+                u[d] += dXi[k] * x[k][d];
+                v[d] += dEta[k] * x[k][d];
+            }
+        GaussPoint p;
+        // In this order: the committed decks hold it to the last digit.
+        p.size = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
+                           + std::pow(u[0] * v[1] - u[1] * v[0], 2))
+                 * w1 * w2;
+        for (size_t k = 0; k < nodes.size(); ++k)
+            p.shape.push_back({nodes[k], N[k]});
+        out.push_back(p);
+    };
+    if (nodes.size() == 3) {
+        add({1.0 / 3, 1.0 / 3, 1.0 / 3}, {-1, 1, 0}, {-1, 0, 1}, 0.5, 1);
+        return out;
+    }
+    if (nodes.size() == 6) {
+        static const double at[3][2] = {{1.0 / 6, 1.0 / 6}, {2.0 / 3, 1.0 / 6}, {1.0 / 6, 2.0 / 3}};
+        for (const auto &[r, t] : at) {
+            const double o = 1 - r - t;
+            add({o * (2 * o - 1), r * (2 * r - 1), t * (2 * t - 1), 4 * o * r, 4 * r * t, 4 * t * o},
+                {1 - 4 * o, 4 * r - 1, 0, 4 * (o - r), 4 * t, -4 * t},
+                {1 - 4 * o, 0, 4 * t - 1, -4 * r, 4 * r, 4 * (o - t)}, 1.0 / 6, 1);
+        }
+        return out;
+    }
+    const bool eight = nodes.size() == 8;
+    static const double a[8] = {-1, 1, 1, -1, 0, 1, 0, -1}, b[8] = {-1, -1, 1, 1, -1, 0, 1, 0};
+    static const double g[3] = {-std::sqrt(0.6), 0, std::sqrt(0.6)}, w[3] = {5.0 / 9, 8.0 / 9, 5.0 / 9};
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) {
             const double xi = g[i], eta = g[j];
@@ -143,21 +258,23 @@ void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
                     dEta[k] = -eta * (1 + xi * p);
                 }
             }
-            double u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
-            for (size_t k = 0; k < nodes.size(); ++k)
-                for (int d = 0; d < 3; ++d) {
-                    u[d] += dXi[k] * x[k][d];
-                    v[d] += dEta[k] * x[k][d];
-                }
-            const double dA = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
-                                        + std::pow(u[0] * v[1] - u[1] * v[0], 2))
-                              * w[i] * w[j];
-            face.area += dA;
-            for (size_t k = 0; k < nodes.size(); ++k)
-                share[k] += N[k] * dA;
+            add(N, dXi, dEta, w[i], w[j]);
         }
-    for (size_t k = 0; k < nodes.size(); ++k)
-        face.shares.push_back({nodes[k], share[k]});
+    return out;
+}
+
+// A quadrilateral face's area and each node's share of it under an even
+// load. On a flat rectangle: a quarter at each corner of a 4-node face;
+// -1/12 at each corner and 1/3 at each middle of an 8-node one.
+void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
+{
+    face.area = 0;
+    for (const GaussPoint &p : pointsOf(grid, face)) {
+        face.area += p.size;
+        face.shares.resize(p.shape.size());
+        for (size_t k = 0; k < p.shape.size(); ++k)
+            face.shares[k] = {p.shape[k].first, face.shares[k].second + p.shape[k].second * p.size};
+    }
 }
 
 // The sides a group's faces are, on the outside of the mesh. Where the
@@ -294,29 +411,49 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // The first material in use that needs large displacements, and why
     // (a plastic one, or a hyperfoam, which ccx solves with them on anyway).
     QString largeName, largeWhy, foamName;
+    // Heat (study spec 4.11): the only step, so all materials are for it.
+    const gf::core::AnalysisStep *hot =
+        !setup.steps.empty() && gf::core::isHeat(setup.steps.front()) ? &setup.steps.front() : nullptr;
+    const bool heatOnly = hot && hot->kind == "heat";
     for (const gf::core::Material &m : setup.materials) {
         bool used = false;
         for (const auto &[group, material] : setup.assign)
             used = used || material == m.name;
         const bool foam = !m.hyperfoam.empty();
         QStringList given;
-        for (const char *key : {"YoungsModulus", "PoissonRatio", "Density"})
-            if (m.values.count(key) && (!foam || QString(key) == "Density")) {
+        QStringList written = heatOnly ? QStringList() : QStringList{"YoungsModulus", "PoissonRatio", "Density"};
+        if (hot)
+            written << "ThermalConductivity";
+        if (hot && !heatOnly)
+            written << "ThermalExpansionCoefficient";
+        for (const QString &key : written)
+            if (m.values.count(key) && (!foam || key == "Density" || key.startsWith("Thermal"))) {
                 const auto source = m.source.find(key);
                 given << QString("%1 %2 (%3)")
                              .arg(key, inpNumber(m.values.at(key)),
                                   source != m.source.end() ? source->second : QString("entered in the study"));
             }
-        if (!foam)
-            for (const char *key : {"YoungsModulus", "PoissonRatio"})
-                if (!m.values.count(key))
+        QStringList needed;
+        if (!foam && !heatOnly)
+            needed << "YoungsModulus" << "PoissonRatio";
+        if (hot && used)
+            needed << "ThermalConductivity";
+        if (hot && used && !heatOnly)
+            needed << "ThermalExpansionCoefficient";
+        for (const QString &key : needed)
+            if (!m.values.count(key))
                     fault(m.card.isEmpty()
                               ? QString("material %1: no %2 given in the study, and it has no card").arg(m.name, key)
                               : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
         materials += QString("*MATERIAL, NAME=%1\n").arg(inpName(m.name));
-        if (foam) {
+        if (const auto it = m.values.find("ThermalConductivity"); hot && it != m.values.end() && !(it->second > 0))
+            fault(QString("material %1: a thermal conductivity of %2; it is above 0")
+                      .arg(m.name, inpNumber(it->second)));
+        if (heatOnly) {
+            // Temperatures alone: no stiffness is read.
+        } else if (foam) {
             // ccx reads mu1, alpha1, mu2, alpha2, [mu3, alpha3,] nu1, nu2,
             // [nu3 on a line of its own] (hyperfoams.f). Its N=1 has no
             // stiffness in ccx 2.23 (rubber.f computes a foam's stress only
@@ -343,9 +480,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*ELASTIC\n%1, %2\n")
                              .arg(inpNumber(m.values.at("YoungsModulus")), inpNumber(m.values.at("PoissonRatio")));
         }
-        if (m.values.count("Density"))
+        if (hot && m.values.count("ThermalConductivity"))
+            materials += QString("*CONDUCTIVITY\n%1\n").arg(inpNumber(m.values.at("ThermalConductivity")));
+        if (hot && !heatOnly && m.values.count("ThermalExpansionCoefficient"))
+            materials += QString("*EXPANSION, ZERO=%1\n%2\n")
+                             .arg(inpNumber(hot->startTemperature),
+                                  inpNumber(m.values.at("ThermalExpansionCoefficient")));
+        if (!heatOnly && m.values.count("Density"))
             materials += QString("*DENSITY\n%1\n").arg(inpNumber(m.values.at("Density")));
-        if (!m.plastic.isEmpty())
+        if (!heatOnly && !m.plastic.isEmpty())
             materials += QString("*INCLUDE, INPUT=%1\n").arg(m.plastic);
         if (used && foam && foamName.isEmpty())
             foamName = m.name;
@@ -358,6 +501,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
         deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
+
+    if (hot) {
+        if (!setup.contacts.empty())
+            fault(QString("step %1: heat across contact is not checked yet").arg(hot->name));
+        if (!heatOnly && !largeName.isEmpty())
+            fault(QString("step %1: thermal stress with %2, which %3, is not checked yet")
+                      .arg(hot->name, largeName, largeWhy));
+        // A flux or a source alone sets no level: ccx climbs to 6e11 degrees
+        // and stops, "too many cutbacks" (2.23).
+        if (!gf::core::setsTemperature(*hot))
+            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, or a film").arg(hot->name));
+        deck += QString("** temperatures in K; before the step %1 throughout\n*INITIAL CONDITIONS, TYPE=TEMPERATURE\n"
+                        "NALL, %1\n")
+                    .arg(inpNumber(hot->startTemperature));
+    }
 
     // Contact, face to face (ccx's SURFACE TO SURFACE penalty): each group
     // a surface of its outer element faces, written once; a linear
@@ -434,7 +592,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
     }
 
-    if (!setup.supports.empty()) {
+    if (heatOnly && !setup.supports.empty())
+        deck += "** the supports are left out: temperatures alone need none\n";
+    if (!heatOnly && !setup.supports.empty()) {
         deck += "*BOUNDARY\n";
         for (size_t i = 0; i < setup.supports.size(); ++i) {
             const gf::core::Support &s = setup.supports[i];
@@ -445,10 +605,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     static const std::map<QString, std::pair<bool, QString>> outputs = {
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
         {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}},
+        // Heat's: the heat flow is what each held node gives the part.
+        {"temperature", {true, "NT"}}, {"heat flow", {true, "RFL"}}, {"heat flux", {false, "HFL"}},
         // ccx's estimate of the stress error at each node, in percent
         // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
         {"stress error", {false, "ERR"}}};
+    // The forces in effect, each group's share at each node and direction.
+    // ccx adds what one step gives a node twice, but a later step's replaces
+    // an earlier one's (forcadd.f, 2.23): so where a step's force meets
+    // another group's at a shared edge, that one's share is written again.
+    using NodeForces = std::map<std::pair<long long, int>, double>;
+    std::map<QString, NodeForces> acting;
     for (const gf::core::AnalysisStep &step : setup.steps) {
+        if (step.replace)
+            acting.clear();
+        std::map<QString, NodeForces> set;  // by this step
         deck += QString("** step %1\n").arg(step.name);
         if (step.replace)
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
@@ -514,6 +685,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         .arg(step.name, step.modes == 1 ? QString("lowest mode")
                                                         : QString("%1 lowest modes").arg(step.modes));
             deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
+        } else if (gf::core::isHeat(step)) {
+            // Uncoupled: the temperatures first, then the stress they
+            // cause. The same answers as coupled where the deformation does
+            // not change the heat's path (docs/heat.md).
+            deck += QString("** step %1: %2, steady\n*STEP\n%3, STEADY STATE\n")
+                        .arg(step.name, step.kind,
+                             heatOnly ? QString("*HEAT TRANSFER") : QString("*UNCOUPLED TEMPERATURE-DISPLACEMENT"));
         } else {
             deck += stepLine + "\n" + staticLines;
         }
@@ -530,7 +708,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
-        QString cloads, dloads;
+        QString cloads, dloads, films, fluxes;
         vtkDataArray *nodeIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
         auto nodeId = [&](vtkIdType p) { return nodeIds ? static_cast<long long>(nodeIds->GetTuple1(p)) : p + 1; };
@@ -539,12 +717,38 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         };
         for (const gf::core::Load &l : step.loads) {
             using Kind = gf::core::Load::Kind;
-            if ((l.kind == Kind::Pressure || l.kind == Kind::Force)
+            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film)
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
             if (l.kind == Kind::Displacement) {
                 moves += boundary(mesh, l.group, false, false, l.displacement, "step " + step.name);
+            } else if (l.kind == Kind::Temperature) {
+                moves += QString("%1, 11, 11, %2\n").arg(inpName(l.group), inpNumber(l.temperature));
+            } else if (l.kind == Kind::Film) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    films += QString("%1, F%2, %3, %4\n")
+                                 .arg(elementId(f.cell))
+                                 .arg(f.side)
+                                 .arg(inpNumber(l.temperature), inpNumber(l.heat));
+            } else if (l.kind == Kind::HeatFlux) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    fluxes += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
+            } else if (l.kind == Kind::HeatSource) {
+                double heat = l.heat;
+                if (l.total) {
+                    // A power, spread evenly over the volume of its solids.
+                    const double volume = volumeOf(mesh, l.group);
+                    if (!(volume > 0))
+                        fault(QString("step %1: group \"%2\" has no solid in the mesh to make heat in")
+                                  .arg(step.name, l.group));
+                    heat = l.heat / volume;
+                    deck += QString("** step %1: %2 in all made in %3, over its volume of %4\n")
+                                .arg(step.name, inpNumber(l.heat),
+                                     l.group.isEmpty() ? QString("every solid") : l.group, inpNumber(volume));
+                }
+                fluxes += QString("%1, BF, %2\n")
+                              .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
@@ -565,8 +769,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 const std::optional<double> by[3] = {l.vector.x, l.vector.y, l.vector.z};
                 for (const auto &[id, p] : byId)
                     for (int d = 0; d < 3; ++d)
-                        if (by[d] && *by[d] != 0)
-                            cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(*by[d] * weight[p] / total));
+                        if (by[d] && (*by[d] != 0 || acting[l.group].count({id, d + 1}))) {
+                            const double share = *by[d] * weight[p] / total;
+                            cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
+                            set[l.group][{id, d + 1}] += share;
+                        }
             } else {
                 const double x = l.vector.x.value_or(0), y = l.vector.y.value_or(0), z = l.vector.z.value_or(0);
                 const double size = std::sqrt(x * x + y * y + z * z);
@@ -588,6 +795,33 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
         }
+        // A buckling step's forces are its own, scaled alone; no step is
+        // after it.
+        if (!buckle) {
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    acting[group].erase(at);  // the group's new force, not the old
+            NodeForces again;
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    for (const auto &[other, held] : acting)
+                        if (const auto kept = held.find(at); kept != held.end())
+                            again[at] = 0;
+            for (auto &[at, sum] : again)
+                for (const auto &[other, held] : acting)
+                    if (const auto kept = held.find(at); kept != held.end())
+                        sum += kept->second;
+            for (const auto &[at, sum] : again)
+                cloads += QString("%1, %2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(sum));
+            if (!again.empty())
+                deck += QString("** step %1: at %2 of its nodes' directions the force of an earlier step is written "
+                                "again, which ccx would drop\n")
+                            .arg(step.name)
+                            .arg(again.size());
+            for (const auto &[group, forces] : set)
+                for (const auto &[at, share] : forces)
+                    acting[group][at] = share;
+        }
         // A replacing step writes each card, empty or not, with OP=NEW: on
         // the step's first card of its kind, the only one ccx reads it on.
         const QString op = step.replace ? ", OP=NEW" : "";
@@ -597,6 +831,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
+        if (!films.isEmpty())
+            deck += "*FILM\n" + films;
+        if (!fluxes.isEmpty())
+            deck += "*DFLUX\n" + fluxes;
         QStringList node, element;
         bool contactOut = false;
         for (const QString &o : step.output) {
@@ -612,7 +850,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain, stress error, contact")
+                              "plastic strain, stress error, contact, temperature, heat flux, heat flow")
+                          .arg(step.name, o));
+            const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
+            if (ofHeat && !hot)
+                fault(QString("step %1: output \"%2\" is a heat or a thermal stress step's").arg(step.name, o));
+            if (!ofHeat && heatOnly)
+                fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }
@@ -646,6 +890,39 @@ QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries 
             *error = f.text;
         return {};
     }
+}
+
+std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature)
+{
+    using Kind = gf::core::Load::Kind;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    std::vector<double> out(size_t(grid->GetNumberOfPoints()), 0);
+    const auto sides = gf::core::sideFaces(mesh.points.front().grid);
+    for (const gf::core::Load &l : step.loads) {
+        if (l.kind == Kind::HeatSource) {
+            const double volume = l.total ? volumeOf(mesh, l.group) : 1, heat = volume > 0 ? l.heat / volume : 0;
+            for (vtkIdType c : cellsOf(mesh, l.group))
+                for (const GaussPoint &p : pointsOf(grid, c))
+                    for (const auto &[node, share] : p.shape)
+                        out[size_t(node)] += heat * p.size * share;
+        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film) {
+            bool byNodes = false;
+            for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                for (const GaussPoint &p : pointsOf(grid, f)) {
+                    double heat = l.heat;
+                    if (l.kind == Kind::Film) {
+                        double here = 0;
+                        for (const auto &[node, share] : p.shape)
+                            here += share * temperature.at(size_t(node));
+                        heat *= l.temperature - here;
+                    }
+                    for (const auto &[node, share] : p.shape)
+                        out[size_t(node)] += heat * p.size * share;
+                }
+        }
+    }
+    return out;
 }
 
 } // namespace gf::calculix

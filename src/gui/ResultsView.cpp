@@ -133,7 +133,7 @@ void ResultsView::clear()
 }
 
 void ResultsView::draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
-                       const QString &caption)
+                       const QString &caption, bool warns)
 {
     if (!frame.surface)
         return;
@@ -240,6 +240,10 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     for (double v : labels)
         values->InsertNextValue(v);
     m_bar->SetCustomLabels(values);
+    if (warns)
+        m_caption->GetTextProperty()->SetColor(1.0, 0.76, 0.3);
+    else
+        m_caption->GetTextProperty()->SetColor(0.86, 0.87, 0.89);
     m_captionWide = caption;
     m_captionNarrow = captionNarrow(caption);
     m_caption->SetInput(m_captionWide.toUtf8().constData());

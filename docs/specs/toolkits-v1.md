@@ -104,6 +104,19 @@ Each toolkit is a folder holding `toolkit.json`:
   (ccx from FreeCAD's Flatpak, through a wrapper); the adapter uses the
   same variable, read the same way: a value with a `/` is a path to the
   program, a bare name is looked up on PATH (`GF_GMSH=gmsh-4.14`).
+  A requirement may say where its installers put the program (added
+  2026-12-23): `"places": ["/opt/openfoam*/platforms/*/bin/foamRun"]`,
+  whole paths with `/`, `~` the home folder and `*` any part of a name.
+  They are looked in, in order, when no program is named or on PATH; of
+  several versions the latest is taken, and the adapter is started with
+  `GF_<PROGRAM>` naming it.
+  A manifest may say where the maker's own installer of it is (added
+  2026-12-23): `"install": [{"platform": "windows", "name": ..., "url":
+  "https://...", "sha256": ..., "bytes": ..., "note": ...}]`. When the
+  program is missing the window offers to download that file and open it,
+  only if it is the very file the manifest names. `GF_INSTALL_FROM` names
+  a copy elsewhere (`file:///...`, for a computer with no network),
+  checked the same. GridForge carries none of it.
   A requirement may say how to ask the program its version (added
   2026-12-10): `"version": {"arguments": ["-v"], "pattern": "Version
   ([0-9][0-9.]*)"}`, run with those arguments and the version read as
@@ -225,6 +238,11 @@ appear, and refuses none: outside the validity domain it says so. A
 solved run of the same study can be put beside it in one click. The
 model's runtime (ONNX Runtime, PyTorch, ...) lives in the toolkit's
 process, never in ours.
+
+Built first, 2026-12-23, and not a toolkit: a small model that is only a
+mean, a few shapes and a Gaussian process needs no runtime, so GridForge
+reads it itself (core/ReducedModel) and `gf-study predict` runs it, in a
+process of its own. It leaves the `results.json` said above.
 
 ## 7. Python: full access, optional
 

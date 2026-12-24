@@ -1,6 +1,7 @@
 #include "core/StudyEdit.h"
 
 #include "core/MaterialCard.h"
+#include "core/MaterialChoice.h"
 #include "core/PlasticCurve.h"
 #include "core/FileWrite.h"
 
@@ -20,6 +21,8 @@
 namespace gf::core {
 
 namespace {
+
+const QString kCelsius = QString::fromUtf8("\u00b0C");
 
 // The study's groups of faces, by name, sorted: what wall layers may go on.
 QStringList faceGroupNames(const Setup &setup)
@@ -165,6 +168,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt(), k = p[2].toInt();
         if (i >= 0 && i < int(study.setup.steps.size()) && k >= 0 && k < int(study.setup.steps[i].loads.size())) {
             const Load &l = study.setup.steps[i].loads[k];
+            const QString power = study.setup.units == Units::MillimetreNewtonSecond ? "mW" : "W";
             switch (l.kind) {
             case Load::Kind::Displacement:
                 xyz(l.displacement, u.length, "free");
@@ -177,6 +181,23 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 break;
             case Load::Kind::Pressure:
                 out.push_back({"pressure", "Pressure (positive inward)", u.stress, l.pressure, {}});
+                break;
+            // Temperatures in degrees Celsius for people; the file holds kelvin.
+            case Load::Kind::Temperature:
+                out.push_back({"temperature", "Temperature", kCelsius, toCelsius(l.temperature), {}});
+                break;
+            case Load::Kind::HeatFlux:
+                out.push_back({"heat flux", "Heat flux (positive into the part)", power + "/" + u.length + "2", l.heat, {}});
+                break;
+            case Load::Kind::Film:
+                out.push_back({"coefficient", "Film coefficient", power + "/(" + u.length + "2 K)", l.heat, {}});
+                out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
+                break;
+            case Load::Kind::HeatSource:
+                if (l.total)
+                    out.push_back({"power", "Heat made inside, in all", power, l.heat, {}});
+                else
+                    out.push_back({"heat source", "Heat made inside", power + "/" + u.length + "3", l.heat, {}});
                 break;
             }
         }
@@ -191,6 +212,16 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.steps.size())) {
             const AnalysisStep &st = study.setup.steps[i];
+            if (isHeat(st)) {
+                out.push_back({"start temperature", "Temperature before", kCelsius, toCelsius(st.startTemperature), {}});
+                return out;
+            }
+            if (st.kind == "flow") {
+                out.push_back({"turbulence", "Turbulence", {}, st.turbulence.isEmpty() ? 0.0 : 1.0, {},
+                               {"laminar", kOmegaSst}});
+                out.push_back({"iterations", "Iterations at most", {}, double(st.iterations), "2000"});
+                return out;
+            }
             if (st.kind == "frequency") {
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
                 return out;
@@ -273,8 +304,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             const bool foam = !m->hyperfoam.empty();
             for (const auto &[name, label, unit] :
                  {std::tuple{"YoungsModulus", "Young's modulus", u.stress}, std::tuple{"PoissonRatio", "Poisson's ratio", QString()},
-                  std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")}}) {
+                  std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")},
+                  std::tuple{"ThermalConductivity", "Thermal conductivity", QString("W/(m K)")},
+                  std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")}}) {
                 if (foam && QString(name) != "Density")
+                    continue;
+                // Heat's values where the study is one, or has them.
+                if (QString(name).startsWith("Thermal") && !m->values.count(name)
+                    && !neededValues(study.setup).contains(name))
                     continue;
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
@@ -433,6 +470,14 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 if (s.value("by").toString() != "gridforge")
                     return fail("the fluid around the part is GridForge's mesher's; Gmsh does not make it");
             }
+            if (given.contains("inside")) {
+                if (given.contains("around"))
+                    return fail("the fluid is inside the part or around it, not both");
+                if (given.value("apart").toBool())
+                    return fail("the fluid inside the part takes its solids joined, not kept apart");
+                if (s.value("by").toString() != "gridforge")
+                    return fail("the fluid inside the part is GridForge's mesher's; Gmsh does not make it");
+            }
             if (const auto f = rest.find("finiteVolume"); f != rest.end()) {
                 const double k = f->second.value_or(0);
                 if (k != 0 && k != 1 && k != 2)
@@ -454,7 +499,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             }
             if (!(params->value("maxSize").toDouble() > 0))
                 return fail("the largest element must be above 0");
-            const int order = params->value("order").toInt(1);
+            const double order = params->value("order").toDouble(1);
             if (order != 1 && order != 2)
                 return fail("the order is 1 or 2");
             if (params->contains("layers") && order != 1)
@@ -484,7 +529,45 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         QJsonObject increments = step.value("increments").toObject();
         const QString kind = step.value("kind").toString();
         const bool buckle = kind == "buckle", frequency = kind == "frequency";
+        const bool heat = kind == "heat" || kind == "thermal stress";
         for (const auto &[name, value] : edit) {
+            if (kind == "flow") {
+                if (name == "turbulence") {
+                    if (!value || (*value != 0 && *value != 1))
+                        return fail("turbulence is one of 0 (laminar), 1 (k-omega SST)");
+                    if (*value == 1) {
+                        step["turbulence"] = kOmegaSst;
+                        continue;
+                    }
+                    step.remove("turbulence");  // laminar is the default
+                    QJsonArray inlets = step["inlets"].toArray();
+                    for (qsizetype k = 0; k < inlets.size(); ++k) {
+                        QJsonObject inlet = inlets[k].toObject();
+                        inlet.remove("turbulence intensity");
+                        inlet.remove("viscosity ratio");
+                        inlets[k] = inlet;
+                    }
+                    if (!inlets.isEmpty())
+                        step["inlets"] = inlets;
+                } else if (name == "iterations") {
+                    if (value)
+                        step[name] = *value;
+                    else
+                        step.remove(name);
+                } else {
+                    return fail(QString("%1 has no %2 to edit").arg(key, name));
+                }
+                continue;
+            }
+            if (heat != (name == "start temperature"))
+                return fail(QString("%1 has no %2 to edit").arg(key, name));
+            if (heat) {
+                if (value)
+                    step[name] = toKelvin(*value);
+                else
+                    step.remove(name);  // room temperature
+                continue;
+            }
             if ((buckle || frequency) != (name == "modes" || name == "preload") || (frequency && name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
@@ -571,6 +654,29 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (!changed)
                 return {};
             load = *changed;
+        } else if (load.value("heat source").isObject()) {
+            const auto changed = apply(load.value("heat source").toObject(), {"power"});
+            if (!changed)
+                return {};
+            load["heat source"] = *changed;
+        } else if (load.contains("temperature") || load.contains("heat flux") || load.contains("heat source")) {
+            const QString what = load.contains("temperature") ? "temperature"
+                                 : load.contains("heat flux") ? "heat flux"
+                                                              : "heat source";
+            const auto changed = apply(load, {what});
+            if (!changed)
+                return {};
+            load = *changed;
+            if (what == "temperature" && edit.count(what) && load.contains(what))
+                load[what] = toKelvin(load.value(what).toDouble());
+        } else if (load.contains("film")) {
+            const auto changed = apply(load.value("film").toObject(), {"coefficient", "temperature"});
+            if (!changed)
+                return {};
+            QJsonObject film = *changed;
+            if (const auto t = edit.find("temperature"); t != edit.end() && t->second)
+                film["temperature"] = toKelvin(*t->second);
+            load["film"] = film;
         } else {
             const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force" : "gravity";
             const QJsonObject was = load[kind].toObject();
@@ -640,7 +746,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             root["setup"] = setup;
             return root;
         }
-        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density"});
+        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
+                                                                      "ThermalConductivity", "ThermalExpansionCoefficient"});
         if (!changed)
             return {};
         m["values"] = *changed;
@@ -738,7 +845,7 @@ bool createStudy(const QString &folder, const QString &geometry, double maxSize,
                               {"steps", QJsonArray{QJsonObject{
                                             {"name", "Step 1"},
                                             {"kind", "static"},
-                                            {"output", QJsonArray{"displacement", "reaction", "stress"}}}}}}}};
+                                            {"output", QJsonArray{"displacement", "reaction", "stress", "stress error"}}}}}}}};
     QString why;
     if (!replaceFile(dir.filePath("study.json"), QJsonDocument(study).toJson(), &why))
         return fail(why);
@@ -831,10 +938,31 @@ bool keepCard(const QString &folder, const QString &card, QString *kept, QString
     return true;
 }
 
+// The cards a card inherits values from, copied as it is, into *kept as the
+// material's "parents".
+bool keepParents(const QString &folder, const QStringList &parents, QJsonArray *kept, QString *error)
+{
+    for (const QString &parent : parents) {
+        QString copy;
+        if (!keepCard(folder, parent, &copy, error, true))
+            return false;
+        kept->append(copy);
+    }
+    return true;
+}
+
+void nameParents(QJsonObject &material, const QJsonArray &parents)
+{
+    if (parents.isEmpty())
+        material.remove("parents");
+    else
+        material["parents"] = parents;
+}
+
 } // namespace
 
 bool addMaterial(const QString &folder, const QString &name, const std::map<QString, double> &values,
-                 const QString &card, QString *error, const QString &library)
+                 const QString &card, QString *error, const QString &library, const QStringList &parents)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -844,14 +972,15 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
     };
     if (named.isEmpty())
         return refuse("a material needs a name");
-    if (card.isEmpty() && !values.count("YoungsModulus"))
-        return refuse("a material needs a FreeCAD card or its Young's modulus");
+    if (card.isEmpty() && !values.count("YoungsModulus") && !values.count("ThermalConductivity"))
+        return refuse("a material needs a FreeCAD card, its Young's modulus or its thermal conductivity");
     const Study before = readStudy(folder, error);
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
     // The card copied into inputs/, so the study stays whole (spec 4.3).
     QString kept;
-    if (!card.isEmpty() && !keepCard(folder, card, &kept, error))
+    QJsonArray above;
+    if (!card.isEmpty() && (!keepCard(folder, card, &kept, error) || !keepParents(folder, parents, &above, error)))
         return false;
     return rewriteStudy(
         folder,
@@ -862,6 +991,7 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
             QJsonObject m;
             if (!kept.isEmpty())
                 m["card"] = kept;
+            nameParents(m, above);
             if (!kept.isEmpty() && !library.isEmpty())
                 m["library"] = library;
             QJsonObject v;
@@ -938,13 +1068,38 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow")
-        return refuse(QString("a step is static, buckle, frequency or flow, not %1").arg(kind));
+    const bool heat = kind == "heat" || kind == "thermal stress";
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat)
+        return refuse(QString("a step is static, buckle, frequency, flow, heat or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("a flow is the only step of its study");
+    if (!before.setup.steps.empty() && isHeat(before.setup.steps.front()))
+        return refuse(QString("a %1 step is the only step of its study").arg(before.setup.steps.front().kind));
+    // Heat is its study's one step: it takes the place of a first step
+    // nothing was set in, and never drops a load.
+    if (heat) {
+        for (const AnalysisStep &st : before.setup.steps)
+            if (!st.loads.empty() || !st.supports.empty())
+                return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
+                                      "lost; take them out first, or start another study")
+                                  .arg(kind == "heat" ? QString("heat") : kind, st.name));
+        return rewriteStudy(
+            folder,
+            [&](const QJsonObject &study, QString *) {
+                QJsonObject root = study;
+                QJsonObject setup = root.value("setup").toObject();
+                QJsonArray output{"temperature", "heat flux", "heat flow"};
+                if (kind == "thermal stress")
+                    output = QJsonArray{"displacement", "reaction", "stress", "temperature", "heat flux", "heat flow"};
+                setup["steps"] = QJsonArray{QJsonObject{{"name", named}, {"kind", kind}, {"output", output}}};
+                root["setup"] = setup;
+                return root;
+            },
+            error);
+    }
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named)
             return refuse(QString("there is a step named %1 already").arg(named));
@@ -1234,7 +1389,7 @@ bool replaceGeometry(const QString &folder, const QString &geometry, QString *er
     const QString suffix = part.suffix().toLower();
     if (!part.isFile())
         return refuse("cannot read " + geometry);
-    if (suffix != "step" && suffix != "stp" && suffix != "brep")
+    if (suffix != "step" && suffix != "stp" && suffix != "brep" && suffix != "brp")
         return refuse(part.fileName() + " is not a geometry GridForge meshes (STEP or a FreeCAD .brep)");
     // Into inputs/: the same file is taken as it is; another of that name
     // goes beside it, numbered, so nothing is written over (tenet 10).
@@ -1304,6 +1459,12 @@ bool moveGroupFaces(const QString &folder, const QString &name, const std::map<i
             for (const auto &[from, to] : moved)
                 if (!faces.count(from))
                     return fail(QString("group %1 has no face %2").arg(name).arg(from));
+            for (const auto &[from, to] : moved)
+                if (faces.count(to) && !moved.count(to))
+                    return fail(QString("face %1 is face %2 now, and face %2 of the group is not found on this "
+                                        "geometry: pick the group's faces anew")
+                                    .arg(from)
+                                    .arg(to));
             // Each face to its new number, its signature with it: the same
             // face, numbered anew.
             const QJsonObject was = group.value("signatures").toObject();
@@ -1400,7 +1561,7 @@ void eachUse(QJsonObject &setup, const QString &group,
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
         const QString name = step.value("name").toString();
-        for (const char *list : {"supports", "loads"}) {
+        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry"}) {
             QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();
@@ -1441,6 +1602,25 @@ static void eachRefine(QJsonObject &root, const std::function<void(QJsonObject &
             parameters.remove("refine");
         else
             parameters["refine"] = refine;
+        step["parameters"] = parameters;
+        steps[i] = step;
+    }
+    root["steps"] = steps;
+}
+
+// The mesh steps' wall layers: `change` given the names they go on.
+static void eachLayers(QJsonObject &root, const std::function<void(QJsonArray &on)> &change)
+{
+    QJsonArray steps = root.value("steps").toArray();
+    for (int i = 0; i < steps.size(); ++i) {
+        QJsonObject step = steps[i].toObject(), parameters = step.value("parameters").toObject();
+        QJsonObject layers = parameters.value("layers").toObject();
+        if (step.value("kind").toString() != "mesh" || !layers.contains("on"))
+            continue;
+        QJsonArray on = layers.value("on").toArray();
+        change(on);
+        layers["on"] = on;
+        parameters["layers"] = layers;
         step["parameters"] = parameters;
         steps[i] = step;
     }
@@ -1493,6 +1673,11 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 if (refine.contains(from))
                     refine[named] = refine.take(from);
             });
+            eachLayers(root, [&](QJsonArray &on) {
+                for (int k = 0; k < on.size(); ++k)
+                    if (on[k].toString() == from)
+                        on[k] = named;
+            });
             // A comparison's force acts on a group too.
             QJsonArray steps = root.value("steps").toArray();
             for (int i = 0; i < steps.size(); ++i) {
@@ -1535,6 +1720,10 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
             eachRefine(probeRoot, [&](QJsonObject &refine) {
                 if (usedBy.isEmpty() && refine.contains(name))
                     usedBy = "the mesh's finer size";
+            });
+            eachLayers(probeRoot, [&](QJsonArray &on) {
+                if (usedBy.isEmpty() && on.contains(name))
+                    usedBy = "the mesh's wall layers";
             });
             const QJsonArray pairs = setup.value("contact").toArray();
             for (int i = 0; usedBy.isEmpty() && i < pairs.size(); ++i)
@@ -1770,6 +1959,60 @@ QJsonObject itemEntry(const QJsonObject &setup, const QString &key)
     if (!s || !exists(setup, *s))
         return {};
     return listAt(setup, *s).at(s->index).toObject();
+}
+
+bool setFluidInside(const QString &folder, int wet, const std::vector<int> &openings, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            auto fail = [&](const QString &why) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            };
+            QJsonObject root = study;
+            if (wet != 0 && openings.empty())
+                return fail("the fluid inside needs a face it touches and the flat faces around its openings");
+            const QJsonObject groups = root.value("setup").toObject()["groups"].toObject();
+            QStringList onFaces;
+            for (const QString &name : groups.keys())
+                if (groups[name].toObject().contains("faces"))
+                    onFaces << name;
+            if (!onFaces.isEmpty())
+                return fail(QString("the fluid's faces are numbered apart from the part's, and %1 would come to lie on "
+                                    "other faces: delete %2 first, and make %2 again after")
+                                .arg((onFaces.size() == 1 ? "group " : "groups ") + onFaces.join(", "),
+                                     onFaces.size() == 1 ? "it" : "them"));
+            QJsonArray steps = root.value("steps").toArray();
+            bool found = false;
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject step = steps[i].toObject();
+                if (step.value("kind").toString() != "mesh" || step.value("by").toString() != "gridforge")
+                    continue;
+                QJsonObject parameters = step.value("parameters").toObject();
+                if (wet == 0) {
+                    parameters.remove("inside");
+                } else {
+                    if (parameters.contains("around"))
+                        return fail("the fluid is inside the part or around it, not both");
+                    if (parameters.value("apart").toBool())
+                        return fail("the fluid inside the part takes its solids joined, not kept apart");
+                    QJsonArray at;
+                    for (int f : openings)
+                        at.append(f);
+                    parameters["inside"] = QJsonObject{{"wet", wet}, {"openings", at}};
+                }
+                step["parameters"] = parameters;
+                steps[i] = step;
+                found = true;
+            }
+            if (!found)
+                return fail("the study has no GridForge mesh step");
+            root["steps"] = steps;
+            return root;
+        },
+        error);
 }
 
 bool setFinerMesh(const QString &folder, const QString &group, double size, QString *error)
@@ -2084,7 +2327,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
 }
 
 bool setMaterialCard(const QString &folder, const QString &name, const QString &card, QStringList *dropped,
-                     QString *error, const QString &library)
+                     QString *error, const QString &library, const QStringList &parents)
 {
     QString readError;
     const Study before = readStudy(folder, &readError);
@@ -2094,7 +2337,8 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
         return false;
     }
     QString kept;
-    if (!keepCard(folder, card, &kept, error))
+    QJsonArray above;
+    if (!keepCard(folder, card, &kept, error) || !keepParents(folder, parents, &above, error))
         return false;
     QStringList gone;
     const bool done = rewriteStudy(
@@ -2106,7 +2350,14 @@ bool setMaterialCard(const QString &folder, const QString &name, const QString &
             QJsonObject m = materials.value(name).toObject();
             gone = m.value("values").toObject().keys();
             m.remove("values");
+            // The old card's curve or foam is the old material's too.
+            for (const auto &[key, words] : {std::pair{"plastic", "plastic curve"}, std::pair{"hyperfoam", "foam terms"}})
+                if (m.contains(key)) {
+                    m.remove(key);
+                    gone << words;
+                }
             m["card"] = kept;
+            nameParents(m, above);
             if (library.isEmpty())
                 m.remove("library");
             else
@@ -2157,7 +2408,7 @@ bool changeMaterial(const QString &folder, const QString &name, const std::funct
 } // namespace
 
 bool updateMaterialCard(const QString &folder, const QString &name, const QString &libraryCard, QString *kept,
-                        QString *error)
+                        QString *error, const QStringList &parents)
 {
     QString readError;
     if (!readStudy(folder, &readError).setup.material(name)) {
@@ -2166,9 +2417,13 @@ bool updateMaterialCard(const QString &folder, const QString &name, const QStrin
         return false;
     }
     QString copy;
-    if (!keepCard(folder, libraryCard, &copy, error, true))
+    QJsonArray above;
+    if (!keepCard(folder, libraryCard, &copy, error, true) || !keepParents(folder, parents, &above, error))
         return false;
-    const bool done = changeMaterial(folder, name, [&](QJsonObject &m) { m["card"] = copy; }, error);
+    const bool done = changeMaterial(folder, name, [&](QJsonObject &m) {
+        m["card"] = copy;
+        nameParents(m, above);
+    }, error);
     if (kept)
         *kept = done ? copy : QString();
     return done;

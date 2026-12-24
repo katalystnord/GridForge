@@ -98,6 +98,9 @@ public:
     QStringList provenance() const { return m_provenance; }
     // The solver that made them, as results.json says it; empty if not.
     QString solver() const { return m_solver; }
+    // results.json's own words for a trained model's prediction, a line
+    // each (core::predictionWords); empty for a solve.
+    QStringList prediction() const { return m_prediction; }
     // The field to show first: plastic strain, else von Mises stress, else
     // the first offered.
     QString preferredField() const;
@@ -136,6 +139,7 @@ private:
     std::vector<QString> m_names;
     QStringList m_provenance;
     QString m_solver;
+    QStringList m_prediction;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
     bool m_velocity = false;

@@ -21,6 +21,8 @@ class PlasticTable : public QTableWidget
     Q_OBJECT
 public:
     explicit PlasticTable(QWidget *parent = nullptr);
+    // The study's: rows pasted with their unit stated are converted to it.
+    void setUnits(gf::core::Units units) { m_units = units; }
 
 signals:
     // Rows that could not be read from the clipboard, and why
@@ -28,6 +30,9 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+
+private:
+    gf::core::Units m_units = gf::core::Units::MillimetreNewtonSecond;
 };
 
 // Yield stress against plastic strain, the points joined, in ember.

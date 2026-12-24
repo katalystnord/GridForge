@@ -77,7 +77,8 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `throughWall` | elements through a thin wall, a whole number; 0 leaves walls to Netgen alone | 2 |
 | `refine` | groups meshed finer: `{"<group>": size}`, each the largest element on that group's faces (and the solid under them), grading out to the rest; above 0. A group of solids: the whole of each solid at that size, inside as on its faces (added 2026-12-10). A face or solid in two such groups takes the smaller (added 2026-11-18) | none |
 | `regions` | regions of space meshed finer, whatever faces are in them: a list of `{"box": [x0, y0, z0, x1, y1, z1], "size": s}` (its corners, each first below its second) and `{"ball": [x, y, z, r], "size": s}` (its centre and radius above 0), in the study's lengths; inside, elements of size `s`, grading out to the rest. Where regions overlap, the smaller size. Gmsh is given them as Box and Ball fields (added 2026-12-09; Gmsh since 2026-12-11) | none |
-| `around` | the fluid around the part, for a flow: `[x0, y0, z0, x1, y1, z1]`, a box's corners in the study's lengths, each first below its second, holding the part with room on every side. What is meshed is the space inside the box with the part's solids taken out, as one solid; the part's faces keep their numbers (and so their groups), the box's six sides follow in the order x0, x1, y0, y1, z0, z1. Solids of the part that touch, and `apart`, are refused; GridForge's mesher only (added 2026-12-13) | none: the part itself |
+| `around` | the fluid around the part, for a flow: `[x0, y0, z0, x1, y1, z1]`, a box's corners in the study's lengths, each first below its second. What is meshed is the space inside the box with the part's solids taken out, as one solid; the part's faces keep their numbers (and so their groups), the box's six sides follow in the order x0, x1, y0, y1, z0, z1. A part that reaches a side of the box, or through it, is cut there (a car on the road, half a model on its plane of symmetry); a face left with no fluid on it keeps its number, with no nodes, and wall layers and forces pass over it (since 2026-12-23). Refused: a part that touches a side on a point or a line only (move the side a little into it), that lies outside the box, fills it or splits the fluid; solids of the part that touch; `apart`; GridForge's mesher only (added 2026-12-13) | none: the part itself |
+| `inside` | the fluid inside the part, for a flow through it: `{"wet": f, "openings": [g, ...]}`, a face the fluid touches and the flat faces around its openings (the rings at a pipe's ends), by their numbers in the part. What is meshed is the space reached from `f`, each opening closed by a flat cap, as one solid with face numbers of its own (which the groups then use): the wetted faces in the part's order, then the caps in the order of `openings`. Only holes the fluid reaches are capped, not a flange's bolt holes. Refused: an opening not given (the fluid would get out), one that is not flat or lies between two faces, a body loose in the fluid, solids that touch, `apart`, `around`; GridForge's mesher only (added 2026-12-23) | none: the part itself |
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
 | `layers` | wall layers, prisms on chosen walls after meshing: `{"on": ["<group of faces>", ...], "firstThickness": t, "count": 3, "growth": 1.2}`, the layer on the wall `t` thick (in the study's lengths, above 0), each further layer `growth` times the one before; on straight-edged tetrahedra only, so `order` 1. With `hexCore`, the core leaves them their room (added 2026-12-11) | none |
@@ -105,6 +106,12 @@ stress. The verdict (Richardson extrapolation and the grid convergence
 index, Celik et al. 2008) is said and kept in DIR/convergence.json. A flow
 that ran out of iterations is refused: what it lacks would be taken for
 the mesh's. The study itself is not touched.
+A heat step is compared by how far apart its temperatures are and by the
+heat through each held face. A value whose moves are both under 0.5 % with no
+steady trend is said to scatter, not to grow (2026-12-23). From the window,
+Run, Check Against the Mesh, kept in `<study>-mesh-check` beside the study,
+with a fingerprint of the study it was made from: once the study or a file
+it names is changed, the verdict is shown as made before.
 
 `gf-study refine` makes the passes (added 2026-12-11): it runs the
 study, and while nodes are over the target and the last solve's peak
@@ -357,10 +364,9 @@ the share; each fault said with where.
 
 ## 3. Not in version 1
 
-- **Variants** (a parameter study): one step or branch run over a set of
-  parameter values, each run kept. Wanted for surrogate training
-  (toolkits-v1, section 6); to be specified when the first sweep is
-  built, on top of 2.1 and 2.2.
+- **Variants** (a parameter study): built 2026-12-23 beside the study
+  rather than in its graph, as a plan of its own and a whole study for
+  each case ([parameter studies](../parameter-studies.md)).
 - **Loops** (optimisation, mesh refinement until converged): outside the
   graph; a script or a toolkit that runs the study repeatedly, adding
   steps as it goes, so that every pass is kept as steps of the graph.
@@ -538,6 +544,17 @@ and the units). A value the analysis needs and the card lacks is
 refused by name: a TenSense card holds no Poisson's ratio (a tensile test
 does not measure it), so the study asks for one, and records that it was
 entered by hand, not measured.
+**A card that inherits** (`"parents"`, added 2026-12-24): FreeCAD's cards
+may take values from another card. The cards it takes values from are
+copied into `inputs/` beside it and named, the nearest first; what the
+card does not give is read from them, and the deck says from which. A
+parent that gives no value a solver reads (FreeCAD's colors) is not
+taken along:
+
+```json
+"My-S235": {"card": "inputs/My-S235.FCMat", "parents": ["inputs/Steel-S235JR.FCMat"]}
+```
+
 **A link to the library card** (added 2026-12-20, David choosing to
 keep one): a card chosen in the material window names, in `"library"`,
 the card it was copied from, as `<library>:<card>`, the library by its
@@ -595,7 +612,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
+| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
@@ -604,8 +621,15 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
+A word in a step that this table does not have is refused, as is a list
+(`loads`, `supports`, ...) written without its brackets: such a load was
+dropped without a word before 2026-12-23.
+
 What a step changes **stays** for the following steps, as in CalculiX,
-unless the step says `"replace": true` (ccx's `OP=NEW`).
+unless the step says `"replace": true` (ccx's `OP=NEW`). A force on
+another group that shares nodes with an earlier step's adds to it there
+(ccx alone would replace it, so the deck writes the sum); a force on the
+same group given again replaces the earlier one.
 A replacing step ends what earlier steps set (their loads and their
 supports); the supports from the start hold in every step, replacing or
 not. In ccx 2.23 `*BOUNDARY, OP=NEW` drops the start's supports too, and
@@ -784,7 +808,7 @@ an overclosure of 0.001 mm, by hand.
 A step of kind `flow` is the steady, incompressible flow of a fluid
 through the meshed solid, which is the fluid itself: a pipe's water given
 as a solid, or the fluid around a part (a mesh step's `around`, 2.1).
-Version 1 is laminar; a turbulence model follows.
+Laminar, or turbulent by one model, k-omega SST (added 2026-12-23).
 
 The fluid is a material (4.3) with a `Density` and a `KinematicViscosity`
 (FreeCAD's names, its Fluid model), from its card or given in the study
@@ -797,6 +821,23 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `outlets` | `[{"group": "<faces>", "pressure": p}]`: the fluid leaves through these faces, held at the static pressure `p` (the study's pressure, absent: 0); the velocity there free (zero gradient) |
 | `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
 | `iterations` | the most iterations of the solver; absent: 2000 |
+| `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
+
+An inlet of a turbulent flow may also say what turbulence comes in with
+the fluid; on a laminar step either is refused:
+
+| field | meaning |
+|---|---|
+| `turbulence intensity` | I, the size of the swirls over the speed, above 0 and at most 1; absent: 0.05 (5 %) |
+| `viscosity ratio` | the eddy viscosity over the fluid's own, above 0; absent: 10 |
+
+From them k = 1.5 (U I)^2 and omega = k / (ratio nu). The walls take
+Spalding's law, which stands in for the flow closest to the wall. It is
+made for a first cell whose centre is at y+ 30 to 300. The solve says each
+run's y+, and warns where the mesh does not fit: over 300; and from 0.2 to
+30, where the friction came out up to 10 % low (under 5) or 30 % high (over
+it) in a straight pipe. y+ 1, the usual advice for resolving the wall, is
+among them (`examples/pipe-turbulent`, with the measurements).
 
 Every face that is neither an inlet, an outlet nor a symmetry plane is a
 wall: the fluid does not slip on it (velocity 0). A face takes one of
@@ -819,7 +860,9 @@ many iterations, and how much the drop moved over the last tenth of
 them; and `"forces"` (added 2026-12-22), the force of the fluid on each
 group whose faces are all walls, in newtons along x, y and z, with the
 pressure's and the friction's parts and how much it moved likewise
-(OpenFOAM's `forces`, at the fluid's density).
+(OpenFOAM's `forces`, at the fluid's density). A turbulent flow's also
+has `"turbulence"`, the model, and `"y+"`, for each wall patch the least,
+the most and the average.
 
 Converged means: OpenFOAM's SIMPLE loop stopped on its residual control
 (the initial residuals of the pressure under 1e-5 and of each velocity
@@ -841,6 +884,45 @@ bore, Re 99.5; where the flow is developed, its pressure gradient within
 1, 0.7 and 0.5 mm. The second (`examples/sphere-flow`, added 2026-12-22):
 water past a sphere at Re 100, its drag within 2 % of Schiller and
 Naumann's correlation, with wall layers and without.
+
+### 4.11 Heat and thermal stress (added 2026-12-23)
+
+Two step kinds, each the only step of its set-up:
+
+- `"heat"`: the steady temperatures (ccx's `*HEAT TRANSFER, STEADY STATE`).
+  It takes heat's loads only; supports from the start are left out.
+- `"thermal stress"`: those temperatures, then the stress their expansion
+  causes (`*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE`). It takes
+  the loads and supports of 4.6 too.
+
+**Temperatures are in kelvin in every file** and in degrees Celsius in the
+window. `"start temperature"`, of the step, is the
+part's before, where it is free of thermal stress; 293.15 if absent.
+
+| load | means | ccx |
+|---|---|---|
+| `"temperature": 393.15` | the group's faces held at it; a face in one such load only | `*BOUNDARY`, degree of freedom 11 |
+| `"heat flux": 5` | heat into the group's faces, per area (mW/mm2 or W/m2); negative: out | `*DFLUX`, `Sn` |
+| `"film": {"coefficient": 1, "temperature": 293.15}` | a fluid moving past the faces: the coefficient times the difference to its temperature (mW/(mm2 K), 1 of them 1000 W/(m2 K); or W/(m2 K)) | `*FILM`, `Fn` |
+| `"heat source": 0.1` | heat made in the group's solids, or in every solid without a group, per volume (mW/mm3 or W/m3) | `*DFLUX`, `BF` |
+| `"heat source": {"power": 5000}` | the same, given as the heat they make in all (mW or W); spread evenly over their volume in the mesh, which the deck's comments say | `*DFLUX`, `BF` |
+
+A face with none of these is insulated. Every material in use needs
+`ThermalConductivity`; for a thermal stress step `ThermalExpansionCoefficient`
+too (*EXPANSION, ZERO at the start temperature). Outputs: `temperature` (NT),
+`heat flux` (HFL), `heat flow` (RFL: the heat each held node gives the part).
+In results.json, under `"heat"`: `"held"`, each face held at a temperature with
+the heat it gives the part (below 0: takes), in `"unit"` (mW or W): ccx's
+RFL over the face's nodes, less the heat that sources, fluxes and films put
+in at those nodes. A node two of them share is counted with the first. The Job log says the same.
+
+Refused by name: no temperature and no film (nothing sets the level; ccx
+2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
+hyperfoam, large displacements, not checked yet. Left out of version 1:
+heat that changes over time, values that change with temperature, and
+radiation (docs/heat.md).
+
+Checked by hand: `fixtures/calculix/column-heat` and `column-thermal-stress`.
 
 ## 5. Settled with the approval (2026-11-17)
 

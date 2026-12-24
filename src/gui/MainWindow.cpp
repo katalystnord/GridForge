@@ -10,6 +10,9 @@
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
 #include "gui/StudyProcess.h"
+#include "gui/CameraFit.h"
+#include "gui/PredictPanel.h"
+#include "gui/SweepPanel.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
@@ -54,6 +57,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QMenu>
 #include <QMenuBar>
 #include <QCoreApplication>
@@ -80,6 +84,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <set>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
@@ -226,6 +231,12 @@ QDockWidget *dock(QMainWindow *w, const QString &title, const QString &name, QWi
     return d;
 }
 
+// A tree item in words: its name, and its value when it has one.
+QString itemWords(const QTreeWidgetItem *item)
+{
+    return item->text(1).isEmpty() ? item->text(0) : item->text(0) + ", " + item->text(1);
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -316,6 +327,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_runner, &core::JobRunner::finished, this, &MainWindow::onJobFinished);
     statusBar()->showMessage(tr("Open a study (File, Open Study)"));
 
+    connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
@@ -363,6 +375,8 @@ MainWindow::~MainWindow()
     // the status at once, the other steps as Stop stops them.
     m_statusQuery.disconnect(this);
     m_studyRun.disconnect(this);
+    m_prepareWatch.disconnect(this);
+    m_prepareWatch.waitForFinished();
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -414,6 +428,8 @@ void MainWindow::buildDocks()
     m_properties = new QWidget(this);
     m_properties->setObjectName(QStringLiteral("properties"));
     m_propertyForm = new QFormLayout(m_properties);
+    // A long label over its field where the panel is too narrow for both.
+    m_propertyForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_information = new QLabel(this);
     m_information->setObjectName(QStringLiteral("information"));
     m_information->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -479,11 +495,37 @@ void MainWindow::buildDocks()
     QDockWidget *deck = dock(this, tr("Deck"), "deckDock", m_deck);
     m_curvePlot = new CurvePlot(this);
     QDockWidget *compare = dock(this, tr("Measured against Predicted"), "compareDock", m_curvePlot);
+    m_sweep = new SweepPanel(this);
+    QDockWidget *sweep = dock(this, tr("Parameter Study"), "sweepDock", m_sweep);
+    connect(m_sweep, &SweepPanel::runAsked, this, &MainWindow::sweepStudy);
+    connect(m_sweep, &SweepPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
+    connect(m_sweep, &SweepPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     addDockWidget(Qt::BottomDockWidgetArea, messages);
     tabifyDockWidget(messages, job);
     tabifyDockWidget(job, stepsDock);
     tabifyDockWidget(stepsDock, deck);
     tabifyDockWidget(deck, compare);
+    tabifyDockWidget(compare, sweep);
+    m_predict = new PredictPanel(this);
+    QDockWidget *predict = dock(this, tr("Prediction"), "predictDock", m_predict);
+    tabifyDockWidget(sweep, predict);
+    connect(m_predict, &PredictPanel::predictAsked, this, [this](const QStringList &arguments) {
+        say(tr("Asking the model..."));
+        runForPrediction(Predicting::Asked, arguments);
+    });
+    connect(m_predict, &PredictPanel::solveAsked, this, [this](const QString &plan, const QString &folder) {
+        say(tr("Solving what was predicted..."));
+        runForPrediction(Predicting::Solving, {"sweep", plan, "-o", folder});
+    });
+    connect(m_predict, &PredictPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
+    connect(m_predict, &PredictPanel::solvedAsked, this, [this] {
+        const QString latest = latestResults();
+        if (latest.isEmpty())
+            say(tr("The study has not been solved: press Run (F5)"), Tone::Warning);
+        else
+            showResults(latest);
+    });
+    connect(m_predict, &PredictPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     messages->raise();
     // The left docks run the window's full height and the bottom docks
     // sit under the view only, so the view gets most of the window
@@ -594,6 +636,7 @@ void MainWindow::buildActions()
     m_refine->setToolTip(tr("Mesh the study again by its last solve's stress error, a finer mesh and a solve on it "
                             "added each pass, until every node is under the target or the peak settles "
                             "(gf-study refine)"));
+    m_refineTip = m_refine->toolTip();
     connect(m_refine, &QAction::triggered, this, [this] {
         QInputDialog d(this);
         d.setObjectName(QStringLiteral("refineTarget"));
@@ -606,15 +649,74 @@ void MainWindow::buildActions()
         if (d.exec() == QDialog::Accepted && !m_study.folder.isEmpty())
             refineStudy(d.doubleValue());
     });
+    m_checkMesh = run->addAction(tr("&Check Against the Mesh..."));
+    m_checkMesh->setObjectName(QStringLiteral("checkMesh"));
+    m_checkMesh->setToolTip(tr("Solve the study on three meshes, each finer, and say how far its results can be "
+                               "trusted against the mesh; the study itself is not touched (gf-study converge)"));
+    connect(m_checkMesh, &QAction::triggered, this, [this] {
+        // What it costs, before it starts: sizes over 1.5 twice, so 1.5^6
+        // times the elements.
+        double elements = 0;
+        if (!m_mesh.points.empty())
+            elements = double(m_mesh.points.front().grid->GetNumberOfCells());
+        QMessageBox ask(QMessageBox::Question, tr("Check Against the Mesh"),
+                        tr("The study is solved three times: on its own mesh, then with every element 1.5 and 2.25 "
+                           "times smaller. The finest has about 11 times the elements%1, and takes that much longer "
+                           "or more.\n\nThe three are kept in %2; the study is not touched. Stop ends it.")
+                            .arg(elements > 0 ? tr(", some %L1").arg(qRound64(elements * std::pow(1.5, 6) / 1000) * 1000)
+                                              : QString(),
+                                 core::meshCheckFolder(m_study.folder)),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        ask.setObjectName(QStringLiteral("meshCheck"));
+        ask.button(QMessageBox::Ok)->setText(tr("Check"));
+        if (ask.exec() == QMessageBox::Ok && !m_study.folder.isEmpty())
+            checkAgainstMesh();
+    });
+    QAction *vary = run->addAction(tr("&Parameter Study..."));
+    vary->setObjectName(QStringLiteral("parameterStudy"));
+    vary->setToolTip(tr("Solve the study over a range of values: a load, a material's value, a dimension of the part; "
+                        "every case kept, the study itself not touched (gf-study sweep)"));
+    auto raised = [this](const char *name) {
+        if (auto *d = findChild<QDockWidget *>(QLatin1String(name))) {
+            d->show();
+            d->raise();
+            if (d->height() < 290 && !d->isFloating())
+                resizeDocks({d}, {290}, Qt::Vertical);  // room for the plan; dragged as the others
+        }
+    };
+    connect(vary, &QAction::triggered, this, [raised] { raised("sweepDock"); });
+    QAction *ask = run->addAction(tr("P&redict..."));
+    ask->setObjectName(QStringLiteral("predict"));
+    ask->setToolTip(tr("What a model trained on this study's solves says at other values, in place of a solve; always "
+                       "said to be a prediction (gf-study predict)"));
+    connect(ask, &QAction::triggered, this, [raised] { raised("predictDock"); });
+    m_installer = new core::ToolkitInstaller(this);
+    connect(m_installer, &core::ToolkitInstaller::progress, this, [this](qint64 done, qint64 total) {
+        statusBar()->showMessage(tr("Downloading: %1 of %2 MB").arg(done / 1000000).arg(total / 1000000));
+    });
+    // One for each toolkit with an installer for this system.
+    for (const core::Toolkit &t :
+         core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS)).toolkits)
+        if (const core::ToolkitInstall *i = core::installFor(t)) {
+            QAction *get = run->addAction(tr("Install %1...").arg(t.name));
+            get->setObjectName("install-" + t.id);
+            get->setToolTip(i->name);
+            connect(get, &QAction::triggered, this, [this, t] { offerInstall(t, false); });
+        }
     m_stopAction = run->addAction(icon("pqCancel"), tr("&Stop"));
     m_stopAction->setObjectName(QStringLiteral("stop"));
     m_stopAction->setToolTip(tr("Stop the meshing, or the solve, or the study's other steps (their files are kept)"));
     connect(m_stopAction, &QAction::triggered, this, [this] {
-        if (m_meshRun.running()) {
+        if (m_installer->running()) {
+            m_installer->stop();
+        } else if (m_meshRun.running()) {
             m_meshRun.stop();
         } else if (m_studyRun.running()) {
             // gf-study asks its toolkit to stop, as the window's own run does.
             m_studyRun.stop();
+        } else if (m_preparing) {
+            m_prepareStopped = true;  // the solver is then not started
+            m_stopAction->setEnabled(false);
         } else {
             m_runner.stop();
         }
@@ -695,7 +797,7 @@ void MainWindow::buildActions()
     m_viewBar->addStretch(1);
     m_resultsBar = results;
     results->setVisible(false);  // on the Results tab only (showLayer)
-    results->addWidget(new QLabel(tr(" Colour by: "), this));
+    results->addWidget(new QLabel(tr(" Color by: "), this));
     m_colourBy = new QComboBox(this);
     m_colourBy->setObjectName(QStringLiteral("colourBy"));
     m_colourBy->setMinimumContentsLength(22);
@@ -831,56 +933,20 @@ void MainWindow::fitCamera()
 {
     m_renderer->ResetCamera();
     const int *size = m_renderer->GetSize();
-    if (size[0] < 2 || size[1] < 2)
-        return;  // not drawn yet: VTK's reset alone
+    double b[6];
+    m_renderer->ComputeVisiblePropBounds(b);
+    if (size[0] < 2 || size[1] < 2 || b[0] > b[1])
+        return;  // not drawn yet, or nothing shown: VTK's reset alone
+    // VTK's own fits the ball round the part: small in the view when the
+    // part is long. Nearer, not a narrower lens: the view angle stays.
     vtkCamera *c = m_renderer->GetActiveCamera();
-    // A few times: in perspective the near side of the box grows more than
-    // the far as the camera nears, so its picture is centred and sized
-    // again, each pass closer.
-    for (int pass = 0; pass < 4; ++pass) {
-        double b[6];
-        m_renderer->ComputeVisiblePropBounds(b);
-        if (b[0] > b[1])
-            return;  // nothing shown
-        double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
-        for (int i = 0; i < 8; ++i) {
-            m_renderer->SetWorldPoint(b[i & 1], b[2 + ((i >> 1) & 1)], b[4 + ((i >> 2) & 1)], 1);
-            m_renderer->WorldToDisplay();
-            const double *d = m_renderer->GetDisplayPoint();
-            for (int k = 0; k < 2; ++k) {
-                lo[k] = std::min(lo[k], d[k]);
-                hi[k] = std::max(hi[k], d[k]);
-            }
-        }
-        const double share = std::max((hi[0] - lo[0]) / size[0], (hi[1] - lo[1]) / size[1]);
-        if (!(share > 0))
-            return;
-        // The picture's middle moved to the view's: the camera slid
-        // sideways, at the focal point's depth, by what that is in the world.
-        double focal[3], position[3], from[4], to[4];
-        c->GetFocalPoint(focal);
-        c->GetPosition(position);
-        m_renderer->SetWorldPoint(focal[0], focal[1], focal[2], 1);
-        m_renderer->WorldToDisplay();
-        const double depth = m_renderer->GetDisplayPoint()[2];
-        m_renderer->SetDisplayPoint((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, depth);
-        m_renderer->DisplayToWorld();
-        std::copy_n(m_renderer->GetWorldPoint(), 4, from);
-        m_renderer->SetDisplayPoint(size[0] / 2.0, size[1] / 2.0, depth);
-        m_renderer->DisplayToWorld();
-        std::copy_n(m_renderer->GetWorldPoint(), 4, to);
-        if (from[3] != 0 && to[3] != 0)
-            for (int k = 0; k < 3; ++k) {
-                const double slide = from[k] / from[3] - to[k] / to[3];
-                focal[k] += slide;
-                position[k] += slide;
-            }
-        c->SetFocalPoint(focal);
-        c->SetPosition(position);
-        // Nearer, not a narrower lens (Zoom): the view angle stays as set.
-        c->Dolly(0.9 / share);
-        m_renderer->ResetCameraClippingRange();
-    }
+    std::array<double, 3> ahead, up;
+    c->GetDirectionOfProjection(ahead.data());
+    c->GetViewUp(up.data());
+    const CameraPlace at = fitBox(b, ahead, up, c->GetViewAngle(), double(size[0]) / size[1]);
+    c->SetPosition(at.position.data());
+    c->SetFocalPoint(at.focal.data());
+    m_renderer->ResetCameraClippingRange();
 }
 
 void MainWindow::say(const QString &message, Tone tone)
@@ -926,18 +992,21 @@ bool MainWindow::openStudy(const QString &path)
             for (const auto &[name, links] : m->inputs)
                 for (const QString &link : links)
                     if (const core::StudyStep *i = s.step(link.section('.', 0, 0)); i && i->kind == "input")
-                        o["input:" + i->id] = i->file;
+                        o["input:" + i->id] =
+                            i->file + ' ' + fileStamp(QDir(s.folder).filePath(i->file));  // replaced on disk, perhaps
         }
         return o;
     };
-    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && meshInputs(study) == meshInputs(m_study);
+    const QJsonObject madeFrom = meshInputs(study);
+    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && madeFrom == m_meshInputs;
+    m_meshInputs = madeFrom;
     const core::ResultsSeries keptMesh = m_mesh;
     const bool sameStudy = study.folder == m_study.folder;
     m_study = study;
     ++m_opening;
     m_meshProblem.clear();
     m_meshStopped = false;
-    if (m_runner.running() && m_jobStudy == study.folder) {
+    if (jobRunning() && m_jobStudy == study.folder) {
         // Opened again (every Apply does) while its own solve runs: that
         // run is still this study's.
         m_runNumber = m_jobRun;
@@ -947,6 +1016,8 @@ bool MainWindow::openStudy(const QString &path)
         m_toolkitName.clear();
     }
     m_outcome = WindowState::Outcome::None;
+    if (!sameStudy)
+        m_resultsOld = false;
     m_mesh = {};
     endEdgePick();
     m_geometryEdges = nullptr;
@@ -990,6 +1061,9 @@ bool MainWindow::openStudy(const QString &path)
     for (const core::AnalysisStep &s : m_study.setup.steps)
         m_step->addItem(s.name);
     m_units->setText(unitsText(m_study.setup.units));
+    m_meshCheck = core::readMeshCheck(m_study.folder);
+    m_sweep->setStudy(m_study);
+    m_predict->setStudy(m_study);
     m_picked.clear();         // the faces picked were the last study's, or before this edit
     showProperties(nullptr);  // the study, until an item is selected
     setWindowTitle(QStringLiteral("%1 - %2").arg(core::applicationName(), QDir(m_study.folder).dirName()));
@@ -1066,9 +1140,10 @@ bool MainWindow::openStudy(const QString &path)
         refreshMarkers();
         showLayer(m_layouts->currentIndex());
     } else {
+        m_information->clear();  // the last mesh's
         startMeshing();
     }
-    if (m_runner.running() && jobIsThisStudys())
+    if (jobRunning() && jobIsThisStudys())
         setJobState(tr("running (run %1)").arg(m_jobRun));  // m_solveStep: set by run()
     updateActions();
     return true;
@@ -1118,6 +1193,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         const QString latest = latestResults();
         m_propertyForm->addRow(tr("Runs"), value(latest.isEmpty() ? tr("none yet")
                                                                   : tr("latest: run %1").arg(latest.section('/', -3, -3))));
+        showMeshCheck();
         m_propertyForm->addRow(value(tr("Select an item in the Study tree to see it here. Click a face of the "
                                         "mesh to pick it, Ctrl+click to pick more, and make them a group.")));
         return;
@@ -1127,6 +1203,8 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         m_propertyForm->addRow(tr("Value"), value(item->text(1)));
     m_propertyForm->addRow(tr("Kind"), value(item->data(0, Qt::UserRole + 1).toString()));
 
+    if (item->data(0, Qt::UserRole + 1).toString() == "results")
+        showMeshCheck();
     // What can be edited: a field each, Apply and Reset as ParaView's.
     m_editKey = item->data(0, Qt::UserRole).toString();
     if (m_editKey.startsWith("group:")) {
@@ -1179,6 +1257,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
             // by its hint; each item's data its value.
             auto *box = new QComboBox(m_properties);
             box->setObjectName("edit:" + f.name);
+            // As wide as the panel, not as its longest choice (LoadForm's too).
+            box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            box->setMinimumContentsLength(6);
+            box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             if (!f.hint.isEmpty())
                 box->addItem(f.hint, QVariant());
             for (int k = 0; k < f.choices.size(); ++k)
@@ -1196,7 +1278,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         edit->setPlaceholderText(f.hint);
         edit->setProperty("given", edit->text());
         connect(edit, &QLineEdit::textEdited, this, changed);
-        connect(edit, &QLineEdit::returnPressed, this, &MainWindow::applyEdits);
+        connect(edit, &QLineEdit::returnPressed, this, &MainWindow::applyEdits, Qt::QueuedConnection);  // the form goes with it
         m_propertyForm->addRow(label, edit);
     }
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyEdits);
@@ -1205,6 +1287,16 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showStepEditing(m_editKey.mid(5).toInt());
     if (m_editKey.startsWith("material:"))
         showMaterialEditing(m_editKey.mid(9));
+    if (m_editKey.startsWith("mesh:")) {
+        const core::StudyStep *mesh = m_study.step(m_editKey.mid(5));
+        if (mesh && mesh->parameters.contains("inside")) {
+            auto *part = new QPushButton(tr("Mesh the part itself"), m_properties);
+            part->setObjectName(QStringLiteral("meshPart"));
+            part->setToolTip(tr("The part again, not the fluid inside it"));
+            m_propertyForm->addRow(part);
+            connect(part, &QPushButton::clicked, this, [this] { meshFluidInside({}); });
+        }
+    }
     if (m_editKey.startsWith("contact:")) {
         const int index = m_editKey.mid(8).toInt();
         auto *remove = new QPushButton(icon("pqDelete"), tr("Remove contact"), m_properties);
@@ -1267,6 +1359,10 @@ void MainWindow::showStepEditing(int index)
 
 void MainWindow::startMeshing()
 {
+    // One still being made, for a study or a recipe since left, is not
+    // wanted: its end would be taken for this one's (review 2026-12-23).
+    m_meshRun.drop();
+    m_meshPending = false;
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
     // GridForge's own mesher, or the Gmsh toolkit through the same worker
     // (gf-study mesh-worker runs it on a job folder beside the mesh file).
@@ -1571,9 +1667,66 @@ void MainWindow::applyEdits()
         return;
     }
     say(tr("Applied to study.json: %1").arg(key));
+    Typed rest = typed();  // in the form's other parts
+    std::erase_if(rest.lines, [](const auto &l) { return l.first.startsWith("edit:"); });
+    rest.choices.clear();
     openStudy(m_study.folder);
     // The same item selected again.
     selectKey(key);
+    typeAgain(rest);
+}
+
+MainWindow::Typed MainWindow::typed() const
+{
+    Typed t;
+    for (const QLineEdit *e : m_properties->findChildren<QLineEdit *>()) {
+        const QVariant given = e->property("given");
+        if (!e->objectName().isEmpty() && (given.isValid() ? e->text() != given.toString() : e->isModified()))
+            t.lines[e->objectName()] = e->text();
+    }
+    for (const QComboBox *b : m_properties->findChildren<QComboBox *>())
+        if (const QVariant given = b->property("given"); given.isValid() && b->currentIndex() != given.toInt())
+            t.choices[b->objectName()] = b->currentIndex();
+    if (m_plasticTable && (m_plasticRead || m_plasticTyped)) {
+        t.plastic = true;
+        t.plasticRead = m_plasticRead;
+        t.plasticTyped = m_plasticTyped;
+        t.notes = m_plasticNotes;
+        for (int r = 0; r < m_plasticTable->rowCount(); ++r) {
+            const auto *a = m_plasticTable->item(r, 0), *b = m_plasticTable->item(r, 1);
+            t.rows.emplace_back(a ? a->text() : QString(), b ? b->text() : QString());
+        }
+    }
+    return t;
+}
+
+void MainWindow::typeAgain(const Typed &t)
+{
+    for (const auto &[name, text] : t.lines)
+        if (auto *e = m_properties->findChild<QLineEdit *>(name)) {
+            e->setText(text);
+            e->setModified(true);
+            emit e->textEdited(text);  // as typed: Apply is lit
+        }
+    for (const auto &[name, index] : t.choices)
+        if (auto *b = m_properties->findChild<QComboBox *>(name); b && index < b->count()) {
+            b->setCurrentIndex(index);
+            emit b->activated(index);
+        }
+    if (t.plastic && m_plasticTable) {
+        {
+            const QSignalBlocker quiet(m_plasticTable);
+            m_plasticTable->setRowCount(int(t.rows.size()));
+            for (size_t i = 0; i < t.rows.size(); ++i) {
+                m_plasticTable->setItem(int(i), 0, new QTableWidgetItem(t.rows[i].first));
+                m_plasticTable->setItem(int(i), 1, new QTableWidgetItem(t.rows[i].second));
+            }
+        }
+        m_plasticNotes = t.notes;
+        m_plasticRead = t.plasticRead;
+        m_plasticTyped = t.plasticTyped;
+        plasticRowsChanged();
+    }
 }
 
 void MainWindow::updateBanner()
@@ -1590,12 +1743,20 @@ void MainWindow::updateBanner()
         s.freecadGroups = freecadGroupsMissing();
     s.hasMaterial = !m_study.setup.assign.empty();
     s.flow = isFlow();
+    if (const core::StudyStep *mesh = m_study.step(m_meshStepId))
+        s.fluid = mesh->parameters.contains("inside") || mesh->parameters.contains("around");
     if (s.flow) {
         s.hasInlet = !m_study.setup.steps.front().inlets.empty();
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
     }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = core::loadsSet(m_study.setup);
+    if (!m_study.setup.steps.empty() && core::isHeat(m_study.setup.steps.front())) {
+        const core::AnalysisStep &st = m_study.setup.steps.front();
+        s.heat = true;
+        s.needsSupport = st.kind != "heat";
+        s.hasLoad = core::setsTemperature(st);
+    }
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -1607,11 +1768,18 @@ void MainWindow::updateBanner()
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
                                                        : solves.front()->by;
-    s.running = m_runner.running() || (m_studyRun.running() && m_studyRun.folder() == m_study.folder);
+    const bool solving = jobRunning() && jobIsThisStudys();
+    const bool steps = m_studyRun.running() && m_studyRun.folder() == m_study.folder;
+    s.running = solving || steps;
+    s.steps = steps && !solving;
+    if (!s.running && (jobRunning() || m_studyRun.running()))
+        s.elsewhere = QDir(jobRunning() ? m_jobStudy : m_studyRun.folder()).dirName();
+    s.resultsOld = m_resultsOld;
     s.run = m_runNumber;
     s.progress = m_progressText;
     s.percent = m_percent;
     s.outcome = m_outcome;
+    s.predictionSolved = !m_predict->checked().isEmpty();
     m_banner->setText(nextStep(s));
 }
 
@@ -1623,12 +1791,19 @@ void MainWindow::updateActions()
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
-    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_studyRun.running()
+    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !jobRunning() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
-    m_stopAction->setEnabled(m_runner.running() || m_meshRun.running() || m_studyRun.running());
-    m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_studyRun.running());
-    m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
+    m_stopAction->setEnabled(m_installer->running() || jobRunning() || m_meshRun.running() || m_studyRun.running());
+    m_runAgain->setEnabled(!chosenRun().isEmpty() && !jobRunning() && !m_meshRun.running() && !m_studyRun.running());
+    m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !jobRunning()
                          && !m_meshRun.running() && !m_studyRun.running());
+    m_checkMesh->setEnabled(m_refine->isEnabled());
+    // Refined by the stress error: not where there is no stress.
+    const QString noStress = core::whyNotRefined(m_study.setup);
+    m_refine->setEnabled(m_refine->isEnabled() && noStress.isEmpty());
+    m_refine->setToolTip(noStress.isEmpty() ? m_refineTip : tr("Not for this study: %1").arg(noStress));
+    m_sweep->setBusy(jobRunning() || m_meshRun.running() || m_studyRun.running());
+    m_predict->setBusy(jobRunning() || m_meshRun.running() || m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1669,7 +1844,7 @@ void MainWindow::setJobState(const QString &state)
 void MainWindow::run()
 {
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
-    if (solves.empty() || m_mesh.points.empty() || m_runner.running())
+    if (solves.empty() || m_mesh.points.empty() || jobRunning())
         return;
     const core::StudyStep &step = *solves.front();
 
@@ -1679,9 +1854,13 @@ void MainWindow::run()
     qputenv("PATH", core::pathWith(here, qEnvironmentVariable("PATH")).toLocal8Bit());
     const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
     QString why;
-    const core::Toolkit *toolkit = core::readyToolkit(toolkits, "solve", step.parameters["kind"].toString("structural.static"), &why);
+    const core::Toolkit *toolkit = core::namedToolkit(
+        toolkits, step.by, "solve", step.parameters["kind"].toString("structural.static"), &why);
     if (!toolkit) {
         say(tr("Cannot run: %1").arg(why), Tone::Problem);
+        if (const core::Toolkit *named = toolkits.find(step.by);
+            named && core::installFor(*named) && !core::availability(*named).ready)
+            offerInstall(*named, true);
         return;
     }
 
@@ -1696,22 +1875,13 @@ void MainWindow::run()
     const QString meshLink = step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString();
     m_solveFingerprint = {};
     m_solveStepRun = step;
-    if (!m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile) {
-        core::HashCache hashes(m_study.folder);
-        m_solveFingerprint = core::fingerprint(m_study, step, core::toolkitWho(*toolkit), &why, &hashes);
-        hashes.save(nullptr);
-    }
+    const bool recorded = !m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile;
     m_solveClock.start();
     m_solveLog.clear();
     m_solveRepeatable = false;
     for (const core::ToolkitStage &stage : toolkit->stages)
         m_solveRepeatable = m_solveRepeatable || (stage.stage == "solve" && stage.repeatable);
     const QString folder = core::nextRunFolder(m_study, step.id);
-    if (!core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup,
-                             m_study.setupJson, m_study.folder, m_mesh, &why)) {
-        say(tr("Cannot run: %1").arg(why), Tone::Problem);
-        return;
-    }
     m_solveStep = step.id;
     m_toolkitName = toolkit->name;
     m_runNumber = QDir(folder).dirName().toInt();
@@ -1724,10 +1894,6 @@ void MainWindow::run()
         d->raise();
         resizeDocks({d}, {160}, Qt::Vertical);  // the view keeps its room
     }
-    if (!m_runner.start(*toolkit, folder, &why)) {
-        say(tr("Cannot run: %1").arg(why), Tone::Problem);
-        return;
-    }
     m_jobStudy = m_study.folder;
     m_jobRun = m_runNumber;
     m_jobToolkit = m_toolkitName;
@@ -1737,7 +1903,61 @@ void MainWindow::run()
     m_percent = 0;
     m_progress->setValue(0);
     m_progress->setVisible(true);
-    say(tr("Solving with %1 (run %2)...").arg(toolkit->name).arg(m_runNumber));
+    say(tr("Preparing run %1...").arg(m_runNumber));
+    // The study's files checked and the mesh written: seconds for a large
+    // mesh, so beside the window, on copies of its own. The mesh's grid is
+    // only read, here and there.
+    core::ResultsSeries mesh = m_mesh;
+    for (core::TimePoint &t : mesh.points) {
+        auto own = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        own->ShallowCopy(t.grid);
+        t.grid = own;
+    }
+    m_preparing = true;
+    m_prepareStopped = false;
+    m_prepareWatch.setFuture(QtConcurrent::run([study = m_study, step, setup, mesh, recorded, folder, toolkit = *toolkit] {
+        RunReady out;
+        out.toolkit = toolkit;
+        out.folder = folder;
+        if (recorded) {
+            QString unrecorded;  // no record then, as before; the solve goes on
+            core::HashCache hashes(study.folder);
+            out.fingerprint = core::fingerprint(study, step, core::toolkitWho(toolkit), &unrecorded, &hashes);
+            hashes.save(nullptr);
+        }
+        core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup, study.setupJson,
+                            study.folder, mesh, &out.why);
+        return out;
+    }));
+    updateActions();
+}
+
+void MainWindow::onRunPrepared()
+{
+    const RunReady ready = m_prepareWatch.result();
+    m_preparing = false;
+    if (m_prepareStopped) {
+        onJobFinished(3, {}, false);
+        return;
+    }
+    QString why = ready.why;
+    if (why.isEmpty()) {
+        m_solveFingerprint = ready.fingerprint;
+        if (m_runner.start(ready.toolkit, ready.folder, &why)) {
+            if (jobIsThisStudys())
+                say(tr("Solving with %1 (run %2)...").arg(ready.toolkit.name).arg(m_jobRun));
+            updateActions();
+            return;
+        }
+    }
+    m_progress->setVisible(false);
+    if (jobIsThisStudys()) {
+        m_outcome = WindowState::Outcome::Failed;
+        setJobState(tr("failed (run %1)").arg(m_jobRun));
+        say(tr("Cannot run: %1").arg(why), Tone::Problem);
+    } else {
+        say(tr("Cannot run %1: %2").arg(m_jobStudy, why), Tone::Problem);
+    }
     updateActions();
 }
 
@@ -1776,8 +1996,116 @@ void MainWindow::runRest(const QStringList &again)
                    Tone::Detail);
         say(tr("Running %1 again...").arg(again.join(", ")));
     }
-    m_restRefine = false;
+    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::No;
     startStudyProcess(arguments);
+}
+
+void MainWindow::checkAgainstMesh()
+{
+    const QString folder = core::meshCheckFolder(m_study.folder);
+    const QDir there(folder);
+    if (there.exists() && !there.isEmpty() && !there.exists("mesh-1/study.json")) {
+        say(tr("Cannot check: %1 is there already, and is not a check's").arg(folder), Tone::Problem);
+        return;
+    }
+    appendLine(m_job, tr("Checked against its mesh, by gf-study converge %1 -o %2").arg(m_study.folder, folder), Tone::Detail);
+    say(tr("Checking the study against its mesh, on three of them..."));
+    m_restRefine = m_restSweep = false;
+    m_restPredict = Predicting::No;
+    m_restCheck = true;
+    startStudyProcess({"converge", m_study.folder, "-o", folder});
+}
+
+void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs)
+{
+    appendLine(m_job, tr("A parameter study, by gf-study sweep %1 -o %2").arg(plan, folder), Tone::Detail);
+    say(tr("Solving the parameter study..."));
+    m_restRefine = m_restCheck = false;
+    m_restSweep = true;
+    m_restPredict = Predicting::No;
+    // Of the study varied, which need not be the one open (a case of it).
+    m_studyRun.start(studyProgram(), {"sweep", plan, "-o", folder, "--jobs", QString::number(jobs)}, m_sweep->study());
+    updateActions();
+}
+
+void MainWindow::offerInstall(const core::Toolkit &toolkit, bool missing)
+{
+    if (m_installer->running()) {
+        say(tr("An installer is being downloaded already; Stop ends it"), Tone::Warning);
+        return;
+    }
+    const core::ToolkitInstall what = *core::installFor(toolkit);
+    const bool here = core::availability(toolkit).ready;
+    QMessageBox ask(QMessageBox::Question, tr("Install %1").arg(toolkit.name),
+                    (missing ? tr("This study is solved by %1, which is not on this computer.").arg(toolkit.name)
+                     : here  ? tr("%1 is on this computer already.").arg(toolkit.name)
+                             : tr("%1 is not on this computer.").arg(toolkit.name))
+                        + "\n\n"
+                        + tr("Download %1 (%2 MB, from %3) and open it?")
+                              .arg(what.name).arg(what.bytes / 1000000).arg(QUrl(what.url).host())
+                        + "\n\n" + what.note,
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    ask.setObjectName(QStringLiteral("installToolkit"));
+    ask.button(QMessageBox::Ok)->setText(tr("Download"));
+    ask.setInformativeText(toolkit.notices.join("\n"));
+    if (ask.exec() != QMessageBox::Ok)
+        return;
+    connect(m_installer, &core::ToolkitInstaller::finished, this,
+            [this, name = toolkit.name, what](const QString &path, const QString &why) {
+                statusBar()->clearMessage();
+                if (why.isEmpty())
+                    say(tr("The installer of %1 is open (%2). %3 When it is done, press Run (F5).").arg(name, path, what.note),
+                        Tone::Done);
+                else if (why == "stopped")
+                    say(tr("The download was stopped"), Tone::Warning);
+                else
+                    say(tr("%1 was not installed: %2").arg(name, why), Tone::Problem);
+                updateActions();
+            },
+            Qt::SingleShotConnection);
+    say(tr("Downloading %1 from %2...").arg(what.name, what.url));
+    m_installer->start(what, QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/installers");
+    updateActions();
+}
+
+void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
+{
+    appendLine(m_job, tr("By gf-study %1").arg(arguments.join(' ')), Tone::Detail);
+    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = what;
+    // Of the study asked about, which need not be the one open.
+    m_progressText.clear();
+    m_studyRun.start(studyProgram(), arguments, m_predict->study());
+    updateActions();
+}
+
+void MainWindow::showPrediction(const QString &resultsFile)
+{
+    for (QTreeWidgetItem *i : m_tree->findItems(tr("Results"), Qt::MatchExactly)) {
+        i->setText(1, tr("a prediction, not solved"));
+        i->setToolTip(1, resultsFile);
+    }
+    m_outcome = WindowState::Outcome::Predicted;
+    readResultsFile(resultsFile, tr(" reading the prediction... "));
+    updateActions();
+    updateBanner();
+}
+
+void MainWindow::showMeshCheck()
+{
+    if (m_meshCheck.verdicts.empty())
+        return;
+    QStringList lines;
+    for (const core::MeshCheck::Verdict &v : m_meshCheck.verdicts)
+        lines << v.words;
+    if (!m_meshCheck.current)
+        lines.prepend(tr("Checked before the study was changed:"));
+    auto *said = new QLabel(lines.join("\n\n"), m_properties);
+    said->setObjectName(QStringLiteral("meshCheckSaid"));
+    said->setWordWrap(true);
+    said->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_propertyForm->addRow(tr("Against the mesh"), said);
 }
 
 void MainWindow::refineStudy(double targetError)
@@ -1788,6 +2116,8 @@ void MainWindow::refineStudy(double targetError)
                Tone::Detail);
     say(tr("Refining the study by its error, under %1 %...").arg(target));
     m_restRefine = true;
+    m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::No;
     m_refineVerdict.clear();
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
 }
@@ -1803,6 +2133,7 @@ void MainWindow::startStudyProcess(const QStringList &arguments)
 {
     // In a process, so the window keeps answering (tenet 7), its lines in
     // the Job dock (gui/StudyProcess).
+    m_progressText.clear();  // the last solve's
     m_studyRun.start(studyProgram(), arguments, m_study.folder);
     updateActions();
 }
@@ -1812,6 +2143,8 @@ void MainWindow::onStudyLine(const StudyLine &line)
     appendLine(m_job, line.text, line.problem ? Tone::Problem : Tone::Detail);
     if (!line.verdict.isEmpty())
         m_refineVerdict = line.verdict;
+    if (m_restSweep && line.text.startsWith("case "))
+        m_sweep->refresh();
     // A step's own lines lead the status bar, its tool's only the Job dock.
     if (!line.detail && !line.problem && m_studyRun.folder() == m_study.folder) {
         m_progressText = line.text;
@@ -1830,6 +2163,13 @@ void MainWindow::onStatus(const QString &folder, const std::map<QString, QString
 {
     if (folder != m_study.folder)
         return;
+    {
+        // The step whose results are the latest: "steps/<id>/runs/...".
+        const QString of = QDir(folder).relativeFilePath(latestResults()).section('/', 1, 1);
+        const auto found = said.find(of);
+        m_resultsOld = found != said.end() && runMark(found->second) == RunMark::Pending;
+        updateBanner();
+    }
     QTreeWidgetItem *runs = nullptr;
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
         if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == "runs")
@@ -1866,11 +2206,77 @@ void MainWindow::onRestFinished(int exitCode)
 {
     m_progressText.clear();
     const bool here = m_studyRun.folder() == m_study.folder;
+    if (m_restPredict != Predicting::No) {
+        const bool asked = m_restPredict == Predicting::Asked;
+        m_predict->reload();
+        if (m_studyRun.stopped())
+            say(asked ? tr("The model was stopped") : tr("The solve of what was predicted stopped"), Tone::Warning);
+        else if (exitCode != 0)
+            say(asked ? tr("The model could not be asked (exit code %1): see the Job dock").arg(exitCode)
+                      : tr("What was predicted could not be solved (exit code %1): see the Job dock").arg(exitCode),
+                Tone::Problem);
+        else if (m_predict->study() != m_studyRun.folder())
+            // Another study was opened meanwhile, and is what is shown.
+            say((asked ? tr("The prediction for %1 is made; open that study to see it")
+                       : tr("What was predicted for %1 is solved; open that study to compare them"))
+                    .arg(m_studyRun.folder()),
+                Tone::Done);
+        else if (!asked)
+            say(m_predict->checked(), Tone::Done);
+        else if (const QString made = latestPrediction(m_study.folder); here && !made.isEmpty()) {
+            say(tr("Predicted, not solved: see the Prediction dock"), Tone::Warning);
+            showPrediction(made);
+        }
+        updateActions();
+        updateBanner();
+        return;
+    }
+    if (m_restSweep) {
+        // The study itself is as it was; its cases are in the dock.
+        m_sweep->reload();
+        const core::SweepTable t = core::readSweepTable(core::sweepFolder(m_studyRun.folder()));
+        const auto solved =
+            std::count_if(t.cases.begin(), t.cases.end(), [](const auto &c) { return c.state == "solved"; });
+        const QString words = tr("%1 of %2 cases solved").arg(solved).arg(t.cases.size());
+        if (m_studyRun.stopped())
+            say(tr("The parameter study stopped, %1; Run goes on with it").arg(words), Tone::Warning);
+        else if (exitCode != 0 && solved == 0)
+            say(tr("The parameter study failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        else
+            say(tr("The parameter study: %1").arg(words), exitCode == 0 ? Tone::Done : Tone::Warning);
+        updateActions();
+        return;
+    }
+    if (m_restCheck) {
+        // The study itself is as it was: its results stay as shown.
+        if (m_studyRun.stopped()) {
+            say(tr("The check against the mesh stopped; the solves made are kept"), Tone::Warning);
+        } else if (exitCode != 0) {
+            say(tr("The check against the mesh failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        } else {
+            const core::MeshCheck check = core::readMeshCheck(m_studyRun.folder());
+            for (const core::MeshCheck::Verdict &v : check.verdicts)
+                say(tr("Against the mesh, %1").arg(v.words), v.settles ? Tone::Done : Tone::Warning);
+            if (here) {
+                m_meshCheck = check;
+                if (!propertiesTakeInput())
+                    showProperties(m_tree->currentItem());
+            }
+        }
+        updateActions();
+        updateBanner();
+        return;
+    }
     if (m_restRefine) {
         // Its passes are steps of study.json now: the study read again
         // (the mesh kept when what it is made from is unchanged).
-        if (here)
+        if (here) {
+            const QString key = selectedKey();
+            const Typed rest = typed();
             openStudy(m_study.folder);
+            if (!key.isEmpty() && selectKey(key))
+                typeAgain(rest);
+        }
         if (m_studyRun.stopped())
             say(tr("Refining stopped; the passes made are kept"), Tone::Warning);
         else if (exitCode != 0)
@@ -1990,6 +2396,7 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         say(tr("Run %1 failed (exit code %2): see the Job dock").arg(m_runNumber).arg(exitCode), Tone::Problem);
     } else {
         setJobState(tr("solved (run %1)").arg(m_runNumber));
+        m_resultsOld = false;
         say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
         showResults(results);
         if (hasMoreSteps())
@@ -2202,6 +2609,19 @@ void MainWindow::showPicked()
     // Plain: the form below is where the faces usually go, and its Apply
     // is the one lit.
     row->addWidget(make);
+    // A bore and the ends around it: the fluid inside may be what is meant.
+    const core::StudyStep *mesh = m_study.step(m_meshStepId);
+    if (m_picked.size() > 1 && mesh && mesh->by == "gridforge" && !mesh->parameters.contains("inside")
+        && !mesh->parameters.contains("around")) {
+        auto *inside = new QPushButton(tr("Fluid inside"), buttons);
+        inside->setObjectName(QStringLiteral("fluidInside"));
+        inside->setToolTip(tr("Mesh the space inside the part instead of the part, for a flow through it: from face %1, "
+                              "the first picked, which the fluid touches, closed flat at the openings in %2")
+                               .arg(m_picked.front())
+                               .arg(facesText({m_picked.begin() + 1, m_picked.end()})));
+        row->addWidget(inside);
+        connect(inside, &QPushButton::clicked, this, [this] { meshFluidInside(m_picked); });
+    }
     row->addStretch();
     m_propertyForm->addRow(buttons);  // as Apply: its own width, on the left
     auto *hint = new QLabel(tr("Ctrl+click adds a face or takes it out; a click where there is no model lets "
@@ -2210,7 +2630,7 @@ void MainWindow::showPicked()
     hint->setWordWrap(true);
     m_propertyForm->addRow(hint);
     connect(make, &QPushButton::clicked, this, &MainWindow::makeGroup);
-    connect(name, &QLineEdit::returnPressed, this, &MainWindow::makeGroup);
+    connect(name, &QLineEdit::returnPressed, this, &MainWindow::makeGroup, Qt::QueuedConnection);
     showLoadForm({}, {});
 }
 
@@ -2232,6 +2652,28 @@ QString MainWindow::groupFor(const std::vector<int> &faces) const
     return name;
 }
 
+std::vector<int> MainWindow::solidsOf(const std::vector<int> &faces) const
+{
+    std::set<int> all;
+    for (int f : faces)
+        for (int v : mesh::solidsOfFace(m_mesh, f))
+            all.insert(v);
+    return {all.begin(), all.end()};
+}
+
+QString MainWindow::groupForSolids(const std::vector<int> &solids) const
+{
+    for (const core::Group &g : m_study.setup.groups)
+        if (g.faces.empty() && std::set<int>(g.solids.begin(), g.solids.end()) == std::set<int>(solids.begin(), solids.end()))
+            return g.name;
+    const QString words = solidsText(solids);
+    const QString plain = words.left(1).toUpper() + words.mid(1);
+    QString name = plain;
+    for (int n = 2; m_study.setup.group(name); ++n)
+        name = QString("%1 (%2)").arg(plain).arg(n);
+    return name;
+}
+
 bool MainWindow::isFlow() const
 {
     return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == "flow";
@@ -2249,11 +2691,13 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     start.stress = metres ? "Pa" : "MPa";
     start.editing = !key.isEmpty();
     if (key.startsWith("inlet:"))
-        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble();
+        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble(), start.was = entry;
     else if (key.startsWith("outlet:"))
         start.kind = FlowForm::Outlet, start.value = entry["pressure"].toDouble();
     else if (key.startsWith("symmetry:"))
         start.kind = FlowForm::Symmetry;
+    start.turbulent = !m_study.setup.steps.front().turbulence.isEmpty();
+    start.intensity = entry["turbulence intensity"].toDouble(start.intensity);
     auto *form = new FlowForm(start, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &FlowForm::applyClicked, this, [this, form, key] { applyFlow(form, key); });
@@ -2303,9 +2747,8 @@ void MainWindow::applyFlow(FlowForm *form, const QString &key)
     }
     openStudy(m_study.folder);
     if (selectKey(now))
-        say(tr("%1 in study.json: %2, %3")
-                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
-                     m_tree->currentItem()->text(1)),
+        say(tr("%1 in study.json: %2")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), itemWords(m_tree->currentItem())),
             Tone::Done);
 }
 
@@ -2320,15 +2763,28 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     if (!key.isEmpty()) {
         const core::Group *g = m_study.setup.group(entry["group"].toString());
         faces = g ? g->faces : std::vector<int>{};
+        // A heat source is in solids: lit by the faces around them.
+        if (entry.contains("heat source"))
+            for (int v = 1; mesh::solidSignature(m_mesh, v); ++v)
+                if (!g || std::count(g->solids.begin(), g->solids.end(), v))
+                    for (int f : mesh::facesOfSolid(m_mesh, v))
+                        faces.push_back(f);
         lightFaces(faces);
     }
     std::sort(faces.begin(), faces.end());
     LoadForm::Context context;
+    if (const std::vector<int> solids = solidsOf(faces); !solids.empty())
+        context.solids = solidsText(solids);
     const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
     context.length = metres ? "m" : "mm";
     context.stress = metres ? "Pa" : "MPa";
     for (const core::AnalysisStep &st : m_study.setup.steps)
         context.steps << st.name;
+    if (!m_study.setup.steps.empty()) {
+        context.heat = core::isHeat(m_study.setup.steps.front());
+        context.mechanical = m_study.setup.steps.front().kind != "heat";
+    }
+    context.power = metres ? "W" : "mW";
     context.firstFace = faces.empty() ? 0 : faces.front();
     vtkSmartPointer<vtkPolyData> surface = m_surface;
     context.normal = [surface, faces](QString *problem) -> std::optional<core::Vec3> {
@@ -2381,11 +2837,16 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
         return;
     }
     core::LoadChoice choice = form->choice();
+    // Heat made inside: in the solids the picked faces are of.
+    const bool inSolids = choice.kind == core::LoadChoice::Kind::HeatSource;
+    const std::vector<int> solids = inSolids ? solidsOf(m_picked) : std::vector<int>{};
     QString error, made;
     if (key.isEmpty()) {
         // New, on the picked faces: their group, made first if need be.
         auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
-        choice.group = name && !name->text().trimmed().isEmpty() ? name->text().trimmed() : groupFor(m_picked);
+        choice.group = name && !name->text().trimmed().isEmpty() ? name->text().trimmed()
+                       : inSolids                                ? groupForSolids(solids)
+                                                                 : groupFor(m_picked);
     }
     const QJsonObject entry = core::entryOf(choice, &error);
     if (entry.isEmpty()) {
@@ -2393,13 +2854,17 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
         return;
     }
     if (key.isEmpty() && !m_study.setup.group(choice.group)) {
-        if (!core::addFaceGroup(m_study.folder, choice.group, m_picked, &error, signaturesOf(m_picked))) {
+        if (inSolids ? !core::addGroup(m_study.folder, core::Group{choice.group, {}, solids, {}}, &error)
+                     : !core::addFaceGroup(m_study.folder, choice.group, m_picked, &error, signaturesOf(m_picked))) {
             say(tr("Cannot make the group: %1").arg(error), Tone::Problem);
             return;
         }
         made = choice.group;
-    } else if (key.isEmpty() && groupFor(m_picked) != choice.group) {
-        say(tr("Cannot apply: there is a group named %1 already, of other faces").arg(choice.group), Tone::Problem);
+    } else if (key.isEmpty() && (inSolids ? groupForSolids(solids) : groupFor(m_picked)) != choice.group) {
+        say((inSolids ? tr("Cannot apply: there is a group named %1 already, not of %2 alone")
+                            .arg(choice.group, solidsText(solids))
+                      : tr("Cannot apply: there is a group named %1 already, of other faces").arg(choice.group)),
+            Tone::Problem);
         return;
     }
     const QString now = key.isEmpty() ? core::addItem(m_study.folder, form->place(), entry, &error)
@@ -2412,9 +2877,8 @@ void MainWindow::applyLoad(LoadForm *form, const QString &key)
     }
     openStudy(m_study.folder);
     if (selectKey(now))
-        say(tr("%1 in study.json: %2, %3")
-                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), m_tree->currentItem()->text(0),
-                     m_tree->currentItem()->text(1)),
+        say(tr("%1 in study.json: %2")
+                .arg(key.isEmpty() ? tr("Added") : tr("Applied"), itemWords(m_tree->currentItem())),
             Tone::Done);
 }
 
@@ -2749,7 +3213,8 @@ void MainWindow::addMaterialFromWindow()
         return;
     const QString name = core::freeMaterialName(m_study.setup, chosen->card.name);
     QString error;
-    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen))) {
+    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen),
+                           core::parentCards(materialLibraries(), chosen->path))) {
         say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
         return;
     }
@@ -2852,7 +3317,8 @@ void MainWindow::showMaterialEditing(const QString &material)
                 linkLayout->addWidget(update);
                 connect(update, &QPushButton::clicked, this, [this, material, libraryPath] {
                     QString kept, error;
-                    if (!core::updateMaterialCard(m_study.folder, material, libraryPath, &kept, &error)) {
+                    if (!core::updateMaterialCard(m_study.folder, material, libraryPath, &kept, &error,
+                                                  core::parentCards(materialLibraries(), libraryPath))) {
                         say(tr("Cannot update the card: %1").arg(error), Tone::Problem);
                         return;
                     }
@@ -2884,7 +3350,7 @@ void MainWindow::showMaterialEditing(const QString &material)
             QStringList dropped;
             QString error;
             if (!core::setMaterialCard(m_study.folder, material, chosen->path, &dropped, &error,
-                                       core::cardKey(*chosen))) {
+                                       core::cardKey(*chosen), core::parentCards(materialLibraries(), chosen->path))) {
                 say(tr("Cannot change the card: %1").arg(error), Tone::Problem);
                 return;
             }
@@ -3012,6 +3478,7 @@ void MainWindow::showPlasticCurve(const QString &material)
 
     m_plasticTable = new PlasticTable(m_properties);
     m_plasticTable->setObjectName(QStringLiteral("plasticTable"));
+    m_plasticTable->setUnits(m_study.setup.units);
     m_plasticTable->setHorizontalHeaderLabels({tr("Yield stress (%1)").arg(unit), tr("Plastic strain")});
     m_plasticTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_plasticTable->verticalHeader()->setDefaultSectionSize(m_plasticTable->fontMetrics().height() + 6);
@@ -3124,7 +3591,10 @@ void MainWindow::showPlasticCurve(const QString &material)
             return;
         }
         say(tr("%1 is plastic: its curve of %2 rows kept in the study").arg(material).arg(rows.size()), Tone::Done);
+        Typed rest = typed();  // in the form's other parts
+        rest.plastic = false;
         reopenAt("material:" + material);
+        typeAgain(rest);
     });
     plasticRowsChanged();
     if (!fault.isEmpty())
@@ -3245,6 +3715,14 @@ void MainWindow::showMaterialForm()
     density->setObjectName(QStringLiteral("materialDensity"));
     density->setPlaceholderText(tr("needed for gravity and flow"));
     m_propertyForm->addRow(tr("Density (%1)").arg(metres ? "kg/m^3" : "t/mm^3"), density);
+    auto *conductivity = new QLineEdit(m_properties);
+    conductivity->setObjectName(QStringLiteral("materialConductivity"));
+    conductivity->setPlaceholderText(tr("needed for heat"));
+    m_propertyForm->addRow(tr("Conductivity (W/(m K))"), conductivity);
+    auto *expansion = new QLineEdit(m_properties);
+    expansion->setObjectName(QStringLiteral("materialExpansion"));
+    expansion->setPlaceholderText(tr("needed for thermal stress"));
+    m_propertyForm->addRow(tr("Thermal expansion (1/K)"), expansion);
     // A foam's terms, one row each: mu, alpha, nu; the second and third
     // left empty for a foam of one term.
     std::vector<std::array<QLineEdit *, 3>> terms;
@@ -3278,10 +3756,12 @@ void MainWindow::showMaterialForm()
         termRows.push_back(row);
         m_propertyForm->addRow(tr("Term %1").arg(t), row);
     }
-    auto showModel = [this, e, nu, density, termRows](int foam) {
+    auto showModel = [this, e, nu, density, conductivity, expansion, termRows](int foam) {
         m_propertyForm->setRowVisible(e, !foam);
         m_propertyForm->setRowVisible(nu, !foam);
         m_propertyForm->setRowVisible(density, !foam);
+        m_propertyForm->setRowVisible(conductivity, !foam);
+        m_propertyForm->setRowVisible(expansion, !foam);
         for (QWidget *r : termRows)
             m_propertyForm->setRowVisible(r, foam);
     };
@@ -3290,7 +3770,7 @@ void MainWindow::showMaterialForm()
     auto *apply = new QPushButton(icon("pqApply"), tr("Add material"), m_properties);
     apply->setObjectName(QStringLiteral("applyMaterial"));
     m_propertyForm->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, name, model, e, nu, density, terms] {
+    connect(apply, &QPushButton::clicked, this, [this, name, model, e, nu, density, conductivity, expansion, terms] {
         const QString material = name->text().trimmed();
         QString error;
         if (model->currentIndex() == 1) {
@@ -3335,7 +3815,12 @@ void MainWindow::showMaterialForm()
                 values["PoissonRatio"] = nu->text().trimmed().toDouble(&okNu);
             if (!density->text().trimmed().isEmpty())
                 values["Density"] = density->text().trimmed().toDouble(&okRho);
-            if (!ok || !okNu || !okRho) {
+            bool okK = true, okA = true;
+            if (!conductivity->text().trimmed().isEmpty())
+                values["ThermalConductivity"] = conductivity->text().trimmed().toDouble(&okK);
+            if (!expansion->text().trimmed().isEmpty())
+                values["ThermalExpansionCoefficient"] = expansion->text().trimmed().toDouble(&okA);
+            if (!ok || !okNu || !okRho || !okK || !okA) {
                 say(tr("Cannot add the material: a value is not a number"), Tone::Problem);
                 return;
             }
@@ -3366,11 +3851,39 @@ void MainWindow::showStepForm()
     connectEdits(form);
 }
 
+void MainWindow::meshFluidInside(const std::vector<int> &faces)
+{
+    QString error;
+    const int wet = faces.empty() ? 0 : faces.front();
+    const std::vector<int> openings = faces.empty() ? faces : std::vector<int>(faces.begin() + 1, faces.end());
+    if (!core::setFluidInside(m_study.folder, wet, openings, &error)) {
+        say(tr("Cannot change what is meshed: %1").arg(error), Tone::Problem);
+        return;
+    }
+    if (wet == 0)
+        say(tr("The part itself is meshed again"), Tone::Done);
+    else
+        say(tr("The fluid inside is meshed now, from face %1, closed at %2. Its ends are faces of its own: pick them "
+               "for the inlet and the outlet.")
+                .arg(wet)
+                .arg(facesText(openings)),
+            Tone::Done);
+    reopenAt("mesh:" + m_meshStepId);
+}
+
 void MainWindow::makeGroup()
 {
     auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
-    const QString named = name ? name->text().trimmed() : QString();
     const std::vector<int> faces = m_picked;
+    QString named = name ? name->text().trimmed() : QString();
+    if (named.isEmpty() && !faces.empty()) {
+        named = groupFor(faces);  // the name shown in the empty field
+        if (m_study.setup.group(named)) {
+            say(tr("These faces are the group %1 already").arg(named));
+            selectKey("group:" + named);
+            return;
+        }
+    }
     QString error;
     if (!core::addFaceGroup(m_study.folder, named, faces, &error, signaturesOf(faces))) {
         say(tr("Cannot make the group: %1").arg(error), Tone::Problem);
@@ -3462,7 +3975,7 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
     }
     // The job that made them, and what the results say about themselves
     // (tenet 9: a value that cannot be, extrapolated by the solver).
-    if (!(m_runner.running() && jobIsThisStudys())) {
+    if (!(jobRunning() && jobIsThisStudys())) {
         const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
         const core::StudyStep *solve = m_study.step(solveId);
         if (!solve || solve->kind != "solve")
@@ -3485,24 +3998,29 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
     for (const QJsonValue &note : r["notes"].toArray())
         say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
     if (!loaded) {
-        // Read on the worker (the window never waits on a file, tenet 7);
-        // drawn by onResultsRead. Until then the old ones are not offered.
-        m_results = std::make_shared<ResultsFile>();
-        m_frame = {};
-        m_frameWanted = m_autoWanted = false;
-        m_openWanted = resultsFile;
-        m_openWantedOpening = m_opening;
-        m_increments->setText(tr(" reading the results of run %1... ").arg(run));
-        {
-            const QSignalBlocker quiet(m_colourBy);
-            m_colourBy->clear();
-        }
-        m_layouts->setCurrentIndex(1);
-        readNextResults();
+        readResultsFile(resultsFile, tr(" reading the results of run %1... ").arg(run));
     }
     updateActions();
     runComparisons(resultsFile);
     return true;
+}
+
+void MainWindow::readResultsFile(const QString &resultsFile, const QString &reading)
+{
+    // Read on the worker (the window never waits on a file, tenet 7);
+    // drawn by onResultsRead. Until then the old ones are not offered.
+    m_results = std::make_shared<ResultsFile>();
+    m_frame = {};
+    m_frameWanted = m_autoWanted = false;
+    m_openWanted = resultsFile;
+    m_openWantedOpening = m_opening;
+    m_increments->setText(reading);
+    {
+        const QSignalBlocker quiet(m_colourBy);
+        m_colourBy->clear();
+    }
+    m_layouts->setCurrentIndex(1);
+    readNextResults();
 }
 
 void MainWindow::readNextResults()
@@ -3689,16 +4207,20 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
         m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape));
     // The view says what it shows (tenet 9): the step, run and solver,
     // the increment and the shape's scale.
-    const QString source = resultsSource(m_results->path(), m_results->solver());
+    const QStringList predicted = m_results->prediction();
+    const QString source =
+        predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver()) : predicted.join("\n");
+    const QString when = predicted.isEmpty() ? m_increments->text().trimmed() : shape;
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.
     const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
     // A flow's slice: where it lies and the arrows' scale.
     const QString sliced = sliceWords(frame, m_study.setup.units);
-    const QString caption = (source.isEmpty() ? QString() : source + "\n") + m_increments->text().trimmed()
+    const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
-    m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption);
+    m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption,
+                       !predicted.isEmpty());
     showLayer(m_layouts->currentIndex());
     updateActions();
 }
@@ -3758,7 +4280,7 @@ void MainWindow::refreshMarkers()
                                            + (b[5] - b[4]) * (b[5] - b[4]));
     // Coloured by kind (ANSYS, PrePoMax), each far from ember, which is
     // selection's alone: supports blue, moves violet, forces yellow (as
-    // Abaqus/CAE's), pressures magenta.
+    // Abaqus/CAE's), pressures magenta, heat teal.
     auto colourOf = [](const QString &role) -> std::array<unsigned char, 3> {
         if (role == "support")
             return {70, 130, 220};
@@ -3766,6 +4288,8 @@ void MainWindow::refreshMarkers()
             return {160, 110, 230};
         if (role == "force")
             return {235, 200, 40};
+        if (role == "heat")
+            return {40, 180, 160};
         return {210, 70, 170};  // pressure
     };
     const QString selected = selectedKey();

@@ -11,6 +11,7 @@
 # Skipping is deliberate and visible: `git commit --no-verify`.
 
 set -uo pipefail
+. "$(dirname -- "$0")/../limited.sh"
 
 repo=$(git rev-parse --show-toplevel)
 cd "$repo" || exit 1
@@ -42,7 +43,7 @@ if ! cmake -S "$repo" -B "$build" -G Ninja >"$log" 2>&1; then
     tail -30 "$log" >&2
     exit 1
 fi
-if ! cmake --build "$build" >"$log" 2>&1; then
+if ! cmake --build "$build" --parallel "${GF_BUILD_JOBS:-12}" >"$log" 2>&1; then
     echo "pre-commit: BUILD FAILED. Commit refused." >&2
     tail -30 "$log" >&2
     exit 1

@@ -2,6 +2,7 @@
 
 #include "mesh/Surface.h"
 
+#include <algorithm>
 #include <optional>
 #include <set>
 
@@ -65,6 +66,44 @@ FaceFollowing followFaces(const gf::core::Group &group, const gf::core::ResultsS
         else
             out.lost.push_back(f);
     }
+    return out;
+}
+
+namespace {
+
+// Every node of the face is the solid's.
+bool bounds(const gf::core::NamedSet &face, const std::set<vtkIdType> &solid)
+{
+    return !face.members.empty()
+           && std::all_of(face.members.begin(), face.members.end(), [&](vtkIdType p) { return solid.count(p) > 0; });
+}
+
+} // namespace
+
+std::vector<int> solidsOfFace(const gf::core::ResultsSeries &mesh, int face)
+{
+    std::vector<int> out;
+    const gf::core::NamedSet *f = find(mesh, QString("Face%1").arg(face), true);
+    for (int v = 1; f; ++v) {
+        const gf::core::NamedSet *s = find(mesh, QString("Solid%1").arg(v), true);
+        if (!s)
+            break;
+        if (bounds(*f, {s->members.begin(), s->members.end()}))
+            out.push_back(v);
+    }
+    return out;
+}
+
+std::vector<int> facesOfSolid(const gf::core::ResultsSeries &mesh, int solid)
+{
+    std::vector<int> out;
+    const gf::core::NamedSet *s = find(mesh, QString("Solid%1").arg(solid), true);
+    if (!s)
+        return out;
+    const std::set<vtkIdType> nodes(s->members.begin(), s->members.end());
+    for (int n = 1; const gf::core::NamedSet *f = find(mesh, QString("Face%1").arg(n), true); ++n)
+        if (bounds(*f, nodes))
+            out.push_back(n);
     return out;
 }
 

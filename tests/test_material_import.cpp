@@ -97,6 +97,17 @@ CASE(a_folder_is_imported_with_its_subfolders_as_its_groups)
     CHECK(imports(lib.path()).size() == 3);
 }
 
+CASE(a_damaged_record_of_imports_is_kept_not_written_over)
+{
+    QTemporaryDir lib;
+    QFile f(lib.filePath("imports.json"));
+    CHECK(f.open(QIODevice::WriteOnly) && f.write("{\"imports\": [ {\"file\"") > 0);
+    f.close();
+    importCards({QString(GF_FIXTURES) + "/materials/Steel-S235JR.FCMat"}, lib.path(), QDateTime::currentDateTime());
+    QFile kept(lib.filePath("imports-damaged.json"));
+    CHECK(kept.open(QIODevice::ReadOnly) && kept.readAll() == "{\"imports\": [ {\"file\"");
+}
+
 CASE(an_identical_card_is_not_copied_twice)
 {
     QTemporaryDir lib;

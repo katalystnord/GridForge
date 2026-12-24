@@ -12,9 +12,12 @@
 //   GCI = 1.25 |(f2 - f1) / f1| / (r^p - 1)        the finest mesh's band
 //
 // 0 < R < 1 converges steadily, -1 < R < 0 oscillates, R > 1 (or R < -1)
-// moves away: a value that grows without end as the mesh is refined (a
-// peak stress at a sharp corner, or under a load on an edge or a point)
-// has no converged value to report.
+// moves away: meshes too coarse yet to tell, or a value that grows without
+// end as the mesh is refined (a peak stress at a sharp corner, or under a
+// load on an edge or a point), which has no converged value. Unless both moves are under 0.5 % of
+// the value (Scattered, GridForge's own limit): a peak read at a node moves
+// that much with where the nodes fall, and such growth is far larger (at a
+// square inner corner about h^-0.45, 20 % for elements 1.5 times smaller).
 
 #include <QJsonObject>
 #include <QString>
@@ -24,11 +27,13 @@
 namespace gf::core {
 
 struct Convergence {
-    enum class Kind { Converging, Irregular, Oscillating, Diverging, Unchanged } kind = Kind::Unchanged;
+    enum class Kind { Converging, Irregular, Oscillating, Climbing, Diverging, Unchanged, Scattered } kind = Kind::Unchanged;
     double ratio = 0;         // R
-    double order = 0;         // p, when converging
+    double order = 0;         // p, when converging; or climbing (0 where none above 0 fits)
     double extrapolated = 0;  // f0, when converging
     double band = 0;          // the finest mesh's GCI, a fraction, when converging
+    // Whether the value settles as the mesh is refined.
+    bool settles() const { return kind == Kind::Converging || kind == Kind::Unchanged || kind == Kind::Scattered; }
 };
 
 // From the three values, coarsest first, and the ratios between the
@@ -38,7 +43,12 @@ struct Convergence {
 //   (f3 - f2) / (f2 - f1) = r21^p (r32^p - 1) / (r21^p - 1),
 // which is f = f0 + C h^p written for h1 = 1, h2 = r21, h3 = r21 r32
 // (and the formula above when they are equal), and the rest uses r21.
-// Irregular where no order between 0 and 10 fits.
+// Irregular where it would take an order above 10. Climbing, which is not
+// converging, under kLeastOrder: the moves hardly shrink, as a sharp corner's
+// peak does on its way up, and what they would add up to is no answer
+// (David, 2026-12-24; the least order that Eca and Hoekstra's procedure
+// trusts, J. Comput. Phys. 262, 2014, as arXiv 2611.18763 gives it).
+constexpr double kLeastOrder = 0.5;
 Convergence convergence(double coarse, double medium, double fine, double rCoarse, double rFine);
 
 // The ratio between two meshes' element sizes, from their element counts
@@ -60,6 +70,7 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
 struct ResultPeaks {
     double displacement = -1;
     double vonMises = -1;
+    double temperatures = -1;  // the hottest node less the coldest, K
     QString error;
 };
 ResultPeaks resultPeaks(const QString &path);
@@ -67,7 +78,8 @@ ResultPeaks resultPeaks(const QString &path);
 // A study (study.json) meshed finer by `by` throughout, for a convergence
 // check: each mesh step's `finer` times it, and its wall layers' first
 // thickness over it (`finer` leaves the layers as asked, and a mesh
-// refined everywhere but in its layers is not evenly refined).
+// refined everywhere but in its layers is not evenly refined). A turbulent
+// flow's layers stay: its wall law wants the thickness they have.
 QJsonObject finerStudy(QJsonObject study, double by);
 
 // What a flow's convergence check compares, from its results.json: the
@@ -80,5 +92,24 @@ struct FlowValue {
     double value = 0;
 };
 std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error);
+
+// Where a study's check against its mesh is kept: a folder beside the
+// study's, "<study>-mesh-check" (gf-study converge STUDY -o it).
+QString meshCheckFolder(const QString &studyFolder);
+
+// What a study's results come from, as one fingerprint: its set-up and
+// steps, and the contents of the geometry, cards and curves they name.
+QString studyFingerprint(const QString &folder, const QJsonObject &study);
+
+// A study's last check, as gf-study converge wrote it (convergence.json).
+struct MeshCheck {
+    struct Verdict {
+        QString words;
+        bool settles = false;
+    };
+    std::vector<Verdict> verdicts;  // none: never checked
+    bool current = false;           // of the study as it is now, by its fingerprint
+};
+MeshCheck readMeshCheck(const QString &studyFolder);
 
 } // namespace gf::core

@@ -75,7 +75,15 @@ ImportedCard importOne(const QString &from, const QString &target, const QString
 std::vector<ImportedCard> importCards(const QStringList &sources, const QString &library, const QDateTime &when)
 {
     const QString record = library + "/imports.json";
-    QJsonArray log = QJsonDocument::fromJson(bytesOf(record)).object().value("imports").toArray();
+    const QJsonDocument was = QJsonDocument::fromJson(bytesOf(record));
+    if (QFileInfo::exists(record) && !was.isObject()) {
+        // Not to be read, so not to be written over: beside the new one.
+        QString aside = library + "/imports-damaged.json";
+        for (int n = 2; QFile::exists(aside); ++n)
+            aside = library + QString("/imports-damaged-%1.json").arg(n);
+        QFile::rename(record, aside);
+    }
+    QJsonArray log = was.object().value("imports").toArray();
     const qsizetype before = log.size();
     std::vector<ImportedCard> out;
     for (const QString &source : sources) {

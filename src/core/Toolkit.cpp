@@ -51,14 +51,91 @@ QString locateRequired(const QString &folder, const QString &program)
     return locate(folder, program);
 }
 
-} // namespace
-
-std::optional<QString> namedProgram(const QString &program)
+// GF_<PROGRAM>, the variable that names a program.
+QString variableFor(const QString &program)
 {
     QString variable = "GF_" + program.toUpper();
     for (QChar &c : variable)
         if (!c.isLetterOrNumber())
             c = '_';
+    return variable;
+}
+
+// By version: a run of digits counts as its number, so 9 is before 14.
+bool earlier(const QString &a, const QString &b)
+{
+    qsizetype i = 0, j = 0;
+    auto number = [](const QString &s, qsizetype &k) {
+        const qsizetype from = k;
+        while (k < s.size() && s[k].isDigit())
+            ++k;
+        return s.mid(from, k - from).toLongLong();
+    };
+    while (i < a.size() && j < b.size()) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            const qlonglong x = number(a, i), y = number(b, j);
+            if (x != y)
+                return x < y;
+        } else if (a[i] != b[j]) {
+            return a[i] < b[j];
+        } else {
+            ++i, ++j;
+        }
+    }
+    return a.size() - i < b.size() - j;
+}
+
+// A requirement met by its places alone: none of its programs named or
+// found otherwise. One named, but not there, stays missing.
+QString onlyInPlaces(const Toolkit &t, const ToolkitRequirement &r)
+{
+    for (const QString &p : r.oneOf)
+        if (namedProgram(p) || !locate(t.folder, p).isEmpty())
+            return {};
+    return programInPlaces(r.places);
+}
+
+} // namespace
+
+QString programInPlaces(const QStringList &places)
+{
+    for (const QString &place : places) {
+        // One component at a time, every match kept.
+        const QStringList parts = (place.startsWith("~/") ? QDir::homePath() + place.mid(1) : place).split('/');
+        QStringList found{parts.value(0)};
+        for (qsizetype k = 1; k < parts.size(); ++k) {
+            QStringList next;
+            for (const QString &at : found) {
+                if (!parts[k].contains('*')) {
+                    if (QFileInfo::exists(at + "/" + parts[k]))
+                        next << at + "/" + parts[k];
+                    continue;
+                }
+                for (const QString &name : QDir(at + "/").entryList({parts[k]}, QDir::AllEntries | QDir::NoDotAndDotDot))
+                    next << at + "/" + name;
+            }
+            found = next;
+        }
+        std::sort(found.begin(), found.end(), earlier);
+        for (qsizetype k = found.size() - 1; k >= 0; --k)
+            if (const QFileInfo f(found[k]); f.isFile() && f.isExecutable())
+                return f.absoluteFilePath();
+    }
+    return {};
+}
+
+std::map<QString, QString> namedByPlaces(const Toolkit &t)
+{
+    std::map<QString, QString> out;
+    for (const ToolkitRequirement &r : t.requirements)
+        if (const QString found = onlyInPlaces(t, r); !found.isEmpty())
+            out[variableFor(QFileInfo(found).completeBaseName())] = found;
+    return out;
+}
+
+std::optional<QString> namedProgram(const QString &program)
+{
+    const QString variable = variableFor(program);
     if (!qEnvironmentVariableIsSet(variable.toLocal8Bit().constData()))
         return std::nullopt;
     const QString named = qEnvironmentVariable(variable.toLocal8Bit().constData());
@@ -145,6 +222,7 @@ Toolkit readToolkit(const QString &folder, QString *error)
         if (ro.contains("program"))
             r.oneOf << ro.value("program").toString();
         r.oneOf << strings(ro.value("one_of"));
+        r.places = strings(ro.value("places"));
         if (ro.contains("version")) {
             const QJsonObject v = ro.value("version").toObject();
             r.versionArguments = strings(v.value("arguments"));
@@ -155,6 +233,17 @@ Toolkit readToolkit(const QString &folder, QString *error)
         }
         if (!r.oneOf.isEmpty())
             t.requirements.push_back(r);
+    }
+    for (const QJsonValue &iv : o.value("install").toArray()) {
+        const QJsonObject io = iv.toObject();
+        const ToolkitInstall i{io.value("platform").toString(), io.value("name").toString(), io.value("url").toString(),
+                               io.value("sha256").toString(), io.value("bytes").toInteger(), io.value("note").toString()};
+        static const QRegularExpression sum("^[0-9a-f]{64}$");
+        if (!i.url.startsWith("https://"))
+            return fail(who + ": what it installs is fetched over https only, not from " + i.url);
+        if (!sum.match(i.sha256).hasMatch() || i.bytes <= 0)
+            return fail(who + ": what it installs is named with its sha256 and its bytes");
+        t.installs.push_back(i);
     }
     return t;
 }
@@ -241,6 +330,7 @@ Availability availability(const Toolkit &t)
         bool any = false;
         for (const QString &p : r.oneOf)
             any = any || !locateRequired(t.folder, p).isEmpty();
+        any = any || !onlyInPlaces(t, r).isEmpty();
         if (!any)
             a.missing << r.oneOf.join(" or ");
     }
@@ -267,6 +357,25 @@ const Toolkit *readyToolkit(const ToolkitSet &set, const QString &stage, const Q
     return nullptr;
 }
 
+const Toolkit *namedToolkit(const ToolkitSet &set, const QString &id, const QString &stage, const QString &kind, QString *why)
+{
+    if (id.isEmpty())
+        return readyToolkit(set, stage, kind, why);
+    QString said = QString("the toolkit %1 does not %2 %3").arg(id, stage, kind);
+    for (const Offer &o : set.offers(stage, kind, {})) {
+        if (o.toolkit->id != id)
+            continue;
+        const Availability a = availability(*o.toolkit);
+        if (o.can && a.ready)
+            return o.toolkit;
+        said = o.can ? QString("%1 cannot %2 here: not found: %3").arg(o.toolkit->name, stage, a.missing.join(", "))
+                     : QString("%1: %2").arg(o.toolkit->name, o.why);
+    }
+    if (why)
+        *why = said;
+    return nullptr;
+}
+
 std::map<QString, QString> programVersions(const Toolkit &t)
 {
     // Asked once per program found and process: ccx from a Flatpak takes
@@ -283,6 +392,9 @@ std::map<QString, QString> programVersions(const Toolkit &t)
                 if (!found.isEmpty())
                     name = p;
             }
+        if (found.isEmpty())
+            if (found = onlyInPlaces(t, r); !found.isEmpty())
+                name = QFileInfo(found).completeBaseName();
         if (found.isEmpty()) {
             out[name] = QString();
             continue;

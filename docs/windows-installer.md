@@ -170,3 +170,23 @@ Maintenance Fee): it does not arise.
 
 macOS follows the same steps after (a disk image, ROADMAP release 1.0
 item 10).
+
+## OpenFOAM® on Windows: fetched, not carried (2026-12-23)
+
+David agreed, 2026-12-23: GridForge's installer carries CalculiX and not
+OpenFOAM. When a study needs OpenFOAM and it is not there, and from Run,
+Install OpenFOAM, the window offers to download OpenCFD's own installer
+(206 MB) and opens it, as FreeCAD's CfdOF does. Only the file our Windows CI
+solves a flow with is opened (its sha256, in toolkits/openfoam/toolkit.json).
+It is opened as administrator, which it does not ask for itself and needs to
+install Microsoft MPI. So GridForge passes on neither OpenFOAM nor
+Microsoft MPI.
+
+Seen on Linux: the download, whole and with that sha256; the window's offer
+and its refusal of another file, by the tests. **Not yet seen on Windows: the
+administrator's question and the installer opening.**
+
+The Mac: no installer of OpenCFD's was found. OpenFOAM.app
+(github.com/gerlero/openfoam-app, GPL-3.0; Apple Silicon, macOS 15) is the
+candidate, not tried; it keeps OpenFOAM in a disk image, which our adapter
+does not look in. It waits for the Mac work.

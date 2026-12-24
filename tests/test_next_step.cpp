@@ -64,6 +64,29 @@ int main()
         f.hasOutlet = true;
         check(f, "Mesh ready. Press Run (F5) to solve the flow with OpenFOAM.");
     }
+    // The fluid in or around a part meshed, the study still a part's.
+    {
+        WindowState f = s;
+        f.fluid = true;
+        f.hasMaterial = false;
+        check(f, "The fluid is meshed. Give the study its flow: Study, Add Step, Flow.");
+        f.flow = true;
+        check(f, "Give the fluid a material, with its density and viscosity: Study, Add Material.");
+    }
+    // Heat (study spec 4.11): nothing need be held for the temperatures
+    // alone; for the stress they cause, the part is.
+    {
+        WindowState h = s;
+        h.heat = true;
+        h.needsSupport = h.hasSupport = h.hasLoad = false;
+        check(h, "Set its temperature: click the faces that are hot, cold or cooled, then choose Temperature or Film in "
+                 "Properties.");
+        h.needsSupport = true;
+        check(h, "Hold the part: click the faces it is held by, then choose a support in Properties.");
+        h.needsSupport = false;
+        h.hasLoad = true;
+        check(h, "Mesh ready. Press Run (F5) to solve with CalculiX.");
+    }
     // A group signed on faces the geometry no longer has (study spec 4.2):
     // said before a solve is tried, even after one.
     s.changedGroup = "Top";
@@ -87,6 +110,11 @@ int main()
     // Results shown with no run record (made before GridForge kept them,
     // or copied without it): not called solved, as the tree's Runs says
     // "not run yet" for them (David, 2026-12-14; tenet 10).
+    s.outcome = WindowState::Outcome::Predicted;
+    if (!nextStep(s).startsWith("This is a prediction, not a solve.")) {
+        std::printf("  FAIL a prediction is not said to be one: %s\n", qPrintable(nextStep(s)));
+        return 1;
+    }
     s.outcome = WindowState::Outcome::Unrecorded;
     check(s, "Results of run 2 are shown, but the run has no record, so it cannot be traced. Press Run (F5) to "
              "solve again.");
@@ -120,6 +148,26 @@ int main()
         || toneColour(Tone::Normal).isValid()) {
         std::printf("FAIL tone colours\n");
         ++failures;
+    }
+    // Review 2026-12-23: results older than the study are not called solved;
+    // another study's work is named, not taken for this one's run 0.
+    {
+        WindowState o;
+        o.studyOpen = o.meshed = o.canSolve = o.hasMaterial = o.hasSupport = o.hasLoad = true;
+        o.geometry = "dogbone.step";
+        o.toolkit = "CalculiX";
+        o.elsewhere = "bracket";
+        check(o, "Ready to run, once bracket is done: it is being worked on now.");
+        o.elsewhere.clear();
+        o.outcome = WindowState::Outcome::Solved;
+        o.run = 1;
+        o.resultsOld = true;
+        check(o, "The study has changed since run 1 was solved: its results are the old ones. Press Run (F5) to solve "
+                 "it as it is now.");
+        o.running = o.steps = true;
+        check(o, "At work on the study: starting. Stop ends it and keeps what was made.");
+        o.progress = "mesh: made";
+        check(o, "At work on the study: mesh: made. Stop ends it and keeps what was made.");
     }
     // The measured-against-predicted plot's ticks: 1, 2 or 5 times a power
     // of ten, covering the range from 0.

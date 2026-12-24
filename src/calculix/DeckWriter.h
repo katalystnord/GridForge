@@ -22,6 +22,13 @@
 //                            P4), gravity as *DLOAD GRAV, the output asked
 //                            for, the raw lines given by hand
 //
+// A heat or a thermal stress step (study spec 4.11): *CONDUCTIVITY and
+// *EXPANSION, *INITIAL CONDITIONS; *HEAT TRANSFER or *UNCOUPLED
+// TEMPERATURE-DISPLACEMENT, STEADY STATE; temperatures as *BOUNDARY on
+// degree of freedom 11, films as *FILM, fluxes and sources as *DFLUX.
+// Refused by name: no face held at a temperature and no film; a material
+// without conductivity (or expansion, for the stress); contact.
+//
 // Materials' values from their cards are filled first
 // (gf::core::fillFromCards); the comments say where each value came from.
 // A step that replaces what came before writes *BOUNDARY, *CLOAD and
@@ -40,9 +47,17 @@
 
 #include <QString>
 
+#include <vector>
+
 namespace gf::calculix {
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error);
+
+// The heat a step's sources, fluxes and films put in at each point of the
+// mesh, summed as ccx sums it (mW or W); a film's by the temperature found
+// there, in kelvin, one for each point.
+std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature);
 
 } // namespace gf::calculix

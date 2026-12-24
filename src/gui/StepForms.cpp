@@ -37,6 +37,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Static"), QStringLiteral("static"));
     kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
     kind->addItem(tr("Natural frequencies"), QStringLiteral("frequency"));
+    kind->addItem(tr("Heat"), QStringLiteral("heat"));
+    kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
@@ -44,9 +46,21 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     form->addRow(about);
     auto explain = [about, kind] {
         if (kind->currentData().toString() == "flow") {
-            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar. It becomes the "
+            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar until its Properties say turbulent. It becomes the "
                               "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
                               "inlets and outlets are set on faces after."));
+            return;
+        }
+        if (kind->currentData().toString() == "heat") {
+            about->setText(tr("Heat: the temperatures the part settles at. The study's one step. Its faces are held at "
+                              "a temperature, heated or cooled by a film; every other face is insulated. Every "
+                              "material needs a thermal conductivity."));
+            return;
+        }
+        if (kind->currentData().toString() == "thermal stress") {
+            about->setText(tr("Thermal stress: the temperatures the part settles at, then the stress its expansion "
+                              "causes where it is held. The study's one step; it takes supports and forces too. Every "
+                              "material needs a thermal conductivity and expansion."));
             return;
         }
         if (kind->currentData().toString() == "frequency") {
@@ -76,17 +90,21 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             return;
         }
         // A flow becomes the study's one step; any other goes after the last.
-        const QString key = QString("step:%1").arg(k == "flow" ? 0 : m_context.names.size());
+        const bool heat = k == "heat" || k == "thermal stress";
+        const QString key = QString("step:%1").arg(k == "flow" || heat ? 0 : m_context.names.size());
         if (k == "flow")
             emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
                            "to OpenFOAM. Pick the inlet's faces next.")
                             .arg(named),
                         key);
+        else if (heat)
+            emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),
+                        key);
         else
             emit edited(tr("Step %1 added, after the last").arg(named), key);
     };
     connect(apply, &QPushButton::clicked, this, add);
-    connect(name, &QLineEdit::returnPressed, this, add);
+    connect(name, &QLineEdit::returnPressed, this, add, Qt::QueuedConnection);  // the form goes with it
     name->setFocus();
     name->selectAll();
 }
@@ -137,7 +155,7 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
         emit edited(tr("Step %1 renamed %2").arg(m_context.name, to), QString("step:%1").arg(m_context.index));
     };
     connect(rename, &QPushButton::clicked, this, doRename);
-    connect(name, &QLineEdit::returnPressed, this, doRename);
+    connect(name, &QLineEdit::returnPressed, this, doRename, Qt::QueuedConnection);
     auto doMove = [this](int to) {
         QString error;
         if (!core::moveStep(m_context.folder, m_context.index, to, &error)) {

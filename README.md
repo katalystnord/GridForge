@@ -1,28 +1,42 @@
 # GridForge
 
-Meshing and simulation workbench: mesh, set up, run and hand over
-CalculiX analyses, and later OpenFOAM® cases, natively on
-Linux. Geometry comes in from FreeCAD as files; results go out to
-ParaView as files. Nonlinear solids first: plasticity, with materials
-measured by TenSense.
+Meshing and simulation workbench: mesh a part, set it up, solve it and
+hand over the results. Strength, heat and vibration are solved by
+CalculiX, flow by OpenFOAM®. Geometry comes in from FreeCAD as files;
+results go out to ParaView as files.
+
+**New here? [Your first study](docs/first-study.md)** goes from a
+part to a stress you can check by hand, in six short steps.
 
 **Status: 0.1, the first release (2026-12).** A study is meshed, set up,
 solved by CalculiX and handed to ParaView, from the window or the command
 line, and every step it runs is recorded so it can be traced and run
 again. What it is for, and why, is in [docs/survey/](docs/survey/README.md);
 what comes next in [ROADMAP.md](ROADMAP.md); what 0.1 holds in
-[docs/releases/0.1.0.md](docs/releases/0.1.0.md).
+[docs/releases/0.1.0.md](docs/releases/0.1.0.md). This page describes the
+source as it is now, which does more than 0.1: heat, flow, parameter
+studies and predictions came after it.
 
 ## Install
 
 From a release page: the AppImage (one file, CalculiX's ccx 2.23 inside,
-for Linux distributions at least as new as Ubuntu 26.04), or the two
+for Linux distributions at least as new as Ubuntu 26.04), or the
 .deb packages for Ubuntu 26.04 (`gridforge`, `gridforge-calculix` with
 ccx 2.23, and `gridforge-gmsh`, the Gmsh toolkit, with Gmsh from the
 archive):
 
     chmod +x GridForge-0.1.0-x86_64.AppImage && ./GridForge-0.1.0-x86_64.AppImage
     sudo apt install ./gridforge_0.1.0-1_amd64.deb ./gridforge-calculix_0.1.0-1_amd64.deb
+
+0.1 is for Linux. The Windows installer, with CalculiX inside, is built
+and tested with the source and comes with the next release
+([docs/windows-installer.md](docs/windows-installer.md)); there is
+no macOS download yet. The installer is not signed: where Windows says it "protected
+your PC", choose More info, then Run anyway
+([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
+
+Flow needs OpenFOAM, which is installed on its own: on Linux from its
+packages, on Windows from OpenCFD's installer.
 
 ## Build
 
@@ -55,7 +69,7 @@ tree, says each step's state: up to date and from which run, or out of
 date and what changed; Run Again runs the step chosen there again, and
 Refine by Error meshes the study again by its own stress error until its
 peak settles. The
-results are shown coloured on the part, and Open in ParaView hands them
+results are shown colored on the part, and Open in ParaView hands them
 over.
 
 ## A study from the command line
@@ -75,6 +89,14 @@ meshes the study again by its last solve's stress error, a mesh step and
 a solve added each pass, until every node is under the target or the
 peak settles ([examples/plate-hole-refine](examples/plate-hole-refine/README.md):
 within 0.2 % of the hand answer in two passes).
+
+    gf-study sweep PLAN.json -o DIR
+
+solves a study many times, some of its values changed from case to case
+(a load, a material, a dimension of the part), keeps every case, and
+writes what each gave to a table
+([docs/parameter-studies.md](docs/parameter-studies.md)).
+
 ccx is found on PATH, or where `GF_CCX` names it (`tools/ccx-flatpak`
 runs FreeCAD's Flatpak ccx). The work done by hand:
 
@@ -88,18 +110,20 @@ A linear elastic study can also be solved by finite volumes, with
 OpenFOAM®'s solid solver (`solidDisplacement`, the OpenFOAM Foundation's
 OpenFOAM 14), on the mesh's polyhedral dual: a solve step with `"by":
 {"toolkit": "openfoam"}`, the toolkit's adapter `gf-openfoam`. OpenFOAM is
-found as its users set it up (`foamRun` on PATH), or where `GF_FOAMRUN`
-names an installed `foamRun`. Both solvers on one set-up:
+found as its users set it up (`foamRun` on PATH), where its packages put it
+(`/opt/openfoam14`), or where `GF_FOAMRUN` names it. A flow is solved by
+that OpenFOAM or by OpenCFD's (`simpleFoam`, v2512; `GF_SIMPLEFOAM`),
+which has a build for Windows. Both solvers on one set-up:
 [examples/plate-hole-two-solvers](examples/plate-hole-two-solvers/README.md).
 Worked examples: [examples/](examples/), as
 [examples/dogbone-plastic](examples/dogbone-plastic/README.md).
 
-## Licence
+## License
 
 LGPL-2.1-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 CalculiX, Gmsh and OpenFOAM are separate programs under their own
-licences (GPL); GridForge runs them and reads and writes their files,
+licenses (GPL); GridForge runs them and reads and writes their files,
 and does not include their code. The AppImage carries a ccx (CalculiX
 2.23, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
 it solves out of the box; its source is offered on each release page

@@ -235,6 +235,21 @@ QString writeWithPlastic(const QString &units, const QString &plastic, const QSt
     return error;
 }
 
+CASE(an_earlier_solves_results_are_not_left_in_the_job)
+{
+    // Review 2026-12-23: a solve that failed in a folder used before left
+    // the earlier one's results there, to be taken for its own.
+    QTemporaryDir dir;
+    CHECK(writeWithPlastic("mm-N-s", "materials/tensense-ro-plastic.inp", GF_FIXTURES, dir.path()).isEmpty());
+    const QDir d(dir.path());
+    for (const char *name : {"results/results.json", "results/results.vtkhdf"}) {
+        QFile f(d.filePath(name));
+        CHECK(f.open(QIODevice::WriteOnly) && f.write("old") == 3);
+    }
+    CHECK(writeWithPlastic("mm-N-s", "materials/tensense-ro-plastic.inp", GF_FIXTURES, dir.path()).isEmpty());
+    CHECK(!d.exists("results/results.json") && !d.exists("results/results.vtkhdf"));
+}
+
 CASE(a_plastic_file_in_megapascals_reaches_an_m_N_s_job_in_pascals)
 {
     // TenSense's block says "Units: MPa"; a study in m-N-s named it by

@@ -6,6 +6,8 @@
 
 #include "core/ResultsSeries.h"
 
+#include <QFile>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -52,6 +54,21 @@ void a_study_is_made_finer_with_its_wall_layers()
     CHECK(a["layers"].toObject()["count"].toInt() == 4);
     CHECK(b["finer"].toDouble() == 1.5 && !b.contains("layers"));
     CHECK(now[0] == was[0] && now[3] == was[3]);
+    // A turbulent flow's first layer stays: its thickness is what the wall
+    // law wants, and thinner it leaves the law's range (review 2026-12-23).
+    QJsonObject turbulent = study;
+    turbulent["setup"] = QJsonObject{
+        {"steps", QJsonArray{QJsonObject{{"name", "Flow"}, {"kind", "flow"}, {"turbulence", "k-omega SST"}}}}};
+    const QJsonArray kept = gf::core::finerStudy(turbulent, 1.5)["steps"].toArray();
+    int layered = 0;
+    for (int k = 0; k < kept.size(); ++k) {
+        const QJsonObject p = kept[k].toObject()["parameters"].toObject(), q = was[k].toObject()["parameters"].toObject();
+        if (!q.contains("layers"))
+            continue;
+        ++layered;
+        CHECK(p["layers"] == q["layers"] && p["finer"].toDouble() == 1.5 * q["finer"].toDouble(1));
+    }
+    CHECK(layered > 0);
     CHECK(gf::core::finerStudy(study, 1) == study);
 }
 
@@ -99,11 +116,31 @@ int main()
     CHECK(near(unequal.band, 1.25 * (f(1.25) - f(1)) / f(1) / (1.25 * 1.25 - 1)));
     // A ratio from element counts: h as (volume / elements)^(1/3).
     CHECK(near(refinementRatio(1000, 8000), 2));
-    // Moving towards a value, but at no order f0 + C h^p can give: the
-    // coarse step (ratio 2) moved it only twice the fine step (ratio 1.1),
-    // where any order above 0 asks for more than 7 times. Said, not
-    // extrapolated. Likewise an order above 10, which no element gives.
-    CHECK(convergence(10, 10.2, 10.3, 2, 1.1).kind == Convergence::Kind::Irregular);
+    // Hardly slowing: the coarse step (ratio 2) moved it only twice the fine
+    // step (ratio 1.1), where any order above 0 asks for more than 7 times.
+    CHECK(convergence(10, 10.2, 10.6, 2, 1.1).kind == Convergence::Kind::Diverging);
+    CHECK(convergence(10, 10.2, 10.3, 2, 1.1).kind == Convergence::Kind::Climbing);
+    // A peak that climbs nearly as much each time was "converging (order
+    // 0.0), 2600 MPa at zero element size" (review 2026-12-23). Under order
+    // 0.5 it is not converging (David, 2026-12-24); from there on it is.
+    {
+        const Convergence climbs = convergence(100, 150, 199, 1.5, 1.5);
+        CHECK(climbs.kind == Convergence::Kind::Climbing && !climbs.settles());
+        auto at = [](double order) {
+            auto g = [&](double h) { return 10 - 5 * std::pow(h, order); };
+            return convergence(g(2.25), g(1.5), g(1), 1.5, 1.5);
+        };
+        CHECK(at(0.49).kind == Convergence::Kind::Climbing);
+        CHECK(at(0.51).kind == Convergence::Kind::Converging && at(0.51).settles());
+        // Moves under 0.5 % are a node's scatter, whatever their order.
+        CHECK(convergence(100, 100.3, 100.59, 1.5, 1.5).kind == Convergence::Kind::Scattered);
+        CHECK(convergenceWords("force on Sphere", "N", 100, 150, 199, 1.5, 1.5, true)
+              == "force on Sphere: 199 N on the finest mesh; NOT converging: it hardly slows with each finer mesh "
+                 "(100, 150, 199 N; order 0.0, under 0.5). The meshes are still too coarse to tell where it settles: "
+                 "start from a finer one");
+        CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 199, 1.5, 1.5).contains("round the corner"));
+    }
+    // An order above 10, which no element gives: said, not extrapolated.
     CHECK(convergence(10, 10.9, 11, 1.1, 2).kind == Convergence::Kind::Irregular);
     // Oscillating: up, then down.
     CHECK(convergence(10, 12, 11, 1.5, 1.5).kind == Convergence::Kind::Oscillating);
@@ -115,6 +152,18 @@ int main()
     // Changed only on the last mesh: no order to find (the coarse two
     // agree), so not called converging.
     CHECK(convergence(5, 5, 6, 1.5, 1.5).kind == Convergence::Kind::Diverging);
+    // The hot tube's peak stress (examples/tube-heat at 4 mm, ccx 2.23): it
+    // moves 0.1 % each time, a node's scatter and no sharp corner's growth.
+    {
+        const Convergence tube = convergence(281.782, 282.092, 282.404, 1.665, 1.345);
+        CHECK(tube.kind == Convergence::Kind::Scattered && tube.settles() && !away.settles());
+        const QString words = convergenceWords("stress", "MPa", 281.782, 282.092, 282.404, 1.665, 1.345);
+        CHECK(words == "stress: 282.4 MPa on the finest mesh; it moves by 0.11 % at most between the meshes (281.78, "
+                       "282.09, 282.4 MPa), with no steady trend to extrapolate");
+        CHECK(convergence(5, 5, 5.01, 1.5, 1.5).kind == Convergence::Kind::Scattered);
+        // Both moves small, or it is growth: 0.4 %, then 0.9 %.
+        CHECK(convergence(100, 100.4, 101.3, 1.5, 1.5).kind == Convergence::Kind::Diverging);
+    }
 
     CHECK(convergenceWords("largest displacement", "mm", f(2.25), f(1.5), f(1), 1.5, 1.5)
           == "largest displacement: 12 mm on the finest mesh; converging (order 2.0), 10 mm at zero element size, "
@@ -126,15 +175,16 @@ int main()
              "(100, 150, 250 N). The meshes are still too coarse to tell where it settles: start from a finer one");
     CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 250, 1.5, 1.5)
           == "peak von Mises stress: 250 MPa on the finest mesh; NOT converging: it moves more with each finer "
-             "mesh (100, 150, 250 MPa). A value that grows without end as the mesh is refined comes from a "
-             "sharp corner, or a load or support on an edge or a point: it has no converged value; read "
-             "the result away from there, or round the corner");
+             "mesh (100, 150, 250 MPa). Either the meshes are still too coarse where it peaks, as round a "
+             "hole or a fillet: mesh finer there (Refine by Error does). Or it peaks at a sharp corner, or at "
+             "a load or support on an edge or a point, and grows without end: read the result away from "
+             "there, or round the corner");
     CHECK(convergenceWords("largest displacement", "mm", 10, 12, 11, 1.5, 1.5)
           == "largest displacement: 11 mm on the finest mesh; oscillating (10, 12, 11 mm): no order to "
              "extrapolate with; the finest two differ by 9.1 %");
-    CHECK(convergenceWords("largest displacement", "mm", 10, 10.2, 10.3, 2, 1.1)
-          == "largest displacement: 10.3 mm on the finest mesh; settling (10, 10.2, 10.3 mm), but not at a steady "
-             "rate: no order to extrapolate with; the finest two differ by 0.97 %");
+    CHECK(convergenceWords("largest displacement", "mm", 10, 10.9, 11, 1.1, 2)
+          == "largest displacement: 11 mm on the finest mesh; settling (10, 10.9, 11 mm), but not at a steady "
+             "rate: no order to extrapolate with; the finest two differ by 0.91 %");
     CHECK(convergenceWords("largest displacement", "mm", 5, 5, 5, 1.5, 1.5)
           == "largest displacement: 5 mm on the finest mesh; the same on all three meshes");
     // The peaks of a results file's last time point: two increments, the
@@ -161,6 +211,11 @@ int main()
             }
             g->GetPointData()->AddArray(disp);
             g->GetPointData()->AddArray(mises);
+            vtkNew<vtkDoubleArray> temperature;
+            temperature->SetName("NDTEMP");
+            for (int i = 0; i < 4; ++i)
+                temperature->InsertNextValue(293.15 + 20 * i);
+            g->GetPointData()->AddArray(temperature);
             series.points.push_back({double(k), g});
         }
         QTemporaryDir dir;
@@ -171,7 +226,38 @@ int main()
         CHECK(peaks.error.isEmpty());
         CHECK(std::abs(peaks.displacement - 5) < 1e-6);
         CHECK(std::abs(peaks.vonMises - 250) < 1e-4);
+        CHECK(std::abs(peaks.temperatures - 60) < 1e-4);
         CHECK(!resultPeaks(dir.filePath("none.vtkhdf")).error.isEmpty());
+    }
+    // A study's check read back, and told from one made before the study,
+    // or a file it names, was changed.
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("part");
+        CHECK(QDir().mkpath(study));
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        const QByteArray asked = R"({"setup": {"materials": {"S": {"card": "S.FCMat"}}}, "steps": [{"file": "part.step"}]})";
+        CHECK(write(study + "/study.json", asked) && write(study + "/part.step", "one") && write(study + "/S.FCMat", "steel"));
+        CHECK(readMeshCheck(study).verdicts.empty());
+        CHECK(meshCheckFolder(study) == dir.filePath("part-mesh-check"));
+        CHECK(QDir().mkpath(meshCheckFolder(study)));
+        const QString of = studyFingerprint(study, QJsonDocument::fromJson(asked).object());
+        CHECK(write(meshCheckFolder(study) + "/convergence.json",
+                    QJsonDocument(QJsonObject{{"verdicts", QJsonObject{{"a", "a: settles"}, {"b", "b: does not"}}},
+                                              {"settles", QJsonObject{{"a", true}, {"b", false}}},
+                                              {"fingerprint", of}}).toJson()));
+        const MeshCheck check = readMeshCheck(study);
+        CHECK(check.current && check.verdicts.size() == 2);
+        CHECK(check.verdicts.size() == 2 && check.verdicts[0].words == "a: settles" && check.verdicts[0].settles
+              && !check.verdicts[1].settles);
+        CHECK(write(study + "/S.FCMat", "brass"));
+        CHECK(!readMeshCheck(study).current && readMeshCheck(study).verdicts.size() == 2);
+        CHECK(write(study + "/S.FCMat", "steel") && readMeshCheck(study).current);
+        CHECK(write(study + "/study.json", R"({"setup": {}, "steps": [{"file": "part.step"}]})"));
+        CHECK(!readMeshCheck(study).current);
     }
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

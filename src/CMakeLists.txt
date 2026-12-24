@@ -30,16 +30,19 @@ add_library(gf_core STATIC
     core/JobRunner.cpp
     core/MeshRun.cpp
     core/Convergence.cpp
+    core/Sweep.cpp
+    core/ReducedModel.cpp
     core/Refine.cpp
     core/TestCurve.cpp
     core/StudyLengths.cpp
     core/Hdf5.cpp
     core/SideFaces.cpp
+    core/ToolkitInstall.cpp
 )
 target_include_directories(gf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_core PUBLIC Qt6::Core VTK::CommonCore VTK::CommonDataModel
     VTK::CommonExecutionModel VTK::IOXML VTK::IOHDF PRIVATE yaml-cpp::yaml-cpp
-    VTK::hdf5)  # the HDF5 VTK's writer uses, to clear its objects' times (core/Hdf5)
+    VTK::hdf5 $<$<PLATFORM_ID:Windows>:shell32>)  # the HDF5 VTK's writer uses, to clear its objects' times (core/Hdf5)
 
 # The build stamp (git describe) is taken at every build, not at configure
 # time: the files GridForge writes carry it as provenance.
@@ -68,6 +71,7 @@ endforeach()
 add_library(gf_calculix STATIC
     calculix/FrdReader.cpp
     calculix/FrdToVtk.cpp
+    calculix/HeatFlow.cpp
     calculix/InpSets.cpp
     calculix/InpWriter.cpp
     calculix/DeckWriter.cpp
@@ -97,6 +101,7 @@ add_library(gf_openfoam STATIC
     openfoam/PolyMeshWriter.cpp
     openfoam/SolidCase.cpp
     openfoam/FlowCase.cpp
+    openfoam/Install.cpp
 )
 target_include_directories(gf_openfoam PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_openfoam PUBLIC gf_core)
@@ -107,6 +112,7 @@ target_link_libraries(gf_openfoam PUBLIC gf_core)
 add_library(gf_mesh STATIC
     mesh/Boundary.cpp
     mesh/Dual.cpp
+    mesh/FluidInside.cpp
     mesh/Layers.cpp
     mesh/Mesher.cpp
     mesh/Quality.cpp
@@ -131,6 +137,9 @@ add_library(gf_gui STATIC
     gui/LoadForm.cpp
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
+    gui/SweepPanel.cpp
+    gui/PredictPanel.cpp
+    gui/CameraFit.cpp
     gui/PlasticCurveView.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp

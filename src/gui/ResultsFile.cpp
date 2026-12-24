@@ -1,5 +1,7 @@
 #include "gui/ResultsFile.h"
+#include "core/ReducedModel.h"
 #include "core/Hdf5.h"
+#include "core/Temperature.h"
 
 #include <QDir>
 #include <QFile>
@@ -110,6 +112,11 @@ bool ResultsFile::open(const QString &path, QString *error)
         for (const QJsonValue &n : listed.value("time point names").toArray())
             m_names.push_back(n.toString());
         m_solver = listed.value("solver").toString();
+        m_prediction = listed.value("trust").toString() == "surrogate" ? core::predictionWords(listed) : QStringList();
+        // Short in the view, over the part: its measured error is in the
+        // Prediction dock; outside its range is said whole.
+        if (m_prediction.size() == 3 && !m_prediction[2].startsWith("OUTSIDE"))
+            m_prediction = {m_prediction[0], m_prediction[1]};
         m_provenance.clear();
         for (const QJsonValue &line : listed.value("provenance").toArray())
             m_provenance << line.toString();
@@ -151,7 +158,7 @@ bool ResultsFile::open(const QString &path, QString *error)
 
 QString ResultsFile::preferredField() const
 {
-    for (const char *f : {"PE", "von Mises stress (derived)", "speed"})
+    for (const char *f : {"PE", "von Mises stress (derived)", "speed", "NDTEMP"})
         if (m_fields.contains(f))
             return f;
     return m_fields.value(0);
@@ -210,6 +217,8 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
     vtkDataArray *d = out->GetPointData()->GetArray(name.toUtf8().constData());
     if (!d)
         return out;
+    // Temperatures: kelvin in the file, degrees Celsius on the screen.
+    const double zero = name == "NDTEMP" ? core::kZeroCelsius : 0;
     vtkNew<vtkDoubleArray> shown;
     shown->SetName("shown");
     shown->SetNumberOfValues(d->GetNumberOfTuples());
@@ -220,7 +229,7 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
                 v += d->GetComponent(i, c) * d->GetComponent(i, c);
             v = std::sqrt(v);
         } else {
-            v = d->GetComponent(i, 0);
+            v = d->GetComponent(i, 0) - zero;
         }
         shown->SetValue(i, v);
     }

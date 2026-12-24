@@ -20,6 +20,8 @@ namespace gf::gui {
 
 // "face 3" or "faces 1, 4": a group's faces in words.
 QString facesText(const std::vector<int> &faces);
+// "solid 1", "solids 1, 2".
+QString solidsText(const std::vector<int> &solids);
 
 class GroupForm : public QWidget
 {

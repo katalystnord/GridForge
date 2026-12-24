@@ -50,6 +50,7 @@ void inherit(std::vector<LibraryCard> &cards, size_t index, const std::map<QStri
         card.card.error = QString("%1: its parent cannot be used: %2")
                               .arg(QFileInfo(card.path).fileName(), from.card.error);
     } else {
+        card.parents = QStringList{from.path} + from.parents;
         for (const auto &[key, value] : from.card.values)
             if (!card.card.values.count(key) && !card.card.unread.count(key)) {
                 CardValue inherited = value;
@@ -101,6 +102,22 @@ std::vector<LibraryCard> readLibrary(const std::vector<LibraryFolder> &folders, 
     for (size_t i = 0; i < cards.size(); ++i)
         inherit(cards, i, byUuid, state);
     return cards;
+}
+
+QStringList parentCards(const std::vector<LibraryFolder> &folders, const QString &path)
+{
+    const QString wanted = QFileInfo(path).canonicalFilePath();
+    for (const LibraryCard &c : readLibrary(folders, Units::MetreNewtonSecond)) {
+        if (wanted.isEmpty() || QFileInfo(c.path).canonicalFilePath() != wanted)
+            continue;
+        QStringList out;
+        for (const QString &parent : c.parents)
+            for (const auto &[key, value] : c.card.values)
+                if (value.from == parent && !out.contains(parent))
+                    out << parent;
+        return out;
+    }
+    return {};
 }
 
 QString valueSource(const LibraryCard &card, const QString &key)

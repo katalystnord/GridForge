@@ -1,0 +1,80 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Column": {
+    "solids": [
+     1
+    ]
+   },
+   "Base": {
+    "faces": [
+     5
+    ]
+   }
+  },
+  "materials": {
+   "Steel": {
+    "values": {
+     "YoungsModulus": 210000,
+     "PoissonRatio": 0.3,
+     "Density": 7.85e-09
+    }
+   }
+  },
+  "assign": {
+   "Column": "Steel"
+  },
+  "supports": [
+   {
+    "group": "Base",
+    "fixed": true
+   }
+  ],
+  "steps": [
+   {
+    "name": "Ring",
+    "kind": "frequency",
+    "modes": 6,
+    "output": [
+     "displacement"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "column.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 10,
+    "order": 1,
+    "throughWall": 0
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "calculix"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  }
+ ]
+}

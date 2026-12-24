@@ -7,7 +7,14 @@ name: ports
 on:
   push:
     branches: [main, ports]
+  # By hand on a branch: gh workflow run ports.yml --ref BRANCH. macOS only
+  # when asked for (David, 2026-12-24): -f 'os=["macos-15-intel"]' (macos-15
+  # is Apple silicon, whose runners often do not start)
   workflow_dispatch:
+    inputs:
+      os:
+        description: Which systems, as a JSON list
+        default: '["windows-2025"]'
   # release.yml, on a version tag: the same builds, kept as its artifacts
   workflow_call:
 
@@ -26,9 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is Apple silicon, macos-15-intel an Intel Mac (David
-        # chose both, Apple silicon first: docs/macos-installer.md, Q2)
-        os: [windows-2025, macos-15, macos-15-intel]
+        os: ${{ fromJSON(inputs.os || '["windows-2025"]') }}
     defaults:
       run:
         shell: bash -el {0}
@@ -122,9 +127,32 @@ jobs:
       - name: Test
         env:
           GF_MESH_HASH_WARN: '1'
+          # Qt's tests report to the debugger, not to the log, on Windows
+          # without a console (qplaintestlogger.cpp, 6.10.2): a failed
+          # walkthrough said nothing at all.
+          QT_FORCE_STDERR_LOGGING: '1'
           # Mesa's software renderer, where the step above put it (Windows)
           GALLIUM_DRIVER: llvmpipe
         run: ctest --test-dir build --output-on-failure --timeout 900
+
+      # Flow on Windows: OpenCFD's own Windows build of OpenFOAM (v2512),
+      # where its installer puts it, found and run by GridForge. Run after a
+      # failed test too: what it says is its own.
+      - name: OpenFOAM for Windows, kept
+        if: runner.os == 'Windows' && !cancelled()
+        uses: actions/cache@v4
+        with:
+          path: openfoam-windows
+          key: openfoam-windows-${{ hashFiles('tools/windows/openfoam-test.ps1') }}
+
+      - name: A flow solved by OpenFOAM (Windows)
+        if: runner.os == 'Windows' && !cancelled()
+        timeout-minutes: 40
+        shell: pwsh
+        # Qt's and VTK's DLLs: only the bash steps have conda's folders on PATH.
+        run: |
+          $env:PATH = "$env:CMAKE_PREFIX_PATH/bin;".Replace('/', '\') + $env:PATH
+          tools/windows/openfoam-test.ps1 openfoam-windows build
 
       # The install tree (docs/windows-installer.md, step 2): GridForge
       # with every DLL and Qt plugin it uses, and the ccx the job above

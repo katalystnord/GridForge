@@ -1,6 +1,10 @@
 #include "core/Convergence.h"
 #include "core/Hdf5.h"
 
+#include <QJsonDocument>
+#include <QFile>
+#include <QDir>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QFileInfo>
 
@@ -34,13 +38,15 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     }
     if (std::abs(coarser) <= none) {
         // The coarse two agree and the fine one moved: no order to find.
-        c.kind = Convergence::Kind::Diverging;
+        c.kind = std::abs(finer) < 0.005 * scale ? Convergence::Kind::Scattered : Convergence::Kind::Diverging;
         c.ratio = INFINITY;
         return c;
     }
     c.ratio = finer / coarser;
+    const double small = 0.005 * scale;
+    const bool scattered = std::abs(finer) < small && std::abs(coarser) < small;
     if (c.ratio <= -1 || c.ratio >= 1) {
-        c.kind = Convergence::Kind::Diverging;
+        c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Diverging;
         return c;
     }
     if (c.ratio < 0) {
@@ -66,7 +72,11 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
             return a * (std::pow(rCoarse, p) - 1) / (a - 1);
         };
         double lo = 1e-9, hi = 10;
-        if (!(stepsAt(lo) < steps && steps < stepsAt(hi))) {
+        if (steps <= stepsAt(lo)) {
+            c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Climbing;
+            return c;
+        }
+        if (steps >= stepsAt(hi)) {
             c.kind = Convergence::Kind::Irregular;
             return c;
         }
@@ -78,6 +88,10 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     }
     if (!(c.order > 0 && c.order <= 10)) {
         c.kind = Convergence::Kind::Irregular;
+        return c;
+    }
+    if (c.order < kLeastOrder) {
+        c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Climbing;
         return c;
     }
     const double rp = std::pow(rFine, c.order);
@@ -103,6 +117,9 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     switch (c.kind) {
     case Convergence::Kind::Unchanged:
         return head + "the same on all three meshes";
+    case Convergence::Kind::Scattered:
+        return head + QString("it moves by %1 at most between the meshes %2, with no steady trend to extrapolate")
+                          .arg(pct(std::max(std::abs(medium - fine), std::abs(coarse - medium)) / std::abs(fine)), three);
     case Convergence::Kind::Oscillating:
         return head + QString("oscillating %1: no order to extrapolate with; the finest two differ by %2")
                           .arg(three, finestTwo);
@@ -110,16 +127,28 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
         return head + QString("settling %1, but not at a steady rate: no order to extrapolate with; the finest "
                               "two differ by %2")
                           .arg(three, finestTwo);
-    case Convergence::Kind::Diverging:
+    case Convergence::Kind::Climbing:
+    case Convergence::Kind::Diverging: {
+        const QString moves =
+            c.kind == Convergence::Kind::Diverging
+                ? "it moves more with each finer mesh " + three
+                : QString("it hardly slows with each finer mesh %1; order %2, under %3)")
+                      .arg(three.chopped(1))
+                      .arg(QString::number(c.order, 'f', c.order >= 0.45 ? 2 : 1))
+                      .arg(kLeastOrder);
         if (ofAFlow)
-            return head + QString("NOT converging: it moves more with each finer mesh %1. The meshes are still too "
-                                  "coarse to tell where it settles: start from a finer one")
-                              .arg(three);
-        return head + QString("NOT converging: it moves more with each finer mesh %1. A value that grows without "
-                              "end as the mesh is refined comes from a sharp corner, or a load or support on an "
-                              "edge or a point: it has no converged value; read the result away from there, or "
-                              "round the corner")
-                          .arg(three);
+            return head + QString("NOT converging: %1. The meshes are still too coarse to tell where it settles: "
+                                  "start from a finer one")
+                              .arg(moves);
+        // Three values cannot tell these two apart: a round hole's peak,
+        // its meshes too coarse, moved 0.6 % and then 3.3 % towards the
+        // hand answer (examples/first-study).
+        return head + QString("NOT converging: %1. Either the meshes are still "
+                              "too coarse where it peaks, as round a hole or a fillet: mesh finer there (Refine by "
+                              "Error does). Or it peaks at a sharp corner, or at a load or support on an edge or a "
+                              "point, and grows without end: read the result away from there, or round the corner")
+                          .arg(moves);
+    }
     case Convergence::Kind::Converging:
         if (std::isinf(c.order))
             return head + "converged: the medium and finest meshes agree";
@@ -177,6 +206,10 @@ ResultPeaks resultPeaks(const QString &path)
     }
     if (vtkDataArray *m = pd->GetArray("von Mises stress (derived)"))
         peaks.vonMises = m->GetRange(0)[1];
+    if (vtkDataArray *t = pd->GetArray("NDTEMP")) {
+        const double *range = t->GetRange(0);
+        peaks.temperatures = range[1] - range[0];
+    }
     return peaks;
 }
 
@@ -184,6 +217,11 @@ QJsonObject finerStudy(QJsonObject study, double by)
 {
     if (by == 1)
         return study;
+    // A turbulent flow's layers stay as they are: the wall law holds at a
+    // certain first thickness, and the meshes are compared by the same law.
+    bool turbulent = false;
+    for (const QJsonValue &s : study["setup"].toObject()["steps"].toArray())
+        turbulent = turbulent || s.toObject().contains("turbulence");
     QJsonArray steps = study["steps"].toArray();
     for (int k = 0; k < steps.size(); ++k) {
         QJsonObject step = steps[k].toObject();
@@ -191,7 +229,7 @@ QJsonObject finerStudy(QJsonObject study, double by)
             continue;
         QJsonObject p = step["parameters"].toObject();
         p["finer"] = p.value("finer").toDouble(1) * by;
-        if (QJsonObject layers = p.value("layers").toObject(); layers.contains("firstThickness")) {
+        if (QJsonObject layers = p.value("layers").toObject(); !turbulent && layers.contains("firstThickness")) {
             layers["firstThickness"] = layers["firstThickness"].toDouble() / by;
             p["layers"] = layers;
         }
@@ -221,6 +259,53 @@ std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
                        std::hypot(f.at(0).toDouble(), f.at(1).toDouble(), f.at(2).toDouble())});
     }
     return out;
+}
+
+QString meshCheckFolder(const QString &studyFolder)
+{
+    return QDir::cleanPath(QFileInfo(studyFolder).absoluteFilePath()) + "-mesh-check";
+}
+
+QString studyFingerprint(const QString &folder, const QJsonObject &study)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QJsonDocument(QJsonObject{{"setup", study.value("setup")}, {"steps", study.value("steps")}})
+                     .toJson(QJsonDocument::Compact));
+    QStringList files;
+    for (const QJsonValue &step : study.value("steps").toArray())
+        files << step.toObject().value("file").toString();
+    const QJsonObject materials = study.value("setup").toObject().value("materials").toObject();
+    for (const QString &name : materials.keys()) {
+        for (const char *key : {"card", "plastic"})
+            files << materials.value(name).toObject().value(key).toString();
+        for (const QJsonValue &parent : materials.value(name).toObject().value("parents").toArray())
+            files << parent.toString();
+    }
+    for (const QString &name : files) {
+        QFile f(QDir(folder).filePath(name));
+        if (name.isEmpty() || !f.open(QIODevice::ReadOnly))
+            continue;
+        hash.addData(name.toUtf8());
+        hash.addData(&f);
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+MeshCheck readMeshCheck(const QString &studyFolder)
+{
+    MeshCheck check;
+    auto read = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    };
+    const QJsonObject report = read(QDir(meshCheckFolder(studyFolder)).filePath("convergence.json"));
+    const QJsonObject words = report.value("verdicts").toObject(), settles = report.value("settles").toObject();
+    for (const QString &quantity : words.keys())
+        check.verdicts.push_back({words.value(quantity).toString(), settles.value(quantity).toBool()});
+    const QString of = report.value("fingerprint").toString();
+    check.current =
+        !of.isEmpty() && of == studyFingerprint(studyFolder, read(QDir(studyFolder).filePath("study.json")));
+    return check;
 }
 
 } // namespace gf::core

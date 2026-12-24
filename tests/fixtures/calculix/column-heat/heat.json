@@ -1,0 +1,56 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "ThermalConductivity": 50
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "steps": [
+      {
+        "name": "Heat",
+        "kind": "heat",
+        "loads": [
+          {
+            "group": "Base",
+            "temperature": 393.15
+          },
+          {
+            "group": "Top",
+            "film": {
+              "coefficient": 1,
+              "temperature": 293.15
+            }
+          }
+        ],
+        "output": [
+          "temperature",
+          "heat flux",
+          "heat flow"
+        ]
+      }
+    ]
+  }
+}

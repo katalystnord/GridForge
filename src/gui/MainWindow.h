@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/ToolkitInstall.h"
 #include "core/MaterialLibrary.h"
 
 // The application window: layout A of docs/survey/gui-layouts.md (David,
@@ -18,12 +19,14 @@
 
 #include "core/JobRunner.h"
 #include "core/MeshRun.h"
+#include "core/Refine.h"
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
 #include "gui/ResultsView.h"
 #include "gui/StudyProcess.h"
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
+#include "core/Convergence.h"
 #include "core/Study.h"
 #include "core/TestCurve.h"
 
@@ -133,6 +136,10 @@ public:
     // in (or said why not), not only while the meshing thread runs.
     bool meshing() const { return m_meshPending; }
 
+    // True while a run's files are checked and written on a worker, before
+    // its solver starts.
+    bool preparingRun() const { return m_preparing; }
+
     // Shows a run's results in the Results tab (and switches to it); they
     // are read on a worker and drawn when read. `loaded`: they are
     // m_results already, kept as shown.
@@ -221,8 +228,15 @@ private:
     void lightFaces(const std::vector<int> &faces);
     void showPicked();
     void makeGroup();
+    // The fluid inside the part meshed, from the faces picked: the first
+    // one it touches, the rest around its openings; none: the part again.
+    void meshFluidInside(const std::vector<int> &faces);
     // The group the faces are already, or a free name for a new one ("Face 6").
     QString groupFor(const std::vector<int> &faces) const;
+    // The solids the faces are of, in the mesh shown; and the group that is
+    // these solids already, or a name for a new one.
+    std::vector<int> solidsOf(const std::vector<int> &faces) const;
+    QString groupForSolids(const std::vector<int> &solids) const;
     // The support and load form: for the picked faces (no key), or for the
     // item at `key` as study.json holds it.
     void showLoadForm(const QString &key, const QJsonObject &entry);
@@ -238,6 +252,17 @@ private:
     void reopenAt(const QString &key);
     // The tree's row with this key selected; false if there is none.
     bool selectKey(const QString &key);
+    // What is typed in Properties and not applied yet, by its fields' names:
+    // taken before the form is built anew, and put back in the new one.
+    struct Typed {
+        std::map<QString, QString> lines;
+        std::map<QString, int> choices;
+        bool plastic = false, plasticRead = false, plasticTyped = false;
+        std::vector<std::pair<QString, QString>> rows;
+        QStringList notes;
+    };
+    Typed typed() const;
+    void typeAgain(const Typed &t);
     // A Properties form's edits said, and the study opened again at the
     // row the form names (gui/GroupForm, ContactForm, StepForms).
     template <class Form> void connectEdits(Form *form)
@@ -317,6 +342,17 @@ private:
     gf::core::StudyStep m_meshStepRun;
     bool m_meshRepeatable = true;  // its mesher says it repeats
     QElapsedTimer m_meshClock;
+    // A run's files being made on a worker (run), then its toolkit started.
+    struct RunReady {
+        QString why;  // what is wrong, or empty
+        QJsonObject fingerprint;
+        gf::core::Toolkit toolkit;
+        QString folder;
+    };
+    void onRunPrepared();
+    bool jobRunning() const { return m_preparing || m_runner.running(); }
+    QFutureWatcher<RunReady> m_prepareWatch;
+    bool m_preparing = false, m_prepareStopped = false;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;
     gf::core::StudyStep m_solveStepRun;
@@ -327,6 +363,22 @@ private:
     // error, a solve on that mesh), run by gf-study run in a process.
     StudyRun m_studyRun;          // gf-study run or refine (gui/StudyProcess)
     StatusQuery m_statusQuery;    // gf-study status, for the Runs item
+    class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
+    bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
+    void sweepStudy(const QString &plan, const QString &folder, int jobs);
+    // What a toolkit lacks, fetched from its maker (core/ToolkitInstall):
+    // asked first; `missing`: said to be, as when a run needs it.
+    void offerInstall(const core::Toolkit &toolkit, bool missing);
+    core::ToolkitInstaller *m_installer = nullptr;
+    class PredictPanel *m_predict = nullptr;  // the Prediction dock
+    enum class Predicting { No, Asked, Solving } m_restPredict = Predicting::No;  // it is that dock's
+    void runForPrediction(Predicting what, const QStringList &arguments);
+    void showPrediction(const QString &resultsFile);
+    // Read on the worker, drawn when read; `reading` said meanwhile.
+    void readResultsFile(const QString &resultsFile, const QString &reading);
+    bool m_restCheck = false;   // it is gf-study converge: a check against the mesh
+    core::MeshCheck m_meshCheck;  // the study's last one, read as it opens and as one ends
+    QAction *m_checkMesh = nullptr;
     bool m_restRefine = false;  // it is gf-study refine: the study read again after
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
@@ -338,6 +390,9 @@ private:
     // gf-study refine on the study (core/Refine): passes added to
     // study.json and run until the peak settles, the study read again after.
     void refineStudy(double targetError);
+    // The study solved on three meshes beside it, and what they say.
+    void checkAgainstMesh();
+    void showMeshCheck();
     // gf-study with these arguments on the study, in a process of its own,
     // its lines in the Job dock; the one door for runRest and refineStudy.
     void startStudyProcess(const QStringList &arguments);
@@ -364,6 +419,7 @@ private:
     // The mesh in `file` read on a worker, as a made one is.
     void readMesh(const QString &file);
     gf::core::Setup m_meshSetup;  // the set-up the mesh's groups come from
+    QJsonObject m_meshInputs;     // what the mesh was made from, its geometry's file stamped
     int m_meshOpening = 0;        // the opening the running meshing is for
     QString m_meshStepId;         // the mesh step the window meshes (the study's first)
     bool m_meshStopped = false;
@@ -407,6 +463,7 @@ private:
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
     QString m_meshDetail;    // the mesh in words, as the tree says it (MeshDone::detail)
+    bool m_resultsOld = false;  // the study has changed since they were solved (onStatus)
     QString m_resultsStamp;  // the size and time of the results file m_results read
     std::vector<int> m_picked;  // faces picked in the view, in order
     std::vector<int> m_lit;     // faces lit in ember now
@@ -447,6 +504,7 @@ private:
     QAction *m_runAction = nullptr;
     QAction *m_runAgain = nullptr;  // the step chosen under Runs, run again
     QAction *m_refine = nullptr;    // Refine by Error: gf-study refine
+    QString m_refineTip;
     QAction *m_stopAction = nullptr;
     QComboBox *m_colourBy = nullptr;
     QDoubleSpinBox *m_deform = nullptr;

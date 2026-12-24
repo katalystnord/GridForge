@@ -520,17 +520,29 @@ fitted to. Steps seen so far:
   then 1.007e-5 with (not held to a published value). Layers that would
   end at such an edge are refused by name: they drew the face beyond it
   out into a fin round the part, which checkMesh passed.
-  To do next: the fluid in a study's mesh step
-  (study.json) and in the window; the fluid inside a part (a pipe's
-  water, its ends capped as inlet and outlet); a part touching the box
-  (a car on the road, a half model on a symmetry plane).
+  The fluid inside a part, 2026-12-23 (a mesh step's "inside", study spec
+  2.1; gf-study mesh --inside, --openings): from a face the fluid touches,
+  each opening closed by a flat cap, as SimScale's flow volume is picked;
+  a leak is refused with the faces it may be at. A hollow pipe gives the
+  very mesh and pressure drop of examples/pipe-flow, whose water is drawn.
+  In the window the same day: a face the fluid touches picked first, then
+  those around the openings, and Fluid inside; the part again from the
+  mesh's Properties.
+  A part that reaches its box, 2026-12-23 (a car on the road, half a model
+  on a symmetry plane): cut out of it, its faces' numbers and records kept,
+  a face left dry passed over by the layers and the forces. Half the
+  sphere example, its box from y = 0: twice its drag is Cd 1.0933, as the
+  whole sphere's, 0.15 % over Schiller and Naumann. A block on the ground
+  with layers: OpenFOAM 14's checkMesh says "Mesh OK". A part that only
+  just touches (a wheel on one line) is refused by name: Netgen never came
+  to an end on a ball resting on one point.
 
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 
 GridForge 1.0 is one trustworthy path from a geometry file to a result
 that can be defended, for the two everyday jobs: the strength of a part
-(CalculiX) and the flow through or around it (OpenFOAM®), on Linux,
-Windows and macOS. Nothing beyond that until both paths are solid.
+(CalculiX) and the flow through or around it (OpenFOAM®), on Linux and
+Windows. macOS does not hold it up (David, 2026-12-24). Nothing beyond that until both paths are solid.
 
 **The rule against ballooning.** Work goes in only if it completes one
 of the two paths end to end, from geometry to a result checked against a
@@ -544,23 +556,22 @@ What 1.0 holds, and where each part stands:
    polyhedra and wall layers for OpenFOAM. The fluid region is the last
    piece flow needs (started 2026-12-13, Phase 6).
 3. Structure with CalculiX: static strength, contact, plasticity, foams
-   buckling and natural frequencies are in. Missing: heat with the
-   thermal stress it causes (ccx has both: deck writing, not new tools).
+   buckling, natural frequencies, and heat with the thermal stress it
+   causes ([docs/heat.md](docs/heat.md)) are in.
 4. Flow with OpenFOAM: steady flow of a liquid or slow gas, inside a
    pipe or around a body, set up as inlets, outlets and walls. A live
    plot of the residuals and of one quantity that matters (a pressure
-   drop, a force), and the result saying whether the solve converged.
-   Not started.
+   drop, a force), and the result saying whether the solve converged. On
+   Linux and Windows.
 5. A quick look: colours on the part and its deformed shape (done); for
    flow, arrows and one slice. Everything deeper goes to ParaView as
    files.
 6. How far to trust it: solver and version, what was derived, and a mesh
    convergence check, for structure and, since 2026-12-23, for flow (the
    pressure drop and the force on each group of walls: `gf-study converge
-   STUDY -o DIR`). Not in the window yet, for either.
+   STUDY -o DIR`), from the window too (Run, Check Against the Mesh).
 7. A study that runs again: the study folder and gf-study. Done.
-8. Packages: Linux now; Windows and macOS installers with the solvers
-   inside.
+8. Packages: Linux and Windows, with CalculiX inside.
 9. Worked examples, each checked against a known answer: five, all
    structural, now. Flow needs two: pipe flow and flow around a body.
 
@@ -606,7 +617,17 @@ In priority order:
    0.3 % of Hagen-Poiseuille at 1, 0.7 and 0.5 mm, its test holding the
    0.7 mm mesh to 1 %; `around` set in the mesh's Properties, the box's
    corners. Still open: the dual with wall layers round a part's edges (with 7, flow around a
-   body); OpenCFD's line (simpleFoam), needed for Windows and macOS. The
+   body). OpenCFD's line (simpleFoam, v2512) solves the same flows since
+   2026-12-23, laminar and turbulent within 0.3 % of the Foundation's, its
+   official Linux build here; its Windows build is found where its
+   installer puts it and tried in CI (tools/windows/openfoam-test.ps1); it
+   needs Microsoft MPI even on one processor. A
+   flow through a hollow part is checked too since 2026-12-23
+   (`examples/pipe-bend`, a bent tube within 0.3 % of White's friction).
+   A turbulence model is in since 2026-12-23: k-omega SST with Spalding's
+   wall law, `examples/pipe-turbulent` within 3 % of Prandtl's law at Re
+   1e5, each run's y+ said and judged. Left there: resolving the flow at
+   the wall, where y+ 1 comes out 8 % low (omega's cells closest to it). The
    residuals are drawn in the Job panel as they come (2026-12-22: each
    on a log scale against the iteration, its target dashed, as
    foamMonitor -l, Fluent and FreeCAD's CfdOF draw them), CalculiX's
@@ -635,17 +656,31 @@ In priority order:
 9. **Heat and thermal stress (M).** ccx's *HEAT TRANSFER and coupled
    temperature-displacement: temperatures, films, the stress from
    expansion; a bar heated end to end against the hand answer.
-10. **Installers for Windows and macOS (M).** With the solvers inside.
+   Steady heat and thermal stress solve from the window 2026-12-23
+   (docs/heat.md): 40 degrees C at a cooled column's top, as by hand; a
+   clamped bar 100 degrees hotter at -252 MPa, as by hand; the heat
+   through each held face said; a worked example (examples/tube-heat).
+   A heat source, as a power or per volume, from the window too.
+10. **The Windows installer (M).** With CalculiX inside. Done 2026-12-21
+    (docs/windows-installer.md). The Mac one is not part of 1.0.
     Unsigned (David, 2026-12-14): no Apple notarisation, no Windows
     certificate; the README says how to open them past the warning.
 
 What waits until after 1.0, however tempting: the other toolkits
 (preCICE, SU2, slimmed-down Elmer, openCFS); Python as a toolkit (gf-study
-covers scripting until then); coupled flow and structure; optimisation and
-parameter sweeps; microstructure and homogenisation; flows that change
+covers scripting until then); coupled flow and structure; optimisation;
+microstructure and homogenisation; flows that change
 over time, several fluids, heat in flows; remote runs; GridForge's own
 icon set and a dark theme. Measured against predicted (Phase 5) keeps
 what it has and does not grow before both paths are done.
+
+**Brought forward (David, 2026-12-23): parameter studies, then one small
+model, before 1.0**, with Windows finished alongside. Parameter studies
+([docs/parameter-studies.md](docs/parameter-studies.md)): `gf-study
+sweep` and the window's Run, Parameter Study solve a study over a range of
+values and keep every case (built 2026-12-23). The small model: the plate with a hole
+(docs/survey/surrogates.md, section 5), built 2026-12-23: Run, Predict. The rest of what follows stays
+after 1.0.
 
 **After 1.0: AI surrogates inside GridForge (David, 2026-12-13).** This
 reverses the 2026-12-12 decision to keep them out: surrogates come in,
@@ -699,6 +734,8 @@ AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.
 
 ## Windows and macOS (David, 2026-12-12: target platforms)
+
+macOS is parked and no release waits for it (David, 2026-12-24).
 
 GridForge is to run on Windows and macOS as well as Linux. The code is
 mostly portable already (processes, files and paths go through Qt).

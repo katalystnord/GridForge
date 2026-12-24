@@ -1,7 +1,29 @@
 # Heat and thermal stress
 
 ROADMAP, Release 1.0, item 9. Plan, 2026-12-22. Built so far: the thermal
-values read from material cards. The two choices below are David's.
+values read from material cards; the two steps, their loads and the deck
+(study spec 4.11), held to hand answers; and the window: Heat and Thermal
+stress in Add Step, Temperature, Heat flux and Film on picked faces, the
+results in degrees Celsius; the heat through each held face, in the Job
+log and results.json; and a worked example (examples/tube-heat: a thick
+tube, hot inside, its hoop stress within 0.1 % of the formula); and a
+heat source from the window: pick a face of the solid, Heat source, and
+give the heat it makes in all or per volume, as FreeCAD's Body Heat Source
+takes a total power too.
+
+## The heat through a held face (corrected 2026-12-23)
+
+ccx's RFL at a held node leaves out the heat a source, a flux or a film
+puts in at that same node. GridForge summed RFL alone and so said too
+little wherever one of them met a held face. Now it adds that heat back,
+summed at ccx's own Gauss points. Against hand answers, ccx 2.23:
+
+| case | by hand | RFL alone | said now |
+|---|---|---|---|
+| a ball, 2000 mW made in it, held all over | 2000 mW out | 1558 | 2000 |
+| the column, 0.1 mW/mm3, its base held | 2000 out | 1995 | 2000 |
+| the column, 0.25 mW/mm2 in at its sides | 2000 out | not looked at | 2000 |
+| the column as a cooling fin, 0.01 mW/(mm2 K) on its sides | 4229.0 in | not looked at | 4228.8 |
 
 ## How others do it (looked at 2026-12-22)
 
@@ -59,15 +81,12 @@ Left out: transient heat, temperature-dependent values, and radiation. Two
 users report cavity radiation in ccx off from their hand answers
 (calculix.discourse.group 1241, prepomax.discourse.group 1979); not checked.
 
-## For David
+## Chosen on the recommendation, for David to confirm (2026-12-23)
 
-1. **Degrees Celsius or kelvin?** Recommended: Celsius everywhere, in the
-   window and in the files, as PrePoMax. Without radiation ccx only uses
-   differences, so its results are the same. FreeCAD writes its decks in
-   kelvin.
-2. **One step or two kinds?** Recommended: two kinds in Add Step, "Heat"
-   (temperatures only) and "Thermal stress" (the heat, and the stress it
-   causes, in one step, ccx's uncoupled). PrePoMax offers these and the
-   coupled one; FreeCAD one analysis with the same three choices. The coupled
-   one matters only where the deformation changes the heat's path, and can
+1. **Kelvin in the files, degrees Celsius in the window.** The first
+   recommendation was Celsius everywhere; David asked why not the SI unit.
+   FreeCAD's decks and COMSOL's SI system are in kelvin, and radiation,
+   when it comes, needs absolute temperatures.
+2. **Two kinds**, "heat" and "thermal stress" (study spec 4.11). The coupled
+   form matters only where the deformation changes the heat's path, and can
    come later.

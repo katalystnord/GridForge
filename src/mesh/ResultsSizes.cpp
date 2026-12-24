@@ -244,10 +244,17 @@ double sizeAt(const ErrorSizes &sizes, const std::array<double, 3> &p)
     thread_local vtkNew<vtkGenericCell> cell;  // one a thread, not one a call
     const vtkIdType c = sizes.cells->FindCell(x, 1e-12, cell, pcoords, weights);
     if (c >= 0) {
-        double h = 0;
-        for (vtkIdType k = 0; k < cell->GetNumberOfPoints(); ++k)
-            h += weights[k] * wanted->GetTuple1(cell->GetPointId(k));
-        return h;
+        double h = 0, least = INFINITY, most = 0;
+        for (vtkIdType k = 0; k < cell->GetNumberOfPoints(); ++k) {
+            const double at = wanted->GetTuple1(cell->GetPointId(k));
+            h += weights[k] * at;
+            least = std::min(least, at);
+            most = std::max(most, at);
+        }
+        // A quadratic element's weights go below 0: held to what its nodes
+        // ask, or a size far under every one of them, even below 0, came
+        // out between them (review 2026-12-23).
+        return std::clamp(h, least, most);
     }
     // Outside: the nearest node's, as far from it as its size now; beyond,
     // nothing asked.

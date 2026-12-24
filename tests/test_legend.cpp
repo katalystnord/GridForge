@@ -54,6 +54,9 @@ int main()
     title("DISP (magnitude)", m, "Displacement", "m");
     title("PE", mm, "Equivalent plastic strain", "");
     title("CPRESS", mm, "Contact pressure", "MPa");
+    title("NDTEMP", mm, "Temperature", "\u00b0C");
+    title("FLUX (magnitude)", mm, "Heat flux", "mW/mm^2");
+    title("FLUX (magnitude)", m, "Heat flux", "W/m^2");
     title("COPEN", m, "Contact opening", "m");
     title("FORC (magnitude)", mm, "Force", "N");
     // The OpenFOAM toolkit's; a flow's (added 2026-12-13).

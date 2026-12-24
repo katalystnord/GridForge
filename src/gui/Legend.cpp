@@ -11,7 +11,7 @@ namespace gf::gui {
 
 namespace {
 
-enum class Kind { None, Stress, Length, Force, Speed };
+enum class Kind { None, Stress, Length, Force, Speed, Temperature, HeatFlux, HeatFlow };
 
 struct Known {
     const char *name;
@@ -26,6 +26,8 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     // GridForge's own (core/Stress), as ResultsFile offers them.
     static const std::map<QString, Known> known{
         {"von Mises stress (derived)", {"von Mises stress", Kind::Stress}},
+        // A trained model's (core/ReducedModel).
+        {"von Mises stress, standard deviation (predicted)", {"How sure: one standard deviation", Kind::Stress}},
         {"DISP (magnitude)", {"Displacement", Kind::Length}},
         {"displacement (magnitude)", {"Displacement", Kind::Length}},
         {"PE", {"Equivalent plastic strain", Kind::None}},
@@ -33,6 +35,10 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"COPEN", {"Contact opening", Kind::Length}},
         {"FORC (magnitude)", {"Force", Kind::Force}},
         {"reaction (magnitude)", {"Reaction force", Kind::Force}},
+        // Heat's (study spec 4.11): ResultsFile shows ccx's kelvin in Celsius.
+        {"NDTEMP", {"Temperature", Kind::Temperature}},
+        {"FLUX (magnitude)", {"Heat flux", Kind::HeatFlux}},
+        {"RFL", {"Heat into the part, per node", Kind::HeatFlow}},
         // A flow's (DualResults' dualFlowResults).
         {"speed", {"Speed", Kind::Speed}},
         {"velocity (magnitude)", {"Speed", Kind::Speed}},
@@ -48,6 +54,9 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     case Kind::Length: unit = metres ? "m" : "mm"; break;
     case Kind::Force: unit = "N"; break;
     case Kind::Speed: unit = metres ? "m/s" : "mm/s"; break;
+    case Kind::Temperature: unit = QString::fromUtf8("\u00b0C"); break;
+    case Kind::HeatFlux: unit = metres ? "W/m^2" : "mW/mm^2"; break;
+    case Kind::HeatFlow: unit = metres ? "W" : "mW"; break;
     case Kind::None: break;
     }
     return {it->second.name, unit};
@@ -94,7 +103,7 @@ QStringList legendNote(const QString &field, const QStringList &provenance)
     // its displacements and forces are the nodes' own. The contact fields
     // are not said either way. The OpenFOAM toolkit carries each cell's
     // value from its centre to the node (its results' note).
-    const bool nodal = field.startsWith("DISP") || field.startsWith("FORC") || field == "CPRESS" || field == "COPEN";
+    const bool nodal = field.startsWith("DISP") || field.startsWith("FORC") || field == "NDTEMP" || field == "RFL" || field == "CPRESS" || field == "COPEN";
     note << (cells            ? QStringLiteral("At the nodes, carried from the cell centres")
              : frd && !nodal ? QStringLiteral("At the nodes, extrapolated by the solver")
                              : QStringLiteral("At the nodes"));
