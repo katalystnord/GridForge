@@ -279,6 +279,16 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
                 fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
             inlet.speed = o["speed"].toDouble();
         }
+        if (o.contains("profile")) {
+            const QString profile = o["profile"].toString();
+            if (profile != "uniform" && profile != "fully developed")
+                fault(at + ".profile", o["profile"].toVariant().toString() + "; uniform or fully developed");
+            inlet.developed = profile == "fully developed";
+            if (inlet.developed && inlet.totalPressure)
+                fault(at + ".profile", "a speed's; from a total pressure the solve says how it is spread");
+            if (inlet.developed && !step.turbulence.isEmpty())
+                fault(at + ".profile", "a fully developed inlet is a laminar one here; a turbulent flow's is uniform");
+        }
         for (const auto &[key, into, wants] :
              {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
               std::tuple{"viscosity ratio", &inlet.viscosityRatio, "above 0 (absent: 10)"}}) {

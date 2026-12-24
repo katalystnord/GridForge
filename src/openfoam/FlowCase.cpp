@@ -1,5 +1,6 @@
 #include "openfoam/FlowCase.h"
 
+#include "openfoam/InletProfile.h"
 #include "openfoam/PolyMeshWriter.h"
 
 #include <QRegularExpression>
@@ -39,6 +40,22 @@ QString forceOn(const QString &name, const QStringList &patches, double density)
                    "        patches         (%2);\n        rho             rhoInf;\n"
                    "        rhoInf          %3;\n        CofR            (0 0 0);\n    }\n")
         .arg(name, patches.join(' '), foamNumber(density));
+}
+
+// A face's area along its normal, out of the fluid for a boundary face.
+std::array<double, 3> outward(const gf::core::PolyMesh &mesh, int face)
+{
+    const std::vector<int> &loop = mesh.faces[size_t(face)];
+    const std::array<double, 3> &o = mesh.points[size_t(loop[0])];
+    std::array<double, 3> area{};
+    for (size_t n = 1; n + 1 < loop.size(); ++n) {
+        const std::array<double, 3> &a = mesh.points[size_t(loop[n])], &b = mesh.points[size_t(loop[n + 1])];
+        for (size_t d = 0; d < 3; ++d) {
+            const size_t e = (d + 1) % 3, h = (d + 2) % 3;
+            area[d] += 0.5 * ((a[e] - o[e]) * (b[h] - o[h]) - (a[h] - o[h]) * (b[e] - o[e]));
+        }
+    }
+    return area;
 }
 
 } // namespace
@@ -93,9 +110,9 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (over) {
         // As long as asked at most, and a whole number to each time kept.
         out.timeStep = over->keepEvery / std::ceil(over->keepEvery / over->timeStep - 1e-9);
-        out.said << QString("over time, from rest: %1 s, %2 of %3 s, kept every %4 s")
+        out.said << QString("over time, from rest: %1 s, %2 of at most %3 s, the first a tenth of it, kept every %4 s")
                         .arg(foamNumber(over->duration),
-                             over->largestCourant ? QString("in steps cut to a Courant number of about %1, the longest of them")
+                             over->largestCourant ? QString("in steps cut to a Courant number of about %1,")
                                                         .arg(foamNumber(*over->largestCourant))
                                                   : QString("in steps"),
                              foamNumber(out.timeStep), foamNumber(over->keepEvery));
@@ -212,6 +229,39 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         }
         out.said << QString("%1: a plane of symmetry, the fluid sliding along it").arg(name);
     }
+    // An inlet as a long duct of its shape gives it: a speed for each face,
+    // into the fluid, 0 at the walls beside it.
+    for (const gf::core::Inlet &in : step.inlets) {
+        if (!in.developed)
+            continue;
+        QStringList patches, walls;
+        for (int f : setup.group(in.group)->faces)
+            patches << patchOf(f);
+        for (const gf::core::PolyPatch &patch : mesh.patches)
+            if (!velocity.count(patch.name))
+                walls << patch.name;
+        QString why;
+        const std::map<QString, std::vector<double>> shares = developedProfile(mesh, patches, walls, &why);
+        if (!why.isEmpty())
+            return refuse(QString("%1: %2").arg(in.group, why));
+        for (const gf::core::PolyPatch &patch : mesh.patches) {
+            const auto it = shares.find(patch.name);
+            if (it == shares.end())
+                continue;
+            QString list = QString("        type            fixedValue;\n        value           nonuniform List<vector>\n%1\n(\n")
+                               .arg(patch.size);
+            for (int f = 0; f < patch.size; ++f) {
+                std::array<double, 3> n = outward(mesh, patch.start + f);
+                const double size = std::hypot(n[0], n[1], n[2]);
+                for (double &x : n)
+                    x *= size > 0 ? -it->second[size_t(f)] * in.speed * toMetres / size : 0;
+                list += QString("(%1 %2 %3)\n").arg(foamNumber(n[0]), foamNumber(n[1]), foamNumber(n[2]));
+            }
+            velocity[patch.name] = list + ");\n";
+        }
+        out.said << QString("%1: that is its mean speed, spread as fully developed laminar flow is over an inlet of its shape")
+                        .arg(in.group);
+    }
     QString u, p, k, omega, nut;
     for (const gf::core::PolyPatch &patch : mesh.patches) {
         if (!velocity.count(patch.name)) {
@@ -262,16 +312,9 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             if (!patches.contains(x.name))
                 continue;
             for (int k = x.start; k < x.start + x.size; ++k) {
-                const std::vector<int> &loop = mesh.faces[size_t(k)];
-                const std::array<double, 3> &o = mesh.points[size_t(loop[0])];
-                for (size_t n = 1; n + 1 < loop.size(); ++n) {
-                    const std::array<double, 3> &a = mesh.points[size_t(loop[n])], &b = mesh.points[size_t(loop[n + 1])];
-                    for (int d = 0; d < 3; ++d) {
-                        const int e = (d + 1) % 3, h = (d + 2) % 3;
-                        out.forces.back().reference[d] += 0.5 * ((a[e] - o[e]) * (b[h] - o[h]) - (a[h] - o[h]) * (b[e] - o[e]))
-                                                          * toMetres * toMetres * out.referencePressure * out.density;
-                    }
-                }
+                const std::array<double, 3> area = outward(mesh, k);
+                for (size_t d = 0; d < 3; ++d)
+                    out.forces.back().reference[d] += area[d] * toMetres * toMetres * out.referencePressure * out.density;
             }
         }
         forces += forceOn(out.forces.back().function, patches, out.density);
@@ -317,15 +360,17 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     out.files["system/controlDict"] =
         foamHeader("dictionary", "system", "controlDict")
         + (openCfd ? "application     " + out.solver + ";\n\n" : "solver          incompressibleFluid;\n\n")
+        // Over time the first step is a tenth of the rest, growing from there:
+        // a flow set off at once was half a step late for good (a pipe from
+        // rest). The step is cut by its Courant number only if that is asked,
+        // and always so that the times kept are landed on.
         + (over ? QString("startFrom       startTime;\nstartTime       0;\n"
                           "stopAt          endTime;\nendTime         %1;\ndeltaT          %2;\n"
-                          "writeControl    %3;\nwriteInterval   %4;\npurgeWrite      0;\n%5"
+                          "writeControl    adjustableRunTime;\nwriteInterval   %3;\npurgeWrite      0;\n"
+                          "adjustTimeStep  yes;\nmaxCo           %4;\nmaxDeltaT       %5;\n"
                           "timeFormat      general;\ntimePrecision   10;\n")
-                      .arg(foamNumber(over->duration), foamNumber(out.timeStep),
-                           over->largestCourant ? "adjustableRunTime" : "runTime", foamNumber(over->keepEvery),
-                           over->largestCourant ? QString("adjustTimeStep  yes;\nmaxCo           %1;\nmaxDeltaT       %2;\n")
-                                                      .arg(foamNumber(*over->largestCourant), foamNumber(out.timeStep))
-                                                : QString())
+                      .arg(foamNumber(over->duration), foamNumber(out.timeStep / 10), foamNumber(over->keepEvery),
+                           foamNumber(over->largestCourant.value_or(1e6)), foamNumber(out.timeStep))
                 : QString("startFrom       startTime;\nstartTime       0;\n"
                           "stopAt          endTime;\nendTime         %1;\ndeltaT          1;\n"
                           "writeControl    timeStep;\nwriteInterval   %1;\npurgeWrite      0;\n"
@@ -338,7 +383,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                    surfaceValue("inletFlowRate", out.inlets, "sum", "phi", line),
                    surfaceValue("outletFlowRate", out.outlets, "sum", "phi", line), forces);
     out.files["system/fvSchemes"] = foamHeader("dictionary", "system", "fvSchemes")
-                                    + QString("ddtSchemes\n{\n    default         %1;\n}\n\n").arg(over ? "Euler" : "steadyState")
+                                    + QString("ddtSchemes\n{\n    default         %1;\n}\n\n").arg(over ? "backward" : "steadyState")
                                       // linearUpwind's gradient by least squares: on the
                                       // polyhedral dual's skewed cells Gauss linear's put
                                       // the pipe's pressure gradient 1.4 % over
@@ -378,14 +423,17 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                    turbulent ? "0.5" : "0.9", turbulent ? "0.7" : "0.9");
     if (over)
         // Solved to its end at every step: what is left over in one is in
-        // the next. No relaxation: it would be a wrong answer in time.
+        // the next. No relaxation: it is a wrong answer in time (a pipe from
+        // rest 10 % behind with 0.9). Two outer passes, for one carries the
+        // fluid with the last step's flow: first order in time whatever the
+        // scheme, and a cylinder's lift 14 % over (docs/flow-over-time.md).
         out.files["system/fvSolution"] =
             foamHeader("dictionary", "system", "fvSolution")
             + "solvers\n{\n    \"p.*\"\n    {\n        solver          GAMG;\n        tolerance       1e-08;\n"
               "        relTol          0.01;\n        smoother        GaussSeidel;\n    }\n\n"
               "    \"U.*\"\n    {\n        solver          smoothSolver;\n        smoother        symGaussSeidel;\n"
               "        tolerance       1e-09;\n        relTol          0.1;\n    }\n}\n\n"
-              "PIMPLE\n{\n    nOuterCorrectors 1;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n}\n\n"
+              "PIMPLE\n{\n    nOuterCorrectors 2;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n}\n\n"
               "relaxationFactors\n{\n    equations\n    {\n        \".*\"            1;\n    }\n}\n";
     error->clear();
     return out;

@@ -22,27 +22,33 @@ Planned 2026-12-24; steps 1 to 4 are built.
 ## A trial by hand
 
 The water pipe of `examples/pipe-flow` (radius 5 mm, 200 mm long), at rest,
-then driven by a constant pressure drop. Szymanski's series (1932) gives the
-mean speed at every time. `trials/pipe-from-rest.py` ran it; how far off the
-mean speed was:
+then driven by a constant pressure drop, against Szymanski's series (1932) for
+the flow rate at every time. `trials/pipe-from-rest.py` was the first trial.
 
-| mesh | in time | step | 0.4 s | 0.8 s | 2 s | 4 s | 10 s | took |
-|---|---|---|---|---|---|---|---|---|
-| 1 mm | Euler | 0.1 s | -0.3 % | +0.1 % | +0.6 % | +1.3 % | +0.8 % | 5 s |
-| 1 mm | backward | 0.05 s | +1.1 % | +1.5 % | +2.3 % | +2.6 % | +1.4 % | 8 s |
-| 0.6 mm | Euler | 0.05 s | +0.1 % | +0.0 % | +0.2 % | +0.3 % | +0.2 % | 37 s |
-| 0.6 mm | backward | 0.025 s | +1.3 % | +1.4 % | +1.3 % | +1.1 % | +0.7 % | 74 s |
+**Its first reading was wrong**, and is taken back here: it had Euler as the
+better scheme and two outer passes as 11 % off, with the steady solve's
+relaxation (0.9) thought not to act. It did act. The same again without
+relaxation, the fluid a hundred times as thick, on 0.7 mm, in steps of 0.5 ms,
+as measured the same day:
 
-- Our mesh, conditions and reading of results do as they are. Only the time
-  scheme, the loop and the writing change.
-- Euler is the better here, though backward is of higher order: a flow set off
-  at once is a hard start for backward. It has not been compared on a flow that
-  repeats itself, where backward should gain.
-- The largest Courant number was 5 to 14, in the thin cells at the wall, and
-  the answer good. A limit of 1 would have asked for steps ten times as short
+| in time | outer passes | relaxed | 1 ms | 2 ms | 4 ms | 16 ms | 64 ms |
+|---|---|---|---|---|---|---|---|
+| Euler | 1 | 0.9 | -13.6 % | -13.3 % | -12.6 % | -10.8 % | -6.5 % |
+| Euler | 2 | no | -0.8 % | -0.4 % | +0.0 % | +0.4 % | +0.1 % |
+| backward | 1 | no | +1.0 % | +1.0 % | +0.9 % | +0.7 % | +0.2 % |
+| backward | 2 | no | -21.3 % | -11.1 % | -4.8 % | -0.3 % | +0.2 % |
+| backward, the first step a tenth | 2 | no | -2.7 % | -1.0 % | +0.1 % | +0.8 % | +0.3 % |
+
+- Nothing may be relaxed in time.
+- Backward with two passes starts half a step late when a flow is set off at
+  once, and stays so. A first step a tenth as long, growing by a fifth from
+  one to the next, mends it.
+- The pipe alone cannot choose the scheme: its flow does not carry itself
+  along. The cylinder below does, and chose backward with two passes.
+- Our mesh, conditions and reading of results do as they are.
+- The largest Courant number was 5 to 14 in the first trial, in the thin cells
+  at the wall, and a limit of 1 would have asked for steps ten times as short
   for nothing. The limit offered must be the user's, and what it was is said.
-- Two outer passes instead of one gave 11 % too little at 0.4 s. Why is not
-  known; one pass is what is built until it is.
 
 ## Steps, each with its test first
 
@@ -61,8 +67,8 @@ mean speed was:
 3. **The toolkit**: OpenFOAM's case for it, progress by time reached, every
    kept time in the results file, and the pressure drop, flow rates and forces
    at every step as a table. Test: the pipe from rest within 1 % of the series.
-   Built 2026-12-24: within 0.2 % at every step from 0.016 R^2/nu on, by the
-   Foundation's foamRun and by OpenCFD's pimpleFoam alike.
+   Built 2026-12-24: from 0.016 R^2/nu on within 0.8 % at every step by the
+   Foundation's foamRun, 1.1 % by OpenCFD's pimpleFoam.
 4. **The window**: the step's values, the times played as a solid's are, and a
    quantity drawn against time. Built 2026-12-24: an Over Time tab, there only
    with such a flow: one quantity of the table, the times kept as dots, a line

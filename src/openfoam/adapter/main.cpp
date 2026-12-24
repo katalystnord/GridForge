@@ -450,7 +450,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                                             : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
                                                   .arg(fluid.turbulence))
             .arg(fluid.density),
-        over ? QString("%1 s in %2 steps, first order in time (Euler); the largest Courant number was %3; what came in and "
+        over ? QString("%1 s in %2 steps, second order in time (backward differences); the largest Courant number was %3; what came in and "
                        "went out were apart by %4 % of the largest flow at most; what the length of the steps costs is not "
                        "measured: a run with half the step says")
                    .arg(lastTime)

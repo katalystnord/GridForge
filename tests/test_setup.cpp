@@ -1061,6 +1061,12 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
           == "steps[0].inlets[0]: a speed or a total pressure, not both");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "total pressure": "high"}], )" + out))
           == "steps[0].inlets[0].total pressure: not a number");
+    auto profile = [&](const QByteArray &rest) { return withSteps(flow(R"("inlets": [{"group": "Inlet", "profile": )" + rest + "}], " + out)); };
+    CHECK(profile(R"("fully developed", "speed": 1)").isEmpty() && profile(R"("uniform", "speed": 1)").isEmpty());
+    CHECK(profile(R"("parabolic", "speed": 1)") == "steps[0].inlets[0].profile: parabolic; uniform or fully developed");
+    CHECK(profile(R"("fully developed", "total pressure": 1)").startsWith("steps[0].inlets[0].profile: a speed's;"));
+    CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "profile": "fully developed", "speed": 1}], )" + out))
+              .contains("is a laminar one here"));
     // Over time: every word of it, and a last time that is kept.
     auto over = [&](const QByteArray &t) { return withSteps(flow(in + ", " + out + R"(, "over time": )" + t)); };
     CHECK(over(R"({"duration": 10, "time step": 0.05, "largest Courant number": 5, "keep every": 2})").isEmpty());

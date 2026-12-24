@@ -31,6 +31,7 @@ public:
         int kind = -1;  // none chosen yet, for new faces
         double value = 0;
         bool byPressure = false;  // an inlet's value is its total pressure
+        bool developed = false;   // or its mean speed, fully developed
         bool editing = false;
         QString length = "mm", stress = "MPa";
         bool turbulent = false;  // the step has a turbulence model
@@ -53,6 +54,7 @@ private:
     Start m_start;
     QButtonGroup *m_kinds = nullptr;
     bool byPressure() const;  // an inlet, by its total pressure
+    bool m_wasPressure = false;
     QComboBox *m_given = nullptr;
     QLabel *m_givenLabel = nullptr;
     QLabel *m_valueLabel = nullptr, *m_unit = nullptr, *m_note = nullptr;

@@ -2315,9 +2315,15 @@ add_test(NAME openfoam_finds_the_flow_a_pressure_drives
     COMMAND test_openfoam_flow --drive-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-driven)
 set_tests_properties(openfoam_finds_the_flow_a_pressure_drives PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+# Its water coming in fully developed (openfoam/InletProfile): the drop is
+# Hagen and Poiseuille's over the whole length.
+add_test(NAME openfoam_solves_the_pipe_developed_from_its_inlet
+    COMMAND test_openfoam_flow --developed-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-developed)
+set_tests_properties(openfoam_solves_the_pipe_developed_from_its_inlet PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 # The same from rest, over time, to Szymanski's series at every step.
 # NEGATIVE CHECK, 2026-12-24: 36 % off with each step's velocity relaxed
-# by 0.7. OpenCFD's pimpleFoam (tools/simplefoam-docker.sh): green.
+# by 0.7. OpenCFD's pimpleFoam (tools/simplefoam-docker.sh): green, 1.1 % off.
 add_test(NAME openfoam_starts_the_pipe_from_rest_as_szymanskis_series
     COMMAND test_openfoam_flow --pipe-from-rest $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-from-rest)
@@ -2364,6 +2370,7 @@ if(GF_FOAMRUN_LAST)
         openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
         openfoam_finds_the_flow_a_pressure_drives
+        openfoam_solves_the_pipe_developed_from_its_inlet
         openfoam_starts_the_pipe_from_rest_as_szymanskis_series
         openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")

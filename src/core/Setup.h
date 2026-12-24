@@ -108,6 +108,7 @@ struct Increments {
 struct Inlet {
     QString group;
     double speed = 0;                     // 0 with a total pressure
+    bool developed = false;               // that mean speed, spread as down a long duct of its shape
     std::optional<double> totalPressure;
     // With a turbulence model, what turbulence it brings: the size of its
     // fluctuations over the speed, and its eddy viscosity over the fluid's.

@@ -813,7 +813,18 @@ private slots:
         QCOMPARE(given->currentIndex(), 1);
         QCOMPARE(props->findChild<QLineEdit *>("flowValue")->text(), QString("0.001"));
         given->setCurrentIndex(0);
+        QCOMPARE(props->findChild<QLineEdit *>("flowValue")->text(), QString());
         QTest::keyClicks(props->findChild<QLineEdit *>("flowValue"), "20");
+        // The same speed on average, fully developed: the number stays.
+        given->setCurrentIndex(2);
+        QCOMPARE(props->findChild<QLineEdit *>("flowValue")->text(), QString("20"));
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in on average, fully developed"));
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        given = props->findChild<QComboBox *>("inletGiven");
+        QCOMPARE(given->currentIndex(), 2);
+        given->setCurrentIndex(0);
         clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
         props = w.findChild<QWidget *>("properties");

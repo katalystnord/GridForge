@@ -7,10 +7,12 @@
 #include "core/PolyMesh.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
+#include "core/StudyEdit.h"
 #include "mesh/Dual.h"
 #include "mesh/Mesher.h"
 #include "openfoam/DualResults.h"
 #include "openfoam/FlowCase.h"
+#include "openfoam/InletProfile.h"
 #include "openfoam/Install.h"
 
 #include <QDir>
@@ -138,6 +140,77 @@ CASE(an_inlet_at_a_total_pressure_lets_the_flow_find_its_speed)
     }
 }
 
+// A slab of nx by ny squares, W wide and H high at z = 0 (patch "In"), with
+// strips round it: "Y" at its bottom and top, "X" at its ends.
+PolyMesh slot(int nx, int ny, double W, double H)
+{
+    PolyMesh m;
+    for (int k = 0; k < 2; ++k)
+        for (int j = 0; j <= ny; ++j)
+            for (int i = 0; i <= nx; ++i)
+                m.points.push_back({W * i / nx, H * j / ny, -double(k)});
+    auto id = [&](int i, int j, int k) { return i + (nx + 1) * (j + (ny + 1) * k); };
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i)
+            m.faces.push_back({id(i, j, 0), id(i + 1, j, 0), id(i + 1, j + 1, 0), id(i, j + 1, 0)});
+    const int in = int(m.faces.size());
+    for (int i = 0; i < nx; ++i)
+        for (int j : {0, ny})
+            m.faces.push_back({id(i, j, 0), id(i + 1, j, 0), id(i + 1, j, 1), id(i, j, 1)});
+    const int y = int(m.faces.size());
+    for (int j = 0; j < ny; ++j)
+        for (int i : {0, nx})
+            m.faces.push_back({id(i, j, 0), id(i, j + 1, 0), id(i, j + 1, 1), id(i, j, 1)});
+    m.patches = {{"In", 0, in}, {"Y", in, y - in}, {"X", y, int(m.faces.size()) - y}};
+    return m;
+}
+
+// Fully developed flow, by hand: a slot's parabola, 6 y (1 - y) of the mean;
+// a square duct's middle at 2.0963 times it (Shah and London, 1978); a round
+// pipe's 2 (1 - r^2/R^2), on the mesh's own faces.
+CASE(a_developed_inlet_is_what_a_long_duct_of_its_shape_gives)
+{
+    QString error;
+    const auto p = gf::openfoam::developedProfile(slot(4, 40, 1, 1), {"In"}, {"Y"}, &error);
+    CHECK(error.isEmpty() && p.size() == 1 && p.at("In").size() == 160);
+    double worst = 0;
+    auto below = [](double y) { return 3 * y * y - 2 * y * y * y; };  // its integral
+    for (int j = 0; error.isEmpty() && j < 40; ++j)
+        worst = std::max(worst, std::abs(p.at("In")[size_t(4 * j)] - 40 * (below((j + 1) / 40.0) - below(j / 40.0))));
+    CHECK(worst < 1e-3);
+    const auto q = gf::openfoam::developedProfile(slot(41, 41, 3, 3), {"In"}, {"Y", "X"}, &error);
+    CHECK(std::abs(q.at("In")[20 * 41 + 20] / 2.0963 - 1) < 2e-3);
+    CHECK(gf::openfoam::developedProfile(slot(4, 4, 1, 1), {"In"}, {}, &error).empty() && error.contains("no wall meets the inlet"));
+
+    // The pipe's inlet in the case: 0.1 mm/s on average, along z, into it.
+    const gf::openfoam::FlowCase c = gf::openfoam::flowCase(
+        pipeSetup(R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1, "profile": "fully developed"}],
+                      "outlets": [{"group": "Outlet"}]})"),
+        pipeDual(), &error);
+    CHECK(error.isEmpty());
+    const PolyMesh &m = pipeDual();
+    for (const gf::core::PolyPatch &patch : m.patches) {
+        if (patch.name != "Face3")
+            continue;
+        const QString u = file(c, "0/U"), mine = u.mid(u.indexOf("    Face3\n"));
+        const QStringList lines = mine.section("\n(\n", 1, 1).section("\n);", 0, 0).split('\n');
+        CHECK(lines.size() == patch.size && mine.simplified().startsWith(QString("Face3 { type fixedValue; value nonuniform List<vector> %1 (").arg(patch.size)));
+        double most = 0;
+        for (int f = 0; f < patch.size && f < lines.size(); ++f) {
+            const QStringList v = QString(lines[f]).remove('(').remove(')').split(' ');
+            CHECK(v.size() == 3 && v.value(2).toDouble() >= 0 && std::abs(v.value(0).toDouble()) < 1e-12);
+            double x = 0, y = 0;
+            for (int k : m.faces[size_t(patch.start + f)])
+                x += m.points[size_t(k)][0], y += m.points[size_t(k)][1];
+            const double n = double(m.faces[size_t(patch.start + f)].size()), r = std::hypot(x / n, y / n) / 5;
+            most = std::max(most, v.value(2).toDouble());
+            if (r < 0.7)
+                CHECK(std::abs(v.value(2).toDouble() / 1e-4 - 2 * (1 - r * r)) < 0.15);
+        }
+        CHECK(most > 1.85e-4 && most < 2.05e-4);
+    }
+}
+
 // Over time: the step cut from 0.03 s to 0.025, four to each time kept; and
 // one held to a Courant number, OpenCFD's by its own program.
 CASE(a_flow_over_time_lands_on_every_time_it_keeps)
@@ -150,11 +223,11 @@ CASE(a_flow_over_time_lands_on_every_time_it_keeps)
     CHECK(error.isEmpty() && std::abs(c.timeStep - 0.025) < 1e-15);
     const QString control = file(c, "system/controlDict");
     CHECK(control.contains("solver          incompressibleFluid;") && control.contains(QRegularExpression("endTime +1;")));
-    CHECK(control.contains(QRegularExpression("deltaT +0?\\.025;|deltaT +2\\.5e-02;")) && control.contains("writeControl    runTime;"));
-    CHECK(!control.contains("adjustTimeStep"));
-    CHECK(file(c, "system/fvSchemes").contains("default         Euler;"));
+    CHECK(control.contains(QRegularExpression("\ndeltaT +0?\\.0025;")) && control.contains(QRegularExpression("\nmaxDeltaT +0?\\.025;")));
+    CHECK(control.contains(QRegularExpression("\nmaxCo +1e\\+06;")) && control.contains("writeControl    adjustableRunTime;"));
+    CHECK(file(c, "system/fvSchemes").contains("default         backward;"));
     CHECK(file(c, "system/fvSchemes").contains("div(phi,U)      Gauss linearUpwind grad(U);"));
-    CHECK(file(c, "system/fvSolution").contains("PIMPLE\n{\n    nOuterCorrectors 1;\n    nCorrectors     2;"));
+    CHECK(file(c, "system/fvSolution").contains("PIMPLE\n{\n    nOuterCorrectors 2;\n    nCorrectors     2;"));
     CHECK(!file(c, "system/fvSolution").contains("SIMPLE"));
 
     const gf::openfoam::FlowCase d =
@@ -932,7 +1005,7 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
         QFile table(out + "/steps/solve/runs/1/results/over-time.csv");
         CHECK(table.open(QIODevice::ReadOnly));
         const QStringList lines = QString::fromUtf8(table.readAll()).split('\n', Qt::SkipEmptyParts);
-        CHECK(lines.size() == 201 && lines[0].startsWith("time s,pressure drop MPa,flow in mm^3/s,flow out mm^3/s,force on Wall"));
+        CHECK(lines.size() > 201 && lines.size() < 220 && lines[0].startsWith("time s,pressure drop MPa,flow in mm^3/s,flow out mm^3/s,force on Wall"));
         double worst = 0, atTime = 0;
         for (qsizetype k = 1; k < lines.size(); ++k) {
             const QStringList cells = lines[k].split(',');
@@ -940,14 +1013,14 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
             const double t = cells.value(0).toDouble(), off = cells.value(3).toDouble() / series(t) - 1;
             if (t > 0.0039 && std::abs(off) > std::abs(worst))
                 worst = off, atTime = t;
-            if ((k & (k - 1)) == 0 || k == 200)
+            if ((k & (k - 1)) == 0 || k == lines.size() - 1)
                 std::printf("  (%g s: %.5g mm^3/s, the series %.5g: %+.2f%%)\n", t, cells.value(3).toDouble(), series(t), 100 * off);
         }
         std::printf("  (from 0.004 s on, at most %+.2f%% from the series, at %g s)\n", 100 * worst, atTime);
-        CHECK(std::abs(worst) < 0.01);
+        CHECK(std::abs(worst) < 0.012);  // 0.8 % by foamRun, 1.1 % by pimpleFoam
         CHECK(whole["time points"].toArray().size() == 5 && std::abs(whole["time points"].toArray()[0].toDouble() - 0.02) < 1e-9
               && std::abs(whole["time points"].toArray()[4].toDouble() - 0.1) < 1e-9);
-        CHECK(flow["over time"]["steps"].toInt() == 200 && flow["over time"]["in and out apart at most"].toDouble() < 1e-3);
+        CHECK(flow["over time"]["steps"].toInt() == lines.size() - 1 && flow["over time"]["in and out apart at most"].toDouble() < 1e-3);
         CHECK(!flow.contains("converged") && flow["driven by pressure"].toBool());
         QString error;
         CHECK(!gf::core::flowValues(whole, &error).empty() && error.isEmpty());
@@ -958,6 +1031,40 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
     CHECK(flow["converged"].toBool() && flow["driven by pressure"].toBool());
     CHECK(in < want && in > 0.98 * want);
     CHECK(std::abs(flow["outflow"].toDouble() / in - 1) < 1e-4);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
+// The pipe with its water coming in fully developed: nothing left to develop,
+// its pressure falls over the whole length as Hagen and Poiseuille have it,
+// 6.4191e-7 MPa, where a uniform inlet costs 11 % more.
+int solveThePipeDevelopedFromItsInlet(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "pipe.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-flow/" + f, out + "/" + f));
+    QString error;
+    CHECK(gf::core::replaceItem(out, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 10}, {"profile", "fully developed"}}, &error)
+          == "inlet:0:0");
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    std::printf("%s", run.readAll().constData());
+    CHECK(run.exitCode() == 0);
+    QFile report(out + "/steps/solve/runs/1/results/results.json");
+    CHECK(report.open(QIODevice::ReadOnly));
+    const QJsonObject flow = QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject();
+    const double drop = flow["pressure drop"].toDouble(), want = 8 * 9.98e-10 * 1.005 * 10 * 200 / 25;
+    std::printf("  (the drop %.5g MPa, Hagen and Poiseuille's %.5g: %+.2f%%; %.6g mm^3/s in)\n", drop, want, 100 * (drop / want - 1),
+                flow["inflow"].toDouble());
+    CHECK(flow["converged"].toBool() && std::abs(drop / want - 1) < 0.01);
+    CHECK(flow["inflow"].toDouble() > 0.99 * 785.398 && flow["inflow"].toDouble() < 785.4);
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
@@ -1008,6 +1115,8 @@ int main(int argc, char *argv[])
 {
     if (argc == 5 && (QString(argv[1]) == "--drive-pipe" || QString(argv[1]) == "--pipe-from-rest"))
         return driveThePipeByPressure(argv[2], argv[3], argv[4], QString(argv[1]) == "--pipe-from-rest");
+    if (argc == 5 && QString(argv[1]) == "--developed-pipe")
+        return solveThePipeDevelopedFromItsInlet(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")

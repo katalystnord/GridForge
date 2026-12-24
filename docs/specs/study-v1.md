@@ -833,7 +833,7 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 
 | field | meaning |
 |---|---|
-| `inlets` | `[{"group": "<faces>", "speed": v}]`: the fluid comes in through these faces at a uniform speed `v` along each face's inward normal, in the study's lengths per second, above 0. Or `{"group": "<faces>", "total pressure": p}` (added 2026-12-24): it comes from still fluid at `p`, in the study's pressure, and the solve says how much; the pressure on the faces is `p` less half the density times the speed squared. Laminar flows only: a turbulent one's inlet needs its speed |
+| `inlets` | `[{"group": "<faces>", "speed": v}]`: the fluid comes in through these faces at a uniform speed `v` along each face's inward normal, in the study's lengths per second, above 0. Or `{"group": "<faces>", "total pressure": p}` (added 2026-12-24): it comes from still fluid at `p`, in the study's pressure, and the solve says how much; the pressure on the faces is `p` less half the density times the speed squared. Laminar flows only: a turbulent one's inlet needs its speed. With a speed, `"profile": "fully developed"` (added 2026-12-24) makes it the mean of what a long straight pipe or duct of the inlet's shape gives, 0 at the walls beside it; absent or `"uniform"`: the same over all of it. Worked out on the inlet's own faces (openfoam/InletProfile); for laminar flows, and an inlet some wall meets |
 | `outlets` | `[{"group": "<faces>", "pressure": p}]`: the fluid leaves through these faces, held at the static pressure `p` (the study's pressure, absent: 0); the velocity there free (zero gradient) |
 | `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
 | `iterations` | the most iterations of the solver; absent: 2000 |
@@ -857,8 +857,9 @@ time kept. Under `"flow"` in results.json are the values at the end, without
 `steps`, the `largest Courant number` there was, `in and out apart at most`
 (what came in less what went out, over the largest flow), and the `table`,
 `results/over-time.csv`: the pressure drop, the flow in and out and each force
-at every step. Solved by Euler in time, with one outer pass and two of the
-pressure's; a pipe started from rest is within 0.2 % of Szymanski's series
+at every step. Solved by backward differences in time, second order, with two
+outer passes, each with two of the pressure's; the first step is a tenth of the
+rest. A pipe started from rest is within about 1 % of Szymanski's series
 (docs/flow-over-time.md).
 
 An inlet of a turbulent flow may also say what turbulence comes in with
