@@ -2315,6 +2315,8 @@ add_test(NAME openfoam_finds_the_flow_a_pressure_drives
     COMMAND test_openfoam_flow --drive-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-driven)
 set_tests_properties(openfoam_finds_the_flow_a_pressure_drives PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+# NEGATIVE CHECK, 2026-12-24: the node values' case red while a flow's results
+# held the mesh's own tables.
 # Its water coming in fully developed (openfoam/InletProfile): the drop is
 # Hagen and Poiseuille's over the whole length.
 add_test(NAME openfoam_solves_the_pipe_developed_from_its_inlet

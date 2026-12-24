@@ -857,9 +857,9 @@ time kept. Under `"flow"` in results.json are the values at the end, without
 `steps`, the `largest Courant number` there was, `in and out apart at most`
 (what came in less what went out, over the largest flow), and the `table`,
 `results/over-time.csv`: the pressure drop, the flow in and out and each force
-at every step. Solved by backward differences in time, second order, with two
-outer passes, each with two of the pressure's; the first step is a tenth of the
-rest. A pipe started from rest is within about 1 % of Szymanski's series
+at every step. Solved by backward differences in time, second order, each
+step gone over until it settles (`steps not settled` counts those that did not
+in 20 passes); the first step is a tenth of the rest. A pipe started from rest is within about 1 % of Szymanski's series
 (docs/flow-over-time.md).
 
 An inlet of a turbulent flow may also say what turbulence comes in with

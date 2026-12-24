@@ -3,10 +3,11 @@
 // A study's flow step (study spec 4.10) as OpenFOAM®'s incompressible
 // solver takes it: the incompressibleFluid solver module of the OpenFOAM
 // Foundation's OpenFOAM (written against version 14, its tutorial
-// incompressibleFluid/pitzDailySteady and its source), steady or over time (a step's overTime: backward differences in time, two outer passes, each with two of the
-// pressure's, docs/flow-over-time.md), laminar or
-// turbulent by k-omega SST (as its drivaerFastback and motorBikeSteady),
-// SIMPLE (consistent) until the residuals are under control. The
+// incompressibleFluid/pitzDailySteady and its source), steady or over time
+// (a step's overTime: backward differences in time, each step gone over until
+// settled, docs/flow-over-time.md), laminar or turbulent by k-omega SST (as
+// its drivaerFastback and motorBikeSteady), a steady one by SIMPLE
+// (consistent) until the residuals are under control. The
 // files are text, for a case whose mesh (constant/polyMesh) has a patch
 // for each geometry face, "Face<n>", as mesh/Dual makes it.
 //
@@ -143,6 +144,7 @@ struct FlowProgress {
     bool pressureSeen = false;  // this iteration's first pressure read
     // Over time: the time reached, s, and the largest Courant number yet.
     double time = 0, courant = 0;
+    int unsettled = 0;  // steps left before their passes had settled
 };
 
 // Whether a turbulent flow that ran out of iterations has settled all the

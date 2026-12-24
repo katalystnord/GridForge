@@ -27,6 +27,7 @@
 
 #include <vtkDataArray.h>
 #include <vtkDataAssembly.h>
+#include <vtkFieldData.h>
 #include <vtkHDFReader.h>
 #include <vtkNew.h>
 #include <vtkPartitionedDataSetCollection.h>
@@ -213,6 +214,18 @@ CASE(a_developed_inlet_is_what_a_long_duct_of_its_shape_gives)
 
 // Over time: the step cut from 0.03 s to 0.025, four to each time kept; and
 // one held to a Courant number, OpenCFD's by its own program.
+// A step's passes that did not settle are counted, in the Foundation's words
+// and in OpenCFD's; those that did are not.
+CASE(a_step_left_before_it_settled_is_counted)
+{
+    gf::openfoam::FlowProgress p;
+    gf::openfoam::followFlow(p, "Courant Number mean: 0.1 max: 2.5\nTime = 0.1s\n\nPIMPLE: Not converged within 20 iterations\n"
+                                "Courant Number mean: 0.1 max: 1.5\nTime = 0.2s\n\nPIMPLE: Converged in 4 iterations\n"
+                                "Time = 0.3\n\nPIMPLE: not converged within 20 iterations\nTime = 0.4\n\nPIMPLE: converged in 3 iterations\n");
+    CHECK(p.iterations == 4 && p.unsettled == 2);
+    CHECK(p.courant == 2.5 && p.time == 0.4);
+}
+
 CASE(a_flow_over_time_lands_on_every_time_it_keeps)
 {
     const char *step = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
@@ -227,7 +240,7 @@ CASE(a_flow_over_time_lands_on_every_time_it_keeps)
     CHECK(control.contains(QRegularExpression("\nmaxCo +1e\\+06;")) && control.contains("writeControl    adjustableRunTime;"));
     CHECK(file(c, "system/fvSchemes").contains("default         backward;"));
     CHECK(file(c, "system/fvSchemes").contains("div(phi,U)      Gauss linearUpwind grad(U);"));
-    CHECK(file(c, "system/fvSolution").contains("PIMPLE\n{\n    nOuterCorrectors 2;\n    nCorrectors     2;"));
+    CHECK(file(c, "system/fvSolution").contains("PIMPLE\n{\n    nOuterCorrectors 20;\n    nCorrectors     2;"));
     CHECK(!file(c, "system/fvSolution").contains("SIMPLE"));
 
     const gf::openfoam::FlowCase d =
@@ -235,6 +248,9 @@ CASE(a_flow_over_time_lands_on_every_time_it_keeps)
                                pipeDual(), &error, gf::openfoam::Line::OpenCfd);
     const QString held = file(d, "system/controlDict");
     CHECK(error.isEmpty() && d.solver == "pimpleFoam" && held.contains("application     pimpleFoam;"));
+    // The passes' control under each one's own name.
+    CHECK(file(d, "system/fvSolution").contains("\n    residualControl\n") && !file(d, "system/fvSolution").contains("outerCorrector"));
+    CHECK(file(c, "system/fvSolution").contains("\n    outerCorrectorResidualControl\n"));
     CHECK(held.contains("writeControl    adjustableRunTime;") && held.contains("adjustTimeStep  yes;\nmaxCo           5;\nmaxDeltaT "));
 }
 
@@ -456,6 +472,8 @@ CASE(the_flow_comes_back_at_the_nodes_still_on_the_walls)
     if (r.points.empty() || !r.points[0].grid)
         return;
     vtkUnstructuredGrid *g = r.points[0].grid;
+    // The mesh's own tables stay with the mesh: 1.8 GB of 1.9 with 160 times.
+    CHECK(pipeTets().points[0].grid->GetFieldData()->GetNumberOfArrays() > 0 && g->GetFieldData()->GetNumberOfArrays() == 0);
     vtkDataArray *velocity = g->GetPointData()->GetArray("velocity"), *pressure = g->GetPointData()->GetArray("pressure"),
                  *speed = g->GetPointData()->GetArray("speed");
     CHECK(velocity && pressure && speed && velocity->GetNumberOfComponents() == 3);
@@ -1020,7 +1038,7 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
         CHECK(std::abs(worst) < 0.012);  // 0.8 % by foamRun, 1.1 % by pimpleFoam
         CHECK(whole["time points"].toArray().size() == 5 && std::abs(whole["time points"].toArray()[0].toDouble() - 0.02) < 1e-9
               && std::abs(whole["time points"].toArray()[4].toDouble() - 0.1) < 1e-9);
-        CHECK(flow["over time"]["steps"].toInt() == lines.size() - 1 && flow["over time"]["in and out apart at most"].toDouble() < 1e-3);
+        CHECK(flow["over time"]["steps"].toInt() == lines.size() - 1 && flow["over time"]["steps not settled"].toInt() == 0 && flow["over time"]["in and out apart at most"].toDouble() < 1e-3);
         CHECK(!flow.contains("converged") && flow["driven by pressure"].toBool());
         QString error;
         CHECK(!gf::core::flowValues(whole, &error).empty() && error.isEmpty());

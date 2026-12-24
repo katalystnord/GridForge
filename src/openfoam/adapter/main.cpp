@@ -450,13 +450,16 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                                             : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
                                                   .arg(fluid.turbulence))
             .arg(fluid.density),
-        over ? QString("%1 s in %2 steps, second order in time (backward differences); the largest Courant number was %3; what came in and "
+        over ? QString("%1 s in %2 steps, second order in time (backward differences), %5; the largest Courant number was %3; what came in and "
                        "went out were apart by %4 % of the largest flow at most; what the length of the steps costs is not "
                        "measured: a run with half the step says")
                    .arg(lastTime)
                    .arg(progress.iterations)
                    .arg(progress.courant, 0, 'g', 3)
                    .arg(100 * apart, 0, 'g', 2)
+                   .arg(progress.unsettled == 0
+                            ? QString("each gone over until it had settled")
+                            : QString("%1 of them left before they had settled, which shorter steps mend").arg(progress.unsettled))
         : progress.converged
             ? QString("converged in %1 iterations: every residual under SIMPLE's control (velocity %2, pressure %3)")
                   .arg(iterations)
@@ -501,6 +504,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
             return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
         summary["over time"] = QJsonObject{{"duration", lastTime},
                                            {"steps", progress.iterations},
+                                           {"steps not settled", progress.unsettled},
                                            {"largest Courant number", progress.courant},
                                            {"in and out apart at most", apart},
                                            {"table", "results/over-time.csv"}};

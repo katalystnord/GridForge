@@ -424,16 +424,23 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (over)
         // Solved to its end at every step: what is left over in one is in
         // the next. No relaxation: it is a wrong answer in time (a pipe from
-        // rest 10 % behind with 0.9). Two outer passes, for one carries the
-        // fluid with the last step's flow: first order in time whatever the
-        // scheme, and a cylinder's lift 14 % over (docs/flow-over-time.md).
+        // rest 10 % behind with 0.9). Each step is gone over again until it
+        // starts from what it ends in: one pass carries the fluid with the
+        // last step's flow, first order in time whatever the scheme, and a
+        // cylinder's lift comes out a quarter over (docs/flow-over-time.md).
+        // Each OpenFOAM has its own name for the control, and passes over the
+        // other's in silence: every step then took all 20.
         out.files["system/fvSolution"] =
             foamHeader("dictionary", "system", "fvSolution")
             + "solvers\n{\n    \"p.*\"\n    {\n        solver          GAMG;\n        tolerance       1e-08;\n"
               "        relTol          0.01;\n        smoother        GaussSeidel;\n    }\n\n"
               "    \"U.*\"\n    {\n        solver          smoothSolver;\n        smoother        symGaussSeidel;\n"
               "        tolerance       1e-09;\n        relTol          0.1;\n    }\n}\n\n"
-              "PIMPLE\n{\n    nOuterCorrectors 2;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n}\n\n"
+              "PIMPLE\n{\n    nOuterCorrectors 20;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n\n    "
+            + QString(openCfd ? "residualControl" : "outerCorrectorResidualControl")
+            + "\n    {\n        U\n        {\n            tolerance       0.001;\n"
+              "            relTol          0;\n        }\n        p\n        {\n            tolerance       0.01;\n"
+              "            relTol          0;\n        }\n    }\n}\n\n"
               "relaxationFactors\n{\n    equations\n    {\n        \".*\"            1;\n    }\n}\n";
     error->clear();
     return out;
@@ -548,11 +555,17 @@ void followFlow(FlowProgress &p, const QString &lines)
 {
     static const QRegularExpression time("^Time = ([0-9.e+-]+)s?$");
     static const QRegularExpression courant("^Courant Number mean: \\S+ max: (\\S+)");
+    // The Foundation's words, and OpenCFD's with a small n.
+    static const QRegularExpression unsettled("^PIMPLE: [Nn]ot converged within");
     static const QRegularExpression residual("Solving for (Ux|Uy|Uz|p), Initial residual = ([^,]+),");
     static const QRegularExpression converged("SIMPLE solution converged in ([0-9]+) iterations");
     for (const QString &line : lines.split('\n')) {
         if (const QRegularExpressionMatch m = courant.match(line); m.hasMatch()) {
             p.courant = std::max(p.courant, m.captured(1).toDouble());
+            continue;
+        }
+        if (unsettled.match(line).hasMatch()) {
+            ++p.unsettled;
             continue;
         }
         if (const QRegularExpressionMatch m = time.match(line.trimmed()); m.hasMatch()) {

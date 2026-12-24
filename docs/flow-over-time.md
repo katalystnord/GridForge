@@ -44,11 +44,46 @@ as measured the same day:
   once, and stays so. A first step a tenth as long, growing by a fifth from
   one to the next, mends it.
 - The pipe alone cannot choose the scheme: its flow does not carry itself
-  along. The cylinder below does, and chose backward with two passes.
+  along. The cylinder below does, and chose backward, each step gone over
+  until it settles.
 - Our mesh, conditions and reading of results do as they are.
 - The largest Courant number was 5 to 14 in the first trial, in the thin cells
   at the wall, and a limit of 1 would have asked for steps ten times as short
   for nothing. The limit offered must be the user's, and what it was is said.
+
+## The shedding cylinder, by hand
+
+A cylinder 0.1 m across in a channel 0.41 m high, at a Reynolds number of 100:
+benchmark 2D-2 of Schaefer and Turek (1996). What it should give: the largest
+drag coefficient 3.22 to 3.24, the largest lift 0.98 to 1.02, the Strouhal
+number 0.295 to 0.305. A thin slab in 3D, tetrahedra, solved on the
+dual; measured 2026-12-24.
+
+| nodes | step | in time | passes | drag | lift | Strouhal |
+|---|---|---|---|---|---|---|
+| 7381 | 4 ms | Euler | 1 | 3.198 | 0.966 | 0.212 |
+| 7381 | 4 ms | Euler | until 1e-3 (4.7) | 3.095 | 0.612 | 0.284 |
+| 7381 | 4 ms | backward | 1 | 3.265 | 1.166 | 0.215 |
+| 7381 | 4 ms | backward | 2 | 3.224 | 1.021 | 0.275 |
+| 7381 | 4 ms | backward | 4 | 3.196 | 0.935 | 0.290 |
+| 7381 | 4 ms | backward | until 1e-3 (3.9) | 3.196 | 0.934 | 0.290 |
+| 7381 | 4 ms | backward | until 1e-5 (8.8) | 3.194 | 0.931 | 0.291 |
+| 7381 | 2 ms | backward | 2 | 3.204 | 0.964 | 0.286 |
+| 16721 | 3 ms | backward | 2 | 3.225 | 1.020 | 0.286 |
+| 16721 | 1.5 ms | backward | 2 | 3.209 | 0.973 | 0.295 |
+
+- **Euler loses a third of the lift** at the same step (0.612 against 0.934,
+  both solved to the end), so backward it is.
+- **A right number is no proof.** Two passes of backward, or one of Euler, come
+  near the benchmark's drag and lift on the coarse mesh by one fault making up
+  for another; the frequency gives it away. Solved to the end, the same mesh and
+  step are 5 to 9 % low in lift.
+- The passes go on until a step starts from what it ends in: residuals of 1e-3
+  for the speed, 1e-2 for the pressure. A hundred times stricter moves the lift
+  by 0.4 % and takes twice the time. At most 20; steps left before that are
+  counted and said.
+- Each OpenFOAM has its own name for that control (`outerCorrectorResidualControl`,
+  OpenCFD's `residualControl`) and passes over the other's in silence.
 
 ## Steps, each with its test first
 

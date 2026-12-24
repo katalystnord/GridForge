@@ -3,6 +3,7 @@
 #include "core/Stress.h"
 
 #include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
 #include <vtkPointData.h>
 
 #include <array>
@@ -48,6 +49,18 @@ std::pair<V, V> areaAndCentre(const gf::core::PolyMesh &mesh, const std::vector<
 }
 
 } // namespace
+
+// The mesh to put results on: its points, cells and their arrays, without the
+// tables a mesh carries for its maker (its boundary's faces, its edges), which
+// a results file would hold again in every block at every time kept: 1.8 GB of
+// a cylinder's 1.9 (2026-12-24).
+vtkSmartPointer<vtkUnstructuredGrid> withoutTables(vtkUnstructuredGrid *grid)
+{
+    auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    out->ShallowCopy(grid);
+    out->SetFieldData(vtkSmartPointer<vtkFieldData>::New());
+    return out;
+}
 
 std::vector<double> nodeValues(const gf::core::PolyMesh &dual, const std::vector<std::array<double, 3>> &nodes,
                                const FieldFile &field, QString *error)
@@ -208,8 +221,7 @@ gf::core::ResultsSeries dualResults(const gf::core::ResultsSeries &mesh, const g
     if (s.empty())
         return {};
 
-    auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
-    out->ShallowCopy(grid);
+    const vtkSmartPointer<vtkUnstructuredGrid> out = withoutTables(grid);
     const vtkIdType nodes = grid->GetNumberOfPoints();
     vtkNew<vtkDoubleArray> u, sigma;
     u->SetName("displacement");
@@ -341,8 +353,7 @@ gf::core::ResultsSeries dualFlowResults(const gf::core::ResultsSeries &mesh, con
             for (int f = patch.start; f < patch.start + patch.size; ++f)
                 onWall[size_t(dual.nodeOfCell(dual.owner[size_t(f)]))] = 1;
 
-    auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
-    out->ShallowCopy(grid);
+    const vtkSmartPointer<vtkUnstructuredGrid> out = withoutTables(grid);
     vtkNew<vtkDoubleArray> v, speed, pr;
     v->SetName("velocity");
     v->SetNumberOfComponents(3);
