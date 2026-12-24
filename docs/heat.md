@@ -97,6 +97,32 @@ K of 20 of the exact series. A thermal stress step so made was stopped by ccx
 until an energy was asked for in the first step; settled and with nothing changed,
 it now stays, by 0.01 K.
 
+## Radiation (2026-12-24, on the branch for after 1.0)
+
+To what is around the face, at one temperature: an emissivity and that
+temperature, which is what Ansys asks for as
+[To Ambient](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/wb_sim/ds_Radiation.html)
+(all of it exchanged with the surroundings) and what ccx's
+[*RADIATE](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node234.html) takes. Radiation from face to face, inside a cavity,
+needs view factors: left for later.
+
+Tried in ccx 2.23, on the column, against exact answers:
+
+| | by hand | ccx |
+|---|---|---|
+| base at 1000 K, the top radiating (0.8) to 293.15 K: the top | 888.34 | 888.34 |
+| the same with a film of 0.05 mW/(mm2 K) on it | 816.20 | 816.20 |
+| 1 mW/mm3 made in it, the top the only way out: the top | 1449.65 | 1449.65, from a good start only |
+| one temperature throughout, 1000 K, facing 1 K: after 4000 s | 829.24 | 829.46, by steps of 20 s |
+
+The third is the one to know about. From 293 K ccx gave up ("too many
+cutbacks") and left 5883 K in its file; smaller first increments and loads
+brought on by a ramp changed nothing. From anywhere between 0.7 and 1.5 times
+the right temperature it was there in one increment. So a steady heat step with
+nothing held starts at the temperature at which the whole part would balance. In a
+thermal stress step the start is where the part is free of strain, and stays; if
+ccx gives up there, the Job log says to take the step over time.
+
 ## How others do it (looked at 2026-12-22)
 
 - **FreeCAD FEM** (1.1, its code read: `write_step_equation.py`,

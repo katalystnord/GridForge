@@ -149,6 +149,10 @@ CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
     c.around = 20;
     const QJsonObject film = entryOf(c, &error)["film"].toObject();
     CHECK(film["coefficient"].toDouble() == 1 && film["temperature"].toDouble() == 293.15);
+    c.kind = LoadChoice::Kind::Radiation;
+    CHECK(entryOf(c, &error)["radiation"].toObject()["temperature"].toDouble() == 293.15);
+    c.magnitude = 1.1;
+    CHECK(entryOf(c, &error).isEmpty() && error == "an emissivity is above 0, up to 1");
     c.kind = LoadChoice::Kind::HeatFlux;
     c.magnitude = -5;
     CHECK(entryOf(c, &error)["heat flux"].toDouble() == -5);
@@ -164,6 +168,8 @@ CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
                              R"({"heat source": 0.1})",
                              R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
                              R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})",
+                             R"({"group": "G", "radiation": {"emissivity": 0.8, "temperature": 303.15}})",
+                             R"({"group": "G", "radiation": {"emissivity": 1, "temperature": [[0, 303.15], [9, 313.15]]}, "repeats": true})",
                              R"({"group": "G", "temperature": [[0, 303.15], [5, 313.15]]})",
                              R"({"group": "G", "heat flux": [[0, 1], [5, 1]], "repeats": true})",
                              R"({"group": "G", "heat source": {"power": [[0, 1], [5, 0]]}})",

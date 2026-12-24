@@ -10,6 +10,7 @@
 // as ccx 2.23 does. The rest is set by the environment:
 //
 //   FAKE_CCX_FAIL        fails as ccx does on a bad deck: an *ERROR line and
+//                        exit 201; "cutbacks": as it gives up on a solve,
 //                        exit 201; "quiet": the error printed, the results
 //                        written all the same, and exit 0, which no ccx has
 //                        been seen to do (the adapter must not pass them on)
@@ -163,7 +164,10 @@ int main(int argc, char *argv[])
     const fs::path from = env("FAKE_CCX_FROM");
     const std::string fixture = env("FAKE_CCX_JOB", "tension");
     if (set("FAKE_CCX_FAIL")) {
-        std::fputs(" *ERROR reading *MATERIAL. Card image:\n        *MATERIAL\n", stdout);
+        std::fputs(env("FAKE_CCX_FAIL") == "cutbacks"
+                       ? " *ERROR: too many cutbacks\n best solution and residuals are in the frd file\n"
+                       : " *ERROR reading *MATERIAL. Card image:\n        *MATERIAL\n",
+                   stdout);
         std::fflush(stdout);
         if (env("FAKE_CCX_FAIL") != "quiet")
             return 201;

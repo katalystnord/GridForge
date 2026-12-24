@@ -1372,6 +1372,22 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     CHECK(editStudy(folder, "load:0:3", {{"power", 6000.0}}, &error));
     s = readStudy(folder, &error);
     CHECK(s.setup.steps[0].loads[3].total && s.setup.steps[0].loads[3].heat == 6000);
+    // Radiation, and a material's specific heat, which was shown and refused.
+    rewrite([](QJsonObject &step) {
+        step["loads"] = QJsonArray{QJsonObject{{"group", "Pulled grip"}, {"temperature", toKelvin(80)}},
+                                   QJsonObject{{"group", "Fixed grip"},
+                                               {"radiation", QJsonObject{{"emissivity", 0.8}, {"temperature", 293.15}}}}};
+    });
+    s = readStudy(folder, &error);
+    CHECK(lines(studyOutline(s)).contains("    Radiation: Fixed grip | emissivity 0.8, to 20 " + deg));
+    CHECK(editableFields(s, "load:0:1").size() == 2);
+    CHECK(editStudy(folder, "load:0:1", {{"emissivity", 0.5}, {"temperature", 30.0}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].loads[1].heat == 0.5 && s.setup.steps[0].loads[1].temperature == toKelvin(30));
+    CHECK(!editStudy(folder, "load:0:1", {{"emissivity", 2.0}}, &error) && error.contains("above 0, up to 1"));
+    const QString material = s.setup.materials.front().name;
+    CHECK(editStudy(folder, "material:" + material, {{"SpecificHeat", 4.6e8}}, &error));
+    CHECK(readStudy(folder, &error).setup.materials.front().values["SpecificHeat"] == 4.6e8);
     // Nothing given, nothing changed: 273.15 was added again (review
     // 2026-12-23).
     CHECK(editStudy(folder, "load:0:0", {}, &error)

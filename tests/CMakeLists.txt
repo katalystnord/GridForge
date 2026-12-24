@@ -1369,6 +1369,11 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
 # the amplitudes left off their cards; test_setup with the second round of what
 # repeats not gone through, and with a peak within one step let by; the
 # walkthrough with the table's degrees Celsius written as kelvin.
+# Radiation, the same day: test_mesh_to_ccx's balance red with the fourth powers
+# made plain differences; test_deck_writer with the search started cold, and with
+# the balance used for a thermal stress step; test_calculix_adapter with ccx's
+# giving up passed on without what to do; the walkthrough with the temperature
+# around it not written.
 # From a steady state, the same day: ccx itself stopped on column-settled's deck
 # without its energy asked for; test_calculix_adapter's cooling column red with
 # ccx's own running time left on, and test_deck_writer with the steady state's

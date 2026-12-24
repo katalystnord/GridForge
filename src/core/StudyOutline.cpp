@@ -32,6 +32,7 @@ QString heatTitle(const Load &l)
     return (l.kind == Load::Kind::Temperature ? "Temperature: "
             : l.kind == Load::Kind::HeatFlux  ? "Heat flux: "
             : l.kind == Load::Kind::Film      ? "Film: "
+            : l.kind == Load::Kind::Radiation ? "Radiation: "
                                               : "Heat source: ")
            + where;
 }
@@ -51,6 +52,8 @@ QString heatDetail(const Load &l, const UnitNames &u)
     if (l.kind == Load::Kind::Film)
         return QString("%1 %2/(%3^2 K) to %4 %5")
             .arg(heat, power, u.length, temperature, celsius);
+    if (l.kind == Load::Kind::Radiation)
+        return QString("emissivity %1, to %2 %3").arg(number(l.heat), temperature, celsius);
     if (l.kind == Load::Kind::HeatFlux)
         return QString("%1 %2/%3^2 in").arg(heat, power, u.length);
     if (l.total)
@@ -347,6 +350,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             case Load::Kind::HeatFlux:
             case Load::Kind::Film:
             case Load::Kind::HeatSource:
+            case Load::Kind::Radiation:
                 item.children.push_back({heatTitle(l), heatDetail(l, u), "load", key, {}});
                 break;
             }
@@ -364,7 +368,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const bool level = hasHeat(setup.steps.front());
         steps.status = level ? "done" : "missing";
         if (!level)
-            steps.statusNote = "Nothing sets the temperature: hold a face at one, or give it a film";
+            steps.statusNote = "Nothing sets the temperature: hold a face at one, or give it a film or radiation";
     } else if (loadsSet(setup))
         steps.status = "done";
     else
@@ -469,6 +473,7 @@ StepTable stepTable(const Study &study)
             case Load::Kind::HeatFlux:
             case Load::Kind::Film:
             case Load::Kind::HeatSource:
+            case Load::Kind::Radiation:
                 title = heatTitle(l);
                 text = heatDetail(l, u);
                 break;

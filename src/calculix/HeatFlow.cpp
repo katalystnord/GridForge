@@ -42,9 +42,9 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
             if (temperature)
                 kelvins[size_t(one->second)] = temperature->GetTuple1(p);
         }
-    // A film's heat is by the temperature: without it, nothing true to say.
+    // A film's heat, and radiation's, is by the temperature: without it, nothing true to say.
     if (!temperature && std::any_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
-            return l.kind == gf::core::Load::Kind::Film;
+            return l.kind == gf::core::Load::Kind::Film || l.kind == gf::core::Load::Kind::Radiation;
         }))
         return out;
     const std::vector<double> given = heatAtNodes(setup, step, mesh, kelvins);
@@ -136,7 +136,7 @@ QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Se
     double least = step.startTemperature, most = least;
     bool made = false, taken = false;
     for (const gf::core::Load &l : step.loads) {
-        if (l.kind == Kind::Temperature || l.kind == Kind::Film) {
+        if (l.kind == Kind::Temperature || l.kind == Kind::Film || l.kind == Kind::Radiation) {
             const auto span = gf::core::spanOf(l.temperatures, l.temperature);
             least = std::min(least, span[0]);
             most = std::max(most, span[1]);
@@ -158,6 +158,20 @@ QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Se
                 .arg(below > above ? "colder" : "hotter");
     }
     return {};
+}
+
+QString radiationGaveUp(const QString &words, const gf::core::Setup &setup)
+{
+    if (!words.contains("too many cutbacks") || setup.steps.empty())
+        return {};
+    const gf::core::AnalysisStep &step = setup.steps.front();
+    if (!gf::core::isHeat(step) || std::none_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
+            return l.kind == gf::core::Load::Kind::Radiation;
+        }))
+        return {};
+    return QString("; with radiation, ccx may not find a steady state far above where it starts: make the step one over "
+                   "time, long enough to settle%1")
+        .arg(step.kind == "heat" ? "" : ", or a heat step for the temperatures alone");
 }
 
 QString heldHeatWords(const HeldHeat &held, gf::core::Units units)

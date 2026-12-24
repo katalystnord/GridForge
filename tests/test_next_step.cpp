@@ -79,7 +79,7 @@ int main()
         WindowState h = s;
         h.heat = true;
         h.needsSupport = h.hasSupport = h.hasLoad = false;
-        check(h, "Set its temperature: click the faces that are hot, cold or cooled, then choose Temperature or Film in "
+        check(h, "Set its temperature: click the faces that are hot, cold or cooled, then choose Temperature, Film or Radiation in "
                  "Properties.");
         h.needsSupport = true;
         check(h, "Hold the part: click the faces it is held by, then choose a support in Properties.");

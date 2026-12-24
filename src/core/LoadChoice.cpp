@@ -202,6 +202,13 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
         e["film"] = QJsonObject{{"coefficient", written(c.magnitude, c.magnitudes, false)},
                                 {"temperature", written(c.around, c.arounds, true)}};
         break;
+    case LoadChoice::Kind::Radiation:
+        if (!(c.magnitude > 0 && c.magnitude <= 1))
+            return fail("an emissivity is above 0, up to 1");
+        if (const double least = coldest(c.around, c.arounds); !(toKelvin(least) > 0))
+            return fail(QString("%1 degrees C is below absolute zero").arg(least));
+        e["radiation"] = QJsonObject{{"emissivity", c.magnitude}, {"temperature", written(c.around, c.arounds, true)}};
+        break;
     case LoadChoice::Kind::HeatSource: {
         if (c.magnitude == 0 && c.magnitudes.empty())
             return fail("a heat source of 0 does nothing");
@@ -252,6 +259,10 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
         c.kind = LoadChoice::Kind::Film;
         c.magnitude = read(e["film"].toObject()["coefficient"], &c.magnitudes, false);
         c.around = read(e["film"].toObject()["temperature"], &c.arounds, true);
+    } else if (e.contains("radiation")) {
+        c.kind = LoadChoice::Kind::Radiation;
+        c.magnitude = e["radiation"].toObject()["emissivity"].toDouble();
+        c.around = read(e["radiation"].toObject()["temperature"], &c.arounds, true);
     } else if (e.contains("heat source")) {
         c.kind = LoadChoice::Kind::HeatSource;
         c.total = e["heat source"].isObject();

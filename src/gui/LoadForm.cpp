@@ -87,22 +87,24 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[10] = {"fixed",    "axes",        "symmetry", "move", "force",
-                                       "pressure", "temperature", "heatflux", "film", "heatsource"};
-    const QString kindTexts[10] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"),
-                                  tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source")};
-    const QString kindTips[10] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const char *const kindNames[11] = {"fixed",    "axes",        "symmetry", "move", "force",
+                                       "pressure", "temperature", "heatflux", "film", "heatsource", "radiation"};
+    const QString kindTexts[11] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"),
+                                  tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source"),
+                                  tr("Radiation")};
+    const QString kindTips[11] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
                                  tr("Normal to the faces; positive pushes into them"),
                                  tr("The faces held at a temperature"), tr("Heat into the faces, per area"),
                                  tr("Air or a liquid moving past the faces, at a temperature of its own"),
-                                 tr("Heat made throughout the solid the faces are of, as in a component that uses power")};
+                                 tr("Heat made throughout the solid the faces are of, as in a component that uses power"),
+                                 tr("Heat radiated between the faces and what is around them")};
     QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
     for (QWidget *r : rows)
         new WrapLayout(r);
-    for (int k = 0; k < 10; ++k) {
+    for (int k = 0; k < 11; ++k) {
         QWidget *in = rows[std::min(k / 3, 2)];
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
@@ -206,7 +208,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     form->addRow(m_repeats);
     if (start.kind == Kind::Film)
         m_varies->addItem(QString());  // showKind names them
-    m_varies->setCurrentIndex(!start.magnitudes.empty() ? 1 : !start.arounds.empty() ? 2 : 0);
+    m_varies->setCurrentIndex(!start.magnitudes.empty() ? 1 : !start.arounds.empty() ? (start.kind == Kind::Film ? 2 : 1) : 0);
 
     m_othersRow = m_others = new QComboBox(this);
     m_others->setObjectName(QStringLiteral("others"));
@@ -373,7 +375,11 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
 
 bool LoadForm::byTable(bool around) const
 {
-    return m_context.overTime && isHeat(m_kinds->checkedId()) && m_varies->currentIndex() == (around ? 2 : 1);
+    // A film may have either; radiation only what is around it, its one choice.
+    const int k = m_kinds->checkedId();
+    if (!m_context.overTime || !isHeat(k) || (k == int(Kind::Radiation) && !around))
+        return false;
+    return m_varies->currentIndex() == (around && k != int(Kind::Radiation) ? 2 : 1);
 }
 
 // The table's rows for what it now gives: the start's, or from what stands
@@ -392,7 +398,7 @@ void LoadForm::showTable()
         m_varies->setItemText(1, tr("The coefficient by a table"));
         m_varies->setItemText(2, tr("The temperature around it by a table"));
     } else {
-        m_varies->setItemText(1, tr("By a table"));
+        m_varies->setItemText(1, k == int(Kind::Radiation) ? tr("The temperature around it by a table") : tr("By a table"));
     }
     auto *form = static_cast<QFormLayout *>(layout());
     const bool around = byTable(true), table = around || byTable(false);
@@ -432,10 +438,11 @@ void LoadForm::showKind()
     form->setRowVisible(m_directionRow, directed);
     form->setRowVisible(m_directionText, directed);
     form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k));
-    form->setRowVisible(m_aroundRow, k == int(Kind::Film));
+    form->setRowVisible(m_aroundRow, k == int(Kind::Film) || k == int(Kind::Radiation));
     m_per->setVisible(k == int(Kind::HeatSource));
     m_unit->setVisible(k != int(Kind::HeatSource));
     m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient")
+                         : k == int(Kind::Radiation) ? tr("Emissivity")
                          : k == int(Kind::HeatSource) ? tr("Makes") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
@@ -454,10 +461,12 @@ void LoadForm::showKind()
         m_unit->setText(tr("%1/%2^2, positive into the part").arg(m_context.power, m_context.length));
     else if (k == int(Kind::Film))
         m_unit->setText(m_context.length == "mm" ? tr("mW/(mm^2 K); 1 is 1000 W/(m^2 K)") : tr("W/(m^2 K)"));
+    else if (k == int(Kind::Radiation))
+        m_unit->setText(tr("0 to 1; polished metal is low, paint and oxide high"));
     QString note;
     if (!chosen)
         note = m_context.mechanical ? tr("Choose a support or a load for these faces.")
-                                    : tr("Choose a temperature, a heat flux or a film for these faces, or heat made in their "
+                                    : tr("Choose a temperature, a heat flux, a film or radiation for these faces, or heat made in their "
                                          "solid; a face with none is insulated.");
     else if (k == int(Kind::HeatSource))
         note = m_context.solids.isEmpty() ? tr("The mesh does not say which solid these faces are of.")
@@ -615,7 +624,7 @@ QString LoadForm::problem() const
 {
     const int k = m_kinds->checkedId();
     if (k < 0)
-        return m_context.mechanical ? tr("choose a support or a load") : tr("choose a temperature, a heat flux, a film or a heat source");
+        return m_context.mechanical ? tr("choose a support or a load") : tr("choose a temperature, a heat flux, a film, radiation or a heat source");
     auto number = [](const QLineEdit *e, bool blankIsZero) {
         bool ok = false;
         const QString t = e->text().trimmed();
@@ -648,12 +657,13 @@ QString LoadForm::problem() const
     }
     if (k == int(Kind::HeatSource) && m_context.solids.isEmpty())
         return tr("the mesh does not say which solid these faces are of");
-    if (k == int(Kind::Film) && !byTable(true) && !number(m_around, false))
+    if ((k == int(Kind::Film) || k == int(Kind::Radiation)) && !byTable(true) && !number(m_around, false))
         return tr("the temperature around it is not a number");
     if ((directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k)) {
         if (!byTable(false) && !number(m_size, false))
             return k == int(Kind::Temperature) ? tr("the temperature is not a number")
                    : k == int(Kind::Film)      ? tr("the coefficient is not a number")
+                   : k == int(Kind::Radiation) ? tr("the emissivity is not a number")
                                                : tr("the size is not a number");
         if (directed && m_size->text().toDouble() < 0)
             return tr("the size is below 0; Flip turns the direction round");

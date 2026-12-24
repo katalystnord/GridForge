@@ -45,6 +45,10 @@ gf::core::TimeTable heatOverTime(const gf::core::ResultsSeries &series, const gf
 // time: said where it is over a hundredth of that span. Empty: it does not.
 QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Setup &setup);
 
+// What to do when ccx gives up on a step that radiates ("too many cutbacks":
+// strong heat from a cold start); empty for anything else.
+QString radiationGaveUp(const QString &words, const gf::core::Setup &setup);
+
 // "Base, held at 120 °C: 2000 mW into the part".
 QString heldHeatWords(const HeldHeat &held, gf::core::Units units);
 

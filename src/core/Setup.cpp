@@ -781,9 +781,9 @@ Setup read(const QJsonObject &o)
             Load load;
             int kinds = 0;
             for (const char *key : {"displacement", "force", "pressure", "gravity", "temperature", "heat flux", "film",
-                                    "heat source"})
+                                    "heat source", "radiation"})
                 kinds += l.contains(key) ? 1 : 0;
-            const QString all = "displacement, force, pressure, gravity, temperature, heat flux, film or heat source";
+            const QString all = "displacement, force, pressure, gravity, temperature, heat flux, film, heat source or radiation";
             if (kinds == 0)
                 fault(at, "says none of " + all);
             if (kinds > 1)
@@ -808,10 +808,13 @@ Setup read(const QJsonObject &o)
                     fault(at + ".pressure", "not a number");
                 else
                     load.pressure = l["pressure"].toDouble();
-            } else if (l.contains("temperature") || l.contains("heat flux") || l.contains("film")) {
-                const char *what = l.contains("temperature") ? "temperature" : l.contains("film") ? "film" : "heat flux";
+            } else if (l.contains("temperature") || l.contains("heat flux") || l.contains("film")
+                       || l.contains("radiation")) {
+                const char *what = l.contains("temperature") ? "temperature" : l.contains("film") ? "film"
+                                   : l.contains("radiation") ? "radiation" : "heat flux";
                 if (g->faces.empty())
-                    fault(at, QString("a %1 is on faces; group \"%2\" has none").arg(what, load.group));
+                    fault(at, QString("%1 is on faces; group \"%2\" has none")
+                                  .arg(l.contains("radiation") ? QString("radiation") : QString("a ") + what, load.group));
                 if (l.contains("temperature")) {
                     load.kind = Load::Kind::Temperature;
                     load.temperature = valueOrTable(l["temperature"], at + ".temperature", l, step.overTime, &load.temperatures, kelvins);
@@ -829,6 +832,14 @@ Setup read(const QJsonObject &o)
                                              });
                     load.temperature =
                         valueOrTable(film["temperature"], at + ".film.temperature", l, step.overTime, &load.temperatures, kelvins);
+                } else if (l.contains("radiation")) {
+                    const QJsonObject radiation = l["radiation"].toObject();
+                    load.kind = Load::Kind::Radiation;
+                    load.heat = radiation["emissivity"].toDouble(-1);
+                    if (!(load.heat > 0 && load.heat <= 1))
+                        fault(at + ".radiation.emissivity", "a number above 0, up to 1");
+                    load.temperature = valueOrTable(radiation["temperature"], at + ".radiation.temperature", l, step.overTime,
+                                                    &load.temperatures, kelvins);
                 } else {
                     load.kind = Load::Kind::HeatFlux;
                     load.heat = valueOrTable(l["heat flux"], at + ".heat flux", l, step.overTime, &load.heats, plain);
@@ -871,23 +882,25 @@ Setup read(const QJsonObject &o)
                                 fault(at, QString("face %1 is held at a temperature in \"%2\" already")
                                               .arg(f)
                                               .arg(other.group));
-            // Two films on a face: the same, the last alone.
-            if (load.kind == Load::Kind::Film)
+            // Two films on a face, or radiation twice: the same, the last alone.
+            if (load.kind == Load::Kind::Film || load.kind == Load::Kind::Radiation)
                 for (const Load &other : step.loads)
-                    if (other.kind == Load::Kind::Film)
+                    if (other.kind == load.kind)
                         for (int f : s.group(other.group)->faces)
                             if (std::count(g->faces.begin(), g->faces.end(), f))
-                                fault(at, QString("face %1 has a film in \"%2\" already").arg(f).arg(other.group));
+                                fault(at, QString("face %1 %2 in \"%3\" already")
+                                              .arg(f)
+                                              .arg(load.kind == Load::Kind::Film ? "has a film" : "radiates", other.group));
             step.loads.push_back(load);
         }
         if (isHeat(step) && step.overTime && step.overTime->fromSteady) {
             const AnalysisStep first = loadsAt(step, 0);
             if (std::none_of(first.loads.begin(), first.loads.end(), [](const Load &l) {
-                    return l.kind == Load::Kind::Temperature || (l.kind == Load::Kind::Film && l.heat > 0);
+                    return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Radiation || (l.kind == Load::Kind::Film && l.heat > 0);
                 }))
                 fault(where + ".over time.starts from",
                       "nothing sets the temperature in the first moment, so it has no steady state; hold a face at one, "
-                      "or give it a film");
+                      "or give it a film or radiation");
         }
         for (const QJsonValue &v : st["output"].toArray())
             step.output << v.toString();
@@ -1022,7 +1035,7 @@ bool isHeat(const AnalysisStep &step) { return step.kind == "heat" || step.kind 
 bool setsTemperature(const AnalysisStep &step)
 {
     return std::any_of(step.loads.begin(), step.loads.end(), [](const Load &l) {
-        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film;
+        return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film || l.kind == Load::Kind::Radiation;
     });
 }
 
@@ -1036,8 +1049,10 @@ bool hasHeat(const AnalysisStep &step)
 bool isHeat(Load::Kind kind)
 {
     return kind == Load::Kind::Temperature || kind == Load::Kind::HeatFlux || kind == Load::Kind::Film
-           || kind == Load::Kind::HeatSource;
+           || kind == Load::Kind::HeatSource || kind == Load::Kind::Radiation;
 }
+
+double stefanBoltzmann(Units units) { return units == Units::MetreNewtonSecond ? 5.670374419e-8 : 5.670374419e-11; }
 
 Setup readSetup(const QJsonObject &setup, QString *error)
 {

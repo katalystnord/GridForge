@@ -53,7 +53,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         }
         if (kind->currentData().toString() == "heat") {
             about->setText(tr("Heat: the temperatures the part settles at; over time, once its Properties say so. The study's one step. Its faces are held at "
-                              "a temperature, heated or cooled by a film; every other face is insulated. Every "
+                              "a temperature, heated or cooled by a film or radiation; every other face is insulated. Every "
                               "material needs a thermal conductivity."));
             return;
         }

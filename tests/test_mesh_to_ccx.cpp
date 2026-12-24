@@ -50,6 +50,7 @@
 #include <vtkPointData.h>
 
 #include <cmath>
+#include <numeric>
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -141,6 +142,8 @@ const Fixture fixtures[] = {
     {"column-ramped", "ramped", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-cooling", "cooling", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-settled", "settled", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-radiating", "radiating", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
+    {"column-dimming", "dimming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-pulsed", "pulsed", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
@@ -763,6 +766,57 @@ CASE(what_has_settled_stays_as_it_is)
     }
 }
 
+// 1 mW/mm3 made in it, all of it radiated from its top: 200 mW/mm2 there, so
+// 0.8 sigma (T^4 - 293.15^4) = 200, and z below it 1 / (2 x 50) (200^2 - z^2) more.
+// ccx found 5883 K for the top's 1450 from a cold start.
+CASE(a_column_radiates_all_the_heat_made_in_it)
+{
+    if (QString(dir) != "column-radiating")
+        return;
+    const double top = std::pow(200 / (0.8 * 5.670374419e-11) + std::pow(293.15, 4), 0.25);
+    const ResultsSeries s = results();
+    vtkDataArray *t = s.points.back().grid->GetPointData()->GetArray("NDTEMP");
+    CHECK(t);
+    double off = 0;
+    std::vector<double> found;
+    for (vtkIdType p = 0; t && p < t->GetNumberOfTuples(); ++p) {
+        const double z = gf::test::point(s.points.back().grid, p)[2];
+        off = std::max(off, std::abs(t->GetTuple1(p) - top - (200 * 200 - z * z) / 100));
+        found.push_back(t->GetTuple1(p));
+    }
+    // And ours, by the temperatures found: as much out as in.
+    QString error;
+    QFile f(job(".json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const gf::core::Setup setup = gf::core::readSetup(QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject(), &error);
+    const ResultsSeries mesh = meshToday(&error);
+    CHECK(error.isEmpty() && !setup.steps.empty() && !mesh.points.empty()
+          && mesh.points.front().grid->GetNumberOfPoints() == vtkIdType(found.size()));
+    if (setup.steps.empty() || mesh.points.empty())
+        return;
+    const std::vector<double> in = gf::calculix::heatAtNodes(setup, setup.steps[0], mesh, found);
+    const double left = std::accumulate(in.begin(), in.end(), 0.0);
+    std::printf("  (off by %.2g K of %.6g, %.2g mW of 20000 left over)\n", off, top, left);
+    CHECK(off < 0.02 && std::abs(left) < 2);
+}
+
+// Of one temperature throughout (it conducts so well), 1000 K at first, facing
+// what is all but absolute zero: 1/T^3 = 1/1000^3 + 3 x 0.8 sigma A t / (rho c V).
+CASE(a_glowing_column_dims_as_the_cube_says)
+{
+    if (QString(dir) != "column-dimming")
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    for (const gf::core::TimePoint &point : s.points) {
+        const double rate = 3 * 0.8 * 5.670374419e-11 * 100 / (7.85e-9 * 4.6e8 * 20000);
+        const double exact = std::pow(1e-9 + rate * point.time, -1.0 / 3);
+        const double found = point.grid->GetPointData()->GetArray("NDTEMP")->GetRange(0)[1];
+        std::printf("  (%g s: %.6g K, by hand %.6g)\n", point.time, found, exact);
+        CHECK(std::abs(found - exact) < 0.3);
+    }
+}
+
 // A power made evenly in it, none leaving: up to 5000 mW at 500 s and back to 0
 // at 1000, 2.5e6 mJ in all, over rho c V = 72.22 J/K.
 CASE(a_power_that_comes_and_goes_leaves_its_heat_behind)
@@ -880,7 +934,7 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
-        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-cooling" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
+        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-cooling" || QString(dir) == "column-radiating" || QString(dir) == "column-dimming" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

@@ -442,7 +442,7 @@ CASE(supports_and_step_details_are_read)
     CHECK(!s.steps.empty() && s.steps[0].supports.size() == 1 && s.steps[0].supports[0].group == "Bottom");
 }
 
-#define HEAT_AND_FORCE "displacement, force, pressure, gravity, temperature, heat flux, film or heat source"
+#define HEAT_AND_FORCE "displacement, force, pressure, gravity, temperature, heat flux, film, heat source or radiation"
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith("units", "\"in-lbf-s\"") == "units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");
@@ -722,6 +722,14 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
           == "steps[0].loads[0].temperature: -20; a temperature in kelvin, above 0");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 0, "temperature": 300}}]}])")
           == "steps[0].loads[0].film.coefficient: a heat per area and kelvin, above 0");
+    s = read(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 1, "temperature": 300}},
+        {"group": "Back", "radiation": {"emissivity": 0.8, "temperature": 290}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps[0].loads[1].kind == Load::Kind::Radiation && s.steps[0].loads[1].heat == 0.8
+          && s.steps[0].loads[1].temperature == 290 && setsTemperature(s.steps[0]));
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 1.2, "temperature": 290}}]}])")
+          == "steps[0].loads[0].radiation.emissivity: a number above 0, up to 1");
+    CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "radiation": {"emissivity": 1, "temperature": 290}},
+        {"group": "Back", "radiation": {"emissivity": 0.5, "temperature": 290}}]}])").endsWith("radiates in \"Back\" already"));
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "film": {"coefficient": 1}}]}])")
           == "steps[0].loads[0].film.temperature: a temperature in kelvin");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "loads": [{"group": "Back", "force": {"x": 1}}]}])")

@@ -612,6 +612,21 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     const QStringList power = b.value(b.indexOf("*DFLUX, AMPLITUDE=H4") + 1).split(", ");
     CHECK(power.size() == 3 && power[1] == "BF" && std::abs(power[2].toDouble() * 6000 - 1) < 1e-9);
     CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch());
+    // Radiation: its constant, its faces, what is around it by a table; and only
+    // a heat step's steady state is searched for from where it would balance.
+    const QString hotMaterial = R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,
+        "ThermalExpansionCoefficient": 1.2e-5, "Density": 7.85e-9, "SpecificHeat": 4.6e8})";
+    const QString radiating = R"("loads": [{"group": "Pulled", "radiation": {"emissivity": 0.8, "temperature": 300}},
+        {"heat source": 1}]})";
+    b = body(deckWith(with(hotMaterial.toUtf8(), (R"({"name": "R", "kind": "heat", )" + radiating).toUtf8()), &error));
+    CHECK(error.isEmpty() && b.contains("*PHYSICAL CONSTANTS, ABSOLUTE ZERO=0, STEFAN BOLTZMANN=5.670374419e-11"));
+    CHECK(b.value(b.indexOf("*RADIATE") + 1).endsWith(", 300, 0.8"));
+    CHECK(b.filter(QRegularExpression("^NALL, ")).value(0).mid(6).toDouble() > 400);
+    b = body(deckWith(with(hotMaterial.toUtf8(), (R"({"name": "R", "kind": "thermal stress", )" + radiating).toUtf8()), &error));
+    CHECK(error.isEmpty() && b.contains("NALL, 293.15"));
+    b = body(deckWith(with(hotMaterial.toUtf8(), R"({"name": "R", "kind": "heat", "over time": {"duration": 100, "time step": 2},
+        "loads": [{"group": "Pulled", "radiation": {"emissivity": 0.8, "temperature": [[0, 300], [50, 400]]}}]})"), &error));
+    CHECK(error.isEmpty() && b.contains("NALL, 293.15") && b.value(b.indexOf("*RADIATE, AMPLITUDE=T1") + 1).endsWith(", 1, 0.8"));
     // From a steady state: that first, keeping nothing; then supports and forces
     // stand, and heat's loads are given anew.
     b = body(deckWith(with(R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,
@@ -637,7 +652,7 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
                   R"({"name": "T", "kind": "thermal stress", "loads": [{"group": "Back", "temperature": 393.15}]})"), &error);
     CHECK(error == "material Steel: no ThermalExpansionCoefficient given in the study, and it has no card");
     deckWith(with(all, R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "heat flux": 5}]})"), &error);
-    CHECK(error == "step H: nothing sets the temperature; it needs a face held at one, or a film");
+    CHECK(error == "step H: nothing sets the temperature; it needs a face held at one, a film or radiation");
     deckWith(with(all, R"({"name": "H", "kind": "heat", "loads": [{"group": "Back", "temperature": 393.15}],
                           "output": ["stress"]})"), &error);
     CHECK(error == "step H: output \"stress\"; a heat step gives temperature, heat flux and heat flow");

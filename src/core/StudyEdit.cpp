@@ -198,6 +198,11 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 if (l.temperatures.points.empty())
                     out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
                 break;
+            case Load::Kind::Radiation:
+                out.push_back({"emissivity", "Emissivity (0 to 1)", {}, l.heat, {}});
+                if (l.temperatures.points.empty())
+                    out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
+                break;
             case Load::Kind::HeatSource:
                 if (!l.heats.points.empty())
                     break;
@@ -692,7 +697,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                         QJsonObject load = loads[k].toObject();
                         load.remove("repeats");
                         for (const QString &what : load.keys())
-                            if (what == "temperature" || what == "heat flux" || what == "heat source" || what == "film") {
+                            if (what == "temperature" || what == "heat flux" || what == "heat source" || what == "film" || what == "radiation") {
                                 QJsonObject inner = load.value(what).toObject();
                                 for (const QString &part : inner.keys())
                                     inner[part] = one(inner.value(part));
@@ -847,14 +852,15 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             load = *changed;
             if (what == "temperature" && edit.count(what) && load.contains(what))
                 load[what] = toKelvin(load.value(what).toDouble());
-        } else if (load.contains("film")) {
-            const auto changed = apply(load.value("film").toObject(), {"coefficient", "temperature"});
+        } else if (load.contains("film") || load.contains("radiation")) {
+            const QString what = load.contains("film") ? "film" : "radiation";
+            const auto changed = apply(load.value(what).toObject(), {what == "film" ? "coefficient" : "emissivity", "temperature"});
             if (!changed)
                 return {};
             QJsonObject film = *changed;
             if (const auto t = edit.find("temperature"); t != edit.end() && t->second)
                 film["temperature"] = toKelvin(*t->second);
-            load["film"] = film;
+            load[what] = film;
         } else {
             const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force" : "gravity";
             const QJsonObject was = load[kind].toObject();
@@ -925,7 +931,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             return root;
         }
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
-                                                                      "KinematicViscosity", "ThermalConductivity", "ThermalExpansionCoefficient"});
+                                                                      "KinematicViscosity", "ThermalConductivity",
+                                                                      "ThermalExpansionCoefficient", "SpecificHeat"});
         if (!changed)
             return {};
         if (changed->isEmpty())

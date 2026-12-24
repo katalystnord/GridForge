@@ -43,6 +43,7 @@ struct LoadChoice {
         HeatFlux,     // per area, positive into the part
         Film,         // a coefficient, to a temperature around it
         HeatSource,   // made inside the solids, in all or per volume
+        Radiation,    // an emissivity, to a temperature around it
     };
     Kind kind = Kind::Fixed;
     QString group;
@@ -50,9 +51,10 @@ struct LoadChoice {
     Vec3 unit;               // Move, Force along a Normal or an Edge: the outward normal
                              // or the edge's own way, as measured on the geometry
     double magnitude = 0;    // Move: a length; Force: N; Pressure: a stress;
-                             // Temperature: degrees C; HeatFlux; Film: the coefficient
+                             // Temperature: degrees C; HeatFlux; Film: the coefficient;
+                             // Radiation: the emissivity
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
-    double around = 20;      // Film: the temperature around it, degrees C
+    double around = 20;      // Film, Radiation: the temperature around it, degrees C
     // Over time, against time in s, as the magnitude and `around` are given;
     // empty: the one value. Both may repeat.
     std::vector<std::array<double, 2>> magnitudes, arounds;

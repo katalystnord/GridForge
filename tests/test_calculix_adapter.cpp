@@ -266,6 +266,17 @@ CASE(a_failing_ccx_is_said_with_its_own_words)
     CHECK(!QDir(dir.path()).exists("results/results.vtkhdf"));
 }
 
+CASE(ccx_giving_up_on_radiation_is_said_with_what_to_do)
+{
+    QTemporaryDir hot, cold;
+    CHECK(makeJob(hot.path(), "column-radiating", {}, "radiating", "column.step", 0) && makeJob(cold.path()));
+    const Run r = run(hot.path(), fake, "cutbacks", "column-radiating", "radiating"), plain = run(cold.path(), fake, "cutbacks");
+    const QJsonObject *error = first(r, "log", "error"), *other = first(plain, "log", "error");
+    CHECK(r.exitCode == 1 && error && (*error)["text"].toString().contains("too many cutbacks"));
+    CHECK(error && (*error)["text"].toString().endsWith("make the step one over time, long enough to settle"));
+    CHECK(other && !(*other)["text"].toString().contains("radiation"));
+}
+
 CASE(an_error_ccx_prints_is_a_failure_whatever_its_exit_code)
 {
     // Defensive: no ccx has been seen to print *ERROR and exit 0; if one

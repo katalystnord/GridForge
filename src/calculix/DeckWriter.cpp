@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <numeric>
 #include <set>
 
 #include <vtkCell.h>
@@ -521,7 +522,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // and stops, "too many cutbacks" (2.23).
         // Over time heat alone is enough: the part warms as long as it lasts.
         if (!gf::core::hasHeat(*hot))
-            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, or a film%2")
+            fault(QString("step %1: nothing sets the temperature; it needs a face held at one, a film or radiation%2")
                       .arg(hot->name, hot->overTime ? ", or heat put in" : ""));
         if (hot->overTime) {
             // The times kept, met exactly, one a line.
@@ -538,9 +539,24 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             deck += QString("%1, %2\n").arg(inpNumber(time), inpNumber(value));
                     }
         }
-        deck += QString("** temperatures in K; before the step %1 throughout\n*INITIAL CONDITIONS, TYPE=TEMPERATURE\n"
-                        "NALL, %1\n")
-                    .arg(inpNumber(hot->startTemperature));
+        const bool radiates = std::any_of(hot->loads.begin(), hot->loads.end(), [](const gf::core::Load &l) {
+            return l.kind == gf::core::Load::Kind::Radiation;
+        });
+        if (radiates)
+            deck += QString("*PHYSICAL CONSTANTS, ABSOLUTE ZERO=0, STEFAN BOLTZMANN=%1\n")
+                        .arg(inpNumber(gf::core::stefanBoltzmann(setup.units)));
+        // A steady state is the same wherever its search starts, but with
+        // radiation as the way out ccx does not find it from far below (2.23:
+        // "too many cutbacks", 5883 K left where 1450 is right). So a heat step
+        // starts it where the whole part, at one temperature, would balance. A
+        // thermal stress step's start is where the part is free of strain: kept.
+        std::optional<double> balance;
+        if (radiates && heatOnly && (!hot->overTime || hot->overTime->fromSteady))
+            balance = balancedTemperature(setup, gf::core::loadsAt(*hot, 0), mesh);
+        deck += balance ? QString("** temperatures in K; the search for the steady state starts from %1, where heat in and "
+                                  "out would balance in a part all at one temperature\n").arg(inpNumber(*balance))
+                        : QString("** temperatures in K; before the step %1 throughout\n").arg(inpNumber(hot->startTemperature));
+        deck += QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nNALL, %1\n").arg(inpNumber(balance.value_or(hot->startTemperature)));
     }
 
     // Contact, face to face (ccx's SURFACE TO SURFACE penalty): each group
@@ -761,7 +777,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
-        QString cloads, dloads, films, fluxes;
+        QString cloads, dloads, films, fluxes, radiations;
         QString changing;  // the loads by a table, each on a card of its own that names it
         vtkDataArray *nodeIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
@@ -786,9 +802,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             QString &filmCard = byT || byH ? changing : films;
             if (l.kind == Kind::Film && (byT || byH))
                 changing += "*FILM" + ofT + ofH + "\n";
+            QString &radiationCard = byT ? changing : radiations;
+            if (l.kind == Kind::Radiation && byT)
+                changing += "*RADIATE" + ofT + "\n";
             if ((l.kind == Kind::HeatFlux || l.kind == Kind::HeatSource) && byH)
                 changing += "*DFLUX" + ofH + "\n";
-            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film)
+            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film
+                 || l.kind == Kind::Radiation)
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
@@ -803,6 +823,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                  .arg(elementId(f.cell))
                                  .arg(f.side)
                                  .arg(inpNumber(l.temperature), inpNumber(l.heat));
+            } else if (l.kind == Kind::Radiation) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    radiationCard += QString("%1, R%2, %3, %4\n")
+                                         .arg(elementId(f.cell))
+                                         .arg(f.side)
+                                         .arg(inpNumber(l.temperature), inpNumber(l.heat));
             } else if (l.kind == Kind::HeatFlux) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     fluxCard += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
@@ -904,10 +930,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
         QString heats = (films.isEmpty() ? QString() : "*FILM\n" + films)
+                        + (radiations.isEmpty() ? QString() : "*RADIATE\n" + radiations)
                         + (fluxes.isEmpty() ? QString() : "*DFLUX\n" + fluxes) + changing;
         // The steady state's own dropped: on the first card of each kind.
         if (resumed)
-            for (const char *card : {"*FILM", "*DFLUX"})
+            for (const char *card : {"*FILM", "*RADIATE", "*DFLUX"})
                 if (const qsizetype at = heats.indexOf(card); at >= 0)
                     heats.insert(at + qsizetype(std::strlen(card)), ", OP=NEW");
         deck += heats;
@@ -974,6 +1001,32 @@ QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries 
     }
 }
 
+std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                          const gf::core::ResultsSeries &mesh)
+{
+    using Kind = gf::core::Load::Kind;
+    // Held somewhere, that is what it settles about.
+    if (std::any_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) { return l.kind == Kind::Temperature; }))
+        return std::nullopt;
+    const size_t nodes = size_t(mesh.points.front().grid->GetNumberOfPoints());
+    // The heat in with the part all at T: a - b T - c T^4, from three of them.
+    auto in = [&](double t) {
+        const std::vector<double> each = heatAtNodes(setup, step, mesh, std::vector<double>(nodes, t));
+        return std::accumulate(each.begin(), each.end(), 0.0);
+    };
+    const double a = in(0), low = (a - in(100)) / 100, high = (a - in(1000)) / 1000;
+    const double c = (high - low) / (1e9 - 1e6), b = low - c * 1e6;
+    if (!(a > 0) || !(low > 0))
+        return std::nullopt;
+    double least = 0, most = 1;
+    auto left = [&](double t) { return a - b * t - c * t * t * t * t; };
+    while (left(most) > 0 && most < 1e6)
+        most *= 2;
+    for (int k = 0; k < 60; ++k)
+        (left((least + most) / 2) > 0 ? least : most) = (least + most) / 2;
+    return std::max(1.0, std::round(most));  // a start, said shortly
+}
+
 std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
                                 const gf::core::ResultsSeries &mesh, const std::vector<double> &temperature)
 {
@@ -988,16 +1041,18 @@ std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::An
                 for (const GaussPoint &p : pointsOf(grid, c))
                     for (const auto &[node, share] : p.shape)
                         out[size_t(node)] += heat * p.size * share;
-        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film) {
+        } else if (l.kind == Kind::HeatFlux || l.kind == Kind::Film || l.kind == Kind::Radiation) {
             bool byNodes = false;
             for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                 for (const GaussPoint &p : pointsOf(grid, f)) {
                     double heat = l.heat;
-                    if (l.kind == Kind::Film) {
+                    if (l.kind == Kind::Film || l.kind == Kind::Radiation) {
                         double here = 0;
                         for (const auto &[node, share] : p.shape)
                             here += share * temperature.at(size_t(node));
-                        heat *= l.temperature - here;
+                        heat *= l.kind == Kind::Film ? l.temperature - here
+                                                     : gf::core::stefanBoltzmann(setup.units)
+                                                           * (std::pow(l.temperature, 4) - std::pow(here, 4));
                     }
                     for (const auto &[node, share] : p.shape)
                         out[size_t(node)] += heat * p.size * share;

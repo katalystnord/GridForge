@@ -1,0 +1,32 @@
+** written by GridForge 1.0.0 (build v0.1.0-201-g5cd76fb14ff6-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: ThermalConductivity 50 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*CONDUCTIVITY
+50
+*SOLID SECTION, ELSET=Column, MATERIAL=Steel
+*PHYSICAL CONSTANTS, ABSOLUTE ZERO=0, STEFAN BOLTZMANN=5.670374419e-11
+** temperatures in K; the search for the steady state starts from 1450, where heat in and out would balance in a part all at one temperature
+*INITIAL CONDITIONS, TYPE=TEMPERATURE
+NALL, 1450
+** step Heat
+** step Heat: heat, steady
+*STEP
+*HEAT TRANSFER, STEADY STATE
+*RADIATE
+284, R1, 293.15, 0.8
+322, R4, 293.15, 0.8
+540, R2, 293.15, 0.8
+565, R4, 293.15, 0.8
+702, R2, 293.15, 0.8
+726, R1, 293.15, 0.8
+804, R4, 293.15, 0.8
+830, R4, 293.15, 0.8
+*DFLUX
+EALL, BF, 1
+*NODE FILE
+NT, RFL
+*EL FILE
+HFL
+*END STEP

@@ -2140,6 +2140,29 @@ private slots:
         props->findChild<QComboBox *>("per")->setCurrentIndex(1);
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QTRY_COMPARE(findItem(tree, "Heat source: " + made.group)->text(1), QString("0.1 mW/mm^3"));
+        // The same face radiates too: an emissivity, and what is around it.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
+        props = w.findChild<QWidget *>("properties");
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 6"));
+        auto *radiation = props->findChild<QToolButton *>("kind:radiation");
+        QTRY_VERIFY(radiation->height() >= radiation->sizeHint().height()
+                    && radiation->parentWidget()->rect().contains(radiation->geometry()));
+        QTest::mouseClick(radiation, Qt::LeftButton);
+        QVERIFY(radiation->isChecked());
+        QVERIFY(props->findChild<QLineEdit *>("around")->isVisible());
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "0.8");
+        if (!screenshot.isEmpty()) {
+            w.resize(1400, 1500);
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-radiation.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        s = gf::core::readStudy(study, &error);
+        const gf::core::Load &radiates = s.setup.steps[0].loads.back();
+        QVERIFY(radiates.kind == gf::core::Load::Kind::Radiation && radiates.heat == 0.8 && radiates.temperature == 293.15);
+        QCOMPARE(findItem(tree, "Radiation: " + radiates.group)->text(1),
+                 QString::fromUtf8("emissivity 0.8, to 20 \u00b0C"));
     }
 
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()

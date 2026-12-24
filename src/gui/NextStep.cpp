@@ -78,7 +78,7 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.");
         if (s.heat && !s.hasLoad)
             return QStringLiteral("Set its temperature: click the faces that are hot, cold or cooled, then choose "
-                                  "Temperature or Film in Properties.");
+                                  "Temperature, Film or Radiation in Properties.");
         if (!s.hasLoad)
             return QStringLiteral(
                 "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");

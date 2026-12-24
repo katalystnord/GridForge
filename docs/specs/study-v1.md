@@ -982,7 +982,7 @@ value of heat's loads may be a table instead of a number, `[[0, 293.15], [60,
 393.15]]`: a time in seconds and the value itself then, straight between them and
 held after the last. That is `"temperature"`, `"heat flux"`, `"heat source"` or
 its `"power"`, and a film's `"coefficient"`, which may be 0 for a while, and
-`"temperature"`, either or both. `"repeats": true` beside it goes through the
+`"temperature"`, either or both, and radiation's `"temperature"`. `"repeats": true` beside it goes through the
 whole again and again; it is then to end as it begins. Written as `*AMPLITUDE`
 of the values on a load of 1. A value that rises and falls back within one time
 step is refused, for ccx could step over it. Forces and supports stay as they
@@ -998,6 +998,7 @@ part's before, where it is free of thermal stress; 293.15 if absent.
 | `"temperature": 393.15` | the group's faces held at it; a face in one such load only | `*BOUNDARY`, degree of freedom 11 |
 | `"heat flux": 5` | heat into the group's faces, per area (mW/mm2 or W/m2); negative: out | `*DFLUX`, `Sn` |
 | `"film": {"coefficient": 1, "temperature": 293.15}` | a fluid moving past the faces: the coefficient times the difference to its temperature (mW/(mm2 K), 1 of them 1000 W/(m2 K); or W/(m2 K)) | `*FILM`, `Fn` |
+| `"radiation": {"emissivity": 0.8, "temperature": 293.15}` | (added 2026-12-24) heat radiated between the faces and what is around them, all of it at one temperature: emissivity (above 0, up to 1) times the Stefan-Boltzmann constant times the difference of the fourth powers. A face may have a film too | `*RADIATE`, `Rn`, and `*PHYSICAL CONSTANTS` |
 | `"heat source": 0.1` | heat made in the group's solids, or in every solid without a group, per volume (mW/mm3 or W/m3) | `*DFLUX`, `BF` |
 | `"heat source": {"power": 5000}` | the same, given as the heat they make in all (mW or W); spread evenly over their volume in the mesh, which the deck's comments say | `*DFLUX`, `BF` |
 
@@ -1007,17 +1008,23 @@ too (*EXPANSION, ZERO at the start temperature). Outputs: `temperature` (NT),
 `heat flux` (HFL), `heat flow` (RFL: the heat each held node gives the part).
 In results.json, under `"heat"`: `"held"`, each face held at a temperature with
 the heat it gives the part (below 0: takes), in `"unit"` (mW or W): ccx's
-RFL over the face's nodes, less the heat that sources, fluxes and films put
-in at those nodes. A node two of them share is counted with the first. The Job log says the same.
+RFL over the face's nodes, less the heat that sources, fluxes, films
+and radiation put in at those nodes. A node two of them share is counted with the first. The Job log says the same.
 
-Refused by name: no temperature and no film in a steady step (nothing sets the level; ccx
+Refused by name: no temperature, film or radiation in a steady step (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
 hyperfoam, large displacements, not checked yet. Left out of version 1:
-values that change with temperature, and radiation (docs/heat.md).
+values that change with temperature, and radiation from face to face
+(docs/heat.md).
+
+A steady heat step with radiation and nothing held starts its search at the
+one temperature at which the part would balance, not at `"start temperature"`,
+which has no part in a steady answer; the deck says so.
 
 Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
 `column-warming`, `column-warming-stress`, `column-ramped`,
-`column-pulsed`, `column-cooling` and `column-settled`.
+`column-pulsed`, `column-cooling`, `column-settled`, `column-radiating` and
+`column-dimming`.
 
 ## 5. Settled with the approval (2026-11-17)
 

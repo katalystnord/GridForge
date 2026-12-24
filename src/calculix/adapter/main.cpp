@@ -218,7 +218,7 @@ int main(int argc, char *argv[])
                                       : QString("ccx stopped with exit code %1%2")
                                             .arg(process.exitCode())
                                             .arg(last.isEmpty() ? QString() : ": " + last);
-        return refuse(words, 1);
+        return refuse(words + gf::calculix::radiationGaveUp(words, setup), 1);
     }
 
     // The results, with the mesh's sets. Each part said as it starts: on a

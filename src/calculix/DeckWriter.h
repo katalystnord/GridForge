@@ -26,7 +26,7 @@
 // *EXPANSION, *INITIAL CONDITIONS; *HEAT TRANSFER or *UNCOUPLED
 // TEMPERATURE-DISPLACEMENT, STEADY STATE, or over time with a longest step,
 // *SPECIFIC HEAT, *DENSITY and *TIME POINTS; temperatures as *BOUNDARY on
-// degree of freedom 11, films as *FILM, fluxes and sources as *DFLUX.
+// degree of freedom 11, films as *FILM, radiation as *RADIATE, fluxes and sources as *DFLUX.
 // Refused by name: no face held at a temperature and no film; a material
 // without conductivity (or expansion, for the stress); contact.
 //
@@ -48,6 +48,7 @@
 
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 namespace gf::calculix {
@@ -55,7 +56,14 @@ namespace gf::calculix {
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error);
 
-// The heat a step's sources, fluxes and films put in at each point of the
+// The one temperature, K, at which a part would take in as much heat as it
+// gives off under the step's loads: where the search for a steady state with
+// radiation starts. None with a face held at a temperature, or when nothing
+// balances.
+std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,
+                                          const gf::core::ResultsSeries &mesh);
+
+// The heat a step's sources, fluxes, films and radiation put in at each point of the
 // mesh, summed as ccx sums it (mW or W); a film's by the temperature found
 // there, in kelvin, one for each point.
 std::vector<double> heatAtNodes(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,

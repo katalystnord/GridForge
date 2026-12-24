@@ -88,19 +88,21 @@ struct ShareOverTime {
 std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double until);
 
 struct Load {
-    // The last four are heat's ("heat" and "thermal stress" steps, study
+    // The last five are heat's ("heat" and "thermal stress" steps, study
     // spec 4.11): a face held at a temperature, heat into a face, a film of
-    // moving fluid on a face, heat made inside the solids.
-    enum class Kind { Displacement, Force, Pressure, Gravity, Temperature, HeatFlux, Film, HeatSource };
+    // moving fluid on a face, heat made inside the solids, radiation between
+    // a face and what is around it.
+    enum class Kind { Displacement, Force, Pressure, Gravity, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity, empty: every solid
     Movement displacement;  // Displacement
     Movement vector;        // Force: the total, N; Gravity: the acceleration
     double pressure = 0;    // Pressure: normal, positive inward
-    double temperature = 0; // Temperature: the face's; Film: the fluid's, K
+    double temperature = 0; // Temperature: the face's; Film: the fluid's, K;
+                            // Radiation: of what is around it, K
     double heat = 0;        // HeatFlux: per area, positive into the part;
                             // HeatSource: per volume; Film: the coefficient,
-                            // per area and kelvin
+                            // per area and kelvin; Radiation: the emissivity
     bool total = false;     // HeatSource: in all, spread over the solids' volume
     // Over time (study spec 4.11): the values themselves against time, K and as
     // `heat` is, in place of `temperature` and `heat`, which are then the first.
@@ -212,8 +214,11 @@ struct Contact {
 // Whether the step is one of heat's, or a load one of theirs.
 bool isHeat(const AnalysisStep &step);
 bool isHeat(Load::Kind kind);
-// Whether something sets the step's temperature: a face held at one, or a
-// film. A flux or a source alone sets no level.
+// The Stefan-Boltzmann constant in a study's units, per area and K^4: exact in
+// the SI, 5.670374419e-8 W/(m2 K4).
+double stefanBoltzmann(Units units);
+// Whether something sets the step's temperature: a face held at one, a film or
+// radiation. A flux or a source alone sets no level.
 bool setsTemperature(const AnalysisStep &step);
 // The step with its loads as they are at a time: a table's value then as the
 // load's own.
