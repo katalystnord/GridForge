@@ -72,7 +72,11 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
             return a * (std::pow(rCoarse, p) - 1) / (a - 1);
         };
         double lo = 1e-9, hi = 10;
-        if (!(stepsAt(lo) < steps && steps < stepsAt(hi))) {
+        if (steps <= stepsAt(lo)) {
+            c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Climbing;
+            return c;
+        }
+        if (steps >= stepsAt(hi)) {
             c.kind = Convergence::Kind::Irregular;
             return c;
         }
@@ -84,6 +88,10 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     }
     if (!(c.order > 0 && c.order <= 10)) {
         c.kind = Convergence::Kind::Irregular;
+        return c;
+    }
+    if (c.order < kLeastOrder) {
+        c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Climbing;
         return c;
     }
     const double rp = std::pow(rFine, c.order);
@@ -119,19 +127,28 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
         return head + QString("settling %1, but not at a steady rate: no order to extrapolate with; the finest "
                               "two differ by %2")
                           .arg(three, finestTwo);
-    case Convergence::Kind::Diverging:
+    case Convergence::Kind::Climbing:
+    case Convergence::Kind::Diverging: {
+        const QString moves =
+            c.kind == Convergence::Kind::Diverging
+                ? "it moves more with each finer mesh " + three
+                : QString("it hardly slows with each finer mesh %1; order %2, under %3)")
+                      .arg(three.chopped(1))
+                      .arg(QString::number(c.order, 'f', c.order >= 0.45 ? 2 : 1))
+                      .arg(kLeastOrder);
         if (ofAFlow)
-            return head + QString("NOT converging: it moves more with each finer mesh %1. The meshes are still too "
-                                  "coarse to tell where it settles: start from a finer one")
-                              .arg(three);
+            return head + QString("NOT converging: %1. The meshes are still too coarse to tell where it settles: "
+                                  "start from a finer one")
+                              .arg(moves);
         // Three values cannot tell these two apart: a round hole's peak,
         // its meshes too coarse, moved 0.6 % and then 3.3 % towards the
         // hand answer (examples/first-study).
-        return head + QString("NOT converging: it moves more with each finer mesh %1. Either the meshes are still "
+        return head + QString("NOT converging: %1. Either the meshes are still "
                               "too coarse where it peaks, as round a hole or a fillet: mesh finer there (Refine by "
                               "Error does). Or it peaks at a sharp corner, or at a load or support on an edge or a "
                               "point, and grows without end: read the result away from there, or round the corner")
-                          .arg(three);
+                          .arg(moves);
+    }
     case Convergence::Kind::Converging:
         if (std::isinf(c.order))
             return head + "converged: the medium and finest meshes agree";

@@ -116,11 +116,31 @@ int main()
     CHECK(near(unequal.band, 1.25 * (f(1.25) - f(1)) / f(1) / (1.25 * 1.25 - 1)));
     // A ratio from element counts: h as (volume / elements)^(1/3).
     CHECK(near(refinementRatio(1000, 8000), 2));
-    // Moving towards a value, but at no order f0 + C h^p can give: the
-    // coarse step (ratio 2) moved it only twice the fine step (ratio 1.1),
-    // where any order above 0 asks for more than 7 times. Said, not
-    // extrapolated. Likewise an order above 10, which no element gives.
-    CHECK(convergence(10, 10.2, 10.3, 2, 1.1).kind == Convergence::Kind::Irregular);
+    // Hardly slowing: the coarse step (ratio 2) moved it only twice the fine
+    // step (ratio 1.1), where any order above 0 asks for more than 7 times.
+    CHECK(convergence(10, 10.2, 10.6, 2, 1.1).kind == Convergence::Kind::Diverging);
+    CHECK(convergence(10, 10.2, 10.3, 2, 1.1).kind == Convergence::Kind::Climbing);
+    // A peak that climbs nearly as much each time was "converging (order
+    // 0.0), 2600 MPa at zero element size" (review 2026-12-23). Under order
+    // 0.5 it is not converging (David, 2026-12-24); from there on it is.
+    {
+        const Convergence climbs = convergence(100, 150, 199, 1.5, 1.5);
+        CHECK(climbs.kind == Convergence::Kind::Climbing && !climbs.settles());
+        auto at = [](double order) {
+            auto g = [&](double h) { return 10 - 5 * std::pow(h, order); };
+            return convergence(g(2.25), g(1.5), g(1), 1.5, 1.5);
+        };
+        CHECK(at(0.49).kind == Convergence::Kind::Climbing);
+        CHECK(at(0.51).kind == Convergence::Kind::Converging && at(0.51).settles());
+        // Moves under 0.5 % are a node's scatter, whatever their order.
+        CHECK(convergence(100, 100.3, 100.59, 1.5, 1.5).kind == Convergence::Kind::Scattered);
+        CHECK(convergenceWords("force on Sphere", "N", 100, 150, 199, 1.5, 1.5, true)
+              == "force on Sphere: 199 N on the finest mesh; NOT converging: it hardly slows with each finer mesh "
+                 "(100, 150, 199 N; order 0.0, under 0.5). The meshes are still too coarse to tell where it settles: "
+                 "start from a finer one");
+        CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 199, 1.5, 1.5).contains("round the corner"));
+    }
+    // An order above 10, which no element gives: said, not extrapolated.
     CHECK(convergence(10, 10.9, 11, 1.1, 2).kind == Convergence::Kind::Irregular);
     // Oscillating: up, then down.
     CHECK(convergence(10, 12, 11, 1.5, 1.5).kind == Convergence::Kind::Oscillating);
@@ -162,9 +182,9 @@ int main()
     CHECK(convergenceWords("largest displacement", "mm", 10, 12, 11, 1.5, 1.5)
           == "largest displacement: 11 mm on the finest mesh; oscillating (10, 12, 11 mm): no order to "
              "extrapolate with; the finest two differ by 9.1 %");
-    CHECK(convergenceWords("largest displacement", "mm", 10, 10.2, 10.3, 2, 1.1)
-          == "largest displacement: 10.3 mm on the finest mesh; settling (10, 10.2, 10.3 mm), but not at a steady "
-             "rate: no order to extrapolate with; the finest two differ by 0.97 %");
+    CHECK(convergenceWords("largest displacement", "mm", 10, 10.9, 11, 1.1, 2)
+          == "largest displacement: 11 mm on the finest mesh; settling (10, 10.9, 11 mm), but not at a steady "
+             "rate: no order to extrapolate with; the finest two differ by 0.91 %");
     CHECK(convergenceWords("largest displacement", "mm", 5, 5, 5, 1.5, 1.5)
           == "largest displacement: 5 mm on the finest mesh; the same on all three meshes");
     // The peaks of a results file's last time point: two increments, the

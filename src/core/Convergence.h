@@ -27,9 +27,9 @@
 namespace gf::core {
 
 struct Convergence {
-    enum class Kind { Converging, Irregular, Oscillating, Diverging, Unchanged, Scattered } kind = Kind::Unchanged;
+    enum class Kind { Converging, Irregular, Oscillating, Climbing, Diverging, Unchanged, Scattered } kind = Kind::Unchanged;
     double ratio = 0;         // R
-    double order = 0;         // p, when converging
+    double order = 0;         // p, when converging; or climbing (0 where none above 0 fits)
     double extrapolated = 0;  // f0, when converging
     double band = 0;          // the finest mesh's GCI, a fraction, when converging
     // Whether the value settles as the mesh is refined.
@@ -43,7 +43,12 @@ struct Convergence {
 //   (f3 - f2) / (f2 - f1) = r21^p (r32^p - 1) / (r21^p - 1),
 // which is f = f0 + C h^p written for h1 = 1, h2 = r21, h3 = r21 r32
 // (and the formula above when they are equal), and the rest uses r21.
-// Irregular where no order between 0 and 10 fits.
+// Irregular where it would take an order above 10. Climbing, which is not
+// converging, under kLeastOrder: the moves hardly shrink, as a sharp corner's
+// peak does on its way up, and what they would add up to is no answer
+// (David, 2026-12-24; the least order that Eca and Hoekstra's procedure
+// trusts, J. Comput. Phys. 262, 2014, as arXiv 2611.18763 gives it).
+constexpr double kLeastOrder = 0.5;
 Convergence convergence(double coarse, double medium, double fine, double rCoarse, double rFine);
 
 // The ratio between two meshes' element sizes, from their element counts
