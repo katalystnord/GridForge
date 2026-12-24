@@ -6,9 +6,13 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#elif defined(Q_OS_LINUX)
+#else
 #include <csignal>
+#include <sys/types.h>
+#include <unistd.h>
+#ifdef Q_OS_LINUX
 #include <sys/prctl.h>
+#endif
 #endif
 
 namespace gf::core {
@@ -39,6 +43,29 @@ void endsWithThisProcess(QProcess &p)
 #else
     (void)p;
 #endif
+}
+
+void inItsOwnGroup(QProcess &p)
+{
+#ifdef Q_OS_WIN
+    (void)p;
+#else
+    p.setChildProcessModifier([] {
+        ::setpgid(0, 0);
+#ifdef Q_OS_LINUX
+        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
+    });
+#endif
+}
+
+void endWithItsOwn(QProcess &p)
+{
+#ifndef Q_OS_WIN
+    if (const qint64 id = p.processId(); id > 0)
+        ::kill(pid_t(-id), SIGKILL);
+#endif
+    p.kill();  // and by itself, had it no group yet
 }
 
 void askToStop(QProcess &p)

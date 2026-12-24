@@ -21,6 +21,15 @@ void endChildrenWithThisProcess();
 // Before each p.start(): Linux only; nothing elsewhere.
 void endsWithThisProcess(QProcess &p);
 
+// Instead of endsWithThisProcess, for a child that will be ended at once and
+// not asked: it is given a process group of its own (Linux, macOS), so that
+// endWithItsOwn(p) ends what it started too. Ended alone while it started a
+// solver to ask its version, gf-study left that child waiting for good: Qt
+// holds a new child until its parent has noted it (2026-12-24). On Windows
+// its job object does the same.
+void inItsOwnGroup(QProcess &p);
+void endWithItsOwn(QProcess &p);
+
 // Asks p to stop: SIGTERM on Linux and macOS, which a toolkit answers by
 // stopping its solver, keeping its files and saying where it had got to
 // (toolkits spec 5). Windows cannot ask a console program anything:

@@ -101,6 +101,7 @@
 #include <functional>
 #include <cstdlib>
 #ifdef Q_OS_LINUX
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #include <vector>
@@ -5587,6 +5588,14 @@ static void ensureHeadless(char *argv[])
     if (qEnvironmentVariableIsSet("GF_WALKTHROUGH_XVFB") || qEnvironmentVariable("GF_WALKTHROUGH_ON_DESKTOP") == "1")
         return;
     qputenv("GF_WALKTHROUGH_XVFB", "1");
+    // Its folders on disk, not in /tmp, which may be memory: a run stopped
+    // midway leaves them (tools/test-temp.sh, where the suite's go).
+    if (!qEnvironmentVariableIsSet("TMPDIR")) {
+        const QString own = "/var/tmp/gridforge-tests-" + QString::number(::getuid());
+        if (QDir("/var/tmp").exists() && (QFileInfo(own).isDir() || ::mkdir(own.toLocal8Bit(), 0700) == 0)
+            && !QFileInfo(own).isSymLink() && QFileInfo(own).ownerId() == ::getuid())
+            qputenv("TMPDIR", own.toLocal8Bit());
+    }
     qputenv("QT_QPA_PLATFORM", "xcb");
     qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
     qunsetenv("WAYLAND_DISPLAY");

@@ -10,7 +10,10 @@ image=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")
 here=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 export APPIMAGE_EXTRACT_AND_RUN=1
+# Each run unpacks itself there and leaves it: 370 MB in /tmp before 2026-12-24.
+export TMPDIR="$work"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 "$image" --version | grep -q '^GridForge ' || fail "--version does not say GridForge"
