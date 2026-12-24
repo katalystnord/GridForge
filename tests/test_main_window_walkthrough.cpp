@@ -2988,7 +2988,7 @@ private slots:
         model["parameters"] = QJsonArray{QJsonObject{{"name", "pull"}, {"unit", "mm"}, {"range", QJsonArray{-10, 10}},
                                                      {"usual", usual}, {"study", pull}}};
         model["factors"] = QJsonArray();
-        model["cases"] = QJsonArray{QJsonArray{0.5}};
+        model["cases"] = QJsonArray() << QJsonArray{0.5};
         QVERIFY(write(made + "/model.json", model));
 
         qputenv("GF_PYTHON3", GF_FAKE_PYTHON);

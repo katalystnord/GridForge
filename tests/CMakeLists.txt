@@ -129,6 +129,12 @@ add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
 # ports run red in test_setup, test_gmsh_job and test_mesher's map::at).
 # The tests build such arrays by appending, QJsonArray() << QJsonArray{1,
 # 2}: [[1,2]] under both, seen.
+# Again 2026-12-24, in the walkthrough's model on Windows (MSVC): a check
+# now looks for it, red on that line before it was mended.
+if(GF_TEST_PYTHON)
+    add_test(NAME no_list_of_one_list_is_written_in_braces
+        COMMAND ${GF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/tools/check-nested-arrays.py ${PROJECT_SOURCE_DIR})
+endif()
 # NEGATIVE CHECK, 2026-12-10: refine's group of solids (as solidSizes, and
 # in metres) red against the Setup.cpp that refused it ("is solids; a size
 # is set on faces"): 12 failures; green with it.

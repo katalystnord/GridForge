@@ -24,8 +24,6 @@ int main(int argc, char **argv)
         return 2;
     }
     std::error_code e;
-    // File by file into a folder made new: not std::filesystem::copy on the
-    // folder itself, which on Windows copies its attributes too.
     std::filesystem::create_directories(argv[5], e);
     for (const auto &file : std::filesystem::directory_iterator(model))
         if (!e)
