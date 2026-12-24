@@ -3,6 +3,7 @@
 
 #include <tuple>
 #include <cmath>
+#include <functional>
 #include <QJsonArray>
 #include <QRegularExpression>
 
@@ -150,6 +151,13 @@ Direction direction(const Load &load, const QJsonValue &v, const QString &where)
 }
 
 // A temperature in kelvin, above absolute zero.
+double plain(const QJsonValue &v, const QString &where)
+{
+    if (!v.isDouble())
+        fault(where, "not a number");
+    return v.toDouble();
+}
+
 double kelvins(const QJsonValue &v, const QString &where)
 {
     if (!v.isDouble())
@@ -157,6 +165,47 @@ double kelvins(const QJsonValue &v, const QString &where)
     if (!(v.toDouble() > 0) || !std::isfinite(v.toDouble()))
         fault(where, QString("%1; a temperature in kelvin, above 0").arg(v.toDouble()));
     return v.toDouble();
+}
+
+// A heat load's value, one or, in a step over time, a table of them:
+// [[0, 293.15], [60, 393.15]], times in seconds. The first is returned.
+double valueOrTable(const QJsonValue &v, const QString &where, const QJsonObject &load, const std::optional<OverTime> &over,
+                    ShareOverTime *table, const std::function<double(const QJsonValue &, const QString &)> &one)
+{
+    if (!v.isArray())
+        return one(v, where);
+    if (!over)
+        fault(where, "a table, and the step is steady; give it an \"over time\" too");
+    const QString wants = "pairs of a time in seconds and the value there, [[0, 300], [60, 400]]";
+    const QJsonArray pairs = v.toArray();
+    if (pairs.size() < 2)
+        fault(where, "two or more " + wants);
+    for (qsizetype n = 0; n < pairs.size(); ++n) {
+        const QString here = where + QString("[%1]").arg(n);
+        const QJsonArray pair = pairs[n].toArray();
+        if (pair.size() != 2 || !pair[0].isDouble())
+            fault(here, "not a pair of numbers; " + wants);
+        const double time = pair[0].toDouble();
+        if (n == 0 ? time != 0 : !(time > table->points.back()[0]))
+            fault(here, n == 0 ? "the first time is to be 0" : "each time is to be after the one before");
+        table->points.push_back({time, one(pair[1], here)});
+    }
+    table->repeats = load["repeats"].toBool();
+    if (table->repeats && table->points.front()[1] != table->points.back()[1])
+        fault(where, "what repeats is to end as it begins, or it would jump");
+    // A rise and fall within one step would be stepped over, unseen.
+    const auto &p = table->points;
+    for (size_t a = 1; a + 1 < p.size();) {
+        size_t b = a;
+        while (b + 1 < p.size() && p[b + 1][1] == p[a][1])
+            ++b;
+        if (b + 1 < p.size() && (p[a][1] - p[a - 1][1]) * (p[b + 1][1] - p[b][1]) < 0
+            && p[b + 1][0] - p[a - 1][0] < over->timeStep)
+            fault(where, QString("it turns at %1 s and is back by %2 s, within one time step of %3 s; take shorter ones")
+                             .arg(p[a][0]).arg(p[b + 1][0]).arg(over->timeStep));
+        a = b + 1;
+    }
+    return table->points.front()[1];
 }
 
 void needGroup(const Setup &s, const QString &name, const QString &where)
@@ -760,19 +809,24 @@ Setup read(const QJsonObject &o)
                     fault(at, QString("a %1 is on faces; group \"%2\" has none").arg(what, load.group));
                 if (l.contains("temperature")) {
                     load.kind = Load::Kind::Temperature;
-                    load.temperature = kelvins(l["temperature"], at + ".temperature");
+                    load.temperature = valueOrTable(l["temperature"], at + ".temperature", l, step.overTime, &load.temperatures, kelvins);
                 } else if (l.contains("film")) {
                     const QJsonObject film = l["film"].toObject();
                     load.kind = Load::Kind::Film;
-                    load.heat = film["coefficient"].toDouble();
-                    if (!(load.heat > 0) || !std::isfinite(load.heat))
-                        fault(at + ".film.coefficient", "a heat per area and kelvin, above 0");
-                    load.temperature = kelvins(film["temperature"], at + ".film.temperature");
+                    const bool changes = film["coefficient"].isArray();  // it may be off for a while
+                    load.heat = valueOrTable(film["coefficient"], at + ".film.coefficient", l, step.overTime, &load.heats,
+                                             [changes](const QJsonValue &v, const QString &here) {
+                                                 const double h = v.toDouble(-1);
+                                                 if (!(h > 0 || (changes && h == 0)) || !std::isfinite(h))
+                                                     fault(here, changes ? "a heat per area and kelvin, 0 or above"
+                                                                         : "a heat per area and kelvin, above 0");
+                                                 return h;
+                                             });
+                    load.temperature =
+                        valueOrTable(film["temperature"], at + ".film.temperature", l, step.overTime, &load.temperatures, kelvins);
                 } else {
                     load.kind = Load::Kind::HeatFlux;
-                    if (!l["heat flux"].isDouble())
-                        fault(at + ".heat flux", "not a number");
-                    load.heat = l["heat flux"].toDouble();
+                    load.heat = valueOrTable(l["heat flux"], at + ".heat flux", l, step.overTime, &load.heats, plain);
                 }
             } else if (l.contains("heat source")) {
                 if (g && g->solids.empty())
@@ -781,10 +835,10 @@ Setup read(const QJsonObject &o)
                 load.total = source.isObject();
                 if (load.total)
                     source = source.toObject()["power"];
-                if (!source.isDouble())
+                if (!source.isDouble() && !source.isArray())
                     fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
                 load.kind = Load::Kind::HeatSource;
-                load.heat = source.toDouble();
+                load.heat = valueOrTable(source, at + ".heat source", l, step.overTime, &load.heats, plain);
             } else {
                 if (g && g->solids.empty())
                     fault(at, QString("gravity acts on solids; group \"%1\" has none").arg(load.group));
@@ -793,6 +847,12 @@ Setup read(const QJsonObject &o)
             }
             if (l.contains("direction"))
                 load.direction = direction(load, l["direction"], at);
+            if (l.contains("repeats")) {
+                if (!l["repeats"].isBool())
+                    fault(at + ".repeats", "true or false");
+                if (load.temperatures.points.empty() && load.heats.points.empty())
+                    fault(at + ".repeats", "nothing to repeat: the load has no table over time");
+            }
             if (isHeat(load.kind) && !heat && !thermal)
                 fault(at, "heat, which a heat or a thermal stress step takes, not a " + step.kind + " step");
             if (heat && !isHeat(load.kind))
@@ -912,6 +972,34 @@ std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double u
     for (int round = 1; out.back()[0] < until; ++round)
         for (size_t n = 1; n < share.points.size(); ++n)
             out.push_back({round * length + share.points[n][0], share.points[n][1]});
+    return out;
+}
+
+std::array<double, 2> spanOf(const ShareOverTime &table, double value)
+{
+    std::array<double, 2> out{value, value};
+    for (const auto &[time, v] : table.points)
+        out = {std::min(out[0], v), std::max(out[1], v)};
+    return out;
+}
+
+AnalysisStep loadsAt(const AnalysisStep &step, double time)
+{
+    auto at = [time](const ShareOverTime &table, double value) {
+        if (table.points.empty())
+            return value;
+        const std::vector<std::array<double, 2>> all = unrolled(table, time);
+        for (size_t k = 1; k < all.size(); ++k)
+            if (time <= all[k][0])
+                return all[k - 1][1] + (all[k][1] - all[k - 1][1]) * (time - all[k - 1][0]) / (all[k][0] - all[k - 1][0]);
+        return all.back()[1];
+    };
+    AnalysisStep out = step;
+    for (Load &l : out.loads) {
+        l.temperature = at(l.temperatures, l.temperature);
+        l.heat = at(l.heats, l.heat);
+        l.temperatures = l.heats = {};
+    }
     return out;
 }
 

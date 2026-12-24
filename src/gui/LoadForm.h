@@ -11,6 +11,7 @@
 //             (Edge: the view waits for an edge to be clicked)
 //             +z                       (what it comes to, in words)
 //   Size      2 mm                      (a force: "N, total, spread over the faces by area")
+//   Over time Always the same | By a table  (heat's, in a step over time)
 //   Others    free | held               (a move only)
 //   [Apply] [Delete]
 //
@@ -27,6 +28,7 @@
 #include <optional>
 
 class QButtonGroup;
+class QCheckBox;
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -35,6 +37,8 @@ class QPushButton;
 class QToolButton;
 
 namespace gf::gui {
+
+class ShareView;
 
 class LoadForm : public QWidget
 {
@@ -46,6 +50,7 @@ public:
         // Heat's loads offered (a heat or a thermal stress step), and the
         // supports and forces with them (not in a heat step).
         bool heat = false, mechanical = true;
+        bool overTime = false;  // the step's: heat's values may change
         QString power = "mW";
         // The group's faces' outward normal, measured on the mesh; none,
         // with *problem, if they have no one normal.
@@ -78,6 +83,7 @@ public:
 
 signals:
     void applyClicked();
+    void refused(const QString &why);  // rows pasted that are no table
     void removeClicked();
     // Edge chosen: the window is to let an edge be picked in the view.
     void edgeWanted();
@@ -105,6 +111,13 @@ private:
     QComboBox *m_per = nullptr;  // a heat source: in all, or per volume
     QWidget *m_aroundRow = nullptr;
     QLineEdit *m_around = nullptr;  // a film: the temperature around it, degrees C
+    // Over time: what a table gives, that table, and whether it repeats.
+    QComboBox *m_varies = nullptr;
+    ShareView *m_table = nullptr;
+    QCheckBox *m_repeats = nullptr;
+    bool byTable(bool around) const;  // the magnitude, or a film's surroundings
+    void showTable();
+    int m_tableFor = -1;  // the kind and the row the table was filled for
     QWidget *m_othersRow = nullptr;
     QComboBox *m_others = nullptr;
     QWidget *m_axesBox = nullptr;

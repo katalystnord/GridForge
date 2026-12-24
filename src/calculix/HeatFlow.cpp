@@ -21,8 +21,8 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
     std::vector<HeldHeat> out;
     if (setup.steps.empty() || !gf::core::isHeat(setup.steps.front()) || series.points.empty() || mesh.points.empty())
         return out;
-    const gf::core::AnalysisStep &step = setup.steps.front();
     const gf::core::TimePoint &at = point < 0 ? series.points.back() : series.points.at(size_t(point));
+    const gf::core::AnalysisStep step = gf::core::loadsAt(setup.steps.front(), at.time);
     vtkDataArray *rfl = at.grid->GetPointData()->GetArray("RFL");
     if (!rfl)
         return out;
@@ -137,11 +137,13 @@ QString heatBeyondItsBounds(const gf::core::TimeTable &table, const gf::core::Se
     bool made = false, taken = false;
     for (const gf::core::Load &l : step.loads) {
         if (l.kind == Kind::Temperature || l.kind == Kind::Film) {
-            least = std::min(least, l.temperature);
-            most = std::max(most, l.temperature);
+            const auto span = gf::core::spanOf(l.temperatures, l.temperature);
+            least = std::min(least, span[0]);
+            most = std::max(most, span[1]);
         } else if (l.kind == Kind::HeatFlux || l.kind == Kind::HeatSource) {
-            made = made || l.heat > 0;
-            taken = taken || l.heat < 0;
+            const auto span = gf::core::spanOf(l.heats, l.heat);
+            made = made || span[1] > 0;
+            taken = taken || span[0] < 0;
         }
     }
     const double allowed = 0.01 * (most - least);

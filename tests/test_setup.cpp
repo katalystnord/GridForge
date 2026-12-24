@@ -751,6 +751,34 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
         s.steps[0].overTime.reset();
         CHECK(!gf::core::hasHeat(s.steps[0]));
     }
+    // Each value of heat's by a table: the values themselves, against time.
+    s = read(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2}, "loads": [
+        {"group": "Back", "temperature": [[0, 300], [10, 400], [20, 300]], "repeats": true},
+        {"group": "Pulled", "film": {"coefficient": [[0, 1], [50, 1], [50.1, 0]], "temperature": 293.15}},
+        {"heat source": {"power": [[0, -5], [60, 10]]}}]}])", &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].loads.size() == 3);
+    if (!s.steps.empty() && s.steps[0].loads.size() == 3) {
+        const gf::core::AnalysisStep at35 = gf::core::loadsAt(s.steps[0], 35), at60 = gf::core::loadsAt(s.steps[0], 60);
+        CHECK(at35.loads[0].temperature == 350 && at60.loads[0].temperature == 300);  // the second round, half down
+        CHECK(at35.loads[1].heat == 1 && at60.loads[1].heat == 0 && at60.loads[1].temperature == 293.15);
+        CHECK(at35.loads[2].heat == 3.75 && at35.loads[2].total);
+        CHECK(gf::core::spanOf(s.steps[0].loads[2].heats, 0) == (std::array<double, 2>{-5, 10}));
+    }
+    auto tabled = [&](const char *load, const char *over = R"("over time": {"duration": 100, "time step": 2},)") {
+        return refused((QByteArray(R"([{"name": "H", "kind": "heat", )") + over + R"("loads": [)" + load + "]}]").constData());
+    };
+    CHECK(tabled(R"({"group": "Back", "temperature": [[0, 300], [9, 400]]})") == "");
+    CHECK(tabled(R"({"group": "Back", "temperature": [[0, 300], [9, 400]]})", "")
+          == "steps[0].loads[0].temperature: a table, and the step is steady; give it an \"over time\" too");
+    CHECK(tabled(R"({"group": "Back", "temperature": [[0, 300], [9, -4]]})")
+          == "steps[0].loads[0].temperature[1]: -4; a temperature in kelvin, above 0");
+    CHECK(tabled(R"({"group": "Back", "heat flux": [[1, 300], [9, 4]]})") == "steps[0].loads[0].heat flux[0]: the first time is to be 0");
+    CHECK(tabled(R"({"group": "Back", "heat flux": [[0, 3], [9, 4]], "repeats": true})")
+          == "steps[0].loads[0].heat flux: what repeats is to end as it begins, or it would jump");
+    CHECK(tabled(R"({"group": "Back", "heat flux": 3, "repeats": true})")
+          == "steps[0].loads[0].repeats: nothing to repeat: the load has no table over time");
+    CHECK(tabled(R"({"group": "Back", "heat flux": [[0, 0], [10, 0], [10.1, 5], [11, 5], [11.1, 0]]})")
+          == "steps[0].loads[0].heat flux: it turns at 10.1 s and is back by 11.1 s, within one time step of 2 s; take shorter ones");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100}}])")
           == "steps[0].over time.time step: not given; the longest step in time, in seconds, above 0");
     CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 30}}])")

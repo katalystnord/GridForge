@@ -53,7 +53,10 @@ ShareView::ShareView(QWidget *parent) : QWidget(parent)
     m_plot->setMinimumHeight(130);
     m_plot->installEventFilter(this);
     all->addWidget(m_plot);
+    m_up = tr("share");
+    m_wants = tr("a time and a share");
     connect(m_table, &QTableWidget::itemChanged, m_plot, qOverload<>(&QWidget::update));
+    connect(m_table, &QTableWidget::itemChanged, this, &ShareView::changed);
     connect(add, &QPushButton::clicked, this, [this] {
         const int row = m_table->currentRow() < 0 ? m_table->rowCount() : m_table->currentRow() + 1;
         m_table->insertRow(row);
@@ -63,8 +66,19 @@ ShareView::ShareView(QWidget *parent) : QWidget(parent)
         const int row = m_table->currentRow() < 0 ? m_table->rowCount() - 1 : m_table->currentRow();
         if (row >= 0)
             m_table->removeRow(row);
+        emit changed();
         m_plot->update();
     });
+}
+
+void ShareView::setValues(const QString &what, const QString &unit)
+{
+    m_up = unit;
+    m_wants = tr("a time and a value");
+    m_table->setHorizontalHeaderLabels({tr("Time (s)"), QString("%1 (%2)").arg(what, unit)});
+    m_table->setToolTip(tr("The value at each time, straight between them and held after the last. Rows can be pasted from a "
+                           "spreadsheet, as a measurement gives them"));
+    m_plot->update();
 }
 
 void ShareView::setPoints(const std::vector<std::array<double, 2>> &points)
@@ -86,7 +100,7 @@ std::vector<std::array<double, 2>> ShareView::points(QString *problem) const
         bool a = false, b = false;
         out.push_back({time.toDouble(&a), share.toDouble(&b)});
         if (!a || !b) {
-            *problem = tr("row %1 of the table is not a time and a share").arg(r + 1);
+            *problem = tr("row %1 of the table is not %2").arg(r + 1).arg(m_wants);
             return {};
         }
     }
@@ -124,7 +138,7 @@ bool ShareView::eventFilter(QObject *watched, QEvent *event)
         std::vector<QPointF> curve;
         for (const auto &[time, share] : points(&problem))
             curve.emplace_back(time, share);
-        drawCurve(p, m_plot, curve, tr("time (s)"), tr("share"));
+        drawCurve(p, m_plot, curve, tr("time (s)"), m_up);
         return true;
     }
     return QWidget::eventFilter(watched, event);

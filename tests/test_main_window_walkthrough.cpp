@@ -2031,6 +2031,38 @@ private slots:
         const gf::core::Study s = gf::core::readStudy(study, &error);
         QVERIFY2(error.isEmpty() && s.setup.steps[0].overTime, qPrintable(error));
         QCOMPARE(s.setup.steps[0].overTime->keepEvery, 500.0);
+        // Its base by a table, in degrees Celsius, and back to one value.
+        auto varyBase = [&](int to) {
+            tree->setCurrentItem(findItem(tree, "Temperature: Base"));
+            props = w.findChild<QWidget *>("properties");
+            props->findChild<QComboBox *>("loadVaries")->setCurrentIndex(to);
+            emit props->findChild<QComboBox *>("loadVaries")->activated(to);
+        };
+        varyBase(1);
+        auto *rows = props->findChild<QTableWidget *>("shareTable");
+        QVERIFY(rows && rows->rowCount() == 2);
+        QCOMPARE(rows->item(1, 1)->text(), QString("120"));  // from what stood there
+        QCOMPARE(rows->horizontalHeaderItem(1)->text(), QString::fromUtf8("Temperature (\u00b0C)"));
+        QVERIFY(!props->findChild<QLineEdit *>("magnitude")->isVisible());
+        rows->item(0, 1)->setText("20");
+        rows->item(1, 0)->setText("900");
+        if (!screenshot.isEmpty()) {
+            w.resize(1400, 1300);
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-warming-table.png");
+            w.resize(1400, 900);
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(findItem(tree, "Temperature: Base")->text(1), QString::fromUtf8("20 to 120 over time, \u00b0C"));
+        QCOMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads[0].temperatures.points,
+                 (std::vector<std::array<double, 2>>{{0, 293.15}, {900, 393.15}}));
+        varyBase(1);
+        QCOMPARE(props->findChild<QTableWidget *>("shareTable")->item(1, 0)->text(), QString("900"));  // shown again
+        varyBase(0);
+        props->findChild<QLineEdit *>("magnitude")->selectAll();
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "120");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(findItem(tree, "Temperature: Base")->text(1), QString::fromUtf8("120 \u00b0C"));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);

@@ -528,6 +528,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const int kept = int(std::lround(hot->overTime->duration / hot->overTime->keepEvery));
             for (int k = 1; k <= kept; ++k)
                 deck += inpNumber(k == kept ? hot->overTime->duration : k * hot->overTime->keepEvery) + "\n";
+            // What changes over time: each load's own values, against a size of 1.
+            for (size_t k = 0; k < hot->loads.size(); ++k)
+                for (const auto &[letter, table] : {std::pair{"T", &hot->loads[k].temperatures}, {"H", &hot->loads[k].heats}})
+                    if (!table->points.empty()) {
+                        deck += QString("*AMPLITUDE, NAME=%1%2\n").arg(letter).arg(k + 1);
+                        for (const auto &[time, value] : gf::core::unrolled(*table, hot->overTime->duration))
+                            deck += QString("%1, %2\n").arg(inpNumber(time), inpNumber(value));
+                    }
         }
         deck += QString("** temperatures in K; before the step %1 throughout\n*INITIAL CONDITIONS, TYPE=TEMPERATURE\n"
                         "NALL, %1\n")
@@ -736,14 +744,30 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
         QString cloads, dloads, films, fluxes;
+        QString changing;  // the loads by a table, each on a card of its own that names it
         vtkDataArray *nodeIds = mesh.points.front().grid->GetPointData()->GetArray("node id");
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
         auto nodeId = [&](vtkIdType p) { return nodeIds ? static_cast<long long>(nodeIds->GetTuple1(p)) : p + 1; };
         auto elementId = [&](vtkIdType c) {
             return elementIds ? static_cast<long long>(elementIds->GetTuple1(c)) : c + 1;
         };
-        for (const gf::core::Load &l : step.loads) {
+        for (size_t number = 1; const gf::core::Load &given : step.loads) {
             using Kind = gf::core::Load::Kind;
+            gf::core::Load l = given;
+            const bool byT = !l.temperatures.points.empty(), byH = !l.heats.points.empty();
+            const QString ofT = byT ? QString(", AMPLITUDE=T%1").arg(number) : QString();
+            const QString ofH = byH ? QString(", %1AMPLITUDE=H%2").arg(l.kind == Kind::Film ? "FILM " : "").arg(number) : QString();
+            ++number;
+            if (byT)
+                l.temperature = 1;
+            if (byH)
+                l.heat = 1;
+            QString &fluxCard = byH ? changing : fluxes;
+            QString &filmCard = byT || byH ? changing : films;
+            if (l.kind == Kind::Film && (byT || byH))
+                changing += "*FILM" + ofT + ofH + "\n";
+            if ((l.kind == Kind::HeatFlux || l.kind == Kind::HeatSource) && byH)
+                changing += "*DFLUX" + ofH + "\n";
             if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film)
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
@@ -751,16 +775,17 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (l.kind == Kind::Displacement) {
                 moves += boundary(mesh, l.group, false, false, l.displacement, "step " + step.name);
             } else if (l.kind == Kind::Temperature) {
-                moves += QString("%1, 11, 11, %2\n").arg(inpName(l.group), inpNumber(l.temperature));
+                (byT ? changing : moves) += (byT ? "*BOUNDARY" + ofT + "\n" : QString())
+                                            + QString("%1, 11, 11, %2\n").arg(inpName(l.group), inpNumber(l.temperature));
             } else if (l.kind == Kind::Film) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
-                    films += QString("%1, F%2, %3, %4\n")
+                    filmCard += QString("%1, F%2, %3, %4\n")
                                  .arg(elementId(f.cell))
                                  .arg(f.side)
                                  .arg(inpNumber(l.temperature), inpNumber(l.heat));
             } else if (l.kind == Kind::HeatFlux) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
-                    fluxes += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
+                    fluxCard += QString("%1, S%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.heat));
             } else if (l.kind == Kind::HeatSource) {
                 double heat = l.heat;
                 if (l.total) {
@@ -771,10 +796,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                   .arg(step.name, l.group));
                     heat = l.heat / volume;
                     deck += QString("** step %1: %2 in all made in %3, over its volume of %4\n")
-                                .arg(step.name, inpNumber(l.heat),
-                                     l.group.isEmpty() ? QString("every solid") : l.group, inpNumber(volume));
+                                .arg(step.name, byH ? QString("what its table says") : inpNumber(l.heat),
+                                     l.group.isEmpty() ? QString("every solid") : l.group, QString::number(volume, 'g', 6));
                 }
-                fluxes += QString("%1, BF, %2\n")
+                fluxCard += QString("%1, BF, %2\n")
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
@@ -862,6 +887,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*FILM\n" + films;
         if (!fluxes.isEmpty())
             deck += "*DFLUX\n" + fluxes;
+        deck += changing;
         QStringList node, element;
         bool contactOut = false;
         for (const QString &o : step.output) {

@@ -1,15 +1,18 @@
 #include "gui/LoadForm.h"
+#include "gui/ShareView.h"
 
 #include "gui/Style.h"
 #include "gui/Tone.h"
 #include "gui/WrapLayout.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QRegularExpression>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QToolButton>
@@ -191,6 +194,20 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     around->addWidget(new QLabel(celsius, m_aroundRow), 1);
     form->addRow(tr("Around it"), m_aroundRow);
 
+    m_varies = new QComboBox(this);
+    m_varies->setObjectName(QStringLiteral("loadVaries"));
+    m_varies->addItems({tr("Always the same"), tr("By a table")});
+    form->addRow(tr("Over time"), m_varies);
+    m_table = new ShareView(this);
+    form->addRow(m_table);
+    m_repeats = new QCheckBox(tr("Again and again"), this);
+    m_repeats->setObjectName(QStringLiteral("loadRepeats"));
+    m_repeats->setChecked(start.repeats);
+    form->addRow(m_repeats);
+    if (start.kind == Kind::Film)
+        m_varies->addItem(QString());  // showKind names them
+    m_varies->setCurrentIndex(!start.magnitudes.empty() ? 1 : !start.arounds.empty() ? 2 : 0);
+
     m_othersRow = m_others = new QComboBox(this);
     m_others->setObjectName(QStringLiteral("others"));
     m_others->addItems({tr("free"), tr("held where they are")});
@@ -347,8 +364,59 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     connect(m_apply, &QPushButton::clicked, this, &LoadForm::applyClicked);
 
     showKind();
+    connect(m_table, &ShareView::changed, this, &LoadForm::changed);
+    connect(m_table, &ShareView::pasteRefused, this, &LoadForm::refused);
+    connect(m_repeats, &QCheckBox::toggled, this, &LoadForm::changed);
     m_apply->setEnabled(fresh && m_kinds->checkedId() >= 0);
     light(m_apply, m_apply->isEnabled());
+}
+
+bool LoadForm::byTable(bool around) const
+{
+    return m_context.overTime && isHeat(m_kinds->checkedId()) && m_varies->currentIndex() == (around ? 2 : 1);
+}
+
+// The table's rows for what it now gives: the start's, or from what stands
+// beside it, the same throughout.
+void LoadForm::showTable()
+{
+    const int k = m_kinds->checkedId();
+    const bool timed = m_context.overTime && isHeat(k), film = k == int(Kind::Film);
+    if (timed && m_varies->count() != (film ? 3 : 2)) {
+        if (film)
+            m_varies->addItem(QString());
+        else
+            m_varies->removeItem(2);
+    }
+    if (film) {
+        m_varies->setItemText(1, tr("The coefficient by a table"));
+        m_varies->setItemText(2, tr("The temperature around it by a table"));
+    } else {
+        m_varies->setItemText(1, tr("By a table"));
+    }
+    auto *form = static_cast<QFormLayout *>(layout());
+    const bool around = byTable(true), table = around || byTable(false);
+    form->setRowVisible(m_varies, timed);
+    form->setRowVisible(m_table, table);
+    form->setRowVisible(m_repeats, table);
+    if (!table)
+        return;
+    const bool degrees = around || k == int(Kind::Temperature);
+    const QString unit = degrees ? celsius
+                         : k == int(Kind::HeatSource) ? m_per->currentText()
+                         : m_unit->text().section(QRegularExpression("[,;]"), 0, 0);
+    m_table->setValues(degrees ? tr("Temperature") : film ? tr("Coefficient") : tr("Heat"), unit);
+    const int now = 2 * k + int(around);
+    if (m_tableFor == now)
+        return;
+    m_tableFor = now;
+    const auto &was = around ? m_choice.arounds : m_choice.magnitudes;
+    if (int(m_choice.kind) == k && !was.empty()) {
+        m_table->setPoints(was);
+        return;
+    }
+    const double value = (around ? m_around : m_size)->text().trimmed().toDouble();
+    m_table->setPoints({{0, value}, {60, value}});
 }
 
 Kind LoadForm::kind() const { return Kind(std::max(0, m_kinds->checkedId())); }
@@ -400,6 +468,14 @@ void LoadForm::showKind()
         note = tr("No movement across the faces; they must be square to x, y or z.");
     m_note->setText(note);
     form->setRowVisible(m_note, !note.isEmpty());
+    // What a table gives has no one value beside it.
+    if (byTable(true) || (byTable(false) && k == int(Kind::Film) && m_choice.kind == Kind::Film && !m_choice.arounds.empty()
+                          && !m_choice.magnitudes.empty()))
+        form->setRowVisible(m_aroundRow, false);
+    m_size->setVisible(!byTable(false));
+    if (byTable(false) && k != int(Kind::HeatSource))
+        form->setRowVisible(m_size->parentWidget(), false);
+    showTable();
     showDirection();
 }
 
@@ -514,6 +590,19 @@ core::LoadChoice LoadForm::choice() const
     c.magnitude = m_size->text().trimmed().toDouble();
     c.around = m_around->text().trimmed().toDouble();
     c.total = m_per->currentIndex() == 0;
+    if (m_context.overTime && isHeat(int(c.kind))) {
+        QString why;
+        if (byTable(false) || byTable(true))
+            (byTable(true) ? c.arounds : c.magnitudes) = m_table->points(&why);
+        // A film's other table, given in the file, stays.
+        if (c.kind == Kind::Film && m_choice.kind == Kind::Film && !m_choice.arounds.empty() && !m_choice.magnitudes.empty()) {
+            if (byTable(true))
+                c.magnitudes = m_choice.magnitudes;
+            else if (byTable(false))
+                c.arounds = m_choice.arounds;
+        }
+        c.repeats = m_repeats->isChecked();
+    }
     c.othersHeld = m_others->currentIndex() == 1;
     for (int i = 0; i < 3; ++i)
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
@@ -549,12 +638,20 @@ QString LoadForm::problem() const
             return why;
     }
     const bool byComponents = directed && m_lastDirection == Components;
+    if (byTable(false) || byTable(true)) {
+        QString why;
+        const auto rows = m_table->points(&why);
+        if (!why.isEmpty())
+            return why;
+        if (rows.size() < 2)
+            return tr("the table needs two rows or more");
+    }
     if (k == int(Kind::HeatSource) && m_context.solids.isEmpty())
         return tr("the mesh does not say which solid these faces are of");
-    if (k == int(Kind::Film) && !number(m_around, false))
+    if (k == int(Kind::Film) && !byTable(true) && !number(m_around, false))
         return tr("the temperature around it is not a number");
     if ((directed && !byComponents) || k == int(Kind::Pressure) || isHeat(k)) {
-        if (!number(m_size, false))
+        if (!byTable(false) && !number(m_size, false))
             return k == int(Kind::Temperature) ? tr("the temperature is not a number")
                    : k == int(Kind::Film)      ? tr("the coefficient is not a number")
                                                : tr("the size is not a number");

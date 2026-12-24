@@ -18,12 +18,15 @@ class ShareView : public QWidget
     Q_OBJECT
 public:
     explicit ShareView(QWidget *parent = nullptr);
+    // A table of the values themselves, in `unit`, rather than of shares.
+    void setValues(const QString &what, const QString &unit);
     void setPoints(const std::vector<std::array<double, 2>> &points);
     // The rows with anything in them; empty, with *problem, if one is not a
     // pair of numbers.
     std::vector<std::array<double, 2>> points(QString *problem) const;
 
 signals:
+    void changed();  // by hand
     void pasteRefused(const QString &why);
 
 protected:
@@ -32,6 +35,8 @@ protected:
 private:
     void paste();
     QTableWidget *m_table = nullptr;
+    QString m_up;    // the curve's own axis
+    QString m_wants;  // what a row is
     QWidget *m_plot = nullptr;
 };
 

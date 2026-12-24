@@ -1365,6 +1365,10 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
 # average over the nodes instead of the volume; the walkthrough's warming column
 # with its table left in kelvin; test_deck_writer with a face at a temperature
 # asked for where heat alone warms the part.
+# Loads by a table, the same day: test_deck_writer and test_mesh_to_ccx red with
+# the amplitudes left off their cards; test_setup with the second round of what
+# repeats not gone through, and with a peak within one step let by; the
+# walkthrough with the table's degrees Celsius written as kelvin.
 # Over time: by its average rise at the end and the heat then going in, not by
 # how far apart its last temperatures are.
 add_test(NAME cli_checks_a_warming_study_by_what_it_took_up

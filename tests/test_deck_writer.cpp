@@ -597,6 +597,21 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     at = b.indexOf("*STEP, INC=1000000");
     CHECK(at > 0 && b.value(at + 1) == "*HEAT TRANSFER" && b.value(at + 2) == "0.2, 100, 0.001, 2");
     CHECK(b.contains("*NODE FILE, TIME POINTS=KEPT") && b.contains("*EL FILE, TIME POINTS=KEPT"));
+    // What changes by a table: an amplitude of the values themselves on a load
+    // of 1, on a card of its own; the others on theirs.
+    b = body(deckWith(with(warms, R"({"name": "H", "kind": "heat", "over time": {"duration": 100, "time step": 2, "keep every": 50}, "loads": [
+        {"group": "Side", "heat flux": 5},
+        {"group": "Back", "temperature": [[0, 300], [30, 400], [60, 300]], "repeats": true},
+        {"group": "Pulled", "film": {"coefficient": [[0, 1], [50, 0]], "temperature": [[0, 300], [9, 310]]}},
+        {"group": "Steel part", "heat source": {"power": [[0, 0], [100, 3000]]}}]})"), &error));
+    CHECK(error.isEmpty());
+    at = b.indexOf("*AMPLITUDE, NAME=T2");
+    CHECK(at > 0 && b.mid(at + 1, 6) == QStringList({"0, 300", "30, 400", "60, 300", "90, 400", "120, 300", "*AMPLITUDE, NAME=T3"}));
+    CHECK(b.value(b.indexOf("*BOUNDARY, AMPLITUDE=T2") + 1) == "Back, 11, 11, 1");
+    CHECK(QRegularExpression("^[0-9]+, F[1-4], 1, 1$").match(b.value(b.indexOf("*FILM, AMPLITUDE=T3, FILM AMPLITUDE=H3") + 1)).hasMatch());
+    const QStringList power = b.value(b.indexOf("*DFLUX, AMPLITUDE=H4") + 1).split(", ");
+    CHECK(power.size() == 3 && power[1] == "BF" && std::abs(power[2].toDouble() * 6000 - 1) < 1e-9);
+    CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch());
     deckWith(with(R"({"ThermalConductivity": 50, "Density": 7.85e-9})", rising), &error);
     CHECK(error == "material Steel: no SpecificHeat given in the study, and it has no card");
     // What ccx would stop on, or climb to 6e11 degrees with, said first.

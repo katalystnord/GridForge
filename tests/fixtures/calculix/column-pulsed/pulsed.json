@@ -1,0 +1,70 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "ThermalConductivity": 50,
+          "Density": 7.85e-09,
+          "SpecificHeat": 460000000.0
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "steps": [
+      {
+        "name": "Heat",
+        "kind": "heat",
+        "loads": [
+          {
+            "heat source": {
+              "power": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  500,
+                  5000
+                ],
+                [
+                  1000,
+                  0
+                ]
+              ]
+            }
+          }
+        ],
+        "output": [
+          "temperature",
+          "heat flux",
+          "heat flow"
+        ],
+        "over time": {
+          "duration": 2000,
+          "time step": 20,
+          "keep every": 500
+        }
+      }
+    ]
+  }
+}

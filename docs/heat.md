@@ -76,8 +76,21 @@ stays as given, and it says so: on the column its three meshes settle at 918 mW
 within 0.04 %, where the exact answer is 906. Refining by the stress error is refused over time: it goes
 by the last moment.
 
-Left: loads that change over time (a table, as an inlet has), and starting from
-a steady state.
+Loads that change over time, built the same day: a table of the values
+themselves against time, in degrees Celsius in the window, pasted as a
+measurement gives them. Ansys and SimScale take such tables of actual values, a
+film's coefficient among them
+([Ansys](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/wb_sim/bc_tables_convection_load.html),
+[SimScale](https://www.simscale.com/docs/simulation-setup/boundary-conditions/convective-heat-flux/));
+PrePoMax multiplies the load's value by its table, and for temperatures its forum
+advises a value of 1 with the temperatures in the table
+([thread](https://prepomax.discourse.group/t/transient-heat-transfer-with-temperature-bc-magnitude-varying-along-time/923)).
+An inlet's table holds shares; a share of a temperature in kelvin would mean
+nothing. Held to exact answers in ccx 2.23: a base warmed 100 K in 2000 s, within
+0.22 K of its series everywhere; a power up to 5000 mW and back to 0, whose heat
+stays behind to 0.04 K of 34.6.
+
+Left: starting from a steady state.
 
 ## How others do it (looked at 2026-12-22)
 

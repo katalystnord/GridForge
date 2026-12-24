@@ -2924,6 +2924,7 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     if (!m_study.setup.steps.empty()) {
         context.heat = core::isHeat(m_study.setup.steps.front());
         context.mechanical = m_study.setup.steps.front().kind != "heat";
+        context.overTime = m_study.setup.steps.front().overTime.has_value();
     }
     context.power = metres ? "W" : "mW";
     context.firstFace = faces.empty() ? 0 : faces.front();
@@ -2957,6 +2958,7 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     auto *form = new LoadForm(context, start, place, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &LoadForm::applyClicked, this, [this, form, key] { applyLoad(form, key); });
+    connect(form, &LoadForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
     connect(form, &LoadForm::edgeWanted, this, [this, form] { startEdgePick(form); });
     connect(form, &LoadForm::removeClicked, this, [this, key] {
         const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;

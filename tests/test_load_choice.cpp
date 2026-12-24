@@ -163,7 +163,11 @@ CASE(heat_is_typed_in_degrees_celsius_and_written_in_kelvin)
     for (const char *text : {R"({"group": "G", "heat source": 0.1})", R"({"group": "G", "heat source": {"power": 5000}})",
                              R"({"heat source": 0.1})",
                              R"({"group": "G", "temperature": 393.15})", R"({"group": "G", "heat flux": 5})",
-                             R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})"})
+                             R"({"group": "G", "film": {"coefficient": 2, "temperature": 303.15}})",
+                             R"({"group": "G", "temperature": [[0, 303.15], [5, 313.15]]})",
+                             R"({"group": "G", "heat flux": [[0, 1], [5, 1]], "repeats": true})",
+                             R"({"group": "G", "heat source": {"power": [[0, 1], [5, 0]]}})",
+                             R"({"group": "G", "film": {"coefficient": [[0, 0], [5, 2]], "temperature": [[0, 303.15], [9, 313.15]]}})"})
         CHECK(entryOf(choiceOf(json(text)), &error) == json(text));
     CHECK(choiceOf(json(R"({"group": "G", "temperature": 393.15})")).magnitude == 120);
 }

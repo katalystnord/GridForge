@@ -39,16 +39,23 @@ QString heatTitle(const Load &l)
 QString heatDetail(const Load &l, const UnitNames &u)
 {
     const QString power = u.length == "mm" ? "mW" : "W", celsius = QString::fromUtf8("\u00b0C");
+    // By a table: what it spans.
+    auto shown = [](const ShareOverTime &table, double value, bool kelvin) {
+        auto one = [kelvin](double v) { return number(kelvin ? toCelsius(v) : v); };
+        const auto [least, most] = spanOf(table, value);
+        return table.points.empty() ? one(value) : QString("%1 to %2 over time,").arg(one(least), one(most));
+    };
+    const QString temperature = shown(l.temperatures, l.temperature, true), heat = shown(l.heats, l.heat, false);
     if (l.kind == Load::Kind::Temperature)
-        return number(toCelsius(l.temperature)) + " " + celsius;
+        return temperature + " " + celsius;
     if (l.kind == Load::Kind::Film)
         return QString("%1 %2/(%3^2 K) to %4 %5")
-            .arg(number(l.heat), power, u.length, number(toCelsius(l.temperature)), celsius);
+            .arg(heat, power, u.length, temperature, celsius);
     if (l.kind == Load::Kind::HeatFlux)
-        return QString("%1 %2/%3^2 in").arg(number(l.heat), power, u.length);
+        return QString("%1 %2/%3^2 in").arg(heat, power, u.length);
     if (l.total)
-        return QString("%1 %2 in all").arg(number(l.heat), power);
-    return QString("%1 %2/%3^3").arg(number(l.heat), power, u.length);
+        return QString("%1 %2 in all").arg(heat, power);
+    return QString("%1 %2/%3^3").arg(heat, power, u.length);
 }
 
 QString components(const Movement &m)

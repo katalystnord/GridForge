@@ -183,17 +183,24 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"pressure", "Pressure (positive inward)", u.stress, l.pressure, {}});
                 break;
             // Temperatures in degrees Celsius for people; the file holds kelvin.
+            // What a table gives over time is the load form's, not one number.
             case Load::Kind::Temperature:
-                out.push_back({"temperature", "Temperature", kCelsius, toCelsius(l.temperature), {}});
+                if (l.temperatures.points.empty())
+                    out.push_back({"temperature", "Temperature", kCelsius, toCelsius(l.temperature), {}});
                 break;
             case Load::Kind::HeatFlux:
-                out.push_back({"heat flux", "Heat flux (positive into the part)", power + "/" + u.length + "2", l.heat, {}});
+                if (l.heats.points.empty())
+                    out.push_back({"heat flux", "Heat flux (positive into the part)", power + "/" + u.length + "2", l.heat, {}});
                 break;
             case Load::Kind::Film:
-                out.push_back({"coefficient", "Film coefficient", power + "/(" + u.length + "2 K)", l.heat, {}});
-                out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
+                if (l.heats.points.empty())
+                    out.push_back({"coefficient", "Film coefficient", power + "/(" + u.length + "2 K)", l.heat, {}});
+                if (l.temperatures.points.empty())
+                    out.push_back({"temperature", "Temperature around it", kCelsius, toCelsius(l.temperature), {}});
                 break;
             case Load::Kind::HeatSource:
+                if (!l.heats.points.empty())
+                    break;
                 if (l.total)
                     out.push_back({"power", "Heat made inside, in all", power, l.heat, {}});
                 else
@@ -669,9 +676,31 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (name == "over time") {
                 if (!value || (*value != 0 && *value != 1))
                     return fail("over time is one of 0 (steady), 1 (over time)");
-                if (*value == 0)
+                if (*value == 0) {
                     step.remove("over time");
-                else if (!step.contains("over time"))
+                    // Steady, a table is one value: the largest in size of it.
+                    auto one = [](QJsonValue v) {
+                        double most = 0;
+                        for (const QJsonValue &pair : v.toArray())
+                            most = std::abs(pair[1].toDouble()) > std::abs(most) ? pair[1].toDouble() : most;
+                        return v.isArray() ? QJsonValue(most) : v;
+                    };
+                    QJsonArray loads = step.value("loads").toArray();
+                    for (qsizetype k = 0; k < loads.size(); ++k) {
+                        QJsonObject load = loads[k].toObject();
+                        load.remove("repeats");
+                        for (const QString &what : load.keys())
+                            if (what == "temperature" || what == "heat flux" || what == "heat source" || what == "film") {
+                                QJsonObject inner = load.value(what).toObject();
+                                for (const QString &part : inner.keys())
+                                    inner[part] = one(inner.value(part));
+                                load[what] = load.value(what).isObject() ? QJsonValue(inner) : one(load.value(what));
+                            }
+                        loads[k] = load;
+                    }
+                    if (!loads.isEmpty())
+                        step["loads"] = loads;
+                } else if (!step.contains("over time"))
                     step["over time"] = QJsonObject{{"duration", 600}, {"time step", 5}};
                 continue;
             }

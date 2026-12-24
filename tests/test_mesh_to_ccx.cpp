@@ -137,6 +137,9 @@ const Fixture fixtures[] = {
     // two walls that hold it as they do. Four times kept.
     {"column-warming", "warming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-warming-stress", "warming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    // Its base warmed evenly, and a power made in it that comes and goes.
+    {"column-ramped", "ramped", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-pulsed", "pulsed", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
 const char *dir = "box-gfmesh";
@@ -676,6 +679,48 @@ CASE(the_column_warms_as_the_series_says)
     CHECK(worst < 0.5);  // steps of 20 s, true to the first order in them
 }
 
+// Its base by a table, 100 K in 2000 s and even: at x after t the rise is
+// r t - sum 4 r / ((2n+1) pi b^2 a) sin(b x) (1 - exp(-b^2 a t)), r = 0.05 K/s.
+CASE(a_base_warmed_by_a_table_is_followed_up_the_column)
+{
+    if (QString(dir) != "column-ramped")
+        return;
+    const double pi = 3.14159265358979323846, L = 200, a = 50 / (7.85e-9 * 4.6e8), r = 0.05;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    double worst = 0;
+    for (const gf::core::TimePoint &point : s.points) {
+        vtkDataArray *t = point.grid->GetPointData()->GetArray("NDTEMP");
+        for (vtkIdType p = 0; t && p < point.grid->GetNumberOfPoints(); ++p) {
+            double rise = r * point.time;
+            for (int n = 0; n < 100; ++n) {
+                const double b = (2 * n + 1) * pi / 2 / L, slow = b * b * a;
+                rise -= 4 * r / ((2 * n + 1) * pi * slow) * std::sin(b * gf::test::point(point.grid, p)[2])
+                        * (1 - std::exp(-slow * point.time));
+            }
+            worst = std::max(worst, std::abs(t->GetTuple1(p) - 293.15 - rise));
+        }
+    }
+    std::printf("  (off by %.2g K)\n", worst);
+    CHECK(worst > 0 && worst < 0.3);
+}
+
+// A power made evenly in it, none leaving: up to 5000 mW at 500 s and back to 0
+// at 1000, 2.5e6 mJ in all, over rho c V = 72.22 J/K.
+CASE(a_power_that_comes_and_goes_leaves_its_heat_behind)
+{
+    if (QString(dir) != "column-pulsed")
+        return;
+    const ResultsSeries s = results();
+    CHECK(s.points.size() == 4);
+    const double all = 2.5e6 / (7.85e-9 * 4.6e8 * 20000);
+    for (size_t k = 0; k < s.points.size(); ++k) {
+        vtkDataArray *t = s.points[k].grid->GetPointData()->GetArray("NDTEMP");
+        CHECK(t && std::abs(t->GetRange(0)[0] - 293.15 - (k == 0 ? all / 2 : all)) < (k == 0 ? 0.7 : 0.05)
+              && t->GetRange(0)[1] - t->GetRange(0)[0] < 0.01);
+    }
+}
+
 // Its ends held apart, its sides free, unevenly warm: the push on each wall is
 // E A alpha times the average rise, exactly (Betti: against an even pull along
 // it), whatever the temperatures are along it.
@@ -777,7 +822,7 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
-        || QString(dir).startsWith("column-warming"))
+        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

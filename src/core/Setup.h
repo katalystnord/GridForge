@@ -77,6 +77,16 @@ struct Support {
     Movement displacement;  // used when neither fixed nor symmetry
 };
 
+// How much of a value there is at a time: (time in s, share) pairs, straight
+// between them and held after the last, or the whole gone through again and
+// again. Empty: all of it, always.
+struct ShareOverTime {
+    std::vector<std::array<double, 2>> points;
+    bool repeats = false;
+};
+// The same as points that reach `until` without repeating.
+std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double until);
+
 struct Load {
     // The last four are heat's ("heat" and "thermal stress" steps, study
     // spec 4.11): a face held at a temperature, heat into a face, a film of
@@ -92,6 +102,9 @@ struct Load {
                             // HeatSource: per volume; Film: the coefficient,
                             // per area and kelvin
     bool total = false;     // HeatSource: in all, spread over the solids' volume
+    // Over time (study spec 4.11): the values themselves against time, K and as
+    // `heat` is, in place of `temperature` and `heat`, which are then the first.
+    ShareOverTime temperatures, heats;
     std::optional<Direction> direction;  // Displacement, Force: how it was given, if not by components
 };
 
@@ -106,16 +119,6 @@ struct Increments {
 // uniform speed into the fluid, in the study's lengths per second; or from
 // still fluid at a pressure, its total pressure, in the study's pressure
 // units: what comes in is then the flow's to say.
-// How much of a value there is at a time: (time in s, share) pairs, straight
-// between them and held after the last, or the whole gone through again and
-// again. Empty: all of it, always.
-struct ShareOverTime {
-    std::vector<std::array<double, 2>> points;
-    bool repeats = false;
-};
-// The same as points that reach `until` without repeating.
-std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double until);
-
 struct Inlet {
     QString group;
     double speed = 0;                     // 0 with a total pressure
@@ -212,6 +215,11 @@ bool isHeat(Load::Kind kind);
 // Whether something sets the step's temperature: a face held at one, or a
 // film. A flux or a source alone sets no level.
 bool setsTemperature(const AnalysisStep &step);
+// The step with its loads as they are at a time: a table's value then as the
+// load's own.
+AnalysisStep loadsAt(const AnalysisStep &step, double time);
+// The least and the most of a table, or `value` twice without one.
+std::array<double, 2> spanOf(const ShareOverTime &table, double value);
 // A heat step may go without one over time: heat put in warms it as it goes.
 bool hasHeat(const AnalysisStep &step);
 

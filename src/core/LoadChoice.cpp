@@ -2,6 +2,9 @@
 
 #include "core/Temperature.h"
 
+#include <QJsonArray>
+
+#include <algorithm>
 #include <cmath>
 
 namespace gf::core {
@@ -62,6 +65,39 @@ QJsonObject components(const Vec3 &v)
 }
 
 Vec3 vectorOf(const QJsonObject &o) { return {o["x"].toDouble(), o["y"].toDouble(), o["z"].toDouble()}; }
+
+} // namespace
+
+namespace {
+
+using Table = std::vector<std::array<double, 2>>;
+
+QJsonValue written(double value, const Table &table, bool celsius)
+{
+    if (table.empty())
+        return celsius ? toKelvin(value) : value;
+    QJsonArray pairs;
+    for (const auto &[time, v] : table)
+        pairs.append(QJsonArray{time, celsius ? toKelvin(v) : v});
+    return pairs;
+}
+
+double read(const QJsonValue &v, Table *table, bool celsius)
+{
+    for (const QJsonValue &pair : v.toArray())
+        table->push_back({pair[0].toDouble(), celsius ? toCelsius(pair[1].toDouble()) : pair[1].toDouble()});
+    const double first = v.isArray() ? v[0][1].toDouble() : v.toDouble();
+    return celsius ? toCelsius(first) : first;
+}
+
+// The coldest given, in a table or alone.
+double coldest(double value, const Table &table)
+{
+    double least = table.empty() ? value : table.front()[1];
+    for (const auto &[time, v] : table)
+        least = std::min(least, v);
+    return least;
+}
 
 } // namespace
 
@@ -149,28 +185,33 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
         e["pressure"] = c.magnitude;
         break;
     case LoadChoice::Kind::Temperature:
-        if (!(toKelvin(c.magnitude) > 0))
-            return fail(QString("%1 degrees C is below absolute zero").arg(c.magnitude));
-        e["temperature"] = toKelvin(c.magnitude);
+        if (const double least = coldest(c.magnitude, c.magnitudes); !(toKelvin(least) > 0))
+            return fail(QString("%1 degrees C is below absolute zero").arg(least));
+        e["temperature"] = written(c.magnitude, c.magnitudes, true);
         break;
     case LoadChoice::Kind::HeatFlux:
-        if (c.magnitude == 0)
+        if (c.magnitude == 0 && c.magnitudes.empty())
             return fail("a heat flux of 0 does nothing: a face without one is insulated already");
-        e["heat flux"] = c.magnitude;
+        e["heat flux"] = written(c.magnitude, c.magnitudes, false);
         break;
     case LoadChoice::Kind::Film:
-        if (!(c.magnitude > 0))
+        if (c.magnitudes.empty() && !(c.magnitude > 0))
             return fail("a film's coefficient is above 0");
-        if (!(toKelvin(c.around) > 0))
-            return fail(QString("%1 degrees C is below absolute zero").arg(c.around));
-        e["film"] = QJsonObject{{"coefficient", c.magnitude}, {"temperature", toKelvin(c.around)}};
+        if (const double least = coldest(c.around, c.arounds); !(toKelvin(least) > 0))
+            return fail(QString("%1 degrees C is below absolute zero").arg(least));
+        e["film"] = QJsonObject{{"coefficient", written(c.magnitude, c.magnitudes, false)},
+                                {"temperature", written(c.around, c.arounds, true)}};
         break;
-    case LoadChoice::Kind::HeatSource:
-        if (c.magnitude == 0)
+    case LoadChoice::Kind::HeatSource: {
+        if (c.magnitude == 0 && c.magnitudes.empty())
             return fail("a heat source of 0 does nothing");
-        e["heat source"] = c.total ? QJsonValue(QJsonObject{{"power", c.magnitude}}) : QJsonValue(c.magnitude);
+        const QJsonValue heat = written(c.magnitude, c.magnitudes, false);
+        e["heat source"] = c.total ? QJsonValue(QJsonObject{{"power", heat}}) : heat;
         break;
     }
+    }
+    if (c.repeats && (!c.magnitudes.empty() || !c.arounds.empty()))
+        e["repeats"] = true;
     if (error)
         error->clear();
     return e;
@@ -180,6 +221,7 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
 {
     LoadChoice c;
     c.group = e["group"].toString();
+    c.repeats = e["repeats"].toBool();
     const std::optional<Direction> direction = parseDirection(e["direction"].toString());
     if (direction)
         c.direction = *direction;
@@ -202,18 +244,18 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
         c.magnitude = e["pressure"].toDouble();
     } else if (e.contains("temperature")) {
         c.kind = LoadChoice::Kind::Temperature;
-        c.magnitude = toCelsius(e["temperature"].toDouble());
+        c.magnitude = read(e["temperature"], &c.magnitudes, true);
     } else if (e.contains("heat flux")) {
         c.kind = LoadChoice::Kind::HeatFlux;
-        c.magnitude = e["heat flux"].toDouble();
+        c.magnitude = read(e["heat flux"], &c.magnitudes, false);
     } else if (e.contains("film")) {
         c.kind = LoadChoice::Kind::Film;
-        c.magnitude = e["film"].toObject()["coefficient"].toDouble();
-        c.around = toCelsius(e["film"].toObject()["temperature"].toDouble());
+        c.magnitude = read(e["film"].toObject()["coefficient"], &c.magnitudes, false);
+        c.around = read(e["film"].toObject()["temperature"], &c.arounds, true);
     } else if (e.contains("heat source")) {
         c.kind = LoadChoice::Kind::HeatSource;
         c.total = e["heat source"].isObject();
-        c.magnitude = (c.total ? e["heat source"].toObject()["power"] : e["heat source"]).toDouble();
+        c.magnitude = read(c.total ? e["heat source"].toObject()["power"] : e["heat source"], &c.magnitudes, false);
     } else if (e.contains("force")) {
         c.kind = LoadChoice::Kind::Force;
         const Vec3 v = vectorOf(e["force"].toObject());

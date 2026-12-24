@@ -12,6 +12,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <array>
+#include <vector>
+
 namespace gf::core {
 
 struct Vec3 {
@@ -50,6 +53,10 @@ struct LoadChoice {
                              // Temperature: degrees C; HeatFlux; Film: the coefficient
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
     double around = 20;      // Film: the temperature around it, degrees C
+    // Over time, against time in s, as the magnitude and `around` are given;
+    // empty: the one value. Both may repeat.
+    std::vector<std::array<double, 2>> magnitudes, arounds;
+    bool repeats = false;
     bool othersHeld = false; // Move in a direction: the other directions held, else free
     AxisState axes[3];       // Axes, and Move given by components
     Vec3 components;         // Force given by components

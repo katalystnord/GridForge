@@ -975,6 +975,18 @@ leaves out what warms the face's own nodes in the first instant. If a part
 gets colder, or hotter, than anything that could make it so, by over a
 hundredth of the span, a note says the mesh is too coarse for the change.
 
+**Loads that change over time** (added 2026-12-24): in a step over time, each
+value of heat's loads may be a table instead of a number, `[[0, 293.15], [60,
+393.15]]`: a time in seconds and the value itself then, straight between them and
+held after the last. That is `"temperature"`, `"heat flux"`, `"heat source"` or
+its `"power"`, and a film's `"coefficient"`, which may be 0 for a while, and
+`"temperature"`, either or both. `"repeats": true` beside it goes through the
+whole again and again; it is then to end as it begins. Written as `*AMPLITUDE`
+of the values on a load of 1. A value that rises and falls back within one time
+step is refused, for ccx could step over it. Forces and supports stay as they
+are throughout. Made steady again in the window, a table becomes its largest
+value.
+
 **Temperatures are in kelvin in every file** and in degrees Celsius in the
 window. `"start temperature"`, of the step, is the
 part's before, where it is free of thermal stress; 293.15 if absent.
@@ -999,11 +1011,10 @@ in at those nodes. A node two of them share is counted with the first. The Job l
 Refused by name: no temperature and no film in a steady step (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
 hyperfoam, large displacements, not checked yet. Left out of version 1:
-loads that change over time, values that change with temperature, and
-radiation (docs/heat.md).
+values that change with temperature, and radiation (docs/heat.md).
 
 Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
-`column-warming` and `column-warming-stress`.
+`column-warming`, `column-warming-stress`, `column-ramped` and `column-pulsed`.
 
 ## 5. Settled with the approval (2026-11-17)
 
