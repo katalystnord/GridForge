@@ -502,11 +502,46 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                 table.columns[c].push_back(row[c]);
         if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(table)))
             return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
+        // What ended up repeating itself, with its frequency; of the forces,
+        // those that swing by a hundredth of the largest swing on their wall.
+        QJsonArray repeats;
+        auto swingOf = [](const std::optional<gf::core::Repeats> &r) { return r ? r->most - r->least : 0.0; };
+        for (int c = 1; c < heads.size(); ++c) {
+            const std::optional<gf::core::Repeats> r = gf::core::repeating(table, c);
+            if (!r)
+                continue;
+            const QString unit = heads[c].section(' ', -1), quantity = heads[c].section(' ', 0, -2);
+            double largest = 0;
+            if (quantity.startsWith("force on "))
+                for (int d = 1; d < heads.size(); ++d)
+                    if (heads[d].section(' ', 0, -3) == heads[c].section(' ', 0, -3))
+                        largest = std::max(largest, swingOf(gf::core::repeating(table, d)));
+            if (swingOf(r) < 0.01 * largest)
+                continue;
+            repeats.append(QJsonObject{{"quantity", quantity},
+                                       {"unit", unit},
+                                       {"frequency", r->frequency},
+                                       {"least", r->least},
+                                       {"most", r->most},
+                                       {"mean", r->mean},
+                                       {"periods", r->periods}});
+            say({{"type", "log"},
+                 {"level", "info"},
+                 {"text", QString("%1 repeats %2 times a second: from %3 to %4 %5, %6 on average (its last %7 periods)")
+                              .arg(quantity)
+                              .arg(r->frequency, 0, 'g', 4)
+                              .arg(r->least, 0, 'g', 4)
+                              .arg(r->most, 0, 'g', 4)
+                              .arg(unit)
+                              .arg(r->mean, 0, 'g', 4)
+                              .arg(r->periods)}});
+        }
         summary["over time"] = QJsonObject{{"duration", lastTime},
                                            {"steps", progress.iterations},
                                            {"steps not settled", progress.unsettled},
                                            {"largest Courant number", progress.courant},
                                            {"in and out apart at most", apart},
+                                           {"repeats", repeats},
                                            {"table", "results/over-time.csv"}};
     } else {
         summary["converged"] = progress.converged || still;

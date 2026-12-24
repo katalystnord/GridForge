@@ -2330,6 +2330,15 @@ add_test(NAME openfoam_starts_the_pipe_from_rest_as_szymanskis_series
     COMMAND test_openfoam_flow --pipe-from-rest $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-from-rest)
 set_tests_properties(openfoam_starts_the_pipe_from_rest_as_szymanskis_series PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+# A cylinder that sheds its swirls (examples/cylinder-shedding) to Schaefer and
+# Turek's benchmark 2D-2, what repeats told by core/TimeTable.
+# NEGATIVE CHECKS, 2026-12-24: by Euler the lift is 0.61, by one pass a step
+# the Strouhal number 0.215 (docs/flow-over-time.md); test_time_table's case
+# red with one crest to a period.
+add_test(NAME openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark
+    COMMAND test_openfoam_flow --shedding-cylinder $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-cylinder)
+set_tests_properties(openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1500)
 # The pipe's pressure drop against the mesh (gf-study converge STUDY).
 # NEGATIVE CHECKS, 2026-12-23: red before converge took a study, as were
 # test_convergence's cases of a finer study and a flow's values.

@@ -59,8 +59,43 @@ static void what_changes_is_shown_first_and_a_first_spike_left_out()
     CHECK(firstChanging({}) == -1 && spanOf({}, 1).high == 0);
 }
 
+// A quantity that repeats, after a start that does not: a swing of 2 about 5
+// at 3 a second, from 2 s on, sampled as unevenly as a solver's steps.
+static void what_repeats_is_told_with_its_frequency()
+{
+    const double pi = std::acos(-1.0);
+    TimeTable t{{"time s", "lift", "drag", "growing", "held", "noise", "slowing"}, std::vector<std::vector<double>>(7)};
+    double s = 0;
+    for (int k = 0; s < 8; ++k) {
+        s += k % 3 ? 0.004 : 0.0031;
+        const double w = 2 * pi * 3 * s;
+        t.columns[0].push_back(s);
+        t.columns[1].push_back(s < 2 ? 5 * s : 5 + 2 * std::sin(w));
+        // Two crests to a period, of unlike height; its mean is not halfway.
+        t.columns[2].push_back(3 + std::cos(2 * w) + 0.2 * std::sin(w));
+        t.columns[3].push_back(std::exp(s / 4) * std::sin(w));
+        t.columns[4].push_back(7);
+        t.columns[5].push_back(7 + 1e-5 * std::sin(w));
+        t.columns[6].push_back(std::sin(20 * std::sqrt(s)));
+    }
+    const std::optional<Repeats> lift = repeating(t, 1), drag = repeating(t, 2);
+    CHECK(lift && std::abs(lift->frequency - 3) < 3e-3 && lift->periods >= 10);
+    CHECK(lift && std::abs(lift->least - 3) < 2e-3 && std::abs(lift->most - 7) < 2e-3 && std::abs(lift->mean - 5) < 2e-3);
+    // cos(2w) + 0.2 sin(w): at most 1.0050, where sin(w) is 0.05; -1.2 at least.
+    CHECK(drag && std::abs(drag->frequency - 3) < 3e-3 && std::abs(drag->mean - 3) < 2e-3);
+    CHECK(drag && std::abs(drag->least - 1.8) < 4e-3 && std::abs(drag->most - 4.005) < 4e-3);
+    for (const int none : {3, 4, 5, 6, 0, 7})
+        CHECK(!repeating(t, none));
+    // Too few periods to say so.
+    TimeTable few{{"time s", "a"}, std::vector<std::vector<double>>(2)};
+    for (int k = 0; k < 200; ++k)
+        few.columns[0].push_back(k * 0.02), few.columns[1].push_back(std::sin(2 * pi * k * 0.02));
+    CHECK(!repeating(few, 1));
+}
+
 int main()
 {
+    what_repeats_is_told_with_its_frequency();
     written_and_read_back();
     what_is_no_table_is_refused();
     what_changes_is_shown_first_and_a_first_spike_left_out();

@@ -116,4 +116,73 @@ Span spanOf(const TimeTable &table, int column)
     return {low, high, false};
 }
 
+std::optional<Repeats> repeating(const TimeTable &table, int column)
+{
+    if (column < 1 || size_t(column) >= table.columns.size() || table.rows() < 8)
+        return {};
+    const std::vector<double> &t = table.columns.front(), &v = table.columns[size_t(column)];
+    if (!std::all_of(v.begin(), v.end(), [](double x) { return std::isfinite(x); }))
+        return {};
+    // The last half of the time: what came before is the start.
+    const size_t from = size_t(std::lower_bound(t.begin(), t.end(), (t.front() + t.back()) / 2) - t.begin());
+    const auto [low, high] = reach(v, from);
+    const double swing = high - low, middle = (high + low) / 2;
+    if (!(swing > 1e-3 * std::max(std::abs(low), std::abs(high))))
+        return {};
+
+    // Where it comes up through the middle, having been well below it.
+    struct Crossing {
+        double time;
+        size_t next;  // the first row past it
+    };
+    std::vector<Crossing> up;
+    bool below = false;
+    for (size_t k = from + 1; k < v.size(); ++k) {
+        below = below || v[k - 1] < middle - 0.1 * swing;
+        if (below && v[k - 1] < middle && v[k] >= middle) {
+            up.push_back({t[k - 1] + (middle - v[k - 1]) / (v[k] - v[k - 1]) * (t[k] - t[k - 1]), k});
+            below = false;
+        }
+    }
+
+    struct Period {
+        double length, least, most;
+    };
+    for (size_t crests = 1; crests <= 3; ++crests) {
+        // From the last back, while they are as the last.
+        std::vector<Period> same;
+        size_t end = up.size();
+        for (; end > crests; end -= crests) {
+            const Crossing &a = up[end - 1 - crests], &b = up[end - 1];
+            Period p{b.time - a.time, INFINITY, -INFINITY};
+            for (size_t k = a.next; k < b.next; ++k)
+                p.least = std::min(p.least, v[k]), p.most = std::max(p.most, v[k]);
+            if (!same.empty()
+                && (std::abs(p.length - same.front().length) > 0.01 * same.front().length
+                    || std::abs(p.least - same.front().least) > 0.03 * swing || std::abs(p.most - same.front().most) > 0.03 * swing))
+                break;
+            same.push_back(p);
+        }
+        if (same.size() < 3)
+            continue;
+        Repeats r;
+        r.periods = int(same.size());
+        const Crossing &a = up[end - 1], &b = up.back();
+        r.frequency = r.periods / (b.time - a.time);
+        r.least = INFINITY, r.most = -INFINITY;
+        for (const Period &p : same)
+            r.least = std::min(r.least, p.least), r.most = std::max(r.most, p.most);
+        // By trapezoids, the parts of a step at either end among them.
+        double area = 0, before = a.time, value = middle;
+        for (size_t k = a.next; k < b.next; ++k) {
+            area += (v[k] + value) / 2 * (t[k] - before);
+            before = t[k], value = v[k];
+        }
+        area += (middle + value) / 2 * (b.time - before);
+        r.mean = area / (b.time - a.time);
+        return r;
+    }
+    return {};
+}
+
 } // namespace gf::core

@@ -1087,6 +1087,52 @@ int solveThePipeDevelopedFromItsInlet(const QString &gfStudy, const QString &exa
     return failures == 0 ? 0 : 1;
 }
 
+// The shedding cylinder (examples/cylinder-shedding), to 6 s for the example's
+// 8: benchmark 2D-2 of Schaefer and Turek, whose bounds are 3.22 to 3.24 for
+// the largest drag coefficient, 0.99 to 1.01 for the lift's, 0.295 to 0.305 for
+// the Strouhal number. Held to what so coarse a mesh is off by.
+int solveTheSheddingCylinder(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/cylinder-shedding/channel.step", out + "/channel.step"));
+    QFile from(examples + "/cylinder-shedding/study.json"), to(out + "/study.json");
+    CHECK(from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly));
+    QByteArray text = from.readAll();
+    CHECK(text.count("\"duration\": 8,") == 1);
+    to.write(text.replace("\"duration\": 8,", "\"duration\": 6,"));
+    to.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1800000);
+    const QByteArray said = run.readAll();
+    std::printf("%s", said.right(2500).constData());
+    CHECK(run.exitCode() == 0 && said.contains("force on Cylinder y repeats 2."));
+    QFile report(out + "/steps/solve/runs/1/results/results.json");
+    CHECK(report.open(QIODevice::ReadOnly));
+    const QJsonObject overTime = QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject()["over time"].toObject();
+    CHECK(overTime["steps not settled"].toInt() == 0);
+    double drag = 0, lift = 0, strouhal = 0;
+    for (const QJsonValue &r : overTime["repeats"].toArray()) {
+        CHECK(r["periods"].toInt() >= 3 && r["quantity"] != "force on Cylinder z");
+        if (r["quantity"] == "force on Cylinder x")
+            drag = r["most"].toDouble() / 0.0005;
+        if (r["quantity"] == "force on Cylinder y")
+            lift = r["most"].toDouble() / 0.0005, strouhal = r["frequency"].toDouble() * 0.1;
+    }
+    std::printf("  (drag %.4g, lift %.4g, Strouhal %.4g)\n", drag, lift, strouhal);
+    CHECK(std::abs(drag / 3.23 - 1) < 0.02 && std::abs(lift - 1) < 0.1 && std::abs(strouhal / 0.3 - 1) < 0.04);
+    // The mesh stored once, and none of its own tables: 1.4 GB with them.
+    CHECK(QFileInfo(out + "/steps/solve/runs/1/results/results.vtkhdf").size() < 300e6);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 // How far the pipe's pressure drop can be trusted against the mesh:
 // gf-study converge on the study, at 2, 1.43 and 1.02 mm.
 int convergeThePipe(const QString &gfStudy, const QString &examples, const QString &out)
@@ -1135,6 +1181,8 @@ int main(int argc, char *argv[])
         return driveThePipeByPressure(argv[2], argv[3], argv[4], QString(argv[1]) == "--pipe-from-rest");
     if (argc == 5 && QString(argv[1]) == "--developed-pipe")
         return solveThePipeDevelopedFromItsInlet(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--shedding-cylinder")
+        return solveTheSheddingCylinder(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")

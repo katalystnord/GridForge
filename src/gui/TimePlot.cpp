@@ -37,7 +37,17 @@ TimePlot::TimePlot(QWidget *parent) : QWidget(parent)
     all->addLayout(side);
     all->addStretch();
     connect(m_quantity, &QComboBox::currentIndexChanged, this, [this] {
-        m_note->setVisible(gf::core::spanOf(m_table, column()).cut);
+        QStringList notes;
+        if (const auto r = gf::core::repeating(m_table, column())) {
+            auto n = [](double x) { return QString::number(x, 'g', 4); };
+            notes << tr("Repeats %1 times a second: from %2 to %3, %4 on average (its last %5 periods).")
+                         .arg(n(r->frequency), n(r->least), n(r->most), n(r->mean))
+                         .arg(r->periods);
+        }
+        if (gf::core::spanOf(m_table, column()).cut)
+            notes << tr("Its first moments are off this scale.");
+        m_note->setText(notes.join('\n'));
+        m_note->setVisible(!notes.isEmpty());
         update();
     });
 }

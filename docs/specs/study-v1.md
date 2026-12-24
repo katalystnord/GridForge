@@ -859,8 +859,15 @@ time kept. Under `"flow"` in results.json are the values at the end, without
 `results/over-time.csv`: the pressure drop, the flow in and out and each force
 at every step. Solved by backward differences in time, second order, each
 step gone over until it settles (`steps not settled` counts those that did not
-in 20 passes); the first step is a tenth of the rest. A pipe started from rest is within about 1 % of Szymanski's series
-(docs/flow-over-time.md).
+in 20 passes); the first step is a tenth of the rest. A pipe started from rest
+is within about 1 % of Szymanski's series (docs/flow-over-time.md).
+
+What ends up repeating itself, as behind a cylinder that sheds its swirls, is
+listed under `"repeats"`: its `quantity` and `unit`, the `frequency` in 1/s,
+its `least`, `most` and `mean` over time, and the number of `periods` they are
+taken from. Those are counted back from the end while each agrees with the last
+to 1 % in length and to 3 % of the swing in height; fewer than three, and
+nothing is said.
 
 An inlet of a turbulent flow may also say what turbulence comes in with
 the fluid; on a laminar step either is refused:

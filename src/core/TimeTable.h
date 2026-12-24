@@ -38,4 +38,19 @@ struct Span {
 };
 Span spanOf(const TimeTable &table, int column);
 
+// A quantity that ends up repeating itself, as a flow that sheds its swirls
+// does: how often, and its least, most and mean over the periods that agree.
+struct Repeats {
+    double frequency = 0;  // 1/s
+    double least = 0, most = 0;
+    double mean = 0;  // over time, not between the least and the most
+    int periods = 0;  // counted back from the end, 3 at the least
+};
+// None for a column whose last three periods do not agree, in length to a
+// hundredth, in height to three hundredths of its swing (a cylinder's pressure
+// drop, the noisiest of what repeats, keeps to 1.6); nor for one that swings by less than a
+// thousandth of itself. A quantity with up to three crests to a period (the
+// drag of a cylinder off its channel's middle has two) counts the whole of it.
+std::optional<Repeats> repeating(const TimeTable &table, int column);
+
 } // namespace gf::core
