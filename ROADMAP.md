@@ -711,7 +711,11 @@ section 5), stands as the way in. Parameter studies come first: they
 make the training data. To start on before GridForge's own data
 (docs/survey/surrogates.md, section 7): SFEM (MIT; 3D tetrahedral meshes
 and their stresses) for CalculiX, downforce-airfoils (CC-BY-4.0; OpenFOAM's
-simpleFoam with k-omega SST, 2D) for OpenFOAM.
+simpleFoam with k-omega SST, 2D) for OpenFOAM. Tried on GridForge's own
+solves 2026-12-24 (section 8): for one part with dimensions PhysicsNeMo's
+Transolver equals the Gaussian process and no more; over many parts it is
+useful for the kinds it learnt, a third off for one it did not, with no
+sign that warns of it.
 
 ## Phase 7: More toolkits (M each)
 

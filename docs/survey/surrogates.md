@@ -210,9 +210,10 @@ ARM), Windows and macOS and runs on the CPU.
 
 **Prediction without Python: yes.** Both models export to ONNX and run
 in ONNX Runtime on the CPU, within 7e-7 of PyTorch; a MeshGraphNet
-prediction on that mesh took 1.1 to 1.6 s. Transolver needs PyTorch's
+prediction on that mesh took 1.1 to 1.6 s. Transolver needed PyTorch's
 older exporter (`dynamo=False`): the newer one fails on a clamp in its
-attention, a fault of the exporter. ONNX Runtime ships for Linux,
+attention that mixes a whole number and a float. Since 2026-12-24 the
+newer one does it too, with that clamp said in tensors (section 8). ONNX Runtime ships for Linux,
 Windows and macOS, x86 and ARM.
 
 **AMD's RX 9070 (gfx1201): yes.** PyTorch built for ROCm 10.2 (David's
@@ -274,6 +275,69 @@ steady flow; AhmedML the only one of a practical size), DeepMind's
 MeshGraphNets sets (no data licence stated), EAGLE (2D unsteady, Ansys
 Fluent, licence "Creative common" without a version), Emma Lejeune's
 mechanics sets (mostly 2D or idealised; Mechanical MNIST CC-BY-SA-4.0).
+
+## 8. A network trained on GridForge's own solves (2026-12-24)
+
+PhysicsNeMo's Transolver, on the processor alone, on CalculiX solves
+GridForge made. Two trials: one part whose dimensions vary, and many parts
+of different kinds. An error below is the median over parts the network
+was not trained on; "nine in ten under" is the 90th percentile.
+
+**One part: as good as the Gaussian process, not better.** The plate with a
+hole, 508,000 weights, 40 minutes, on the solves the small model learns
+from. Displacement 0.22 % off, the von Mises field 0.62 %, the peak 0.34 %
+(worst 0.86); the Gaussian process gives 0.35 % (worst 0.84) after seconds.
+Outside the range it was trained in, the peak is 12.5 % off (worst 53). For
+one part with dimensions, the Gaussian process stays.
+
+**Many parts: useful for the kinds it knows.** 958 made parts, each of its
+own shape, mesh and load: plates with holes, brackets, stepped shafts and
+beams to learn from (737) and to be tried on (121), and 100 forks kept apart
+as a kind it never saw. 631,000 weights, one hour.
+
+| tried on | displacement | von Mises field | high stress (99th percentile) |
+|---|---|---|---|
+| 121 new parts of the four kinds | 9.8 % | 18.0 % | 3.9 % (nine in ten under 12) |
+| 100 forks | 46 % | 53 % | 33 % (nine in ten under 59) |
+
+The yardstick for the high stress is a beam formula times the kind's own
+median ratio, which needs no network: plates 7.1 % (nine in ten under 18),
+brackets 14.5 (61), shafts 24 (155), beams 5.8 (23). The network gives 5.2
+(12), 2.7 (12), 4.2 (12) and 2.5 (11). A second network from another start
+gives 4.7 % (14) on the 121, and 29 % (55) on the forks.
+
+**It does not know when it is wrong.** On a third of the forks the
+stress is too low, on a tenth by 42 % or more: the dangerous way. Four signs that
+might say so without a solve were tried, each with a limit that lets 95 % of
+the known kinds through:
+
+| sign | forks it stops |
+|---|---|
+| the part's shape is unlike those learnt (spread of its features) | 3 % |
+| the stress at a free surface does not vanish there | 3 % |
+| the stresses at the held face do not carry the load | 18 % |
+| the two networks disagree | 7 % |
+
+None can be relied on. The last is the usual one (deep ensembles): on forks
+the two networks are 4 % apart and both about 30 % wrong. Only two networks
+were compared, where five are usual, and the signs are simple ones.
+
+**What it means for the aim in section 6.** A model given a part of a kind
+it has learnt answers without a solve, closely enough to choose between shapes.
+A model given just any part is not in reach with a thousand parts and an
+hour, and nothing here would warn the user. So, if such a model is shipped:
+it names the kinds it was trained on, the user says which one the part is,
+and the peak is solved before it is relied on. Not tried: more kinds (four
+is few), more parts, longer training, contact, plasticity, flow.
+
+**Without Python: yes.** The plate's network exported with PyTorch's newer
+exporter is a 2.4 MB ONNX file of standard operators that takes a mesh of any
+size, within 5e-7 of PyTorch, 0.13 to 0.29 s on four threads.
+
+**A gain on the side.** Making a thousand parts found faults in the mesher
+that no example had shown (a shaft's small shoulder not meshed, a sliver of
+a face ending the program, a folded element CalculiX refuses); all are
+mended, on main.
 
 ## Sources
 

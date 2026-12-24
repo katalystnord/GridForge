@@ -2225,6 +2225,8 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
             how << QString("%1 on the surface drawn in, moved at most %2 from the geometry")
                        .arg(secondOrder.drawnIn)
                        .arg(QString::number(secondOrder.maxOffset, 'g', 3));
+        if (secondOrder.together > 0)
+            how << QString("%1 with the elements beside, all straight").arg(secondOrder.together);
         if (!how.isEmpty())
             line += " (" + how.join(", ") + ")";
         if (secondOrder.left > 0)
