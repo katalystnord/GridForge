@@ -5,6 +5,12 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QThread>
+
+#ifndef Q_OS_WIN
+#include <csignal>
+#include <sys/types.h>
+#endif
 
 #include <cstdio>
 #include <functional>
@@ -92,6 +98,43 @@ CASE(a_program_that_is_not_running_is_left_alone)
     CHECK(stopAndWait(p, 5000));
     CHECK(clock.elapsed() < 500);
 }
+
+#ifndef Q_OS_WIN
+// The window closed while gf-study asks a solver its version: that one too.
+CASE(what_a_program_started_is_ended_with_it)
+{
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("STARTS_ANOTHER", "1");
+    p.setProcessEnvironment(env);
+    inItsOwnGroup(p);
+    p.start(GF_SLEEPER, {"60"});
+    CHECK(p.waitForStarted(10000));
+    while (!p.canReadLine() && p.waitForReadyRead(10000)) {
+    }
+    const pid_t other = pid_t(p.readLine().trimmed().toInt());
+    CHECK(other > 0 && ::kill(other, 0) == 0);
+    endWithItsOwn(p);
+    CHECK(p.waitForFinished(5000));
+    // Gone, or ended and only waiting to be noted by whoever inherits it.
+    auto running = [other] {
+        if (::kill(other, 0) != 0)
+            return false;
+        QProcess state;
+        state.start("ps", {"-o", "stat=", "-p", QString::number(other)});
+        state.waitForFinished(5000);
+        const QByteArray said = state.readAllStandardOutput().trimmed();
+        return !said.isEmpty() && !said.startsWith('Z');
+    };
+    QElapsedTimer clock;
+    clock.start();
+    while (running() && clock.elapsed() < 3000)
+        QThread::msleep(20);
+    CHECK(!running());
+    if (other > 0 && running())
+        ::kill(other, SIGKILL);
+}
+#endif
 
 } // namespace
 

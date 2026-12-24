@@ -12,4 +12,5 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build="$here/build-sanitize"
 cmake -S "$here" -B "$build" -G Ninja -DGF_SANITIZE=ON >/dev/null
 cmake --build "$build" --parallel "${GF_BUILD_JOBS:-6}"
+. "$here/tools/test-temp.sh"
 ( cd "$build" && ASAN_OPTIONS=detect_leaks=0 ctest --output-on-failure )

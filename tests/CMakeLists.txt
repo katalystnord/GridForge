@@ -2507,6 +2507,11 @@ add_test(NAME the_build_reported_is_the_source_built
 # returning false unasked (all three cases); its "ignores the ask" case was
 # also red once against the real one, the stand-in asked before it had set
 # itself to ignore it, so it now says "ready" first and the test waits.
+# NEGATIVE CHECK, 2026-12-24, test_process_tree: what_a_program_started red with
+# the program ended alone, as the window ended gf-study status; two such were
+# found waiting, one for 100 minutes.
+# Green at first without the fix: the second stand-in ended of itself,
+# writing to the first one's closed pipe.
 # NEGATIVE CHECK, 2026-12-15, test_results_view: red before gui/ResultsView
 # existed (it did not build); its first frame case was then wrong itself
 # (a displacement big enough to show the outline at true scale), mended

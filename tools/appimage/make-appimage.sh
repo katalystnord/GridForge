@@ -71,6 +71,10 @@ if [ -z "${LDAI_UPDATE_INFORMATION:-}" ]; then
 fi
 export PATH="$tools:$PATH"
 export APPIMAGE_EXTRACT_AND_RUN=1     # no FUSE needed (CI runners have none)
+# The tools unpack themselves there, and leave it.
+TMPDIR=$(mktemp -d)
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 # Netgen is built in the tree, not installed on the system: where linuxdeploy
 # is to find it, to copy it in.
 export LD_LIBRARY_PATH="$here/build-netgen/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
