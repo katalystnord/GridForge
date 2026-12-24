@@ -327,6 +327,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_runner, &core::JobRunner::finished, this, &MainWindow::onJobFinished);
     statusBar()->showMessage(tr("Open a study (File, Open Study)"));
 
+    connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
@@ -374,6 +375,8 @@ MainWindow::~MainWindow()
     // the status at once, the other steps as Stop stops them.
     m_statusQuery.disconnect(this);
     m_studyRun.disconnect(this);
+    m_prepareWatch.disconnect(this);
+    m_prepareWatch.waitForFinished();
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -711,6 +714,9 @@ void MainWindow::buildActions()
         } else if (m_studyRun.running()) {
             // gf-study asks its toolkit to stop, as the window's own run does.
             m_studyRun.stop();
+        } else if (m_preparing) {
+            m_prepareStopped = true;  // the solver is then not started
+            m_stopAction->setEnabled(false);
         } else {
             m_runner.stop();
         }
@@ -999,7 +1005,7 @@ bool MainWindow::openStudy(const QString &path)
     ++m_opening;
     m_meshProblem.clear();
     m_meshStopped = false;
-    if (m_runner.running() && m_jobStudy == study.folder) {
+    if (jobRunning() && m_jobStudy == study.folder) {
         // Opened again (every Apply does) while its own solve runs: that
         // run is still this study's.
         m_runNumber = m_jobRun;
@@ -1136,7 +1142,7 @@ bool MainWindow::openStudy(const QString &path)
         m_information->clear();  // the last mesh's
         startMeshing();
     }
-    if (m_runner.running() && jobIsThisStudys())
+    if (jobRunning() && jobIsThisStudys())
         setJobState(tr("running (run %1)").arg(m_jobRun));  // m_solveStep: set by run()
     updateActions();
     return true;
@@ -1761,12 +1767,12 @@ void MainWindow::updateBanner()
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
                                                        : solves.front()->by;
-    const bool solving = m_runner.running() && jobIsThisStudys();
+    const bool solving = jobRunning() && jobIsThisStudys();
     const bool steps = m_studyRun.running() && m_studyRun.folder() == m_study.folder;
     s.running = solving || steps;
     s.steps = steps && !solving;
-    if (!s.running && (m_runner.running() || m_studyRun.running()))
-        s.elsewhere = QDir(m_runner.running() ? m_jobStudy : m_studyRun.folder()).dirName();
+    if (!s.running && (jobRunning() || m_studyRun.running()))
+        s.elsewhere = QDir(jobRunning() ? m_jobStudy : m_studyRun.folder()).dirName();
     s.resultsOld = m_resultsOld;
     s.run = m_runNumber;
     s.progress = m_progressText;
@@ -1784,19 +1790,19 @@ void MainWindow::updateActions()
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
-    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !m_runner.running() && !m_studyRun.running()
+    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !jobRunning() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
-    m_stopAction->setEnabled(m_installer->running() || m_runner.running() || m_meshRun.running() || m_studyRun.running());
-    m_runAgain->setEnabled(!chosenRun().isEmpty() && !m_runner.running() && !m_meshRun.running() && !m_studyRun.running());
-    m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !m_runner.running()
+    m_stopAction->setEnabled(m_installer->running() || jobRunning() || m_meshRun.running() || m_studyRun.running());
+    m_runAgain->setEnabled(!chosenRun().isEmpty() && !jobRunning() && !m_meshRun.running() && !m_studyRun.running());
+    m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !jobRunning()
                          && !m_meshRun.running() && !m_studyRun.running());
     m_checkMesh->setEnabled(m_refine->isEnabled());
     // Refined by the stress error: not where there is no stress.
     const QString noStress = core::whyNotRefined(m_study.setup);
     m_refine->setEnabled(m_refine->isEnabled() && noStress.isEmpty());
     m_refine->setToolTip(noStress.isEmpty() ? m_refineTip : tr("Not for this study: %1").arg(noStress));
-    m_sweep->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
-    m_predict->setBusy(m_runner.running() || m_meshRun.running() || m_studyRun.running());
+    m_sweep->setBusy(jobRunning() || m_meshRun.running() || m_studyRun.running());
+    m_predict->setBusy(jobRunning() || m_meshRun.running() || m_studyRun.running());
     const bool results = m_results->timeCount() > 0;
     m_compareTest->setEnabled(results);
     for (QAction *a : m_vcr)
@@ -1837,7 +1843,7 @@ void MainWindow::setJobState(const QString &state)
 void MainWindow::run()
 {
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
-    if (solves.empty() || m_mesh.points.empty() || m_runner.running())
+    if (solves.empty() || m_mesh.points.empty() || jobRunning())
         return;
     const core::StudyStep &step = *solves.front();
 
@@ -1868,22 +1874,13 @@ void MainWindow::run()
     const QString meshLink = step.inputs.count("mesh") ? step.inputs.at("mesh").value(0) : QString();
     m_solveFingerprint = {};
     m_solveStepRun = step;
-    if (!m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile) {
-        core::HashCache hashes(m_study.folder);
-        m_solveFingerprint = core::fingerprint(m_study, step, core::toolkitWho(*toolkit), &why, &hashes);
-        hashes.save(nullptr);
-    }
+    const bool recorded = !m_meshFile.isEmpty() && core::linkedFile(m_study, meshLink, &why) == m_meshFile;
     m_solveClock.start();
     m_solveLog.clear();
     m_solveRepeatable = false;
     for (const core::ToolkitStage &stage : toolkit->stages)
         m_solveRepeatable = m_solveRepeatable || (stage.stage == "solve" && stage.repeatable);
     const QString folder = core::nextRunFolder(m_study, step.id);
-    if (!core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup,
-                             m_study.setupJson, m_study.folder, m_mesh, &why)) {
-        say(tr("Cannot run: %1").arg(why), Tone::Problem);
-        return;
-    }
     m_solveStep = step.id;
     m_toolkitName = toolkit->name;
     m_runNumber = QDir(folder).dirName().toInt();
@@ -1896,10 +1893,6 @@ void MainWindow::run()
         d->raise();
         resizeDocks({d}, {160}, Qt::Vertical);  // the view keeps its room
     }
-    if (!m_runner.start(*toolkit, folder, &why)) {
-        say(tr("Cannot run: %1").arg(why), Tone::Problem);
-        return;
-    }
     m_jobStudy = m_study.folder;
     m_jobRun = m_runNumber;
     m_jobToolkit = m_toolkitName;
@@ -1909,7 +1902,61 @@ void MainWindow::run()
     m_percent = 0;
     m_progress->setValue(0);
     m_progress->setVisible(true);
-    say(tr("Solving with %1 (run %2)...").arg(toolkit->name).arg(m_runNumber));
+    say(tr("Preparing run %1...").arg(m_runNumber));
+    // The study's files checked and the mesh written: seconds for a large
+    // mesh, so beside the window, on copies of its own. The mesh's grid is
+    // only read, here and there.
+    core::ResultsSeries mesh = m_mesh;
+    for (core::TimePoint &t : mesh.points) {
+        auto own = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        own->ShallowCopy(t.grid);
+        t.grid = own;
+    }
+    m_preparing = true;
+    m_prepareStopped = false;
+    m_prepareWatch.setFuture(QtConcurrent::run([study = m_study, step, setup, mesh, recorded, folder, toolkit = *toolkit] {
+        RunReady out;
+        out.toolkit = toolkit;
+        out.folder = folder;
+        if (recorded) {
+            QString unrecorded;  // no record then, as before; the solve goes on
+            core::HashCache hashes(study.folder);
+            out.fingerprint = core::fingerprint(study, step, core::toolkitWho(toolkit), &unrecorded, &hashes);
+            hashes.save(nullptr);
+        }
+        core::writeSolveJob(folder, step.parameters["kind"].toString("structural.static"), setup, study.setupJson,
+                            study.folder, mesh, &out.why);
+        return out;
+    }));
+    updateActions();
+}
+
+void MainWindow::onRunPrepared()
+{
+    const RunReady ready = m_prepareWatch.result();
+    m_preparing = false;
+    if (m_prepareStopped) {
+        onJobFinished(3, {}, false);
+        return;
+    }
+    QString why = ready.why;
+    if (why.isEmpty()) {
+        m_solveFingerprint = ready.fingerprint;
+        if (m_runner.start(ready.toolkit, ready.folder, &why)) {
+            if (jobIsThisStudys())
+                say(tr("Solving with %1 (run %2)...").arg(ready.toolkit.name).arg(m_jobRun));
+            updateActions();
+            return;
+        }
+    }
+    m_progress->setVisible(false);
+    if (jobIsThisStudys()) {
+        m_outcome = WindowState::Outcome::Failed;
+        setJobState(tr("failed (run %1)").arg(m_jobRun));
+        say(tr("Cannot run: %1").arg(why), Tone::Problem);
+    } else {
+        say(tr("Cannot run %1: %2").arg(m_jobStudy, why), Tone::Problem);
+    }
     updateActions();
 }
 
@@ -3927,7 +3974,7 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
     }
     // The job that made them, and what the results say about themselves
     // (tenet 9: a value that cannot be, extrapolated by the solver).
-    if (!(m_runner.running() && jobIsThisStudys())) {
+    if (!(jobRunning() && jobIsThisStudys())) {
         const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
         const core::StudyStep *solve = m_study.step(solveId);
         if (!solve || solve->kind != "solve")

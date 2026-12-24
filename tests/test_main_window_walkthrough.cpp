@@ -4430,6 +4430,58 @@ private slots:
         QVERIFY(MainWindow::paraviewCommand("/r/results.vtkhdf", false, false).isEmpty());
     }
 
+    // Run's files are checked and written on a worker: on the window's own
+    // thread it held still 4 s at 596,000 cells (review 2026-12-23). Stop
+    // holds meanwhile, and the solver is then never started.
+    void run_is_prepared_beside_the_window_and_stop_ends_it_there()
+    {
+        stand_in_ccx(false);
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        QTRY_COMPARE_WITH_TIMEOUT(banner->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
+        auto *run = w.findChild<QAction *>("run"), *stop = w.findChild<QAction *>("stop");
+        run->trigger();
+        QVERIFY(w.preparingRun());
+        QVERIFY(!run->isEnabled() && stop->isEnabled());
+        QVERIFY2(banner->text().startsWith("Solving with CalculiX, run 1"), qPrintable(banner->text()));
+        stop->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.preparingRun(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QCOMPARE(findItem(tree, "solve")->text(1), QString("CalculiX, cancelled (run 1)"));
+        QTest::qWait(300);
+        QVERIFY(QDir(QDir(study).filePath("steps/solve/runs/1/work")).isEmpty());  // no solver was there
+        QVERIFY(run->isEnabled() && !stop->isEnabled());
+        // And the next is solved as ever.
+        run->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains("solved. Step through"), 60000);
+    }
+
+    // Another study opened while a run is prepared: the run goes on for its
+    // own study, and the one open is not said to be solving.
+    void a_run_being_prepared_stays_its_own_studys()
+    {
+        stand_in_ccx(false);
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir, other;
+        const QString study = boxStudy(dir), second = boxStudy(other);
+        QVERIFY(w.openStudy(study));
+        auto *banner = w.findChild<QLabel *>("nextStep");
+        QTRY_COMPARE_WITH_TIMEOUT(banner->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QVERIFY(w.preparingRun());
+        QVERIFY(w.openStudy(second));
+        QVERIFY2(!banner->text().startsWith("Solving"), qPrintable(banner->text()));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(QDir(study).filePath("steps/solve/runs/1/results/results.json")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QVERIFY(!QDir(second).exists("steps/solve/runs"));
+        QVERIFY2(banner->text().startsWith("Mesh ready"), qPrintable(banner->text()));
+    }
+
     void stop_cancels_a_running_solve()
     {
         stand_in_ccx(true);

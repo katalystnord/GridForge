@@ -136,6 +136,10 @@ public:
     // in (or said why not), not only while the meshing thread runs.
     bool meshing() const { return m_meshPending; }
 
+    // True while a run's files are checked and written on a worker, before
+    // its solver starts.
+    bool preparingRun() const { return m_preparing; }
+
     // Shows a run's results in the Results tab (and switches to it); they
     // are read on a worker and drawn when read. `loaded`: they are
     // m_results already, kept as shown.
@@ -338,6 +342,17 @@ private:
     gf::core::StudyStep m_meshStepRun;
     bool m_meshRepeatable = true;  // its mesher says it repeats
     QElapsedTimer m_meshClock;
+    // A run's files being made on a worker (run), then its toolkit started.
+    struct RunReady {
+        QString why;  // what is wrong, or empty
+        QJsonObject fingerprint;
+        gf::core::Toolkit toolkit;
+        QString folder;
+    };
+    void onRunPrepared();
+    bool jobRunning() const { return m_preparing || m_runner.running(); }
+    QFutureWatcher<RunReady> m_prepareWatch;
+    bool m_preparing = false, m_prepareStopped = false;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;
     gf::core::StudyStep m_solveStepRun;
