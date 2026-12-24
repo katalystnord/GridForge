@@ -7,6 +7,7 @@
 #include "gui/Legend.h"
 #include "gui/ResultsView.h"
 #include "gui/GroupForm.h"
+#include "gui/ByTemperatureForm.h"
 #include "gui/ContactForm.h"
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
@@ -3461,6 +3462,24 @@ void MainWindow::showMaterialEditing(const QString &material)
     if (!m)
         return;
     const QString key = m_editKey;
+    // Values against temperature, where there are temperatures.
+    if (m->hyperfoam.empty()) {
+        QStringList keys;
+        for (const QString &one : core::valuesByTemperature())
+            if (m->byTemperature.count(one)
+                || (!m_study.setup.steps.empty() && core::isHeat(m_study.setup.steps.front())
+                    && core::neededValues(m_study.setup).contains(one)))
+                keys << one;
+        if (!keys.isEmpty()) {
+            core::Material known = *m;  // with what its card gives, for a table to start from
+            for (const core::EditableField &f : core::editableFields(m_study, key))
+                if (!f.value && f.inherited)
+                    known.values[f.name] = *f.inherited;
+            auto *form = new ByTemperatureForm(m_study.folder, known, keys, m_study.setup.units, m_properties);
+            m_propertyForm->addRow(form);
+            connectEdits(form);
+        }
+    }
     if (m->hyperfoam.empty()) {
         auto *path = new QLabel(m->card.isEmpty() ? tr("none: values in the study")
                                                   : QDir(m_study.folder).filePath(m->card),

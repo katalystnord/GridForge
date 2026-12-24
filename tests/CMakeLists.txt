@@ -1374,6 +1374,10 @@ set_tests_properties(cli_checks_a_heat_study_by_its_temperatures PROPERTIES
 # the balance used for a thermal stress step; test_calculix_adapter with ccx's
 # giving up passed on without what to do; the walkthrough with the temperature
 # around it not written.
+# Values by temperature, the same day: test_mesh_to_ccx and test_deck_writer red
+# with ZERO at the start temperature, and with one line for a table; test_job
+# with the one value written for the table; the walkthrough with degrees C
+# written as kelvin.
 # From a steady state, the same day: ccx itself stopped on column-settled's deck
 # without its energy asked for; test_calculix_adapter's cooling column red with
 # ccx's own running time left on, and test_deck_writer with the steady state's

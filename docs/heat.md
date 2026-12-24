@@ -123,6 +123,30 @@ nothing held starts at the temperature at which the whole part would balance. In
 thermal stress step the start is where the part is free of strain, and stays; if
 ccx gives up there, the Job log says to take the step over time.
 
+## Values that change with temperature (2026-12-24, on the branch for after 1.0)
+
+PrePoMax has taken them for every property it supports
+[since 1.1.0](https://prepomax.fs.um.si/version-1-1-0/), SimScale by
+[a file of temperatures and values](https://www.simscale.com/forum/t/defining-temperature-dependent-material/22562),
+and Ansys holds the end values
+[beyond the table](https://innovationspace.ansys.com/forum/?p=164624), as ccx does.
+So here: a table for conductivity, specific heat, expansion and Young's modulus,
+typed or pasted in degrees Celsius beneath the material's values.
+
+Tried in ccx 2.23, on the column, against exact answers:
+
+- conductivity 60 at 300 K to 25 at 1000 K, between those two temperatures:
+  within 0.12 K of the bent profile;
+- specific heat rising by 43 % over 100 K, a steady power for 2000 s: 26.188 K
+  warmer by steps of 20 s, 26.201 by hand;
+- ends held apart at 593.15 K, stiffness and expansion both by tables: -742.5 MPa,
+  which says that ccx takes an expansion by temperature as the mean from
+  `ZERO` and not as the slope there (-668), and the stiffness at the temperature
+  found. Started from 273.15 K with `ZERO` at 293.15: -782.1, as by hand.
+
+`ZERO` is 20 degrees C for a table, for that is what data sheets count from; for
+one value it makes no difference and stays the start temperature.
+
 ## How others do it (looked at 2026-12-22)
 
 - **FreeCAD FEM** (1.1, its code read: `write_step_equation.py`,

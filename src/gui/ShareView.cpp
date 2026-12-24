@@ -27,6 +27,7 @@ QString cell(const QTableWidget *t, int row, int column)
 
 ShareView::ShareView(QWidget *parent) : QWidget(parent)
 {
+    m_along = tr("time (s)");
     auto *all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
     m_table = new QTableWidget(0, 2, this);
@@ -71,12 +72,16 @@ ShareView::ShareView(QWidget *parent) : QWidget(parent)
     });
 }
 
-void ShareView::setValues(const QString &what, const QString &unit)
+void ShareView::setValues(const QString &what, const QString &unit, Against against)
 {
+    const bool warm = against == Against::Temperature;
+    m_along = warm ? tr("temperature (%1)").arg(QString::fromUtf8("\u00b0C")) : tr("time (s)");
     m_up = unit;
-    m_wants = tr("a time and a value");
-    m_table->setHorizontalHeaderLabels({tr("Time (s)"), QString("%1 (%2)").arg(what, unit)});
-    m_table->setToolTip(tr("The value at each time, straight between them and held after the last. Rows can be pasted from a "
+    m_wants = warm ? tr("a temperature and a value") : tr("a time and a value");
+    m_table->setHorizontalHeaderLabels({warm ? tr("Temperature (%1)").arg(QString::fromUtf8("\u00b0C")) : tr("Time (s)"), QString("%1 (%2)").arg(what, unit)});
+    m_table->setToolTip(warm ? tr("The value at each temperature, straight between them and held beyond both ends. Rows can be "
+                                  "pasted from a spreadsheet")
+                             : tr("The value at each time, straight between them and held after the last. Rows can be pasted from a "
                            "spreadsheet, as a measurement gives them"));
     m_plot->update();
 }
@@ -138,7 +143,7 @@ bool ShareView::eventFilter(QObject *watched, QEvent *event)
         std::vector<QPointF> curve;
         for (const auto &[time, share] : points(&problem))
             curve.emplace_back(time, share);
-        drawCurve(p, m_plot, curve, tr("time (s)"), m_up);
+        drawCurve(p, m_plot, curve, m_along, m_up);
         return true;
     }
     return QWidget::eventFilter(watched, event);

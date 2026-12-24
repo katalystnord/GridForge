@@ -587,9 +587,24 @@ the card is not on this computer. Refused: a link without a `"card"`,
 and one not of the form `<library>:<card>`.
 
 Values entered in the study (`"values"`) are YoungsModulus,
-PoissonRatio and Density, each a number; another key is refused by name
-(2026-12-08), as a misspelt one would otherwise leave the card's value in
-its place.
+PoissonRatio, Density, KinematicViscosity, ThermalConductivity,
+ThermalExpansionCoefficient and SpecificHeat, each a number; another key is
+refused by name (2026-12-08), as a misspelt one would otherwise leave the
+card's value in its place.
+
+**By temperature** (added 2026-12-24): YoungsModulus, ThermalConductivity,
+ThermalExpansionCoefficient and SpecificHeat may each be a table, rows of a
+temperature in kelvin and the value there, rising; straight between them and
+held beyond both ends:
+
+```json
+"Steel": {"values": {"ThermalConductivity": [[300, 60], [1000, 25]]}}
+```
+
+An expansion by a table is the mean from 20 degrees C (293.15 K) to each
+temperature, as data sheets give it, whatever temperature the part starts at
+(`*EXPANSION, ZERO=293.15`). A step that has no temperatures takes each table's
+value at 293.15 K, and the deck says so.
 
 **Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
 given by its terms, 1 to 3, in the study's units, with no elastic values
@@ -1014,8 +1029,7 @@ and radiation put in at those nodes. A node two of them share is counted with th
 Refused by name: no temperature, film or radiation in a steady step (nothing sets the level; ccx
 2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
 hyperfoam, large displacements, not checked yet. Left out of version 1:
-values that change with temperature, and radiation from face to face
-(docs/heat.md).
+radiation from face to face (docs/heat.md).
 
 A steady heat step with radiation and nothing held starts its search at the
 one temperature at which the part would balance, not at `"start temperature"`,
@@ -1023,8 +1037,8 @@ which has no part in a steady answer; the deck says so.
 
 Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
 `column-warming`, `column-warming-stress`, `column-ramped`,
-`column-pulsed`, `column-cooling`, `column-settled`, `column-radiating` and
-`column-dimming`.
+`column-pulsed`, `column-cooling`, `column-settled`, `column-radiating`,
+`column-dimming`, `column-heat-table` and `column-stress-table`.
 
 ## 5. Settled with the approval (2026-11-17)
 

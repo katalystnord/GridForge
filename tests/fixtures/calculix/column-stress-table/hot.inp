@@ -1,0 +1,33 @@
+** written by GridForge 1.0.0 (build v0.1.0-202-g93ceb4dc6204-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: YoungsModulus 210000 at 293.15 K to 150000 at 693.15 K, by a table (entered in the study), PoissonRatio 0.3 (entered in the study), ThermalConductivity 50 (entered in the study), ThermalExpansionCoefficient 1.2e-05 at 293.15 K to 1.6e-05 at 693.15 K, by a table (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*ELASTIC
+210000, 0.3, 293.15
+150000, 0.3, 693.15
+*CONDUCTIVITY
+50
+*EXPANSION, ZERO=293.15
+1.2e-05, 293.15
+1.6e-05, 693.15
+*SOLID SECTION, ELSET=Column, MATERIAL=Steel
+** temperatures in K; before the step 273.15 throughout
+*INITIAL CONDITIONS, TYPE=TEMPERATURE
+NALL, 273.15
+*BOUNDARY
+Left, 1, 1, 0
+Front, 2, 2, 0
+Base, 3, 3, 0
+Top, 3, 3, 0
+** step Hot
+** step Hot: thermal stress, steady
+*STEP
+*UNCOUPLED TEMPERATURE-DISPLACEMENT, STEADY STATE
+*BOUNDARY
+Base, 11, 11, 593.15
+*NODE FILE
+U, RF, NT, RFL
+*EL FILE
+S, HFL
+*END STEP

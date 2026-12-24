@@ -1,0 +1,24 @@
+** written by GridForge 1.0.0 (build v0.1.0-202-g93ceb4dc6204-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: ThermalConductivity 60 at 300 K to 25 at 1000 K, by a table (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*CONDUCTIVITY
+60, 300
+25, 1000
+*SOLID SECTION, ELSET=Column, MATERIAL=Steel
+** temperatures in K; before the step 293.15 throughout
+*INITIAL CONDITIONS, TYPE=TEMPERATURE
+NALL, 293.15
+** step Heat
+** step Heat: heat, steady
+*STEP
+*HEAT TRANSFER, STEADY STATE
+*BOUNDARY
+Base, 11, 11, 1000
+Top, 11, 11, 300
+*NODE FILE
+NT, RFL
+*EL FILE
+HFL
+*END STEP

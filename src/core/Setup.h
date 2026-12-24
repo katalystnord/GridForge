@@ -55,6 +55,10 @@ struct Material {
     // ("YoungsModulus", "PoissonRatio", "Density"), in the study's units.
     // They fill or replace the card's, and are recorded as entered by hand.
     std::map<QString, double> values;
+    // Those given against temperature (study spec 4.3): K and the value, straight
+    // between and held beyond; `values` then has the one at 20 degrees C, which
+    // is what a step without temperatures takes.
+    std::map<QString, std::vector<std::array<double, 2>>> byTemperature;
     // Where each value came from, for the deck's comments: "entered in the
     // study", or the card and the value as written there.
     std::map<QString, QString> source;
@@ -214,6 +218,10 @@ struct Contact {
 // Whether the step is one of heat's, or a load one of theirs.
 bool isHeat(const AnalysisStep &step);
 bool isHeat(Load::Kind kind);
+// The material values that may be given against temperature.
+QStringList valuesByTemperature();
+// A table's value at a temperature.
+double valueAt(const std::vector<std::array<double, 2>> &table, double kelvin);
 // The Stefan-Boltzmann constant in a study's units, per area and K^4: exact in
 // the SI, 5.670374419e-8 W/(m2 K4).
 double stefanBoltzmann(Units units);

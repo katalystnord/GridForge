@@ -2165,6 +2165,54 @@ private slots:
                  QString::fromUtf8("emissivity 0.8, to 20 \u00b0C"));
     }
 
+    void a_conductivity_is_given_by_temperature_and_as_one_value_again()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/hot";
+        QVERIFY(QDir().mkpath(study));
+        for (const char *f : {"study.json", "column.step"})
+            QVERIFY(QFile::copy(QString(GF_FIXTURES) + "/studies/column-heat/" + f, study + "/" + f));
+        MainWindow w;
+        w.resize(1400, 1100);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Steel"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *which = props->findChild<QComboBox *>("byTemperature");
+        QVERIFY(which && !props->findChild<QTableWidget *>("shareTable")->isVisible());
+        QCOMPARE(which->findData("ThermalConductivity"), 1);  // a heat step needs that one alone
+        QCOMPARE(which->count(), 2);
+        which->setCurrentIndex(1);
+        auto *rows = props->findChild<QTableWidget *>("shareTable");
+        QTRY_VERIFY(rows->isVisible());
+        QCOMPARE(rows->rowCount(), 2);
+        QCOMPARE(rows->item(0, 1)->text(), QString("50"));  // from the one there
+        QCOMPARE(rows->horizontalHeaderItem(0)->text(), QString::fromUtf8("Temperature (\u00b0C)"));
+        rows->item(1, 1)->setText("30");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(200);
+            w.findChild<QScrollArea *>("propertiesScroll")->ensureWidgetVisible(props->findChild<QPushButton *>("applyByTemperature"));
+            QTest::qWait(100);
+            w.grab().save(screenshot.chopped(4) + "-by-temperature.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyByTemperature"));
+        QString error;
+        gf::core::Study s = gf::core::readStudy(study, &error);
+        QCOMPARE(s.setup.materials[0].byTemperature["ThermalConductivity"],
+                 (std::vector<std::array<double, 2>>{{293.15, 50}, {773.15, 30}}));
+        // Opened again at the material: the table shown, the one field gone.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QPushButton *>("oneValueAgain") && props->findChild<QPushButton *>("oneValueAgain")->isVisible());
+        QVERIFY(!props->findChild<QLineEdit *>("edit:ThermalConductivity"));
+        clickLaidOut(props->findChild<QPushButton *>("oneValueAgain"));
+        s = gf::core::readStudy(study, &error);
+        QVERIFY(s.setup.materials[0].byTemperature.empty());
+        QCOMPARE(s.setup.materials[0].values["ThermalConductivity"], 50.0);
+    }
+
     void a_new_geometry_keeps_the_groups_whose_faces_are_the_same()
     {
         // box-tension's groups, signed on the box; the box then replaced by

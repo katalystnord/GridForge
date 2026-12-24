@@ -435,8 +435,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         for (const QString &key : written)
             if (m.values.count(key) && (!foam || key == "Density" || key.startsWith("Thermal"))) {
                 const auto source = m.source.find(key);
+                QString value = inpNumber(m.values.at(key));
+                if (const auto table = m.byTemperature.find(key); table != m.byTemperature.end())
+                    value = hot ? QString("%1 at %2 K to %3 at %4 K, by a table")
+                                      .arg(inpNumber(table->second.front()[1]), inpNumber(table->second.front()[0]),
+                                           inpNumber(table->second.back()[1]), inpNumber(table->second.back()[0]))
+                                : value + ", its table's at 293.15 K";
                 given << QString("%1 %2 (%3)")
-                             .arg(key, inpNumber(m.values.at(key)),
+                             .arg(key, value,
                                   source != m.source.end() ? source->second : QString("entered in the study"));
             }
         QStringList needed;
@@ -456,6 +462,17 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
         materials += QString("*MATERIAL, NAME=%1\n").arg(inpName(m.name));
+        // A value's data lines: one, or with temperatures one to each, last on
+        // the line, which ccx takes straight between and holds beyond.
+        auto lines = [&](const QString &key, const QString &beside = {}) {
+            const auto table = m.byTemperature.find(key);
+            if (!hot || table == m.byTemperature.end())
+                return inpNumber(m.values.at(key)) + beside + "\n";
+            QString out;
+            for (const auto &[kelvin, value] : table->second)
+                out += inpNumber(value) + beside + ", " + inpNumber(kelvin) + "\n";
+            return out;
+        };
         if (const auto it = m.values.find("ThermalConductivity"); hot && it != m.values.end() && !(it->second > 0))
             fault(QString("material %1: a thermal conductivity of %2; it is above 0")
                       .arg(m.name, inpNumber(it->second)));
@@ -485,17 +502,18 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             else
                 materials += (first + nus.mid(0, 2)).join(", ") + "\n" + nus[2] + "\n";
         } else {
-            materials += QString("*ELASTIC\n%1, %2\n")
-                             .arg(inpNumber(m.values.at("YoungsModulus")), inpNumber(m.values.at("PoissonRatio")));
+            materials += "*ELASTIC\n" + lines("YoungsModulus", ", " + inpNumber(m.values.at("PoissonRatio")));
         }
         if (hot && m.values.count("ThermalConductivity"))
-            materials += QString("*CONDUCTIVITY\n%1\n").arg(inpNumber(m.values.at("ThermalConductivity")));
+            materials += "*CONDUCTIVITY\n" + lines("ThermalConductivity");
         if (hot && !heatOnly && m.values.count("ThermalExpansionCoefficient"))
-            materials += QString("*EXPANSION, ZERO=%1\n%2\n")
-                             .arg(inpNumber(hot->startTemperature),
-                                  inpNumber(m.values.at("ThermalExpansionCoefficient")));
+            // By a table, the mean from 20 degrees C to each temperature, as data
+            // sheets give it; the part is free of strain at its start all the same.
+            materials += QString("*EXPANSION, ZERO=%1\n")
+                             .arg(inpNumber(m.byTemperature.count("ThermalExpansionCoefficient") ? 293.15 : hot->startTemperature))
+                         + lines("ThermalExpansionCoefficient");
         if (warming && m.values.count("SpecificHeat"))
-            materials += QString("*SPECIFIC HEAT\n%1\n").arg(inpNumber(m.values.at("SpecificHeat")));
+            materials += "*SPECIFIC HEAT\n" + lines("SpecificHeat");
         if ((!heatOnly || warming) && m.values.count("Density"))
             materials += QString("*DENSITY\n%1\n").arg(inpNumber(m.values.at("Density")));
         if (!heatOnly && !m.plastic.isEmpty())

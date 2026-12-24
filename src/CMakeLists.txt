@@ -147,6 +147,7 @@ add_library(gf_gui STATIC
     gui/CameraFit.cpp
     gui/PlasticCurveView.cpp
     gui/ShareView.cpp
+    gui/ByTemperatureForm.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp

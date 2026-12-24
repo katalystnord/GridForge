@@ -462,7 +462,7 @@ void LoadForm::showKind()
     else if (k == int(Kind::Film))
         m_unit->setText(m_context.length == "mm" ? tr("mW/(mm^2 K); 1 is 1000 W/(m^2 K)") : tr("W/(m^2 K)"));
     else if (k == int(Kind::Radiation))
-        m_unit->setText(tr("0 to 1; polished metal is low, paint and oxide high"));
+        m_unit->setText(tr("0 to 1"));
     QString note;
     if (!chosen)
         note = m_context.mechanical ? tr("Choose a support or a load for these faces.")
@@ -471,6 +471,8 @@ void LoadForm::showKind()
     else if (k == int(Kind::HeatSource))
         note = m_context.solids.isEmpty() ? tr("The mesh does not say which solid these faces are of.")
                                           : tr("Made evenly throughout %1.").arg(m_context.solids);
+    else if (k == int(Kind::Radiation))
+        note = tr("How well the faces radiate: polished metal is low, paint and oxide high.");
     else if (k == int(Kind::Fixed))
         note = tr("Held in x, y and z.");
     else if (k == int(Kind::Symmetry))

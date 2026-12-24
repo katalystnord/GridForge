@@ -144,6 +144,8 @@ const Fixture fixtures[] = {
     {"column-settled", "settled", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     {"column-radiating", "radiating", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
     {"column-dimming", "dimming", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    {"column-heat-table", "heat", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
+    {"column-stress-table", "hot", true, false, "Face5", 2, 0, 1, "column.step", 844, 1859, 20000, 0},
     {"column-pulsed", "pulsed", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
 };
 const Fixture *now = &fixtures[0];  // the fixture the case is run on
@@ -817,6 +819,40 @@ CASE(a_glowing_column_dims_as_the_cube_says)
     }
 }
 
+// 1000 K to 300 K with a conductivity of 60 at 300 K falling evenly to 25 at
+// 1000: what is the same all along is k dT/dz, so with r = T - 300,
+// 60 r - 0.025 r^2 = 29750 (1 - z / 200).
+CASE(a_conductivity_by_temperature_bends_the_profile)
+{
+    if (QString(dir) != "column-heat-table")
+        return;
+    const ResultsSeries s = results();
+    vtkDataArray *t = s.points.back().grid->GetPointData()->GetArray("NDTEMP");
+    double off = 0;
+    for (vtkIdType p = 0; t && p < t->GetNumberOfTuples(); ++p) {
+        const double c = 29750 * (1 - gf::test::point(s.points.back().grid, p)[2] / 200);
+        off = std::max(off, std::abs(t->GetTuple1(p) - 300 - (60 - std::sqrt(3600 - 0.1 * c)) / 0.05));
+    }
+    std::printf("  (off by %.2g K of 700)\n", off);
+    CHECK(t && off < 0.2);
+}
+
+// 593.15 K throughout, from 273.15, its ends held apart: 165000 MPa there, and
+// an expansion of 1.5e-5 x 300 up from 20 degrees C and 1.2e-5 x 20 below it.
+CASE(stiffness_and_expansion_by_temperature_give_the_hand_answer)
+{
+    if (QString(dir) != "column-stress-table")
+        return;
+    const ResultsSeries s = results();
+    vtkDataArray *stress = s.points.back().grid->GetPointData()->GetArray("STRESS");
+    CHECK(stress);
+    double off = 0;
+    for (vtkIdType p = 0; stress && p < stress->GetNumberOfTuples(); ++p)
+        off = std::max(off, std::abs(stress->GetComponent(p, 2) + 165000 * (1.5e-5 * 300 + 1.2e-5 * 20)));
+    std::printf("  (off by %.2g MPa of 782.1)\n", off);
+    CHECK(off < 0.01);
+}
+
 // A power made evenly in it, none leaving: up to 5000 mW at 500 s and back to 0
 // at 1000, 2.5e6 mJ in all, over rho c V = 72.22 J/K.
 CASE(a_power_that_comes_and_goes_leaves_its_heat_behind)
@@ -934,7 +970,7 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
     if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
-        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir) == "column-cooling" || QString(dir) == "column-radiating" || QString(dir) == "column-dimming" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
+        || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir).endsWith("-table") || QString(dir) == "column-cooling" || QString(dir) == "column-radiating" || QString(dir) == "column-dimming" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
     const ResultsSeries s = results();
     const InpSets sets = readInpSets(fixture("mesh.inp"));

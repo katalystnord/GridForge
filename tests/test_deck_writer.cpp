@@ -612,6 +612,22 @@ CASE(a_heat_and_a_thermal_stress_step_are_written_for_ccx)
     const QStringList power = b.value(b.indexOf("*DFLUX, AMPLITUDE=H4") + 1).split(", ");
     CHECK(power.size() == 3 && power[1] == "BF" && std::abs(power[2].toDouble() * 6000 - 1) < 1e-9);
     CHECK(QRegularExpression("^[0-9]+, S[1-4], 5$").match(b.value(b.indexOf("*DFLUX") + 1)).hasMatch());
+    // Values by temperature: a line to each, the temperature last; expansion's
+    // counted from 20 degrees C whatever the part starts at.
+    const char *tables = R"({"YoungsModulus": [[293.15, 210000], [693.15, 150000]], "PoissonRatio": 0.3,
+        "ThermalConductivity": [[300, 60], [1000, 25]], "ThermalExpansionCoefficient": [[293.15, 1.2e-5], [693.15, 1.6e-5]],
+        "Density": 7.85e-9, "SpecificHeat": [[293.15, 4.6e8], [393.15, 6.6e8]]})";
+    const QString byTable = deckWith(with(tables, R"({"name": "T", "kind": "thermal stress", "start temperature": 273.15,
+        "over time": {"duration": 100, "time step": 2}, "loads": [{"group": "Back", "temperature": 393.15}]})"), &error);
+    CHECK(error.isEmpty() && byTable.contains("*ELASTIC\n210000, 0.3, 293.15\n150000, 0.3, 693.15\n*CONDUCTIVITY\n60, 300\n25, 1000\n"));
+    CHECK(byTable.contains("*EXPANSION, ZERO=293.15\n1.2e-05, 293.15\n1.6e-05, 693.15\n"));
+    CHECK(byTable.contains("*SPECIFIC HEAT\n4.6e+08, 293.15\n6.6e+08, 393.15\n"));
+    CHECK(byTable.contains("ThermalConductivity 60 at 300 K to 25 at 1000 K, by a table (entered in the study)"));
+    // A step without temperatures takes the one at 20 degrees C, and says so.
+    const QString cold = deckWith([&](QJsonObject &o) {
+        o["materials"] = QJsonDocument::fromJson(QByteArray(R"({"Steel": {"values": )") + tables + "}}").object();
+    }, &error);
+    CHECK(error.isEmpty() && cold.contains("*ELASTIC\n210000, 0.3\n") && cold.contains("YoungsModulus 210000, its table's at 293.15 K"));
     // Radiation: its constant, its faces, what is around it by a table; and only
     // a heat step's steady state is searched for from where it would balance.
     const QString hotMaterial = R"({"YoungsModulus": 210000, "PoissonRatio": 0.3, "ThermalConductivity": 50,

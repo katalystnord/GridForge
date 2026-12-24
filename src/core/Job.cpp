@@ -62,7 +62,14 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
     for (const Material &m : setup.materials) {
         QJsonObject values, source, out;
         for (const auto &[key, value] : m.values)
-            values[key] = value;
+            if (const auto table = m.byTemperature.find(key); table != m.byTemperature.end()) {
+                QJsonArray rows;
+                for (const auto &[kelvin, there] : table->second)
+                    rows.append(QJsonArray{kelvin, there});
+                values[key] = rows;
+            } else {
+                values[key] = value;
+            }
         for (const auto &[key, from] : m.source)
             source[key] = from;
         out["values"] = values;

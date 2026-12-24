@@ -546,6 +546,28 @@ Setup read(const QJsonObject &o)
                 fault(where + ".values." + v.key(),
                       "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, ThermalConductivity, "
                       "ThermalExpansionCoefficient, SpecificHeat");
+            if (v.value().isArray()) {
+                const QString here = where + ".values." + v.key();
+                if (!valuesByTemperature().contains(v.key()))
+                    fault(here, "not a number; by temperature go " + valuesByTemperature().join(", "));
+                std::vector<std::array<double, 2>> table;
+                for (const QJsonValue &row : v.value().toArray()) {
+                    const QJsonArray pair = row.toArray();
+                    if (pair.size() != 2 || !pair[0].isDouble() || !pair[1].isDouble())
+                        fault(here, "rows of a temperature in kelvin and the value there");
+                    const double t = pair[0].toDouble(), value = pair[1].toDouble();
+                    if (!(t > 0) || (!table.empty() && !(t > table.back()[0])))
+                        fault(here, QString("the temperatures are in kelvin, each above the one before; %1 is not").arg(t));
+                    if (v.key() != "ThermalExpansionCoefficient" && !(value > 0))
+                        fault(here, QString("%1 at %2 K; it is above 0").arg(value).arg(t));
+                    table.push_back({t, value});
+                }
+                if (table.size() < 2)
+                    fault(here, "a table has two rows or more");
+                material.values[v.key()] = valueAt(table, 293.15);
+                material.byTemperature[v.key()] = table;
+                continue;
+            }
             if (!v.value().isDouble())
                 fault(where + ".values." + v.key(), "not a number");
             if (v.key() == "KinematicViscosity" && !(v.value().toDouble() > 0))
@@ -1050,6 +1072,22 @@ bool isHeat(Load::Kind kind)
 {
     return kind == Load::Kind::Temperature || kind == Load::Kind::HeatFlux || kind == Load::Kind::Film
            || kind == Load::Kind::HeatSource || kind == Load::Kind::Radiation;
+}
+
+QStringList valuesByTemperature()
+{
+    return {"YoungsModulus", "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat"};
+}
+
+double valueAt(const std::vector<std::array<double, 2>> &table, double kelvin)
+{
+    if (kelvin <= table.front()[0])
+        return table.front()[1];
+    for (size_t k = 1; k < table.size(); ++k)
+        if (kelvin <= table[k][0])
+            return table[k - 1][1]
+                   + (table[k][1] - table[k - 1][1]) * (kelvin - table[k - 1][0]) / (table[k][0] - table[k - 1][0]);
+    return table.back()[1];
 }
 
 double stefanBoltzmann(Units units) { return units == Units::MetreNewtonSecond ? 5.670374419e-8 : 5.670374419e-11; }

@@ -1,0 +1,62 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Column": {
+        "solids": [
+          1
+        ]
+      },
+      "Base": {
+        "faces": [
+          5
+        ]
+      },
+      "Top": {
+        "faces": [
+          6
+        ]
+      }
+    },
+    "materials": {
+      "Steel": {
+        "values": {
+          "ThermalConductivity": [
+            [
+              300,
+              60
+            ],
+            [
+              1000,
+              25
+            ]
+          ]
+        }
+      }
+    },
+    "assign": {
+      "Column": "Steel"
+    },
+    "steps": [
+      {
+        "name": "Heat",
+        "kind": "heat",
+        "loads": [
+          {
+            "group": "Base",
+            "temperature": 1000
+          },
+          {
+            "group": "Top",
+            "temperature": 300
+          }
+        ],
+        "output": [
+          "temperature",
+          "heat flux",
+          "heat flow"
+        ]
+      }
+    ]
+  }
+}

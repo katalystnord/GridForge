@@ -235,6 +235,24 @@ QString writeWithPlastic(const QString &units, const QString &plastic, const QSt
     return error;
 }
 
+CASE(a_value_by_temperature_reaches_the_job_as_its_table)
+{
+    QTemporaryDir dir;
+    QJsonObject json = QJsonDocument::fromJson(setupText).object();
+    const QJsonArray table{QJsonArray{293.15, 2.1e5}, QJsonArray{693.15, 1.5e5}};
+    QJsonObject materials = json["materials"].toObject();
+    materials["Measured steel"] = QJsonObject{{"values", QJsonObject{{"YoungsModulus", table}, {"PoissonRatio", 0.3}}}};
+    json["materials"] = materials;
+    QString error;
+    const Setup setup = readSetup(json, &error);
+    CHECK(error.isEmpty());
+    ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/box.step", {5, 2}, &error);
+    CHECK(gf::mesh::addGroupSets(mesh, setup, &error));
+    CHECK(writeSolveJob(dir.path(), "structural.static", setup, json, GF_FIXTURES, mesh, &error));
+    const gf::core::SolveJob job = gf::core::readSolveJob(dir.path(), &error);
+    CHECK(job.setup["materials"].toObject()["Measured steel"].toObject()["values"].toObject()["YoungsModulus"].toArray() == table);
+}
+
 CASE(an_earlier_solves_results_are_not_left_in_the_job)
 {
     // Review 2026-12-23: a solve that failed in a folder used before left

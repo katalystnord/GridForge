@@ -377,6 +377,8 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     && !m->values.count(name)
                     && !neededValues(study.setup).contains(name))
                     continue;
+                if (m->byTemperature.count(name))
+                    continue;  // a table's own form has it (setValueByTemperature)
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
                                hintFor(name, unit)});
@@ -2662,6 +2664,26 @@ bool setMaterialPlastic(const QString &folder, const QString &name, const Plasti
         return true;
     QFile::remove(dir.filePath(kept));  // nothing left of an edit refused
     return false;
+}
+
+bool setValueByTemperature(const QString &folder, const QString &name, const QString &key,
+                           const std::vector<std::array<double, 2>> &celsius, QString *error)
+{
+    return changeMaterial(folder, name, [&](QJsonObject &m) {
+        QJsonObject values = m.value("values").toObject();
+        if (!celsius.empty()) {
+            QJsonArray rows;
+            for (const auto &[t, value] : celsius)
+                rows.append(QJsonArray{toKelvin(t), value});
+            values[key] = rows;
+        } else if (const QJsonArray rows = values.value(key).toArray(); !rows.isEmpty()) {
+            std::vector<std::array<double, 2>> was;
+            for (const QJsonValue &row : rows)
+                was.push_back({row.toArray().at(0).toDouble(), row.toArray().at(1).toDouble()});
+            values[key] = valueAt(was, 293.15);
+        }
+        m["values"] = values;
+    }, error);
 }
 
 bool removeMaterialPlastic(const QString &folder, const QString &name, QString *error)

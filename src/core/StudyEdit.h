@@ -262,4 +262,9 @@ bool removeItem(const QString &folder, const QString &key, QString *error);
 // if there is none.
 QJsonObject itemEntry(const QJsonObject &setup, const QString &key);
 
+// A material's value against temperature, degrees C and the value, in place of
+// one number; no rows: one number again, the table's at 20 degrees C.
+bool setValueByTemperature(const QString &folder, const QString &name, const QString &key,
+                           const std::vector<std::array<double, 2>> &celsius, QString *error);
+
 } // namespace gf::core

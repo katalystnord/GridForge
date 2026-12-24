@@ -1388,6 +1388,19 @@ CASE(a_heat_step_is_added_edited_and_read_in_degrees_celsius)
     const QString material = s.setup.materials.front().name;
     CHECK(editStudy(folder, "material:" + material, {{"SpecificHeat", 4.6e8}}, &error));
     CHECK(readStudy(folder, &error).setup.materials.front().values["SpecificHeat"] == 4.6e8);
+    // By temperature: typed in degrees C, no longer one number to edit, and one
+    // again, the table's at 20 degrees C.
+    CHECK(setValueByTemperature(folder, material, "SpecificHeat", {{0, 4.4e8}, {100, 5.4e8}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.materials.front().byTemperature["SpecificHeat"]
+          == (std::vector<std::array<double, 2>>{{273.15, 4.4e8}, {373.15, 5.4e8}}));
+    for (const EditableField &f : editableFields(s, "material:" + material))
+        CHECK(f.name != "SpecificHeat");
+    CHECK(!setValueByTemperature(folder, material, "SpecificHeat", {{100, 1}, {0, 2}}, &error)
+          && error.contains("each above the one before"));
+    CHECK(!setValueByTemperature(folder, material, "Density", {{0, 1}, {100, 2}}, &error) && error.contains("by temperature go"));
+    CHECK(setValueByTemperature(folder, material, "SpecificHeat", {}, &error));
+    CHECK(std::abs(readStudy(folder, &error).setup.materials.front().values["SpecificHeat"] - 4.6e8) < 1);
     // Nothing given, nothing changed: 273.15 was added again (review
     // 2026-12-23).
     CHECK(editStudy(folder, "load:0:0", {}, &error)

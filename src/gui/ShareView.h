@@ -19,7 +19,9 @@ class ShareView : public QWidget
 public:
     explicit ShareView(QWidget *parent = nullptr);
     // A table of the values themselves, in `unit`, rather than of shares.
-    void setValues(const QString &what, const QString &unit);
+    // Against time in s, or temperature in degrees C.
+    enum class Against { Time, Temperature };
+    void setValues(const QString &what, const QString &unit, Against against = Against::Time);
     void setPoints(const std::vector<std::array<double, 2>> &points);
     // The rows with anything in them; empty, with *problem, if one is not a
     // pair of numbers.
@@ -35,7 +37,8 @@ protected:
 private:
     void paste();
     QTableWidget *m_table = nullptr;
-    QString m_up;    // the curve's own axis
+    QString m_along;  // the curve's two axes
+    QString m_up;
     QString m_wants;  // what a row is
     QWidget *m_plot = nullptr;
 };
