@@ -86,6 +86,12 @@ void a_flows_values_are_its_drop_and_the_forces_on_its_walls()
     flow["converged"] = false;
     CHECK(gf::core::flowValues({{"flow", flow}}, &error).empty() && error.contains("had not converged"));
     CHECK(gf::core::flowValues({}, &error).empty() && !error.isEmpty());
+    // How its mesh sat at the walls, said for each mesh; nothing for a
+    // laminar flow or a part.
+    CHECK(gf::core::wallDistanceWords({{"flow", flow}}).isEmpty() && gf::core::wallDistanceWords({}).isEmpty());
+    flow["y+"] = QJsonDocument::fromJson(R"([{"on": "Wall", "least": 29.6, "most": 61.24, "average": 33.96},
+        {"on": "Rod", "least": 1, "most": 3, "average": 2}])").array();
+    CHECK(gf::core::wallDistanceWords({{"flow", flow}}) == "y+ 34 on Wall (29.6 to 61.2), 2 on Rod (1 to 3)");
 }
 
 // Meshes all but the same tell nothing: neither that a value settles (three

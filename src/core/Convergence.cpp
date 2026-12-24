@@ -271,6 +271,15 @@ std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
     return out;
 }
 
+QString wallDistanceWords(const QJsonObject &results)
+{
+    auto n = [](const QJsonValue &v) { return QString::number(v.toDouble(), 'g', 3); };
+    QStringList each;
+    for (const QJsonValue &w : results["flow"].toObject()["y+"].toArray())
+        each << QString("%1 on %2 (%3 to %4)").arg(n(w["average"]), w["on"].toString(), n(w["least"]), n(w["most"]));
+    return each.isEmpty() ? QString() : "y+ " + each.join(", ");
+}
+
 QString meshCheckFolder(const QString &studyFolder)
 {
     return QDir::cleanPath(QFileInfo(studyFolder).absoluteFilePath()) + "-mesh-check";

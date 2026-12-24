@@ -1340,6 +1340,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
     struct Solved {
         double finer, elements;
         std::vector<gf::core::FlowValue> values;
+        QJsonObject report;  // the solve's results.json
     };
     std::vector<Solved> solved;
     bool flow = false;
@@ -1378,6 +1379,8 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         s.values = solvedValues(results, study.setup, &flow, &error);
         if (!error.isEmpty())
             return fail(QString("mesh %1: %2").arg(k + 1).arg(error));
+        if (QFile r(QFileInfo(results).absoluteDir().filePath("results.json")); r.open(QIODevice::ReadOnly))
+            s.report = QJsonDocument::fromJson(r.readAll()).object();
         solved.push_back(s);
     }
     std::printf("\nmesh convergence (ratio %s; Celik et al. 2008, grid convergence index):\n",
@@ -1392,6 +1395,10 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         }
         std::printf("  every size over %-6s %8.0f elements: %s\n", qPrintable(QString::number(s.finer, 'g', 4)), s.elements,
                     qPrintable(words.join(", ")));
+        if (const QString walls = gf::core::wallDistanceWords(s.report); !walls.isEmpty()) {
+            std::printf("      at the walls: %s\n", qPrintable(walls));
+            one["y+"] = s.report["flow"].toObject()["y+"];
+        }
         meshes.append(one);
     }
     const double rCoarse = gf::core::refinementRatio(solved[0].elements, solved[1].elements);

@@ -97,6 +97,12 @@ struct FlowValue {
 };
 std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error);
 
+// How a turbulent flow's mesh sat at each group of walls, from its
+// results.json: "y+ 34 on Wall (29.6 to 61.2)", the average and the range.
+// Meshes on different sides of the wall law are not one series. Empty where
+// none is given.
+QString wallDistanceWords(const QJsonObject &results);
+
 // Where a study's check against its mesh is kept: a folder beside the
 // study's, "<study>-mesh-check" (gf-study converge STUDY -o it).
 QString meshCheckFolder(const QString &studyFolder);

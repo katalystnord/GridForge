@@ -103,7 +103,8 @@ wall layers' `firstThickness` divided by it, and each run. The last
 solve's values are compared: a flow's pressure drop and the size of the
 force on each group of walls; a part's largest displacement and von Mises
 stress. The verdict (Richardson extrapolation and the grid convergence
-index, Celik et al. 2008) is said and kept in DIR/convergence.json. A flow
+index, Celik et al. 2008) is said and kept in DIR/convergence.json, a
+turbulent flow's y+ at its walls with each mesh. A flow
 that ran out of iterations is refused: what it lacks would be taken for
 the mesh's. The study itself is not touched.
 A heat step is compared by how far apart its temperatures are and by the
