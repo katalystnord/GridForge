@@ -1534,6 +1534,28 @@ CASE(another_mesher_is_handed_touching_solids_joined_or_apart_as_asked)
     CHECK(error.contains("overlap"));
 }
 
+// Damaged files (fixtures/damaged): said, where each ended the program.
+CASE(a_damaged_file_is_said_and_never_ends_the_program)
+{
+    const std::vector<std::pair<const char *, const char *>> files = {
+        {"missing-direction.step", "is damaged: #"},   {"curve-of-another-kind.step", "is damaged: #"},
+        {"wrong-reference.step", "is damaged: #"},     {"index-past-the-end.brep", "OpenCASCADE"},
+        {"edge-without-curve.brep", "has no curve"},
+    };
+    for (const auto &[name, words] : files) {
+        const QString path = QString(GF_FIXTURES "/damaged/") + name;
+        gf::mesh::Recipe recipe;
+        recipe.maxSize = 20;
+        QString error;
+        gf::mesh::meshStep(path, recipe, &error);
+        std::printf("  (%s)\n", qPrintable(error));
+        CHECK(error.contains(name) && error.contains(words));
+        CHECK(gf::mesh::suggestedSize(path, &error) == 0 && error.contains(name));
+        QTemporaryDir out;
+        CHECK(!gf::mesh::writeMesherGeometry(path, recipe, out.path(), &error) && error.contains(name));
+    }
+}
+
 int main()
 {
     for (auto &[name, run] : cases()) {

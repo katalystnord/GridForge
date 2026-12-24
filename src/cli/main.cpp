@@ -1994,6 +1994,7 @@ int main(int argc, char *argv[])
                                      "times: a flow's pressure drop and the forces on its walls, a part's "
                                      "displacement and stress\n"
                                      "  parameters STUDY   what of a study a parameter study may vary\n"
+                                     "  size PART          the largest element suggested for a STEP or .brep, mm\n"
                                      "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
                                      "changed from case to case: every case kept, and a table of what each gave\n"
                                      "  predict MODEL -o DIR   what a trained model predicts in place of a "
@@ -2207,6 +2208,7 @@ int main(int argc, char *argv[])
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
             {"parameters", QStringList{}},
+            {"size", QStringList{}},
             {"sweep", out + QStringList{"jobs"}},
             {"predict", out + QStringList{"set"}},
             {"status", QStringList{}},
@@ -2259,6 +2261,18 @@ int main(int argc, char *argv[])
                 return 1;
             }
         return convergeStudy(args[1], parser.value(outOpt), parser.value(ratioOpt));
+    }
+    if (args.size() == 2 && args[0] == "size") {
+        // For the window, which reads no geometry itself: a damaged file can
+        // end or hang the program that reads it.
+        QString error;
+        const double size = gf::mesh::suggestedSize(args[1], &error);
+        if (!(size > 0 && std::isfinite(size))) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error.isEmpty() ? args[1] + " has no size" : error));
+            return 1;
+        }
+        std::printf("%s\n", qPrintable(QString::number(size, 'g', 17)));
+        return 0;
     }
     if (args.size() == 2 && args[0] == "parameters")
         return studyParameters(args[1]);

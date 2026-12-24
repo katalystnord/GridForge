@@ -48,7 +48,18 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <gp_Lin.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_Check.hxx>
+#include <Interface_InterfaceModel.hxx>
+#include <Interface_ReportEntity.hxx>
+#include <Precision.hxx>
 #include <STEPControl_Reader.hxx>
+#include <Standard_Failure.hxx>
+#include <StepGeom_Curve.hxx>
+#include <StepGeom_Pcurve.hxx>
+#include <StepRepr_DefinitionalRepresentation.hxx>
+#include <StepRepr_RepresentationItem.hxx>
+#include <TCollection_HAsciiString.hxx>
+#include <XSControl_WorkSession.hxx>
 #include <Standard_Version.hxx>
 #include <GProp_GProps.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
@@ -491,8 +502,83 @@ static Openings openings(const TopoDS_Shape &shape, const TopTools_IndexedMapOfS
 // (2026-11-18); it also read names, colours and Netgen's own stored mesh
 // sizes, which would have changed the mesh unseen. Null, with *why, if
 // the file cannot be read.
+//
+// OpenCASCADE 7.9.2 takes a damaged file on trust: it follows a STEP
+// reference that is not there (a segmentation fault), and what it throws is
+// a Standard_Failure, no std::exception. So what its own reader could not
+// read is looked at before the shapes are made (brokenStep), the shape
+// before it is used (brokenShape), and the exception is caught here and in
+// this file's public functions (guarded).
+static QString failureWords(const Standard_Failure &f)
+{
+    const QString said = QString::fromUtf8(f.GetMessageString()).trimmed();
+    return QString("OpenCASCADE: %1").arg(said.isEmpty() ? QString::fromUtf8(f.DynamicType()->Name()) : said);
+}
+
+// `work`'s result; an OpenCASCADE exception made *error, and a T{}.
+template <typename T, typename Work>
+static T guarded(const QString &path, QString *error, Work work)
+{
+    try {
+        return work();
+    } catch (const Standard_Failure &f) {
+        if (error)
+            *error = QString("%1 could not be used: %2").arg(QFileInfo(path).fileName(), failureWords(f));
+    }
+    return T{};
+}
+
+// The first entity of the geometry or the shape (StepGeom_, StepShape_)
+// that the reader could not read whole, in words; empty when none. Others
+// (names, colors, dimensions) are not used, and do not stop a file.
+static QString brokenStep(const Handle(Interface_InterfaceModel) &model)
+{
+    for (int i = 1; !model.IsNull() && i <= model->NbEntities(); ++i) {
+        const Handle(Standard_Transient) entity = model->Value(i);
+        const Handle(TCollection_HAsciiString) label = model->StringLabel(entity);
+        const QString line = label.IsNull() ? QString::number(i) : QString::fromUtf8(label->ToCString());
+        if (const Handle(Interface_ReportEntity) report = model->ReportEntity(i);
+            !report.IsNull() && report->Check()->NbFails() > 0) {
+            const Handle(Standard_Transient) concerned = report->Concerned();
+            const QString type = concerned.IsNull() ? QString() : QString::fromUtf8(concerned->DynamicType()->Name());
+            if (type.startsWith("StepGeom_") || type.startsWith("StepShape_"))
+                return QString("%1 (%2): %3").arg(line, type.section('_', 1), QString::fromUtf8(report->Check()->CFail(1)));
+        }
+        // A curve on a surface whose curve is something else: not said by the
+        // reader, and followed all the same.
+        if (const Handle(StepGeom_Pcurve) curve = Handle(StepGeom_Pcurve)::DownCast(entity); !curve.IsNull()) {
+            const Handle(StepRepr_DefinitionalRepresentation) at = curve->ReferenceToCurve();
+            if (at.IsNull() || at->Items().IsNull() || at->NbItems() < 1
+                || Handle(StepGeom_Curve)::DownCast(at->ItemsValue(1)).IsNull())
+                return QString("%1 (Pcurve): its curve is not one").arg(line);
+        }
+    }
+    return {};
+}
+
+// What in a shape no mesher can use; empty when nothing.
+static QString brokenShape(const TopoDS_Shape &shape)
+{
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    for (int e = 1; e <= edges.Extent(); ++e) {
+        const TopoDS_Edge edge = TopoDS::Edge(edges(e));
+        double from, to;
+        if (!BRep_Tool::Degenerated(edge) && BRep_Tool::Curve(edge, from, to).IsNull())
+            return QString("edge %1 has no curve").arg(e);
+    }
+    for (TopExp_Explorer v(shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
+        for (const double x : {p.X(), p.Y(), p.Z()})
+            if (!(std::abs(x) < Precision::Infinite() / 10))
+                return QString("a corner is at %1, no place a part can be").arg(x);
+    }
+    return {};
+}
+
 static TopoDS_Shape readGeometry(const QString &path, QString *why)
 {
+    return guarded<TopoDS_Shape>(path, why, [&] {
     const QString file = QFileInfo(path).fileName();
     TopoDS_Shape shape;
     if (QFileInfo(path).suffix().compare("brep", Qt::CaseInsensitive) == 0
@@ -500,6 +586,8 @@ static TopoDS_Shape readGeometry(const QString &path, QString *why)
         BRep_Builder builder;
         if (!BRepTools::Read(shape, path.toUtf8().constData(), builder) || shape.IsNull())
             *why = QString("%1 could not be read as BREP").arg(file);
+        else if (const QString broken = brokenShape(shape); !broken.isEmpty())
+            *why = QString("%1 is damaged: %2").arg(file, broken);
         return shape;
     }
     STEPControl_Reader reader;
@@ -507,11 +595,19 @@ static TopoDS_Shape readGeometry(const QString &path, QString *why)
         *why = QString("%1 could not be read as STEP").arg(file);
         return shape;
     }
+    if (const QString broken = brokenStep(reader.WS()->Model()); !broken.isEmpty()) {
+        *why = QString("%1 is damaged: %2").arg(file, broken);
+        return shape;
+    }
     reader.TransferRoots();
-    return reader.OneShape();
+    shape = reader.OneShape();
+    if (const QString broken = shape.IsNull() ? QString() : brokenShape(shape); !broken.isEmpty())
+        *why = QString("%1 is damaged: %2").arg(file, broken);
+    return shape;
+    });
 }
 
-double suggestedSize(const QString &path, QString *error)
+static double suggestedSizeOf(const QString &path, QString *error)
 {
     QString why;
     const TopoDS_Shape shape = QFileInfo(path).isFile() ? readGeometry(path, &why) : TopoDS_Shape();
@@ -530,6 +626,11 @@ double suggestedSize(const QString &path, QString *error)
     if (error)
         error->clear();
     return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * power;
+}
+
+double suggestedSize(const QString &path, QString *error)
+{
+    return guarded<double>(path, error, [&] { return suggestedSizeOf(path, error); });
 }
 
 Recipe recipeFrom(const QJsonObject &parameters)
@@ -1458,7 +1559,7 @@ QString addCore(netgen::Mesh &mesh, const std::vector<TopoDS_Shape> &domains, do
 
 } // namespace
 
-gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error)
+static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe &recipe, QString *error)
 {
     auto fail = [&](const QString &why) {
         if (error)
@@ -1986,7 +2087,7 @@ gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, 
     return series;
 }
 
-bool writeMesherGeometry(const QString &geometryPath, const Recipe &recipe, const QString &folder, QString *error)
+static bool writeMesherGeometryOf(const QString &geometryPath, const Recipe &recipe, const QString &folder, QString *error)
 {
     auto fail = [&](const QString &why) {
         if (error)
@@ -2046,6 +2147,16 @@ bool writeMesherGeometry(const QString &geometryPath, const Recipe &recipe, cons
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(json).toJson()) < 0 || !out.commit())
         return fail(QString("cannot write %1").arg(out.fileName()));
     return true;
+}
+
+gf::core::ResultsSeries meshStep(const QString &stepPath, const Recipe &recipe, QString *error)
+{
+    return guarded<gf::core::ResultsSeries>(stepPath, error, [&] { return meshStepOf(stepPath, recipe, error); });
+}
+
+bool writeMesherGeometry(const QString &geometryPath, const Recipe &recipe, const QString &folder, QString *error)
+{
+    return guarded<bool>(geometryPath, error, [&] { return writeMesherGeometryOf(geometryPath, recipe, folder, error); });
 }
 
 } // namespace gf::mesh

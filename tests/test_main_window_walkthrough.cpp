@@ -50,6 +50,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
+#include <QProgressDialog>
 #include <QSlider>
 #include <QStatusBar>
 #include <QTabBar>
@@ -3810,6 +3811,33 @@ private slots:
         QVERIFY(w.newStudy(QString(GF_FIXTURES) + "/freecad/box.brep", dir.filePath("again")));
         const QColor missing = corner("Materials");
         QVERIFY2(missing.red() > missing.blue() + 60 && missing.green() > missing.blue(), qPrintable(missing.name()));
+    }
+
+    // Damaged geometry (fixtures/damaged) is read beside the window: a file
+    // that ends its reader is said, and one that is never read to its end
+    // is given up by Cancel. Either would have taken the window with it.
+    void a_damaged_geometry_cannot_take_the_window_down()
+    {
+        MainWindow w;
+        w.show();
+        QTemporaryDir dir;
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QVERIFY(!w.newStudy(QString(GF_FIXTURES) + "/damaged/seam-out-of-this-world.step", dir.filePath("a")));
+        QVERIFY2(messages->toPlainText().contains("seam-out-of-this-world.step"), qPrintable(messages->toPlainText()));
+        QVERIFY(!w.newStudy(QString(GF_FIXTURES) + "/damaged/missing-direction.step", dir.filePath("b")));
+        QVERIFY2(messages->toPlainText().contains("missing-direction.step is damaged: #"),
+                 qPrintable(messages->toPlainText()));
+        QTimer look;
+        connect(&look, &QTimer::timeout, &w, [&] {
+            auto *reading = w.findChild<QProgressDialog *>("readingGeometry");
+            if (reading && reading->isVisible())
+                reading->findChild<QPushButton *>()->click();
+        });
+        look.start(100);
+        QVERIFY(!w.newStudy(QString(GF_FIXTURES) + "/damaged/never-read-to-its-end.brep", dir.filePath("c")));
+        QVERIFY2(messages->toPlainText().contains("reading never-read-to-its-end.brep was cancelled"),
+                 qPrintable(messages->toPlainText()));
+        QVERIFY(!QFileInfo::exists(dir.filePath("c")));
     }
 
     void a_new_study_from_freecads_brep_takes_its_groups()

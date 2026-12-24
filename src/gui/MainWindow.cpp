@@ -57,7 +57,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QInputDialog>
+#include <QEventLoop>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QMenu>
 #include <QMenuBar>
 #include <QCoreApplication>
@@ -3032,10 +3034,60 @@ bool MainWindow::replaceGeometry(const QString &geometry)
     return openStudy(m_study.folder);
 }
 
+// The size gf-study suggests, read in a process of its own: a damaged file
+// can end or hang the program that reads it (fixtures/damaged). After two
+// seconds a dialog says what is read, with Cancel. 0, with *error, if none.
+double MainWindow::suggestedSize(const QString &geometry, QString *error)
+{
+    const QString file = QFileInfo(geometry).fileName();
+    QProgressDialog reading(tr("Reading %1").arg(file), tr("Cancel"), 0, 0, this);
+    reading.setObjectName(QStringLiteral("readingGeometry"));
+    reading.setWindowTitle(tr("New Study"));
+    reading.setWindowModality(Qt::WindowModal);
+    reading.setMinimumDuration(2000);
+    reading.setAutoClose(false);
+    QProcess p;
+    QEventLoop loop;
+    bool cancelled = false;
+    connect(&p, &QProcess::finished, &loop, &QEventLoop::quit);
+    connect(&p, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            loop.quit();
+    });
+    connect(&reading, &QProgressDialog::canceled, &p, [&] {
+        cancelled = true;
+        p.kill();
+    });
+    core::endsWithThisProcess(p);
+    const QString program = studyProgram();
+    p.start(program, {"size", geometry});
+    reading.setValue(0);
+    if (p.state() != QProcess::NotRunning)
+        loop.exec();
+    if (p.error() == QProcess::FailedToStart) {
+        *error = tr("%1 could not be started").arg(program);
+        return 0;
+    }
+    if (cancelled) {
+        *error = tr("reading %1 was cancelled").arg(file);
+        return 0;
+    }
+    if (p.exitStatus() != QProcess::NormalExit) {
+        *error = tr("%1 is damaged: reading it ended the reader").arg(file);
+        return 0;
+    }
+    if (p.exitCode() != 0) {
+        *error = core::meshEnd(p.exitStatus(), p.exitCode(), p.readAllStandardError(), false, file).message;
+        return 0;
+    }
+    // Its last line: OpenCASCADE writes its own messages before it.
+    return p.readAllStandardOutput().trimmed().split('\n').last().toDouble();
+}
+
 bool MainWindow::newStudy(const QString &geometry, const QString &folder)
 {
     QString error;
-    const double size = mesh::suggestedSize(geometry, &error);
+    const double size = suggestedSize(geometry, &error);
     if (size <= 0 || !core::createStudy(folder, geometry, size, &error)) {
         say(tr("Cannot make the study: %1").arg(error), Tone::Problem);
         return false;
