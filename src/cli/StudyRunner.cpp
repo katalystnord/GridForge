@@ -48,7 +48,13 @@ StudyRunner::~StudyRunner()
 
 void StudyRunner::start()
 {
-    QTimer::singleShot(0, this, &StudyRunner::next);
+    QTimer::singleShot(0, this, [this] {
+        for (const QString &note : m_toolkits.notes)
+            emit said(note, false);
+        for (const QString &problem : m_toolkits.problems)
+            emit said("gf-study: a toolkit is left out: " + problem, true);
+        next();
+    });
 }
 
 void StudyRunner::stop()

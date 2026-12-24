@@ -145,9 +145,12 @@ Each toolkit is a folder holding `toolkit.json`:
   (OpenFOAM's: OpenCFD's Disclaimer and Acknowledgement).
 
 Where toolkits are found, in order: shipped with the application; the
-user's folder (`~/.local/share/<app>/toolkits/`); a study's own
-`toolkits/` folder. The same id found twice: the later one is used, and
-the window says so.
+user's folder (`~/.local/share/GridForge/toolkits/`; on Windows
+`%LOCALAPPDATA%\GridForge\toolkits`); a study's own `toolkits/` folder.
+The same id found twice: the later one is used, and that is said at a run,
+as is why a `toolkit.json` that cannot be read is left out.
+Not built yet: a mesh step by a toolkit of the user's or the study's own;
+the shipped ones mesh.
 
 A study's own toolkit is a program that came with the study. None of its
 programs is started, not even to ask a version, until the user has allowed

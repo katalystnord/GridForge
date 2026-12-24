@@ -383,6 +383,7 @@ private:
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
     // does not run itself, and that run starting.
+    core::ToolkitSet studyToolkits() const;
     bool hasMoreSteps() const;
     // gf-study run on the study, in a process of its own; `again`: steps
     // run again though up to date (--again).

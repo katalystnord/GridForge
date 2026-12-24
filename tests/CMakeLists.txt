@@ -1687,6 +1687,7 @@ add_executable(test_main_window_walkthrough test_main_window_walkthrough.cpp)
 target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui Qt6::Test)
 target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples"
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
 add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh)
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
@@ -1720,6 +1721,10 @@ else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
     add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
 endif()
+# NEGATIVE CHECK, 2026-12-24, the study's own solver from the window:
+# run_solves_with_a_studys_own_solver_and_derives_from_it red while Run
+# looked among the shipped toolkits only and passed derive steps over;
+# red again until a toolkit.json that cannot be read was said.
 # NEGATIVE CHECK, 2026-12-10, a study run from the window: a_study_meshed_
 # again_by_its_error_runs_from_the_window red with the rest of the study
 # not run after the first solve, and red with an up-to-date mesh made
