@@ -5,8 +5,9 @@ solved on different meshes can be compared point by point.
 
 The two parts have the same faces and edges, numbered alike; only their
 sizes differ. Each edge's nodes go to the same edge, at the same fraction of
-its length. Each face's nodes follow its edges smoothly (a harmonic
-displacement) and are then laid on the same face. The inside follows the
+its length. Each face's nodes follow its edges: the one stretch and turn that
+fits them best, and what is left of it smoothly (a harmonic displacement); they
+are then laid on the same face. The inside follows the
 outside likewise. After Kabalan et al. (arXiv 2407.02433), who move the
 inside as an elastic body, and MMGP (arXiv 2305.12871).
 """
@@ -178,9 +179,19 @@ class _Smooth:
         self.right = k[self.free][:, self.known]
         self.solve = splu(k[self.free][:, self.free].tocsc()).solve if len(self.free) else None
 
+        # Along a curved face a smooth displacement dies away from the edges
+        # (a long pipe's wall, wider: its middle stayed, but beside the seam).
+        # A stretch does not; in a flat face, or a volume, it is smooth itself.
+        at = points[self.known]
+        self.middle = at.mean(0) if len(at) else np.zeros(3)
+        self.known_at, self.free_at = (np.column_stack([points[n] - self.middle, np.ones(len(n))])
+                                       for n in (self.known, self.free))
+
     def __call__(self, values):
         if self.solve is not None:
-            values[self.free] = self.solve(-(self.right @ values[self.known]))
+            stretch = np.linalg.lstsq(self.known_at, values[self.known], rcond=1e-6)[0]
+            left = values[self.known] - self.known_at @ stretch
+            values[self.free] = self.free_at @ stretch + self.solve(-(self.right @ left))
 
 
 def _surface(points, triangles):

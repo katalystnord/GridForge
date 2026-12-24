@@ -164,7 +164,10 @@ pressure drop, where 4 is exact (2026-12-24). The turbulent pipe
 speed varied from 5 to 15 m/s and the turbulence coming in from 2 to 10 % over
 25 solves: trained in 38 s; on the five held out the pressure drop is 0.025 %
 off (worst 0.063). That is against the solver, which is itself 2.6 % under
-Prandtl's law there. Both are pipes, where a flow changes evenly with its
+Prandtl's law there. A dimension of a flow may vary too: the laminar pipe's
+radius from 4 to 7 mm with its speed, on a coarse mesh (2 mm, three wall
+layers), 36 solves: the pressure drop 0.38 % off on the seven held out (worst
+0.72). All are pipes, where a flow changes evenly with its
 speed; one that separates has not been measured.
 
 **With a dimension** every case has a mesh of its own, so the mesh of the case

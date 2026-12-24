@@ -87,6 +87,9 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # derivedResults giving none, test_study_run 4 checks red and the
 # walkthrough's what_is_derived_from_a_solve_is_shown_in_its_place red;
 # test_legend red while the caption said "solved by" of a derive step.
+# NEGATIVE CHECK, 2026-12-24: a pipe's mesh laid over a wider one, in
+# test_python_toolkits.py: its wall's nodes 6 mm off, round the pipe, while a
+# face followed its edges by a smooth displacement alone.
 find_program(GF_TEST_PYTHON NAMES python3 python)
 if(GF_TEST_PYTHON)
     add_test(NAME python_toolkits_solve_the_box_to_the_hand_answer

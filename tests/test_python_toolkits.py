@@ -318,6 +318,13 @@ BooleanDifference{ Volume{1}; Delete; }{ Volume{2}; Delete; }"""
     line = numpy.array([[1.0], [2], [-3]])
     got, = carried(large, [large.points @ line], laid)
     check("fields read off where the nodes are", abs(got - laid @ line).max() < 0.1, str(abs(got - laid @ line).max()))
+    # A long pipe, wider: its wall's nodes go straight out, not round it too.
+    pipe = "DefineConstant[ R = 4 ];\nCylinder(1) = {0, 0, 0, 0, 0, 80, R};\n"
+    coarse = {"maxSize": 2, "order": 1, "throughWall": 0}
+    narrow, wide = (PartMesh(drawn(name, pipe, *how, recipe=coarse)) for name, how in (
+        ("pipe-a", ()), ("pipe-b", ("-setnumber", "R", "7"))))
+    off = numpy.linalg.norm(Morph(narrow).onto(wide) - narrow.points * [7 / 4, 7 / 4, 1], axis=1)[narrow.outside()]
+    check("a pipe's wall goes straight out", off.max() < 0.12, f"{off.max():.3g} mm")
     # With wall layers: prisms beside the tetrahedra.
     layers = {"maxSize": 3, "order": 1, "layers": {"walls": [small.kinds.index("cylinder") + 1], "firstThickness": 0.2, "count": 3}}
     thin, wide = (PartMesh(drawn(name, block, *how, recipe=layers)) for name, how in (
