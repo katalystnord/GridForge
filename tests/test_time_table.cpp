@@ -93,6 +93,32 @@ static void what_repeats_is_told_with_its_frequency()
     CHECK(!repeating(few, 1));
 }
 
+// The drag of a turbulent wake: never twice alike, so its mean is over the
+// periods of the lift on the same wall, not of what swings elsewhere.
+static void what_does_not_repeat_is_averaged_beside_what_does()
+{
+    const double pi = std::acos(-1.0);
+    TimeTable t{{"time s", "pressure drop MPa", "force on Bar x N", "force on Bar y N", "force on Rod x N", "force on Bar z N"},
+                std::vector<std::vector<double>>(6)};
+    for (double s = 0; s < 8; s += 0.004) {
+        const double w = 2 * pi * 3 * s;
+        t.columns[0].push_back(s);
+        t.columns[1].push_back(std::sin(w / 1.5));
+        t.columns[2].push_back(s < 4 ? 40 : 3 + 0.5 * std::cos(2 * w) + 0.3 * std::sin(1.37 * w));
+        t.columns[3].push_back((s < 5 ? 1 : 2) * std::sin(w));  // alike for less long than the rod's
+        t.columns[4].push_back(9 * std::sin(w / 1.2));
+        t.columns[5].push_back(7);
+    }
+    CHECK(!repeating(t, 2) && repeating(t, 3));
+    const std::optional<Averaged> drag = averagedBeside(t, 2);
+    CHECK(drag && drag->of == 3 && drag->periods == repeating(t, 3)->periods);
+    // The whole periods of 1/3 s: cos(2w) goes out whole, the odd one nearly.
+    CHECK(drag && std::abs(drag->mean - 3) < 0.01 && drag->least > 2.15 && drag->least < 2.4 && drag->most > 3.6 && drag->most < 3.85);
+    CHECK(!averagedBeside(t, 3) && !averagedBeside(t, 5));  // repeats itself; does not vary
+    TimeTable alone{{"time s", "a"}, {t.columns[0], t.columns[2]}};
+    CHECK(!averagedBeside(alone, 1));
+}
+
 // Rows as a spreadsheet, a CSV file or a person gives them.
 static void pairs_are_read_from_pasted_text()
 {
@@ -112,6 +138,7 @@ int main()
 {
     pairs_are_read_from_pasted_text();
     what_repeats_is_told_with_its_frequency();
+    what_does_not_repeat_is_averaged_beside_what_does();
     written_and_read_back();
     what_is_no_table_is_refused();
     what_changes_is_shown_first_and_a_first_spike_left_out();

@@ -209,9 +209,56 @@ std::optional<Repeats> repeating(const TimeTable &table, int column)
         }
         area += (middle + value) / 2 * (b.time - before);
         r.mean = area / (b.time - a.time);
+        r.from = a.time, r.to = b.time;
         return r;
     }
     return {};
+}
+
+std::optional<Averaged> averagedBeside(const TimeTable &table, int column)
+{
+    if (column < 1 || size_t(column) >= table.columns.size() || repeating(table, column))
+        return {};
+    const std::vector<double> &t = table.columns.front(), &v = table.columns[size_t(column)];
+    if (!std::all_of(v.begin(), v.end(), [](double x) { return std::isfinite(x); }))
+        return {};
+    // "force on Cylinder x N": the same wall's others begin alike.
+    auto wall = [&](int c) { return table.heads[c].startsWith("force on ") ? table.heads[c].section(' ', 0, -3) : QString(); };
+    std::optional<Repeats> best;
+    Averaged out;
+    bool sameWall = false;
+    for (int c = 1; c < int(table.columns.size()); ++c) {
+        const std::optional<Repeats> r = c == column ? std::nullopt : repeating(table, c);
+        if (!r)
+            continue;
+        const bool same = !wall(c).isEmpty() && wall(c) == wall(column);
+        const bool better = !best || (same != sameWall ? same
+                                      : same           ? r->most - r->least > best->most - best->least
+                                                       : r->to - r->from > best->to - best->from);
+        if (better)
+            best = r, sameWall = same, out.of = c, out.periods = r->periods;
+    }
+    if (!best)
+        return {};
+    auto at = [&](double time) {
+        const size_t k = std::clamp<size_t>(size_t(std::upper_bound(t.begin(), t.end(), time) - t.begin()), 1, t.size() - 1);
+        return v[k - 1] + (v[k] - v[k - 1]) * (time - t[k - 1]) / (t[k] - t[k - 1]);
+    };
+    double area = 0, before = best->from, value = at(before);
+    out.least = out.most = value;
+    auto on = [&](double time, double x) {
+        area += (x + value) / 2 * (time - before);
+        before = time, value = x;
+        out.least = std::min(out.least, x), out.most = std::max(out.most, x);
+    };
+    for (size_t k = 0; k < t.size(); ++k)
+        if (t[k] > best->from && t[k] < best->to)
+            on(t[k], v[k]);
+    on(best->to, at(best->to));
+    out.mean = area / (best->to - best->from);
+    if (!(out.most - out.least > 1e-3 * std::max(std::abs(out.least), std::abs(out.most))))
+        return {};
+    return out;
 }
 
 } // namespace gf::core

@@ -2,7 +2,7 @@
 
 After 1.0. Today a flow is steady: OpenFOAM® is run until nothing changes, and
 one picture is kept. This adds flows that start, stop, pulse or shed eddies.
-Planned 2026-12-24; steps 1 to 4 are built.
+Planned 2026-12-24; steps 1 to 6 are built, and turbulent flows after them.
 
 ## How others do it
 
@@ -156,5 +156,72 @@ ten times stricter, the lift is half a percent below its own.
    pressure halved at once, the flow falls to half as Szymanski's series has it,
    within 1.4 % on the coarse mesh by either OpenFOAM.
 
-Turbulent flows over time come after these: averages, and what a wall function
-means in a flow that turns, are questions of their own.
+## Turbulent flows over time
+
+Built 2026-12-24, with the model the steady flow has (k-omega SST, Spalding's
+law at the walls). What the flow does as a whole is solved in time, the large
+swirls it sheds among it; its turbulence is modelled, as in a steady flow.
+
+**Tried by hand first.** The turbulent pipe of `examples/pipe-turbulent`,
+carried on over time from its steady flow, has to stay there. It did, within
+0.01 % of its pressure drop solved strictly, 0.3 % in its first step and 0.05 %
+after it as built. Without `relaxationFactors { equations { ".*" 1; } }` it blew
+up in the first step: a factor of 1 relaxes nothing, but it is what makes
+OpenFOAM keep each equation solvable.
+
+**The turbulence is solved in every pass**, where OpenFOAM solves it in the last
+alone unless told otherwise (`turbOnFinalIterOnly`). Behind the square cylinder
+below, the last alone gave periods that went between 0.553 and 0.591 s; every
+pass, 0.577 to 0.582 s.
+
+**An inlet that varies** brings its turbulence with it: k with the square of its
+share, omega with the share, so that the swirls coming in keep the size the duct
+before the inlet gives them, and the same part of the speed. That is what the
+usual pair of an intensity and a length means, as the study below sets it; a
+fixed ratio of viscosities would have them shrink as the flow slows.
+
+**The wall law** is made for a flow along a wall. Where the flow turns back
+behind a body, y+ goes through every value down to nothing, whatever the mesh.
+The least, the average and the most over all the times kept are said, and the
+warning goes by the average, as in a steady flow. What the law costs there is
+not measured.
+
+**The benchmark** is a square cylinder in a water channel at a Reynolds number
+of 21400, measured by Lyn and Rodi
+([ERCOFTAC case 43](http://cfd.mace.manchester.ac.uk/ercoftac/doku.php?id=cases%3Acase043)):
+it sheds 1.77 +/- 0.05 times a second, a Strouhal number of 0.132 +/- 0.004.
+Its mean drag coefficient is 2.1, as
+[a study with OpenFOAM](https://naoce.sjtu.edu.cn/upload/150970233258234.pdf)
+quotes it (table 2), which got 2.06 and 0.138 with the same model on 77670 flat
+cells, the lift's rms 1.49.
+
+| | mean drag | lift, rms | Strouhal |
+|---|---|---|---|
+| measured | 2.1 | | 0.128 to 0.136 |
+| the study, 77670 flat cells | 2.06 | 1.49 | 0.138 |
+| 7130 cells, 4 ms | 2.26 | 1.53 | 0.129 |
+| 7130 cells, 4 ms, OpenCFD's | 2.27 | | 0.129 |
+| 18169 cells, 3 ms | 2.34 | 1.62 | 0.129 |
+
+The frequency is inside the measured bounds; the drag is 8 to 11 % over, and the
+finer mesh does not mend that. At y+ 10 to 16 on average the bar's sides are
+under the wall law's 30 on both; the study's mesh went down to 2.4 to 3.7.
+Whether that is the difference is not measured.
+
+**It ran away first, unsaid.** On the finer mesh omega went to 1e20 in some
+cells inside the wake at 0.18 s. OpenFOAM's residuals, taken relative to that,
+fell to 1e-23; it took the turbulence as solved and never solved it again, and
+every step ended "converged". The sheddings came unevenly and the drag was 2.5.
+The coarse mesh looked right all along. Each of these alone stopped it: the
+correction for skewed cells limited in k and omega, those two first order in
+time, or upwind. The first two are built in; on the coarse mesh they move the
+drag by 0.1 % and the Strouhal number as little. Upwind as well was no
+better. And the solve now looks: omega comes from walls and inlets only, so
+where it is a hundred times what those have, the results are refused and the
+reason given.
+
+**Averages.** What repeats has its mean over whole periods. The drag of a
+turbulent wake does not repeat alike, crest for crest: it is averaged over the
+periods of the lift on the same wall, in the report and beside the plot. That
+is the usual advice, a whole number of sheddings with the start left out
+([CFD Online](https://cfd-online.com/Forums/openfoam-solving/213206-determination-time-period-averaging-velocity-field-periodic-flow.html)).

@@ -1168,7 +1168,7 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 0.3})").contains("would not be kept"));
     CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 3})").contains("would not be kept"));
     CHECK(over(R"({"duration": 1, "time step": 0.1}, "iterations": 5)").startsWith("steps[0].iterations: a steady flow's"));
-    CHECK(over(R"({"duration": 1, "time step": 0.1}, "turbulence": "k-omega SST")").startsWith("steps[0].over time: a flow over time is laminar"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1}, "turbulence": "k-omega SST")").isEmpty());
     CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow, a heat or a thermal stress step has it"));
     CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "total pressure": 1}], )" + out))
           == "steps[0].inlets[0].total pressure: a turbulent flow needs its inlet's speed, which its turbulence is given by");

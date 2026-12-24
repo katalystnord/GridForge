@@ -855,8 +855,8 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
 
 **Over time** (added 2026-12-24). `"over time": {"duration": 10, "time
-step": 0.05}` makes it a flow over time, laminar only for now, and without
-`iterations`:
+step": 0.05}` makes it a flow over time, laminar or turbulent (added
+2026-12-24), without `iterations`:
 
 | field | meaning |
 |---|---|
@@ -893,7 +893,10 @@ listed under `"repeats"`: its `quantity` and `unit`, the `frequency` in 1/s,
 its `least`, `most` and `mean` over time, and the number of `periods` they are
 taken from. Those are counted back from the end while each agrees with the last
 to 1 % in length and to 3 % of the swing in height; fewer than three, and
-nothing is said.
+nothing is said. What varies beside it without repeating alike, as the drag of a
+turbulent wake, is listed under `"averages"` (added 2026-12-24): its `least`,
+`most` and `mean` over the `periods` of another quantity, `"periods of"`; for a
+force, the one that swings most on the same wall.
 
 An inlet of a turbulent flow may also say what turbulence comes in with
 the fluid; on a laminar step either is refused:
@@ -905,8 +908,11 @@ the fluid; on a laminar step either is refused:
 
 From them k = 1.5 (U I)^2 and omega = k / (ratio nu). The walls take
 Spalding's law, which stands in for the flow closest to the wall. It is
-made for a first cell whose centre is at y+ 30 to 300. The solve says each
-run's y+, and warns where the mesh does not fit: over 300; and from 0.2 to
+made for a first cell whose centre is at y+ 30 to 300. Where the inlet
+varies over time, k goes with its share squared and omega with its share:
+the swirls that come in keep their size (never under what a hundredth of
+the speed brings). The solve says each
+run's y+ (over time, what the walls saw at all the times kept), and warns where the mesh does not fit: over 300; and from 0.2 to
 30, where the friction came out up to 10 % low (under 5) or 30 % high (over
 it) in a straight pipe. y+ 1, the usual advice for resolving the wall, is
 among them (`examples/pipe-turbulent`, with the measurements).

@@ -52,6 +52,7 @@ struct Repeats {
     double least = 0, most = 0;
     double mean = 0;  // over time, not between the least and the most
     int periods = 0;  // counted back from the end, 3 at the least
+    double from = 0, to = 0;  // the time those take, s
 };
 // None for a column whose last three periods do not agree, in length to a
 // hundredth, in height to three hundredths of its swing (a cylinder's pressure
@@ -59,5 +60,17 @@ struct Repeats {
 // thousandth of itself. A quantity with up to three crests to a period (the
 // drag of a cylinder off its channel's middle has two) counts the whole of it.
 std::optional<Repeats> repeating(const TimeTable &table, int column);
+
+// A quantity that varies and does not itself repeat, beside one that does, as
+// the drag of a turbulent wake beside its lift: its least, most and mean over
+// that one's whole periods. Of a wall's forces, beside the one that swings
+// most on the same wall; else beside what has repeated longest. None where the
+// quantity repeats, or nothing does, or it varies by less than a thousandth.
+struct Averaged {
+    double least = 0, most = 0, mean = 0;
+    int periods = 0;
+    int of = 0;  // the column whose periods they are
+};
+std::optional<Averaged> averagedBeside(const TimeTable &table, int column);
 
 } // namespace gf::core

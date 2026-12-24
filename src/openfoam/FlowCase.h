@@ -25,6 +25,7 @@
 // pressures (MPa) times 1e6 and densities (t/mm^3) times 1e12.
 
 #include "core/PolyMesh.h"
+#include "openfoam/FieldFile.h"
 #include "core/Setup.h"
 
 #include <QString>
@@ -112,12 +113,14 @@ std::vector<ForceValue> forceValues(const QByteArray &text);
 
 // How far from the walls the first cells' centres are, in the units a
 // turbulent wall flow is measured in (y+): OpenFOAM's yPlus function's
-// yPlus.dat, the last time's line for each wall patch.
+// yPlus.dat, the last time's line for each wall patch; or, `overTime`, what
+// each wall saw at any of the times written after 0: the least, the most, and
+// the mean of the averages.
 struct WallDistance {
     QString patch;
     double least = 0, most = 0, average = 0;
 };
-std::vector<WallDistance> wallDistances(const QByteArray &text);
+std::vector<WallDistance> wallDistances(const QByteArray &text, bool overTime = false);
 // What that says of the result, in words, and whether it is a warning. From
 // 30 to 300 the wall function stands in for the flow at the wall. To resolve
 // it, y+ about 1 (the usual advice) is not enough here: omega rises as 1/y^2
@@ -130,6 +133,14 @@ struct WallWords {
     QString text;
     bool warning = false;
 };
+// How many times larger omega is anywhere inside the flow than on its walls
+// and inlets, which are what it comes from. Past kRanAway the turbulence model
+// has blown up in some cells: OpenFOAM goes on without a word, its residuals
+// taken relative to those, near nothing, and never solves the turbulence again
+// (a square cylinder, omega 1e20, 2026-12-24). 0 where the field has none.
+constexpr double kRanAway = 100;
+double omegaOverItsSources(const FieldFile &omega, const QStringList &walls, const QStringList &inlets);
+
 WallWords wallWords(const std::vector<WallDistance> &walls);
 
 // How far a steady solve has come, from foamRun's log: the iterations

@@ -172,6 +172,28 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             pairs += QString("            (%1 %2)\n").arg(foamNumber(time), foamNumber(share * scale + more));
         return pairs + "        )";
     };
+    // What comes in with an inlet that varies: `value` times its share to a
+    // power. The swirls keep their size, which the duct before the inlet
+    // sets, and are the same part of the speed: k goes with the speed
+    // squared, omega with the speed. In ten straight pieces between the
+    // points; never under a hundredth of the speed, as k over omega has to be
+    // a number.
+    auto following = [&](const gf::core::Inlet &in, double value, int power) {
+        const auto points = gf::core::unrolled(in.share, over->duration);
+        auto at = [&](double share) { return foamNumber(value * std::pow(std::max(share, 0.01), power)); };
+        QString pairs;
+        for (size_t n = 0; n < points.size(); ++n) {
+            const int pieces = n > 0 && points[n][1] != points[n - 1][1] ? 10 : 1;
+            for (int k = 1; k <= pieces; ++k) {
+                const double part = double(k) / pieces;
+                const auto &from = points[n > 0 ? n - 1 : 0];
+                pairs += QString("            (%1 %2)\n").arg(foamNumber(k == pieces ? points[n][0] : from[0] + part * (points[n][0] - from[0])),
+                                                             at(k == pieces ? points[n][1] : from[1] + part * (points[n][1] - from[1])));
+            }
+        }
+        return QString("        type            uniformFixedValue;\n        uniformValue    table\n        (\n%1        );\n"
+                       "        value           uniform %2;\n").arg(pairs, at(points.front()[1]));
+    };
     auto sayShare = [&](const gf::core::Inlet &in) {
         if (!in.share.points.empty())
             out.said << QString("%1: that times a share given at %2 times, up to %3 s, %4")
@@ -221,8 +243,8 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                                        + "        value           uniform (0 0 0);\n";
             pressure[patchOf(f)] = "        type            zeroGradient;\n";
             out.inlets << patchOf(f);
-            kinetic[patchOf(f)] = uniform("fixedValue", k);
-            rate[patchOf(f)] = uniform("fixedValue", omega);
+            kinetic[patchOf(f)] = in.share.points.empty() ? uniform("fixedValue", k) : following(in, k, 2);
+            rate[patchOf(f)] = in.share.points.empty() ? uniform("fixedValue", omega) : following(in, omega, 1);
             eddy[patchOf(f)] = uniform("calculated", 0);
         }
         out.said << QString("%1: an inlet, the fluid coming in at %2 m/s along each face's normal")
@@ -444,7 +466,14 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                    surfaceValue("inletFlowRate", out.inlets, "sum", "phi", line),
                    surfaceValue("outletFlowRate", out.outlets, "sum", "phi", line), forces);
     out.files["system/fvSchemes"] = foamHeader("dictionary", "system", "fvSchemes")
-                                    + QString("ddtSchemes\n{\n    default         %1;\n}\n\n").arg(over ? "backward" : "steadyState")
+                                    // Over time the turbulence is solved first order in
+                                    // time, and the correction for skewed cells limited in
+                                    // it. Second order and unlimited, omega ran away inside
+                                    // a square cylinder's wake at the start, unsaid
+                                    // (18169 cells, 2026-12-24); either alone stopped it.
+                                    + QString("ddtSchemes\n{\n    default         %1;\n%2}\n\n")
+                                          .arg(over ? "backward" : "steadyState",
+                                               over && turbulent ? "    ddt(k)          Euler;\n    ddt(omega)      Euler;\n" : "")
                                       // linearUpwind's gradient by least squares: on the
                                       // polyhedral dual's skewed cells Gauss linear's put
                                       // the pipe's pressure gradient 1.4 % over
@@ -460,11 +489,15 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                                             .arg(turbulent ? "    limited         cellLimited leastSquares 1;\n" : "")
                                       + "divSchemes\n{\n    default         none;\n"
                                       + QString("    div(phi,U)      %1Gauss linearUpwind %2;\n").arg(over ? "" : "bounded ", turbulent ? "limited" : "grad(U)")
-                                      + QString(turbulent ? "    div(phi,k)      bounded Gauss limitedLinear 1;\n"
-                                                            "    div(phi,omega)  bounded Gauss limitedLinear 1;\n"
-                                                          : "")
+                                      + (turbulent ? QString("    div(phi,k)      %1Gauss limitedLinear 1;\n"
+                                                             "    div(phi,omega)  %1Gauss limitedLinear 1;\n").arg(over ? "" : "bounded ")
+                                                   : QString())
                                       + "    div((nuEff*dev2(T(grad(U))))) Gauss linear;\n}\n\n"
-                                      "laplacianSchemes\n{\n    default         Gauss linear corrected;\n}\n\n"
+                                      "laplacianSchemes\n{\n    default         Gauss linear corrected;\n"
+                                      + (over && turbulent ? "    laplacian(DkEff,k) Gauss linear limited corrected 0.33;\n"
+                                                             "    laplacian(DomegaEff,omega) Gauss linear limited corrected 0.33;\n"
+                                                           : "")
+                                      + "}\n\n"
                                       "interpolationSchemes\n{\n    default         linear;\n}\n\n"
                                       "snGradSchemes\n{\n    default         corrected;\n}\n"
                                     + (turbulent ? "\nwallDist\n{\n    method          meshWave;\n}\n" : "");
@@ -490,14 +523,17 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         // last step's flow, first order in time whatever the scheme, and a
         // cylinder's lift comes out a quarter over (docs/flow-over-time.md).
         // Each OpenFOAM has its own name for the control, and passes over the
-        // other's in silence: every step then took all 20.
+        // other's in silence: every step then took all 20. The turbulence is
+        // solved in every pass, not the last alone as OpenFOAM would: else
+        // each step has the last one's eddy viscosity.
         out.files["system/fvSolution"] =
             foamHeader("dictionary", "system", "fvSolution")
             + "solvers\n{\n    \"p.*\"\n    {\n        solver          GAMG;\n        tolerance       1e-08;\n"
-              "        relTol          0.01;\n        smoother        GaussSeidel;\n    }\n\n"
-              "    \"U.*\"\n    {\n        solver          smoothSolver;\n        smoother        symGaussSeidel;\n"
+              "        relTol          0.01;\n        smoother        " + (turbulent ? "DICGaussSeidel" : "GaussSeidel") + ";\n    }\n\n"
+              "    " + (turbulent ? "\"(U|k|omega).*\"" : "\"U.*\"") + "\n    {\n        solver          smoothSolver;\n        smoother        symGaussSeidel;\n"
               "        tolerance       1e-09;\n        relTol          0.1;\n    }\n}\n\n"
-              "PIMPLE\n{\n    nOuterCorrectors 20;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n\n    "
+              "PIMPLE\n{\n    nOuterCorrectors 20;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n"
+            + (turbulent ? "    turbOnFinalIterOnly no;\n" : "") + "\n    "
             + QString(openCfd ? "residualControl" : "outerCorrectorResidualControl")
             + "\n    {\n        U\n        {\n            tolerance       0.001;\n"
               "            relTol          0;\n        }\n        p\n        {\n            tolerance       0.01;\n"
@@ -550,9 +586,10 @@ std::vector<ForceValue> forceValues(const QByteArray &text)
     return out;
 }
 
-std::vector<WallDistance> wallDistances(const QByteArray &text)
+std::vector<WallDistance> wallDistances(const QByteArray &text, bool overTime)
 {
     std::vector<WallDistance> out;
+    std::vector<int> times;  // how many each patch's average is the mean of
     double last = -1;
     for (const QByteArray &line : text.split('\n')) {
         const QList<QByteArray> words = line.simplified().split(' ');
@@ -563,12 +600,42 @@ std::vector<WallDistance> wallDistances(const QByteArray &text)
         const WallDistance w{QString::fromUtf8(words[1]), words[2].toDouble(&b), words[3].toDouble(&c), words[4].toDouble(&d)};
         if (!a || !b || !c || !d)
             continue;
+        if (overTime) {
+            const auto had = std::find_if(out.begin(), out.end(), [&](const WallDistance &x) { return x.patch == w.patch; });
+            if (!(time > 0))
+                continue;
+            if (had == out.end()) {
+                out.push_back(w);
+                times.push_back(1);
+                continue;
+            }
+            int &n = times[size_t(had - out.begin())];
+            had->least = std::min(had->least, w.least);
+            had->most = std::max(had->most, w.most);
+            had->average += (w.average - had->average) / ++n;
+            continue;
+        }
         if (time != last)
             out.clear();
         last = time;
         out.push_back(w);
     }
     return out;
+}
+
+double omegaOverItsSources(const FieldFile &omega, const QStringList &walls, const QStringList &inlets)
+{
+    auto largest = [](const std::vector<double> &x) {
+        double most = 0;
+        for (const double v : x)
+            most = std::isfinite(v) ? std::max(most, v) : INFINITY;
+        return most;
+    };
+    double source = 0;
+    for (const QString &patch : walls + inlets)
+        if (const auto it = omega.patches.find(patch); it != omega.patches.end())
+            source = std::max(source, largest(it->second.data));
+    return source > 0 ? largest(omega.internal.data) / source : 0;
 }
 
 WallWords wallWords(const std::vector<WallDistance> &walls)
@@ -619,6 +686,7 @@ gf::core::Setup firstMoment(gf::core::Setup setup)
     for (gf::core::Inlet &in : step.inlets) {
         const double share = in.share.points.empty() ? 1 : in.share.points.front()[1];
         in.speed *= share;
+        in.viscosityRatio *= share;  // its swirls keep their size (flowCase)
         if (in.totalPressure)
             *in.totalPressure *= share;
         in.share = {};

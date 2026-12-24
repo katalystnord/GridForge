@@ -2038,13 +2038,16 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     offered.clear();
     for (const EditableField &f : editableFields(s, "step:0"))
         offered << f.name;
-    CHECK(offered == (QStringList{"over time", "duration", "starts from", "time step", "largest Courant number", "keep every"}));
+    CHECK(offered == (QStringList{"over time", "duration", "starts from", "time step", "largest Courant number", "keep every", "turbulence"}));
     CHECK(editStudy(folder, "step:0", {{"over time", 1.0}, {"duration", 10.0}, {"time step", 0.05}, {"keep every", 2.5}}, &error));
     s = readStudy(folder, &error);
     CHECK(s.setup.steps[0].overTime->duration == 10 && s.setup.steps[0].overTime->keepEvery == 2.5);
     CHECK(lines(studyOutline(s)).join('\n').contains("  Flow | flow over 10 s, laminar\n"));
     CHECK(!editStudy(folder, "step:0", {{"keep every", 3.0}}, &error) && error.contains("would not be kept"));
-    CHECK(!editStudy(folder, "step:0", {{"turbulence", 1.0}}, &error) && error.contains("laminar here"));
+    // Turbulent over time, and back.
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 1.0}}, &error) && error.isEmpty());
+    CHECK(lines(studyOutline(readStudy(folder, &error))).join('\n').contains("  Flow | flow over 10 s, turbulent"));
+    CHECK(editStudy(folder, "step:0", {{"turbulence", 0.0}}, &error) && error.isEmpty());
     // An inlet's own table goes with the time when the flow is made steady.
     CHECK(replaceItem(folder, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 20}, {"repeats", true},
                                                        {"over time", QJsonArray{QJsonArray{0, 1}, QJsonArray{0.3, 0.5}, QJsonArray{0.8, 1}}}}, &error)

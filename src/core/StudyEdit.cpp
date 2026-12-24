@@ -274,10 +274,11 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     out.push_back({"keep every", "Keep every", "s",
                                    given.contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
                                    QString::number(st.overTime->keepEvery, 'g', 6)});
-                    return out;
                 }
                 out.push_back({"turbulence", "Turbulence", {}, st.turbulence.isEmpty() ? 0.0 : 1.0, {},
                                {"laminar", kOmegaSst}});
+                if (st.overTime)
+                    return out;
                 out.push_back({"iterations", "Iterations at most", {}, double(st.iterations), "2000"});
                 return out;
             }

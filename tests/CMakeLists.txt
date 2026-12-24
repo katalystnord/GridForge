@@ -2334,6 +2334,20 @@ add_test(NAME openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-turbulent)
 set_tests_properties(openfoam_solves_the_turbulent_pipe_example_to_prandtls_law PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
+# The same pipe over time: still at its steady flow, then half as fast again.
+# NEGATIVE CHECKS, 2026-12-24: test_openfoam_flow's a_turbulent_flow_over_time_
+# case red with "bounded" kept, omega going with the square of the share too, no
+# floor at rest, the ratio of viscosities kept at the first moment, the
+# turbulence solved in the last pass alone; its y+ over all times red with the
+# last one's. Without relaxation factors of 1 the pipe blew up at once (by hand).
+# test_time_table's what_does_not_repeat_... red with another wall's periods
+# taken (green at first: the test's walls repeated for as long), and with the
+# whole time averaged.
+add_test(NAME openfoam_speeds_the_turbulent_pipe_up_to_its_steady_flow
+    COMMAND test_openfoam_flow --speed-up-turbulent-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-speeds-up)
+set_tests_properties(openfoam_speeds_the_turbulent_pipe_up_to_its_steady_flow PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # The sphere's drag (examples/sphere-flow) the same way. NEGATIVE CHECKS,
 # 2026-12-22: the force's cases and the sphere red before the code; the run
 # with OpenFOAM's environment read red as first found (the case given
@@ -2372,6 +2386,17 @@ add_test(NAME openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark
     COMMAND test_openfoam_flow --shedding-cylinder $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-cylinder)
 set_tests_properties(openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1500)
+# The square one in a turbulent stream (examples/square-cylinder), to Lyn and
+# Rodi's measurements.
+# NEGATIVE CHECKS, 2026-12-24: omega ran away on a finer mesh with k and omega
+# second order in time and their correction for skewed cells unlimited (by hand,
+# five variants; docs/flow-over-time.md): a_turbulent_flow_over_time_ holds the
+# schemes, a_turbulence_model_that_ran_away_is_found the check, whose refusal
+# was seen from a real run with its limit at 0.5.
+add_test(NAME openfoam_sheds_a_turbulent_wake_as_measured
+    COMMAND test_openfoam_flow --square-cylinder $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-square-cylinder)
+set_tests_properties(openfoam_sheds_a_turbulent_wake_as_measured PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1500)
 # Inlets that vary over time: a pulsing pressure to Womersley's exact flow, and
 # a shaped inlet to its table at every step.
 # NEGATIVE CHECKS, 2026-12-24: the pulse red (and test_setup's case) with its
@@ -2421,6 +2446,7 @@ if(GF_FOAMRUN_LAST)
     set_tests_properties(openfoam_solves_the_box_through_its_toolkit_to_the_hand_answer
         openfoam_solves_the_pipe_flow_example_to_hagen_poiseuille
         openfoam_solves_the_turbulent_pipe_example_to_prandtls_law
+        openfoam_speeds_the_turbulent_pipe_up_to_its_steady_flow
         openfoam_solves_the_bent_tube_to_whites_friction
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
         openfoam_solves_half_the_sphere_to_half_its_drag

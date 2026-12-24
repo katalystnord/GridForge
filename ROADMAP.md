@@ -731,6 +731,8 @@ sign that warns of it.
   ([docs/parameter-studies.md](docs/parameter-studies.md)).
 - CalculiX, further: heat and thermal stress over time (2026-12-24, for after
   1.0; [docs/heat.md](docs/heat.md)).
+- OpenFOAM, further: flows over time, laminar and turbulent (2026-12-24, for
+  after 1.0; [docs/flow-over-time.md](docs/flow-over-time.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
   acoustics. Elmer as a whole is large (147 solver modules, mostly
   Fortran, ElmerGUI on top) and Ubuntu does not package it. The toolkit

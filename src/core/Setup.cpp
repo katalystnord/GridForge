@@ -446,8 +446,6 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     }
     if (st.contains("over time")) {
         const QString at = where + ".over time";
-        if (!step.turbulence.isEmpty())
-            fault(at, "a flow over time is laminar here; a turbulent one is solved steady");
         if (st.contains("iterations"))
             fault(where + ".iterations", "a steady flow's; one over time ends with its duration");
         OverTime t = readOverTime(st, at, "flow", {"largest Courant number", "starts from"});

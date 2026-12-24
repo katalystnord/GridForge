@@ -1,0 +1,52 @@
+{
+    "format": "gridforge-study",
+    "version": "1.0",
+    "setup": {
+        "units": "mm-N-s",
+        "groups": {
+            "Fluid": {"solids": [1]},
+            "Inlet": {"faces": [1]},
+            "Outlet": {"faces": [6]},
+            "Sides": {"faces": [2, 3, 4, 5]},
+            "Cylinder": {"faces": [7, 8, 9, 10]}
+        },
+        "materials": {
+            "Water": {"values": {"Density": 1e-9, "KinematicViscosity": 1}}
+        },
+        "assign": {"Fluid": "Water"},
+        "steps": [
+            {
+                "name": "Flow",
+                "kind": "flow",
+                "turbulence": "k-omega SST",
+                "inlets": [{"group": "Inlet", "speed": 535, "turbulence intensity": 0.02, "viscosity ratio": 20}],
+                "outlets": [{"group": "Outlet", "pressure": 0}],
+                "symmetry": [{"group": "Sides"}],
+                "over time": {"duration": 6, "time step": 0.004, "keep every": 0.05}
+            }
+        ]
+    },
+    "steps": [
+        {"id": "channel", "kind": "input", "file": "channel.step"},
+        {
+            "id": "mesh",
+            "kind": "mesh",
+            "by": "gridforge",
+            "inputs": {"geometry": "channel.file"},
+            "parameters": {
+                "maxSize": 20,
+                "order": 1,
+                "throughWall": 0,
+                "refine": {"Cylinder": 2.5},
+                "regions": [{"box": [180, 220, -1, 520, 340, 11], "size": 5}]
+            }
+        },
+        {
+            "id": "solve",
+            "kind": "solve",
+            "by": {"toolkit": "openfoam"},
+            "inputs": {"mesh": "mesh.mesh"},
+            "parameters": {"kind": "fluid.incompressible.transient"}
+        }
+    ]
+}

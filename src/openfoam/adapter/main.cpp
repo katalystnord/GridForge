@@ -277,6 +277,16 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         const gf::openfoam::FieldFile p = gf::openfoam::readField(caseDir.filePath(folder + "/p"));
         if (!p.ok())
             return refuse(p.error, 1);
+        if (!fluid.turbulence.isEmpty()) {
+            const gf::openfoam::FieldFile omega = gf::openfoam::readField(caseDir.filePath(folder + "/omega"));
+            if (!omega.ok())
+                return refuse(omega.error, 1);
+            if (const double over = gf::openfoam::omegaOverItsSources(omega, fluid.walls, fluid.inlets); over > gf::openfoam::kRanAway)
+                return refuse(QString("the turbulence ran away: at %1 %2 its omega is %3 times larger inside the flow than at the walls "
+                                      "and inlets it comes from, and %4 does not solve it right after that. A finer or less skewed "
+                                      "mesh, or shorter steps in time, may mend it; its files are kept in work/case")
+                                  .arg(setup.steps.front().overTime ? "time" : "iteration").arg(folder).arg(over, 0, 'g', 2).arg(program), 1);
+        }
         gf::core::ResultsSeries one =
             gf::openfoam::dualFlowResults(solve.mesh, dual, u, p, 1 / toMetres, toPressure, walls, &error);
         if (!error.isEmpty())
@@ -419,12 +429,12 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     const std::vector<gf::openfoam::WallDistance> atWalls =
         fluid.turbulence.isEmpty()
             ? std::vector<gf::openfoam::WallDistance>{}
-            : gf::openfoam::wallDistances(readAll(caseDir.filePath("postProcessing/yPlus/0/yPlus.dat")));
+            : gf::openfoam::wallDistances(readAll(caseDir.filePath("postProcessing/yPlus/0/yPlus.dat")), over.has_value());
     if (!fluid.turbulence.isEmpty() && !fluid.walls.isEmpty() && atWalls.empty())
         return refuse(program + " wrote no y+ at the walls (work/case/postProcessing/yPlus)", 1);
     const gf::openfoam::WallWords fits = gf::openfoam::wallWords(atWalls);
     if (!fits.text.isEmpty())
-        say({{"type", "log"}, {"level", fits.warning ? "warning" : "info"}, {"text", fits.text}});
+        say({{"type", "log"}, {"level", fits.warning ? "warning" : "info"}, {"text", fits.text + (over ? "; over all the times kept" : "")}});
 
     const bool still = !over && !progress.converged && gf::openfoam::settled(progress, fluid, movedMost);
     const QString stillWords =
@@ -449,7 +459,9 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                 "the fluid's density, %3 kg/m^3")
             .arg(over ? "over time, from " + start : QString("steady"),
                  fluid.turbulence.isEmpty() ? QString("laminar")
-                                            : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
+                                            : QString(over ? "turbulent by %1 (what the flow does as a whole in time, large swirls it "
+                                                             "sheds among it; its turbulence modelled, not solved)"
+                                                           : "turbulent by %1 (the mean flow, its swirls modelled, not solved)")
                                                   .arg(fluid.turbulence))
             .arg(fluid.density),
         over ? QString("%1 s in %2 steps, second order in time (backward differences), %5; the largest Courant number was %3; what came in and "
@@ -506,13 +518,39 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
             return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
         // What ended up repeating itself, with its frequency; of the forces,
         // those that swing by a hundredth of the largest swing on their wall.
-        QJsonArray repeats;
+        QJsonArray repeats, averages;
         auto swingOf = [](const std::optional<gf::core::Repeats> &r) { return r ? r->most - r->least : 0.0; };
         for (int c = 1; c < heads.size(); ++c) {
             const std::optional<gf::core::Repeats> r = gf::core::repeating(table, c);
-            if (!r)
-                continue;
             const QString unit = heads[c].section(' ', -1), quantity = heads[c].section(' ', 0, -2);
+            if (!r) {
+                // Beside what does repeat: its mean over whole periods.
+                const std::optional<gf::core::Averaged> a = gf::core::averagedBeside(table, c);
+                if (!a)
+                    continue;
+                const QString of = heads[a->of].section(' ', 0, -2);
+                if (quantity.startsWith("force on ") && quantity.section(' ', 0, -2) == of.section(' ', 0, -2)
+                    && a->most - a->least < 0.01 * swingOf(gf::core::repeating(table, a->of)))
+                    continue;
+                averages.append(QJsonObject{{"quantity", quantity},
+                                            {"unit", unit},
+                                            {"least", a->least},
+                                            {"most", a->most},
+                                            {"mean", a->mean},
+                                            {"periods", a->periods},
+                                            {"periods of", of}});
+                say({{"type", "log"},
+                     {"level", "info"},
+                     {"text", QString("%1 is %2 %3 on average over the last %4 periods of %5, from %6 to %7; it does not repeat alike itself")
+                                  .arg(quantity)
+                                  .arg(a->mean, 0, 'g', 4)
+                                  .arg(unit)
+                                  .arg(a->periods)
+                                  .arg(of)
+                                  .arg(a->least, 0, 'g', 4)
+                                  .arg(a->most, 0, 'g', 4)}});
+                continue;
+            }
             double largest = 0;
             if (quantity.startsWith("force on "))
                 for (int d = 1; d < heads.size(); ++d)
@@ -545,6 +583,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                                            {"largest Courant number", progress.courant},
                                            {"in and out apart at most", apart},
                                            {"repeats", repeats},
+                                           {"averages", averages},
                                            {"table", "results/over-time.csv"}};
     } else {
         summary["converged"] = progress.converged || still;
@@ -806,7 +845,9 @@ int main(int argc, char *argv[])
         for (const QString &d : QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
             if (bool number = false; d.toDouble(&number) > last.toDouble() && number)
                 last = d;
-        for (const char *field : {"U", "p"}) {
+        for (const char *field : {"U", "p", "k", "omega", "nut"}) {
+            if (!caseFiles.count(QString("0/") + field))
+                continue;  // a laminar flow has the first two
             const QString text = gf::openfoam::startingFrom(caseFiles.at(QString("0/") + field),
                                                             QString::fromUtf8(readAll(path + "/" + last + "/" + field)));
             if (last.isEmpty() || text.isEmpty())

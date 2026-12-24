@@ -51,6 +51,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProgressDialog>
 #include <QSlider>
 #include <QStatusBar>
@@ -884,6 +885,22 @@ private slots:
         varies->setCurrentIndex(0);
         clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
+        // Over time and turbulent: the inlet has its turbulence and its table.
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QComboBox *>("edit:turbulence"));
+        props->findChild<QComboBox *>("edit:turbulence")->setCurrentText("k-omega SST");
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("flow over 10 s, turbulent, k-omega SST"));
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QLineEdit *>("turbulenceIntensity")->isVisibleTo(props)
+                    && props->findChild<QComboBox *>("inletVaries")->isVisibleTo(props));
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("edit:turbulence")->setCurrentText("laminar");
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("flow over 10 s, laminar"));
         tree->setCurrentItem(findItem(tree, "Flow"));
         props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("edit:over time")->setCurrentIndex(0);
@@ -2146,9 +2163,20 @@ private slots:
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
         props = w.findChild<QWidget *>("properties");
         QCOMPARE(propertyValue(props, "Picked"), QString("face 6"));
-        auto *radiation = props->findChild<QToolButton *>("kind:radiation");
-        QTRY_VERIFY(radiation->height() >= radiation->sizeHint().height()
-                    && radiation->parentWidget()->rect().contains(radiation->geometry()));
+        // Looked up at each try: the form may be made again meanwhile (red once
+        // on Windows, 2026-12-24, at no font size here).
+        QPointer<QToolButton> radiation;
+        const bool laidOut = QTest::qWaitFor([&] {
+            radiation = w.findChild<QWidget *>("properties")->findChild<QToolButton *>("kind:radiation");
+            return radiation && radiation->height() >= radiation->sizeHint().height()
+                   && radiation->parentWidget()->rect().contains(radiation->geometry());
+        });
+        QVERIFY(radiation);
+        QVERIFY2(laidOut, qPrintable(QString("the button %1 x %2 at %3, %4, asks a height of %5, in a row %6 x %7")
+                                         .arg(radiation->width()).arg(radiation->height()).arg(radiation->x()).arg(radiation->y())
+                                         .arg(radiation->sizeHint().height()).arg(radiation->parentWidget()->width())
+                                         .arg(radiation->parentWidget()->height())));
+        props = w.findChild<QWidget *>("properties");
         QTest::mouseClick(radiation, Qt::LeftButton);
         QVERIFY(radiation->isChecked());
         QVERIFY(props->findChild<QLineEdit *>("around")->isVisible());

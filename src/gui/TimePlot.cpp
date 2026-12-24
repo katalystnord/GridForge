@@ -43,6 +43,12 @@ TimePlot::TimePlot(QWidget *parent) : QWidget(parent)
             notes << tr("Repeats %1 times a second: from %2 to %3, %4 on average (its last %5 periods).")
                          .arg(n(r->frequency), n(r->least), n(r->most), n(r->mean))
                          .arg(r->periods);
+        } else if (const auto a = gf::core::averagedBeside(m_table, column())) {
+            auto n = [](double x) { return QString::number(x, 'g', 4); };
+            notes << tr("On average %1, from %2 to %3, over the last %4 periods of %5.")
+                         .arg(n(a->mean), n(a->least), n(a->most))
+                         .arg(a->periods)
+                         .arg(m_table.heads[a->of].section(' ', 0, -2));
         }
         if (gf::core::spanOf(m_table, column()).cut)
             notes << tr("Its first moments are off this scale.");
