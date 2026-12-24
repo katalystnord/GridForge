@@ -29,7 +29,8 @@ class StudyError(Exception):
 
 class Value(NamedTuple):
     """A number of a study: its item and field, as the window's Properties
-    know them; what it is, in words; its unit; its value."""
+    know them; what it is, in words; its unit; its value; and whether that is
+    its material card's, none being typed in the study."""
 
     item: str
     field: str
@@ -37,6 +38,7 @@ class Value(NamedTuple):
     label: str
     unit: str
     value: float
+    from_card: bool = False
 
 
 def program():
@@ -86,7 +88,7 @@ class Study:
 
     def _numbers(self):
         listed = json.loads("\n".join(_gf_study("parameters", self.folder, "--json")))
-        return {(v["item"], v["field"]): Value(**v) for v in listed}
+        return {(v["item"], v["field"]): Value(**{k.replace(" ", "_"): x for k, x in v.items()}) for v in listed}
 
     def __getitem__(self, key):
         numbers = self._numbers()

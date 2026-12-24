@@ -4,6 +4,7 @@
 #include "core/Convergence.h"
 #include "core/MeshRun.h"
 #include "core/Stress.h"
+#include "core/StudyEdit.h"
 
 #include <vtkCell.h>
 #include <vtkDoubleArray.h>
@@ -22,6 +23,7 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -100,7 +102,7 @@ std::pair<double, double> ask(const ReducedModel::Process &p, const std::vector<
         v[i] /= p.factor[i][i];
         held += v[i] * v[i];
     }
-    return {mean * p.scale, std::sqrt(std::max(0.0, p.variance + p.noise - held)) * p.scale};
+    return {mean * p.scale, std::sqrt(std::max(0.0, p.variance + p.noise - held)) * std::abs(p.scale)};
 }
 
 QString words(double v, const QString &unit)
@@ -151,7 +153,7 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
             if (!(range[0] < range[1]))
                 fault("parameters: a range from low to high");
             m.parameters.push_back({p["name"].toString(), p["unit"].toString(), range[0], range[1], p["usual"].toDouble(),
-                                    whereOf(p)});
+                                    whereOf(p), p["study"].toObject()["from card"].toBool()});
         }
         for (const QJsonValue &v : o["factors"].toArray()) {
             const QJsonObject p = v.toObject();
@@ -196,17 +198,33 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
         };
         for (size_t k = 0; k <= m.parameters.size(); ++k)
             m.positions.push_back(take(3 * n));
-        for (const char *name : {"DISP", "STRESS"}) {
-            bool given = false;
-            for (const QJsonValue &v : o["fields"].toArray())
-                given = given || v.toObject()["name"].toString() == name;
-            if (!given)
+        // A part's fields, or a flow's.
+        QStringList given;
+        for (const QJsonValue &v : o["fields"].toArray())
+            given << v.toObject()["name"].toString();
+        for (const char *name : given.contains("velocity") ? std::array{"velocity", "pressure"} : std::array{"DISP", "STRESS"})
+            if (!given.contains(name))
                 fault(QString("model.json: no field %1").arg(name));
+        auto process = [&](const QJsonObject &r, const QString &where) {
+            ReducedModel::Process p;
+            p.variance = needed(r, where, "variance");
+            p.noise = needed(r, where, "noise");
+            p.scale = needed(r, where, "scale");
+            p.lengths = numbers(r["lengths"], "lengths", m.parameters.size());
+            p.targets = numbers(r["targets"], "targets", m.cases.size());
+            prepare(p, m.cases);
+            return p;
+        };
+        for (const QJsonValue &v : o["numbers"].toArray()) {
+            const QJsonObject q = v.toObject();
+            m.numbers.push_back({q["name"].toString(), q["unit"].toString(), needed(q, "numbers", "mean"),
+                                 process(q["process"].toObject(), "numbers.process")});
         }
         for (const QJsonValue &v : o["fields"].toArray()) {
             const QJsonObject q = v.toObject();
             ReducedModel::Field field;
             field.name = q["name"].toString();
+            field.unit = q["unit"].toString(field.name == "DISP" ? "mm" : field.name == "STRESS" ? "MPa" : "");
             field.components = q["components"].toInt();
             if (field.components < 1 || field.components > 9)
                 fault("fields: 1 to 9 components");
@@ -216,15 +234,7 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
                 field.powers[it.key()] = it.value().toDouble();
             field.mean = take(n * size_t(field.components));
             for (const QJsonValue &g : q["processes"].toArray()) {
-                const QJsonObject r = g.toObject();
-                ReducedModel::Process p;
-                p.variance = needed(r, "fields.processes", "variance");
-                p.noise = needed(r, "fields.processes", "noise");
-                p.scale = needed(r, "fields.processes", "scale");
-                p.lengths = numbers(r["lengths"], "lengths", m.parameters.size());
-                p.targets = numbers(r["targets"], "targets", m.cases.size());
-                prepare(p, m.cases);
-                field.processes.push_back(p);
+                field.processes.push_back(process(g.toObject(), "fields.processes"));
                 field.shapes.push_back(take(field.mean.size()));
             }
             m.fields.push_back(std::move(field));
@@ -378,6 +388,30 @@ Prediction predict(const ReducedModel &model, const std::map<QString, double> &i
                 const double *v = u->GetTuple3(i);
                 out.displacement = std::max(out.displacement, std::hypot(v[0], v[1], v[2]));
             }
+        // A flow's speed, as its solver's results have it.
+        if (vtkDataArray *u = grid->GetPointData()->GetArray("velocity"); u && u->GetNumberOfComponents() == 3) {
+            vtkNew<vtkDoubleArray> speed;
+            speed->SetName("speed");
+            speed->SetNumberOfTuples(n);
+            for (vtkIdType i = 0; i < n; ++i) {
+                const double *v = u->GetTuple3(i);
+                speed->SetValue(i, std::hypot(v[0], v[1], v[2]));
+            }
+            grid->GetPointData()->AddArray(speed);
+        }
+        auto unitOf = [&](const char *field) {
+            for (const ReducedModel::Field &f : model.fields)
+                if (f.name == field)
+                    return f.unit;
+            return QString();
+        };
+        if (stress)
+            out.numbers = {{"largest von Mises stress", unitOf("STRESS"), out.peak, out.peakDeviation},
+                           {"largest displacement", unitOf("DISP"), out.displacement, -1}};
+        for (const ReducedModel::Number &q : model.numbers) {
+            const auto [much, sure] = ask(q.process, model.cases, at);
+            out.numbers.push_back({q.name, q.unit, q.mean + much, sure});
+        }
         QStringList given;
         for (const QString &name : names) {
             QString unit;
@@ -416,7 +450,14 @@ QJsonObject predictionReport(const ReducedModel &model, const Prediction &p)
         inputs[name] = v;
     for (const ReducedModel::Parameter &q : model.parameters)
         ranges[q.name] = QJsonArray{q.from, q.to};
-    return {{"format", "gridforge-results"},
+    QJsonArray numbers;
+    for (const Prediction::Number &q : p.numbers) {
+        QJsonObject one{{"name", q.name}, {"unit", q.unit}, {"value", q.value}};
+        if (q.deviation >= 0)
+            one["standard deviation"] = q.deviation;
+        numbers.append(one);
+    }
+    QJsonObject report{{"format", "gridforge-results"},
             {"version", "1.0"},
             {"trust", "surrogate"},
             {"solver", "prediction by " + model.name},
@@ -430,9 +471,57 @@ QJsonObject predictionReport(const ReducedModel &model, const Prediction &p)
                                        {"trained over", ranges},
                                        {"trained on", model.json["trained on"]},
                                        {"measured error", model.json["measured error"]},
-                                       {"largest von Mises stress", p.peak},
-                                       {"its standard deviation", p.peakDeviation},
-                                       {"largest displacement", p.displacement}}}};
+                                       {"judged by", model.json["judged by"].toString("peak von Mises")},
+                                       {"numbers", numbers}}}};
+    // Shown first, as a flow's solved results are.
+    if (p.series.points.front().grid->GetPointData()->HasArray("speed"))
+        report["show"] = "speed";
+    return report;
+}
+
+namespace {
+
+// A prediction's numbers; those of a report made before they were a list.
+QJsonArray numbersOf(const QJsonObject &prediction)
+{
+    if (prediction.contains("numbers"))
+        return prediction["numbers"].toArray();
+    return {QJsonObject{{"name", "largest von Mises stress"}, {"unit", "MPa"},
+                        {"value", prediction["largest von Mises stress"]},
+                        {"standard deviation", prediction["its standard deviation"]}},
+            QJsonObject{{"name", "largest displacement"}, {"unit", "mm"}, {"value", prediction["largest displacement"]}}};
+}
+
+} // namespace
+
+QStringList predictedNumbers(const QJsonObject &report)
+{
+    const QJsonObject p = report["prediction"].toObject();
+    QStringList out;
+    for (const QJsonValue &v : numbersOf(p)) {
+        const QJsonObject q = v.toObject();
+        const bool known = p["inside"].toBool() && q["standard deviation"].isDouble();
+        out << QString("%1 %2%3").arg(q["name"].toString(), words(q["value"].toDouble(), q["unit"].toString()),
+                                      known ? ", give or take " + QString::number(2 * q["standard deviation"].toDouble(), 'g', 2)
+                                            : QString());
+    }
+    return out;
+}
+
+QString measuredWords(const QJsonObject &of)
+{
+    const QJsonObject held = of["measured error"].toObject()["held out"].toObject();
+    const QString by = of["judged by"].toString("peak von Mises");
+    const QJsonValue mean = held[by + ", mean %"], worst = held[by + ", worst %"];
+    if (!mean.isDouble() || held["cases"].toInt() < 1)
+        return {};
+    auto percent = [](double v) {
+        return v < 0.01 ? QString("under 0.01") : QString::number(QString::number(v, 'g', 2).toDouble());
+    };
+    return QString("its %1 was %2 % off on average%3, on %4 solves it had not seen")
+        .arg(by == "peak von Mises" ? by + " stress" : by, percent(mean.toDouble()),
+             worst.isDouble() ? QString(", %1 % at worst").arg(percent(worst.toDouble())) : QString())
+        .arg(held["cases"].toInt());
 }
 
 bool modelIsOf(const ReducedModel &model, const QJsonObject &study, const QString &studyFolder)
@@ -446,11 +535,15 @@ bool modelIsOf(const ReducedModel &model, const QJsonObject &study, const QStrin
         }
     };
     for (const auto &p : model.parameters)
-        add(p.where, p.usual);
+        if (!p.fromCard)
+            add(p.where, p.usual);
     for (const auto &f : model.factors)
         add(f.where, f.usual);
     QString error;
-    const QJsonObject as = caseStudy(study, usual, values, &error);
+    QJsonObject as = caseStudy(study, usual, values, &error);
+    for (const auto &p : model.parameters)
+        if (p.fromCard && error.isEmpty())  // as it was: none typed
+            as = withEdit(as, p.where.item, {{p.where.field, std::nullopt}}, &error);
     const QString trained = model.json["study fingerprint"].toString();
     return error.isEmpty() && !trained.isEmpty() && studyFingerprint(studyFolder, as) == trained;
 }
@@ -493,13 +586,8 @@ QStringList predictionWords(const QJsonObject &report)
             out << n.toString();
         return lines << "OUTSIDE its range: " + out.join("; ") + "; how far off is not known";
     }
-    const QJsonObject held = p["measured error"].toObject()["held out"].toObject();
-    if (!held["peak von Mises, mean %"].isDouble() || !held["peak von Mises, worst %"].isDouble() || held["cases"].toInt() < 1)
-        return lines << "inside its range; how far off it is was never measured";
-    return lines << QString("inside its range; peak von Mises %1 % off on average, %2 % at worst, on %3 solves it had not seen")
-                        .arg(held["peak von Mises, mean %"].toDouble(), 0, 'f', 2)
-                        .arg(held["peak von Mises, worst %"].toDouble(), 0, 'f', 2)
-                        .arg(held["cases"].toInt());
+    const QString measured = measuredWords(p);
+    return lines << "inside its range; " + (measured.isEmpty() ? "how far off it is was never measured" : measured);
 }
 
 QString againstSolve(const QJsonObject &report, const SweepTable &solved)
@@ -515,13 +603,15 @@ QString againstSolve(const QJsonObject &report, const SweepTable &solved)
             return {};
     }
     QStringList words;
-    for (const char *name : {"largest von Mises stress", "largest displacement"})
+    for (const QJsonValue &v : numbersOf(p))
         for (const auto &[quantity, value] : c.gave)
-            if (QString(quantity).remove(unit) == name && value != 0) {
-                const double off = 100 * (p[name].toDouble() / value - 1);
-                words << QString("%1 %2 %3, the prediction %4 % %5")
+            if (const QString name = v["name"].toString(); QString(quantity).remove(unit) == name && value != 0) {
+                const double off = 100 * (v["value"].toDouble() / value - 1);
+                words << QString("%1 %2 %3, the prediction %4")
                              .arg(name, QString::number(value, 'g', 5), unit.match(quantity).captured(1),
-                                  QString::number(std::abs(off), 'f', 2), off < 0 ? "low" : "high");
+                                  std::abs(off) < 0.01 ? QString("within 0.01 %")
+                                                       : QString("%1 % %2").arg(QString::number(std::abs(off), 'f', 2),
+                                                                                off < 0 ? "low" : "high"));
             }
     return words.isEmpty() ? QString() : "Solved: " + words.join("; ");
 }

@@ -1437,15 +1437,15 @@ int studyParameters(const QString &path, bool json)
         QJsonArray all;
         for (const gf::core::Variable &v : gf::core::studyVariables(study))
             all.append(QJsonObject{{"item", v.item}, {"field", v.field}, {"title", v.title}, {"label", v.label},
-                                   {"unit", v.unit}, {"value", v.value}});
+                                   {"unit", v.unit}, {"value", v.value}, {"from card", v.fromCard}});
         std::printf("%s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
         return 0;
     }
     std::printf("What a parameter study may vary (\"item\", \"field\"), and its value now:\n");
     for (const gf::core::Variable &v : gf::core::studyVariables(study))
-        std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s\n", qPrintable(v.item), qPrintable(v.field),
+        std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s%s\n", qPrintable(v.item), qPrintable(v.field),
                     qPrintable(v.title), qPrintable(v.label), qPrintable(gf::core::tableNumber(v.value)),
-                    qPrintable(v.unit.isEmpty() ? QString() : " " + v.unit));
+                    qPrintable(v.unit.isEmpty() ? QString() : " " + v.unit), v.fromCard ? " (its card's)" : "");
     return 0;
 }
 
@@ -1563,13 +1563,11 @@ int predictWith(const QString &folder, const QStringList &set, const QString &ou
         return fail(error);
     for (const QString &line : p.series.provenance)
         std::printf("%s\n", qPrintable(line));
-    // One standard deviation is the model's own word, which holds inside
-    // its range only.
-    std::printf("largest von Mises stress: %s MPa%s\n", qPrintable(QString::number(p.peak, 'g', 5)),
-                qPrintable(p.inside ? QString(", give or take %1 (two standard deviations)")
-                                          .arg(QString::number(2 * p.peakDeviation, 'g', 2))
-                                    : QString(", how far off is not known")));
-    std::printf("largest displacement: %s mm\nwrote %s\n", qPrintable(QString::number(p.displacement, 'g', 5)),
+    // Give or take: the model's own word, which holds inside its range only.
+    for (const QString &line : gf::core::predictedNumbers(gf::core::predictionReport(model, p)))
+        std::printf("%s\n", qPrintable(line));
+    std::printf("%s\nwrote %s\n",
+                p.inside ? "(give or take: two standard deviations)" : "how far off is not known: outside its range",
                 qPrintable(out.filePath("results/results.vtkhdf")));
     return 0;
 }
@@ -1852,7 +1850,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     for (const gf::core::SweepParameter &p : sweep.parameters)
         for (const gf::core::Variable &v : gf::core::studyVariables(study))
             if (!p.item.isEmpty() && v.item == p.item && v.field == p.field)
-                inputs.append(QJsonObject{{"name", p.name}, {"value", v.value}, {"unit", v.unit}});
+                inputs.append(QJsonObject{{"name", p.name}, {"value", v.value}, {"unit", v.unit}, {"from card", v.fromCard}});
     // A dimension's own value is its script's, if that is a plain number; its
     // unit is the script's too, which does not say it (it may be an angle).
     for (const gf::core::SweepParameter &p : sweep.parameters)

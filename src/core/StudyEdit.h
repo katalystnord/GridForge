@@ -49,6 +49,8 @@ struct EditableField {
     // A choice in place of a number: the value is the chosen one's index,
     // none the default, which `hint` names ("automatic: on, ...").
     QStringList choices;
+    // What it is while none is given, where that is known: its card's.
+    std::optional<double> inherited;
 };
 
 std::vector<EditableField> editableFields(const Study &study, const QString &key);

@@ -1,0 +1,4 @@
+{"format": "gridforge-parameter-study", "version": "1.0", "study": "../../../../examples/pipe-flow",
+ "parameters": [{"name": "speed", "item": "inlet:0:0", "field": "speed", "from": 4, "to": 20},
+                {"name": "viscosity", "item": "material:Water", "field": "KinematicViscosity", "from": 0.6, "to": 1.6}],
+ "cases": {"sample": 40, "seed": 1}}

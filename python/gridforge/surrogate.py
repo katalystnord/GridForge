@@ -9,7 +9,9 @@ SWEEP is the folder gf-study sweep (or the window's Parameter Study) made,
 MODEL a new folder. Forces, pressures, stiffnesses and the like may vary,
 and so may the part's dimensions: one case's mesh is then laid over all the
 others (gridforge.morph). The last time point of the last solve is what is
-learnt: its displacement and stress.
+learnt: a part's displacement and stress; or a flow's velocity and pressure,
+and the numbers the study gave of it (its pressure drop, the forces on its
+walls), each learnt for itself.
 
 The model: the main shapes of each field over the cases (POD), and for each
 shape a Gaussian process from the varied values to how much of it there is,
@@ -66,9 +68,16 @@ def von_mises(s):
     return numpy.sqrt(d / 2 + 3 * (s[..., 3:6] ** 2).sum(-1))
 
 
+# What is learnt of a part, and of a flow: the model's name for each field, how
+# many components, and what the solvers' results call it (CalculiX, OpenFOAM).
+PART = {"DISP": (3, ("DISP", "displacement")), "STRESS": (6, ("STRESS", "stress"))}
+FLOW = {"velocity": (3, ("velocity",)), "pressure": (1, ("pressure",))}
+
+
 class Cases:
-    """A sweep's solved cases: `x`, a row a case of its varied values, and
-    `fields`, {"DISP": cases by nodes by 3, "STRESS": cases by nodes by 6}."""
+    """A sweep's solved cases: `x`, a row a case of its varied values;
+    `fields`, {"DISP": cases by nodes by 3, "STRESS": cases by nodes by 6} or
+    a flow's; `numbers`, {"pressure drop": (unit, a value a case)}."""
 
     def __init__(self, folder, line=print):
         numpy, _ = _packages()
@@ -88,7 +97,7 @@ class Cases:
         self.x = numpy.array([[c["parameters"][n] for n in self.names] for c in solved], dtype=float)
         # Every fifth is held out: never shown to the model.
         self.held = numpy.arange(len(solved)) % 5 == 4
-        self.fields = {"DISP": [], "STRESS": []}
+        self.fields = None
         self.solvers = set()
         self.moves = None  # with a dimension: how each input moves the nodes
         self.scripts = {}  # and what draws the part
@@ -113,13 +122,20 @@ class Cases:
             last = results[-1]
             if any(results.names):
                 raise Refused(f'the results are "{last.name}" and the like, not a load\'s: a model of them is not made here')
-            for name, columns in (("DISP", 3), ("STRESS", 6)):
-                if name not in last.fields or last.fields[name].shape != (len(results.mesh.points), columns):
-                    raise Refused(f"case {c['case']} has no {name} at its nodes: a model is of a part's displacement and stress")
-                if not numpy.isfinite(last.fields[name]).all():
-                    raise Refused(f"case {c['case']}: its {name} has values that are no numbers")
-            peaks.append(von_mises(last.fields["STRESS"].astype(float)).max())
-            found = [last.fields[name] for name in self.fields]
+            if self.fields is None:
+                self.flow = "velocity" in last.fields
+                kind = FLOW if self.flow else PART
+                self.fields = {name: [] for name in kind}
+            found = []
+            for name, (columns, called) in kind.items():
+                f = next((last.fields[n] for n in called if n in last.fields), None)
+                if f is None or f.size != len(results.mesh.points) * columns:
+                    raise Refused(f"case {c['case']} has no {called[-1]} at its nodes: a model is of a part's displacement "
+                                  "and stress, or of a flow's velocity and pressure")
+                if not numpy.isfinite(f).all():
+                    raise Refused(f"case {c['case']}: its {called[-1]} has values that are no numbers")
+                found.append(f.reshape(-1, columns))
+            peaks.append(0 if self.flow else von_mises(found[1].astype(float)).max())
             if self.moves is not None:
                 from gridforge.morph import carried
                 found = carried(there, found, self.at(self.x[k]))
@@ -127,6 +143,9 @@ class Cases:
                 self.fields[name].append(f.astype(numpy.float32))
         self.fields = {name: numpy.array(f) for name, f in self.fields.items()}
         self.peaks = numpy.array(peaks)  # each solve's own, on its own mesh
+        gave = [c.get("results", {}) for c in solved]
+        self.numbers = {n: (v["unit"], numpy.array([g[n]["value"] for g in gave], dtype=float))
+                        for n, v in gave[0].items() if all(n in g for g in gave)}
         self.low, self.high = self.x.min(0), self.x.max(0)
         still = [n for n, a, b in zip(self.names, self.low, self.high) if not a < b]
         if still:
@@ -229,7 +248,7 @@ class Field:
 
     def __init__(self, q, y, keep):
         numpy, gaussian = _packages()
-        from sklearn.exceptions import ConvergenceWarning
+        from threadpoolctl import threadpool_limits  # scikit-learn's own need
 
         k = gaussian.kernels
         flat = y.reshape(len(y), -1).astype(float)
@@ -242,6 +261,15 @@ class Field:
         much = away @ self.shapes.T
         self.scale = much.std(0)
         self.processes = []
+        # On one thread: these matrices are small, and 24 threads took 25 s
+        # and 17 times the work for what one does in 19 (2026-12-24).
+        with threadpool_limits(1):
+            self._fit(q, much, top, k)
+
+    def _fit(self, q, much, top, k):
+        _, gaussian = _packages()
+        from sklearn.exceptions import ConvergenceWarning
+
         for i in range(len(top)):
             kernel = (k.ConstantKernel(1, (1e-3, 1e5)) * k.RBF([1.0] * q.shape[1], (0.05, 100))
                       + k.WhiteKernel(1e-4, (1e-10, 1)))
@@ -259,81 +287,113 @@ class Field:
         return (self.mean + m @ self.shapes).reshape(len(q), *self.shape), d
 
 
-def _errors(u, s, peaks, pu, ps):
-    """A row a case, as fractions: displacement and von Mises stress over the
-    whole part, and the solve's own peak von Mises stress."""
+def _error(name, solved, predicted):
+    """A field's error over the whole model, a fraction a case; a stress's as
+    its von Mises stress."""
     numpy, _ = _packages()
-    a, b = von_mises(s.astype(float)), von_mises(ps)
-    flat = lambda f: f.reshape(len(f), -1)  # noqa: E731
-    over = lambda d, f: numpy.linalg.norm(flat(d), axis=1) / numpy.linalg.norm(flat(f), axis=1)  # noqa: E731
-    return numpy.column_stack([over(pu - u, u), over(b - a, a), b.max(1) / peaks - 1])
+    a, b = solved.astype(float), predicted
+    if name == "STRESS":
+        a, b = von_mises(a), von_mises(b)
+    a, b = a.reshape(len(a), -1), b.reshape(len(b), -1)
+    return numpy.linalg.norm(b - a, axis=1) / numpy.linalg.norm(a, axis=1)
 
 
-def train(sweep, model, name=None, line=print):
+def _off(solved, predicted):
+    """A number's error, a fraction of itself a case; of one all but nothing
+    beside the others (a lift near none), of a hundredth of the largest."""
+    numpy, _ = _packages()
+    return (predicted - solved) / numpy.maximum(abs(solved), 0.01 * abs(solved).max())
+
+
+def train(sweep, model, called=None, line=print):
     """Trains on the sweep in one folder and writes the model to another;
     returns what model.json says of its measured error."""
     numpy, _ = _packages()
     if os.path.exists(model) and (not os.path.isdir(model) or os.listdir(model)):
         raise Refused(f"{model} is there already and holds something: name a new folder")
     cases = Cases(sweep, line)
-    q, u, s = cases.unit(cases.x), cases.fields["DISP"], cases.fields["STRESS"]
-    held, peaks = cases.held, cases.peaks
-    if not (abs(u).max() > 0 and von_mises(s).max(1).min() > 0):
-        raise Refused("a case has no stress or displacement at all: nothing to learn")
-    tq, tu, ts, tp = q[~held], u[~held], s[~held], peaks[~held]
+    q, held = cases.unit(cases.x), cases.held
+    words = {"DISP": "displacement", "STRESS": "von Mises stress"}
+    for name, f in cases.fields.items():
+        if not (von_mises(f) if name == "STRESS" else abs(f.reshape(len(f), -1))).max(1).min() > 0:
+            raise Refused(f"a case has no {words.get(name, name)} at all: nothing to learn")
+    tq = q[~held]
     # How many shapes: each fifth of the training cases predicted from the
     # rest of them; the fewest within 2 % of the best.
-    fold, score, spread = numpy.arange(len(tq)) % 5, {}, {}
-    for n in (1, 2, 3, 4, 6, 8):
-        if n > len(tq) * 4 // 5 - 1:
-            break
-        e = []
-        for f in range(5):
-            a, b = fold != f, fold == f
-            e.append(_errors(tu[b], ts[b], tp[b], Field(tq[a], tu[a], n)(tq[b])[0], Field(tq[a], ts[a], n)(tq[b])[0]))
-        e = numpy.concatenate(e)
-        score[n], spread[n] = e[:, :2].mean(0), float(numpy.sqrt((e[:, 2] ** 2).mean()))
-        line(f"  {n} shapes, among the training cases: displacement {100 * score[n][0]:.3g} %, "
-             f"von Mises stress {100 * score[n][1]:.3g} %")
-    nu, ns = (min(n for n in score if score[n][k] <= 1.02 * min(v[k] for v in score.values())) for k in (0, 1))
-    fu, fs = Field(tq, tu, nu), Field(tq, ts, ns)
-    e = _errors(u[held], s[held], peaks[held], fu(q[held])[0], fs(q[held])[0])
-    said = {"cases": len(e),
-            "peak von Mises, mean %": 100 * abs(e[:, 2]).mean(), "peak von Mises, worst %": 100 * abs(e[:, 2]).max(),
-            "von Mises, mean %": 100 * e[:, 1].mean(), "displacement, mean %": 100 * e[:, 0].mean()}
-    line(f"trained on {(~held).sum()} cases: {len(fu.shapes)} shapes of displacement, {len(fs.shapes)} of stress")
-    line(f"on the {len(e)} held out: displacement {said['displacement, mean %']:.3g} %, von Mises stress "
-         f"{said['von Mises, mean %']:.3g} %, its peak {said['peak von Mises, mean %']:.3g} % "
-         f"(worst {said['peak von Mises, worst %']:.3g})")
-    _write(cases, model, name or os.path.basename(cases.record["study"]), tq, (("DISP", fu), ("STRESS", fs)), spread[ns], said)
+    fold, most = numpy.arange(len(tq)) % 5, len(tq) * 4 // 5 - 1
+    learnt, scatter, said = {}, 0.0, {"cases": int(held.sum())}
+    for name, f in cases.fields.items():
+        t, score, spread = f[~held], {}, {}
+        for n in (n for n in (1, 2, 3, 4, 6, 8) if n <= most):
+            tried = [(fold == k, Field(tq[fold != k], t[fold != k], n)(tq[fold == k])[0]) for k in range(5)]
+            score[n] = numpy.concatenate([_error(name, t[b], y) for b, y in tried]).mean()
+            if name == "STRESS":
+                tops = numpy.concatenate([von_mises(y).max(1) / cases.peaks[~held][b] - 1 for b, y in tried])
+                spread[n] = float(numpy.sqrt((tops ** 2).mean()))
+        n = min(n for n in score if score[n] <= 1.02 * min(score.values()))
+        line(f"  {words.get(name, name)}: {n} shapes, {100 * score[n]:.3g} % off among the training cases")
+        learnt[name] = Field(tq, t, n)
+        got = learnt[name](q[held])[0]
+        if name == "STRESS":
+            scatter, top = spread[n], von_mises(got).max(1) / cases.peaks[held] - 1
+            said |= {"peak von Mises, mean %": 100 * abs(top).mean(), "peak von Mises, worst %": 100 * abs(top).max()}
+        key = {"DISP": "displacement", "STRESS": "von Mises"}.get(name, name)
+        said[f"{key}, mean %"] = 100 * _error(name, f[held], got).mean()
+    numbers = {}
+    if cases.flow:
+        for name, (unit, y) in sorted(cases.numbers.items(), key=lambda n: n[0] != "pressure drop"):
+            if not numpy.ptp(y[~held]) > 0:
+                continue  # the same in every case: nothing of it is learnt
+            numbers[name] = unit, Field(tq, y[~held, None], 1)
+            off = _off(y[held], numbers[name][1](q[held])[0][:, 0])
+            said |= {f"{name}, mean %": 100 * abs(off).mean(), f"{name}, worst %": 100 * abs(off).max()}
+    # What the model is judged by, wherever its error is said.
+    judged = "peak von Mises" if not cases.flow else next((n for n in ("pressure drop", *numbers) if n in numbers), "velocity")
+    line(f"trained on {(~held).sum()} cases; on the {held.sum()} held out: "
+         + ", ".join(f"{k.removesuffix(', mean %')} {v:.3g} %"
+                     + (f" (worst {said[w]:.3g})" if (w := k.replace("mean", "worst")) in said else "")
+                     for k, v in said.items() if k.endswith("mean %")) + " off")
+    _write(cases, model, name=called or os.path.basename(cases.record["study"]), q=tq, fields=learnt, numbers=numbers,
+           scatter=scatter, held_out=said, judged=judged)
     return said
 
 
-def _where(p):
+def _process(g, scale):
+    numpy, _ = _packages()
+    amount, noise = g.kernel_.k1, g.kernel_.k2
+    return {"variance": float(amount.k1.constant_value),
+            "lengths": [float(v) for v in numpy.atleast_1d(amount.k2.length_scale)],
+            "noise": float(noise.noise_level), "scale": float(scale), "targets": g.y_train_.tolist()}
+
+
+def _where(p, given):
     """What an input is in the study; a dimension's script is kept beside
     the model, so that Solve This One can draw the part."""
     if "constant" in p:
         return {"geometry": p["geometry"], "script": os.path.basename(p["script"]), "constant": p["constant"]}
-    return {"item": p["item"], "field": p["field"]}
+    # The study typed none, its material card has it: told, so that the model
+    # is known to be of that study.
+    return {"item": p["item"], "field": p["field"], **({"from card": True} if given.get("from card") else {})}
 
 
-def _write(cases, folder, name, q, fields, scatter, held_out):
+def _write(cases, folder, name, q, fields, numbers, scatter, held_out, judged):
     """As GridForge reads it (src/core/ReducedModel.h)."""
     numpy, _ = _packages()
     arrays = [cases.points] + (cases.moves or [numpy.zeros_like(cases.points)] * len(cases.names))
+    units = {"DISP": "largest displacement", "STRESS": "largest von Mises stress", "pressure": "pressure drop"}
     listed = []
-    for called, f in fields:
+    for called, f in fields.items():
         arrays += [f.mean, *f.shapes]
-        processes = []
-        for g, scale in zip(f.processes, f.scale):
-            amount, noise = g.kernel_.k1, g.kernel_.k2
-            processes.append({"variance": float(amount.k1.constant_value),
-                              "lengths": [float(v) for v in numpy.atleast_1d(amount.k2.length_scale)],
-                              "noise": float(noise.noise_level), "scale": float(scale), "targets": g.y_train_.tolist()})
-        listed.append({"name": called, "components": f.shape[1], "constant": 1, "powers": {}, "processes": processes})
+        one = {"name": called, "components": f.shape[1], "constant": 1, "powers": {},
+               "processes": [_process(g, scale) for g, scale in zip(f.processes, f.scale)]}
+        if units.get(called) in cases.numbers:
+            one["unit"] = cases.numbers[units[called]][0]
+        listed.append(one)
+    learnt = [{"name": called, "unit": unit, "mean": float(f.mean[0]),
+               "process": _process(f.processes[0], f.scale[0] * f.shapes[0, 0])} for called, (unit, f) in numbers.items()]
     parameters = [{"name": i["name"], "unit": i["unit"], "range": [float(a), float(b)], 
                    "usual": i["value"] if i["value"] is not None else float((a + b) / 2),
-                   "study": _where(cases.where[i["name"]])}
+                   "study": _where(cases.where[i["name"]], i)}
                   for i, a, b in zip(cases.inputs, cases.low, cases.high)]
     os.makedirs(folder, exist_ok=True)
     shutil.copyfile(cases.mesh, os.path.join(folder, "mesh.vtu"))
@@ -351,7 +411,8 @@ def _write(cases, folder, name, q, fields, scatter, held_out):
                                  f"{cases.record['made by']}",
                    "study fingerprint": cases.record["fingerprint"],
                    "measured error": {"held out": held_out}, "peak scatter": scatter,
-                   "cases": q.tolist(), "fields": listed}, f, indent=1)
+                   "cases": q.tolist(), "fields": listed,
+                   "numbers": learnt, "judged by": judged}, f, indent=1)
 
 
 def main(arguments=None):

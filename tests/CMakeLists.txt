@@ -71,6 +71,11 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # turn: a hole's rim followed the wrong way round, 3 checks red; the nodes not
 # laid on the face, 2 (0.8 mm off a 4.5 mm hole); the nodes not moved with the
 # dimensions, no model at all.
+# A flow's model, 2026-12-24: a_flows_model_keeps_to_its_reynolds_number red
+# (3 checks) while a number's uncertainty took its scale's sign.
+# A flow's own values in a parameter study, 2026-12-24: test_study's flow
+# checks red without the inlet's fields; test_reduced_model's card value red
+# while an emptied "values" stayed in the study, and with "from card" unread.
 # A mesher of the study's own, 2026-12-24: the_box_is_meshed_from_python red
 # before the mesh worker looked in the study ("no mesh toolkit"); the
 # walkthrough's a_studys_own_mesher_runs_only_when_allowed red with the
@@ -248,7 +253,8 @@ add_test(NAME material_cards_are_imported_into_the_users_library COMMAND test_ma
 # red each time; and linear hexahedra refused too: red.
 add_executable(test_study test_study.cpp)
 target_link_libraries(test_study PRIVATE gf_core)
-target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_compile_definitions(test_study PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
 add_test(NAME a_study_is_read_and_checked COMMAND test_study)
 # NEGATIVE CHECK, 2026-12-19, the material window's placing: giving_a_group_a_
 # material_moves_its_solids_and_says_from_where red with the old

@@ -3021,7 +3021,8 @@ private slots:
         QTRY_VERIFY(train->isEnabled());
         clickLaidOut(train);
         QTRY_VERIFY2_WITH_TIMEOUT(
-            messages->toPlainText().contains("The model is trained; on 24 solves it had not seen"),
+            messages->toPlainText().contains("The model is trained; its peak von Mises stress was 0.48 % off on average, 0.95 % at worst, on 24 "
+                                                "solves it had not seen"),
             qPrintable(messages->toPlainText() + "\n" + w.findChild<QPlainTextEdit *>("job")->toPlainText()), 30000);
         qunsetenv("FAKE_MODEL");
         qunsetenv("GF_PYTHON3");

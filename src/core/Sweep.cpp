@@ -262,8 +262,8 @@ std::vector<Variable> studyVariables(const Study &study)
     const std::function<void(const OutlineItem &)> list = [&](const OutlineItem &item) {
         if (!item.key.isEmpty())
             for (const EditableField &f : editableFields(study, item.key))
-                if (f.choices.isEmpty() && f.value)
-                    out.push_back({item.key, f.name, item.title, f.label, f.unit, *f.value});
+                if (const auto now = f.value ? f.value : f.inherited; f.choices.isEmpty() && now)
+                    out.push_back({item.key, f.name, item.title, f.label, f.unit, *now, !f.value});
         for (const OutlineItem &child : item.children)
             list(child);
     };

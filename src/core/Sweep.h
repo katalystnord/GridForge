@@ -61,12 +61,13 @@ QJsonObject caseStudy(const QJsonObject &study, const Sweep &sweep, const std::v
 // The plan as its file holds it: readSweep of it gives the same again.
 QJsonObject sweepJson(const Sweep &sweep);
 
-// What of a study may vary: every number its Properties edit that is given
-// now, under the names a plan uses.
+// What of a study may vary: every number of its parts that is known now,
+// typed or its material card's, under the names a plan uses.
 struct Variable {
     QString item, field;
     QString title, label, unit;  // "Force: End", "y", "N"
     double value = 0;            // now
+    bool fromCard = false;       // a material card's; none is typed in the study
 };
 std::vector<Variable> studyVariables(const Study &study);
 

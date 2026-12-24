@@ -228,16 +228,8 @@ bool PredictPanel::setModel(const QString &folder)
 
 QString PredictPanel::measured() const
 {
-    const QJsonObject held = m_model.json["measured error"].toObject()["held out"].toObject();
-    if (held["cases"].toInt() < 1)
-        return tr("its error was not measured");
-    auto percent = [&](const char *what) {
-        const double v = held[what].toDouble();
-        return v < 0.01 ? tr("under 0.01") : core::tableNumber(QString::number(v, 'g', 2).toDouble());
-    };
-    return tr("on %1 solves it had not seen, its peak von Mises stress was %2 % off on average, %3 % at worst")
-        .arg(held["cases"].toInt())
-        .arg(percent("peak von Mises, mean %"), percent("peak von Mises, worst %"));
+    const QString said = core::measuredWords(m_model.json);
+    return said.isEmpty() ? tr("its error was not measured") : said;
 }
 
 void PredictPanel::setBusy(bool busy)
@@ -346,17 +338,10 @@ void PredictPanel::reload()
     const QString latest = m_study.folder.isEmpty() || !m_fits ? QString() : latestPrediction(m_study.folder);
     m_report = latest.isEmpty() ? QJsonObject() : object(QFileInfo(latest).dir().filePath("results.json"));
     m_checked = m_report.isEmpty() ? QString() : core::againstSolve(m_report, core::readSweepTable(folder.filePath("solved")));
-    const QJsonObject p = m_report.value("prediction").toObject();
     QStringList said;
     if (!m_report.isEmpty()) {
         said = core::predictionWords(m_report);
-        const double peak = p["largest von Mises stress"].toDouble();
-        said << tr("largest von Mises stress %1 MPa%2")
-                    .arg(QString::number(peak, 'g', 5),
-                         p["inside"].toBool()
-                             ? tr(", give or take %1").arg(QString::number(2 * p["its standard deviation"].toDouble(), 'g', 2))
-                             : QString())
-             << tr("largest displacement %1 mm").arg(QString::number(p["largest displacement"].toDouble(), 'g', 5));
+        said << core::predictedNumbers(m_report);
     }
     m_said->setText(said.join("\n"));
     m_said->setVisible(!said.isEmpty());

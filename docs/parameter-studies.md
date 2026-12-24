@@ -53,7 +53,10 @@ the cases beside it, and they are said to be old once the study is changed.
 
 - `study`: the study's folder, from the plan's. It is never touched.
 - A parameter is a **value of the study** (`item` and `field`, as
-  `gf-study parameters` lists them, in the study's units), or a
+  `gf-study parameters` lists them, in the study's units): a load, a
+  support's movement, a flow's inlet speed or outlet pressure, a material's
+  value, typed or its card's (the case then has it typed; the card stays as it
+  is). Or it is a
   **dimension of the part**: a constant of a Gmsh script that draws the
   geometry of the input step named by `geometry`. The script declares it
   with `DefineConstant[ r = 2.5 ];`, or Gmsh would not take it from
@@ -132,8 +135,8 @@ Prediction dock takes it up and says how far off it was. Without a window:
 
     gf-study train DIR -o MODEL
 
-on the folder of any parameter study: forces, pressures, material values and
-the part's dimensions may vary. It needs Python with numpy, VTK and scikit-learn (on Ubuntu 26.04
+on the folder of any parameter study: loads, a flow's speeds and pressures,
+material values and the part's dimensions may vary. It needs Python with numpy, VTK and scikit-learn (on Ubuntu 26.04
 `sudo apt install python3-vtk9 python3-numpy python3-sklearn`), not a graphics
 card. Sample the cases rather than combine them (`"cases": {"sample": 50}`).
 Every fifth is held out, and the error measured on those is what the model
@@ -149,6 +152,15 @@ held out the displacement is 0.034 % off and the peak von Mises stress
 0.0002 % (2026-12-24). That is a linear problem, which such a model takes to
 easily; plasticity and contact have not been measured yet. Only the last time
 point is learnt.
+
+**A flow** is learnt as its velocity and pressure, and its pressure drop and the
+forces on its walls each for itself. The water pipe (`examples/pipe-flow`, on a
+2 mm mesh), its speed varied from 4 to 20 mm/s and its viscosity from 0.6 to
+1.6 mm2/s over 40 OpenFOAM® solves (18 s): trained in 19 s; on the eight held
+out the pressure drop is 0.001 % off (worst 0.002). At twice the speed and
+twice the viscosity, the same Reynolds number, it gives 4.0005 times the
+pressure drop, where 4 is exact (2026-12-24). A laminar flow in one pipe is an
+easy case; a turbulent one, or one that separates, has not been measured.
 
 **With a dimension** every case has a mesh of its own, so the mesh of the case
 nearest the middle is laid over all the others (`gridforge.morph`): an edge's

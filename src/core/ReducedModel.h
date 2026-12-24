@@ -13,6 +13,9 @@
 //   arrays.bin   32-bit floats, little-endian: for each point of the mesh,
 //                the position (a constant, then for each parameter how it
 //                moves), then each field's mean and shapes
+// Its fields are a part's DISP and STRESS, or a flow's velocity and
+// pressure; "numbers" are what the study gave of itself (a flow's pressure
+// drop, the forces on its walls), each learnt for itself.
 
 #include "core/ResultsSeries.h"
 #include "core/Sweep.h"
@@ -33,6 +36,8 @@ struct ReducedModel {
         QString name, unit;
         double from = 0, to = 0, usual = 0;
         SweepParameter where;
+        // The study it was trained on typed none: its material card's.
+        bool fromCard = false;
     };
     // What it takes exactly, by known physics (a force, a modulus): any
     // value above 0.
@@ -50,7 +55,7 @@ struct ReducedModel {
         std::vector<std::vector<double>> factor;  // K's Cholesky factor
     };
     struct Field {
-        QString name;
+        QString name, unit;
         int components = 0;
         double constant = 1;             // times each input to its power
         std::map<QString, double> powers;
@@ -58,7 +63,13 @@ struct ReducedModel {
         std::vector<std::vector<float>> shapes;
         std::vector<Process> processes;  // one a shape
     };
+    struct Number {
+        QString name, unit;
+        double mean = 0;
+        Process process;
+    };
     QString name;
+    std::vector<Number> numbers;
     std::vector<Parameter> parameters;
     std::vector<Factor> factors;
     std::vector<std::vector<double>> cases;  // trained on, each range as 0 to 1
@@ -84,6 +95,13 @@ Sweep solveInstead(const ReducedModel &model, const QString &modelFolder, const 
                    const QString &study, QString *error);
 
 struct Prediction {
+    // What it comes to: a part's largest von Mises stress and displacement,
+    // a flow's own numbers; one standard deviation, -1 where none is known.
+    struct Number {
+        QString name, unit;
+        double value = 0, deviation = -1;
+    };
+    std::vector<Number> numbers;
     ResultsSeries series;      // DISP, STRESS, the stresses derived from it,
                                // and the von Mises stress's own uncertainty
     bool inside = false;       // every parameter in its range
@@ -102,6 +120,17 @@ Prediction predict(const ReducedModel &model, const std::map<QString, double> &i
 // its inputs, "inside", the ranges, and the errors measured when it was
 // trained.
 QJsonObject predictionReport(const ReducedModel &model, const Prediction &p);
+
+// A report's numbers, those of an older one too, in words: "largest von
+// Mises stress 76.2 MPa, give or take 0.5" (two standard deviations, only
+// inside the range).
+QStringList predictedNumbers(const QJsonObject &report);
+
+// How far off the model was on solves it had not seen, in what it is judged
+// by: "its peak von Mises stress was 0.41 % off on average, 0.94 % at worst,
+// on 24 solves it had not seen"; empty if that was never measured. Of a
+// model.json, or a report's "prediction".
+QString measuredWords(const QJsonObject &modelOrPrediction);
 
 // A report's prediction in words, a line each, for wherever it is shown:
 // that it is one, at what, and how far to trust it.

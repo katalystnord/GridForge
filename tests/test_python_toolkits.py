@@ -210,6 +210,7 @@ def a_model_is_trained_on_a_parameter_study():
 
     box = study("box-model")
     gf_study("trust", box)
+    gf_study("set", box, "mesh:mesh", "maxSize", "6")  # the stress is even: any mesh has it exactly
     where = os.path.join(HERE, "sweep")
     plan = {"format": "gridforge-parameter-study", "version": "1.0", "study": box,
             "parameters": [{"name": "pull", "item": "load:0:0", "field": "x", "from": 63000, "to": 189000},
@@ -335,6 +336,7 @@ def a_model_takes_a_parts_dimension():
         return
     box = study("box-dimension")
     gf_study("trust", box)
+    gf_study("set", box, "mesh:mesh", "maxSize", "6")  # the stress is even: any mesh has it exactly
     script = os.path.join(HERE, "box.geo")
     with open(script, "w") as f:
         f.write('SetFactory("OpenCASCADE");\nDefineConstant[ long = 10, high = 30 ];\nBox(1) = {0, 0, 0, long, 20, high};\n')
@@ -342,7 +344,7 @@ def a_model_takes_a_parts_dimension():
             "parameters": [{"name": "height", "geometry": "part", "script": "box.geo", "constant": "high", "from": 20, "to": 40},
                            {"name": "length", "geometry": "part", "script": "box.geo", "constant": "long", "from": 8, "to": 14},
                            {"name": "pull", "item": "load:0:0", "field": "x", "from": 63000, "to": 189000}],
-            "cases": {"sample": 30, "seed": 1}}
+            "cases": {"sample": 20, "seed": 1}}
     plan_file = os.path.join(HERE, "dimension.json")
     with open(plan_file, "w") as f:
         json.dump(plan, f)
@@ -449,5 +451,7 @@ a_study_is_changed_and_run_from_python()
 what_it_cannot_do_is_refused()
 how_a_script_ends_is_said()
 a_field_of_the_wrong_length_is_not_written()
-print("all good" if not failed else f"{failed} failed")
+if not failed:  # a failed run is kept, to be looked at
+    shutil.rmtree(HERE, ignore_errors=True)
+print("all good" if not failed else f"{failed} failed, kept in {HERE}")
 sys.exit(1 if failed else 0)

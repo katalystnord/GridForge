@@ -2,6 +2,7 @@
 // Python that trained it predicts (the example's own; fixtures/models/plate-hole/check.json:
 // scikit-learn's processes and NumPy's sums, written by train.py --check).
 
+#include "core/Convergence.h"
 #include "core/ReducedModel.h"
 
 #include "core/ResultsSeries.h"
@@ -69,6 +70,55 @@ void it_predicts_what_the_python_that_trained_it_does()
         for (int k = 0; k < 6; ++k)
             CHECK(std::abs(s->GetComponent(100, k) - c["point 100"].toArray()[k].toDouble()) <= 1e-5 * p.peak);
     }
+}
+
+// A flow's: the pipe of examples/pipe-flow on a 4 mm mesh, trained by
+// gridforge.surrogate on 40 OpenFOAM solves over its speed and viscosity
+// (fixtures/models/pipe-flow/README.md). Known without the model: a flow goes
+// by its Reynolds number, so twice the speed and the viscosity together give
+// the same picture, twice as fast, and four times the pressure drop.
+void a_flows_model_keeps_to_its_reynolds_number()
+{
+    QString error;
+    const ReducedModel m = readReducedModel(QString(GF_FIXTURES) + "/models/pipe-flow", &error);
+    CHECK(error.isEmpty() && m.fields.size() == 2 && m.numbers.size() == 2);
+    const Prediction slow = predict(m, {{"speed", 6.0}, {"viscosity", 0.7}}, &error);
+    const Prediction fast = predict(m, {{"speed", 12.0}, {"viscosity", 1.4}}, &error);
+    CHECK(error.isEmpty() && slow.inside && fast.inside && slow.numbers.size() == 2);
+    if (slow.numbers.size() != 2 || fast.numbers.size() != 2)
+        return;
+    CHECK(slow.numbers[0].name == "pressure drop" && slow.numbers[0].unit == "MPa" && slow.numbers[1].name == "force on Wall");
+    for (int k = 0; k < 2; ++k)
+        CHECK(near(fast.numbers[k].value, 4 * slow.numbers[k].value, 2e-3));
+    for (const Prediction::Number &n : slow.numbers)
+        CHECK(n.deviation > 0 && n.deviation < 0.01 * n.value);
+    auto *a = slow.series.points[0].grid->GetPointData(), *b = fast.series.points[0].grid->GetPointData();
+    CHECK(a->HasArray("speed") && a->HasArray("pressure") && !a->HasArray("STRESS"));
+    // The speed at every node twice as large, within a five-hundredth of the greatest.
+    double top = 0, off = 0;
+    for (vtkIdType i = 0; i < a->GetNumberOfTuples(); ++i) {
+        top = std::max(top, b->GetArray("speed")->GetTuple1(i));
+        off = std::max(off, std::abs(b->GetArray("speed")->GetTuple1(i) - 2 * a->GetArray("speed")->GetTuple1(i)));
+    }
+    CHECK(top > 12 && off < 2e-3 * top);
+    const QJsonObject r = predictionReport(m, slow);
+    CHECK(r["show"].toString() == "speed");
+    CHECK(predictedNumbers(r).value(0).startsWith("pressure drop ") && predictedNumbers(r)[0].contains(" MPa, give or take "));
+    CHECK(predictionWords(r).value(2).startsWith("inside its range; its pressure drop was "));
+    CHECK(measuredWords(m.json).endsWith("on 8 solves it had not seen"));
+    // Outside: no give or take.
+    CHECK(!predictedNumbers(predictionReport(m, predict(m, {{"speed", 60.0}}, &error)))[0].contains("give or take"));
+    // Against its own solve.
+    SweepTable t;
+    t.parameters = {"speed (mm/s)", "viscosity (mm2/s)"};
+    SweepTable::Case c;
+    c.state = "solved";
+    c.values = {6.0, 0.7};
+    c.gave = {{"pressure drop (MPa)", slow.numbers[0].value / 1.01}};
+    t.cases = {c};
+    CHECK(againstSolve(r, t).contains("pressure drop") && againstSolve(r, t).endsWith("the prediction 1.00 % high"));
+    t.cases[0].gave = {{"pressure drop (MPa)", slow.numbers[0].value}};
+    CHECK(againstSolve(r, t).endsWith(" MPa, the prediction within 0.01 %"));
 }
 
 // Known without the model: twice the force is twice the stress and the
@@ -146,6 +196,20 @@ void it_is_asked_only_of_the_study_it_was_trained_on()
     s.parameters[0].field = "PoissonRatio";
     const QJsonObject other = caseStudy(study, s, {0.4}, &error);
     CHECK(error.isEmpty() && !modelIsOf(m, other, example + "/study"));
+    // One of a value the study does not type, its material card's.
+    const QString pipe = example + "/../pipe-flow";
+    const QJsonObject flow = QJsonDocument::fromJson(bytes(pipe + "/study.json")).object();
+    ReducedModel of;
+    of.json["study fingerprint"] = studyFingerprint(pipe, flow);
+    SweepParameter nu;
+    nu.item = "material:Water";
+    nu.field = "KinematicViscosity";
+    of.parameters = {{"viscosity", "mm2/s", 0.5, 2, 1.005, nu, true}};
+    Sweep typed;
+    typed.parameters = {nu};
+    CHECK(modelIsOf(of, flow, pipe) && modelIsOf(of, caseStudy(flow, typed, {1.5}, &error), pipe));
+    of.parameters[0].fromCard = false;
+    CHECK(!modelIsOf(of, flow, pipe));
     // The same words about another part's file.
     QTemporaryDir dir;
     put(QDir(dir.path()).filePath("platehole.step"), "another part");
@@ -171,7 +235,7 @@ void its_prediction_is_set_against_its_own_solve_only()
     c.gave = {{"largest von Mises stress (MPa)", p.peak / 0.99}, {"largest displacement (mm)", p.displacement}};
     t.cases = {c};
     CHECK(againstSolve(r, t).contains("MPa, the prediction 1.00 % low"));
-    CHECK(againstSolve(r, t).contains("mm, the prediction 0.00 % "));
+    CHECK(againstSolve(r, t).contains("mm, the prediction within 0.01 %"));
     t.cases[0].values[0] = 2.3;  // solved at another radius
     CHECK(againstSolve(r, t).isEmpty());
     t.cases[0].values[0] = 2.2;
@@ -185,7 +249,7 @@ void its_prediction_is_set_against_its_own_solve_only()
     inner["measured error"] = QJsonObject{};
     unmeasured["prediction"] = inner;
     CHECK(predictionWords(unmeasured)[2] == "inside its range; how far off it is was never measured");
-    CHECK(in[1].startsWith("radius 2.2 mm, thickness 4.4 mm") && in[2].startsWith("inside its range; peak von Mises 0."));
+    CHECK(in[1].startsWith("radius 2.2 mm, thickness 4.4 mm") && in[2].startsWith("inside its range; its peak von Mises stress was 0."));
     CHECK(predictionWords(predictionReport(m, predict(m, {{"radius", 5.0}}, &error)))[2]
           == "OUTSIDE its range: radius 5 mm, trained over 1.5 to 3.5 mm; how far off is not known");
 }
@@ -242,6 +306,7 @@ int main()
 {
     it_predicts_what_the_python_that_trained_it_does();
     the_known_physics_is_exact();
+    a_flows_model_keeps_to_its_reynolds_number();
     everything_it_gives_says_it_is_a_prediction();
     what_it_cannot_do_is_refused_by_name();
     it_is_asked_only_of_the_study_it_was_trained_on();

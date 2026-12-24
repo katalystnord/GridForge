@@ -5,6 +5,7 @@
 #include "core/Study.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
+#include "core/Sweep.h"
 
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,7 @@
 #include <QJsonDocument>
 #include <QTemporaryDir>
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <optional>
@@ -1978,6 +1980,31 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     for (const EditableField &f : editableFields(s, "step:0"))
         offered << f.name;
     CHECK(offered == (QStringList{"turbulence", "iterations"}));
+    // What drives it can be varied: its inlets' speeds, its outlets'
+    // pressures; the turbulence an inlet brings once there is any.
+    auto varied = [&](const QString &item) {
+        QStringList names;
+        for (const Variable &v : studyVariables(s))
+            if (v.item == item)
+                names << QString("%1 %2 %3").arg(v.field).arg(v.value).arg(v.unit).trimmed();
+        return names;
+    };
+    CHECK(varied("inlet:0:0") == QStringList{"speed 20 mm/s"});
+    CHECK(varied("inlet:0:1") == QStringList{"speed 5 mm/s"});
+    // And the fluid, from its card, which says so.
+    const Study water = readStudy(QString(GF_EXAMPLES) + "/pipe-flow", &error);
+    bool found = false;
+    for (const Variable &v : studyVariables(water))
+        found = found || (v.item == "material:Water" && v.field == "KinematicViscosity" && std::abs(v.value - 1.005) < 1e-9
+                          && v.unit == "mm2/s" && v.fromCard);
+    CHECK(found);
+    CHECK(editStudy(folder, "inlet:0:1", {{"speed", 7.5}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].inlets[1].speed == 7.5 && s.setup.steps[0].inlets[1].group == "Outlet");
+    CHECK(!editStudy(folder, "inlet:0:1", {{"speed", -1.0}}, &error) && error.contains("above 0"));
+    CHECK(!editStudy(folder, "inlet:0:7", {{"speed", 1.0}}, &error));
+    CHECK(!editStudy(folder, "inlet:0:1", {{"pressure", 1.0}}, &error));
+    CHECK(editStudy(folder, "inlet:0:1", {{"speed", 5.0}}, &error));
     CHECK(editStudy(folder, "step:0", {{"turbulence", 1.0}, {"iterations", 500.0}}, &error));
     CHECK(replaceItem(folder, "inlet:0:0", QJsonObject{{"group", "Inlet"}, {"speed", 20}, {"turbulence intensity", 0.1}}, &error)
           == "inlet:0:0");

@@ -201,6 +201,24 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 break;
             }
         }
+    } else if ((p.value(0) == "inlet" || p.value(0) == "outlet") && p.size() == 3) {
+        // A flow's (the window has a form for them; a parameter study and a
+        // script vary these).
+        const int i = p[1].toInt(), k = p[2].toInt();
+        if (i < 0 || i >= int(study.setup.steps.size()) || k < 0)
+            return out;
+        const AnalysisStep &st = study.setup.steps[i];
+        if (p[0] == "outlet") {
+            if (k < int(st.outlets.size()))
+                out.push_back({"pressure", "Pressure", u.stress, st.outlets[k].pressure, {}});
+        } else if (k < int(st.inlets.size())) {
+            const Inlet &in = st.inlets[k];
+            out.push_back({"speed", "Speed", u.length + "/s", in.speed, {}});
+            if (!st.turbulence.isEmpty()) {
+                out.push_back({"turbulence intensity", "Turbulence intensity (0.05: 5 %)", {}, in.turbulenceIntensity, {}});
+                out.push_back({"viscosity ratio", "Eddy viscosity over the fluid's", {}, in.viscosityRatio, {}});
+            }
+        }
     } else if (p.value(0) == "support" && p.size() == 2) {
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.supports.size())) {
@@ -305,17 +323,21 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             for (const auto &[name, label, unit] :
                  {std::tuple{"YoungsModulus", "Young's modulus", u.stress}, std::tuple{"PoissonRatio", "Poisson's ratio", QString()},
                   std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")},
+                  std::tuple{"KinematicViscosity", "Kinematic viscosity", u.length + "2/s"},
                   std::tuple{"ThermalConductivity", "Thermal conductivity", QString("W/(m K)")},
                   std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")}}) {
                 if (foam && QString(name) != "Density")
                     continue;
-                // Heat's values where the study is one, or has them.
-                if (QString(name).startsWith("Thermal") && !m->values.count(name)
+                // Heat's values, and a fluid's, where the study is one, or
+                // has them.
+                if ((QString(name).startsWith("Thermal") || QString(name) == "KinematicViscosity") && !m->values.count(name)
                     && !neededValues(study.setup).contains(name))
                     continue;
                 const auto it = m->values.find(name);
                 out.push_back({name, label, unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second),
                                hintFor(name, unit)});
+                if (const auto c = read.values.find(name); read.ok() && c != read.values.end())
+                    out.back().inherited = c->second.value;
             }
         }
     }
@@ -641,7 +663,23 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         root["setup"] = setup;
         return root;
     }
-    if (p.value(0) == "load" && p.size() == 3) {
+    if ((p.value(0) == "inlet" || p.value(0) == "outlet") && p.size() == 3) {
+        const QString list = p[0] + "s";
+        QJsonArray steps = setup.value("steps").toArray();
+        const int i = p[1].toInt(), k = p[2].toInt();
+        QJsonObject step = steps.at(i).toObject();
+        QJsonArray of = step.value(list).toArray();
+        if (i < 0 || i >= steps.size() || k < 0 || k >= of.size())
+            return fail("nothing to edit at " + key);
+        const auto changed = apply(of[k].toObject(), list == "inlets" ? QStringList{"speed", "turbulence intensity", "viscosity ratio"}
+                                                                      : QStringList{"pressure"});
+        if (!changed)
+            return {};
+        of[k] = *changed;
+        step[list] = of;
+        steps[i] = step;
+        setup["steps"] = steps;
+    } else if (p.value(0) == "load" && p.size() == 3) {
         QJsonArray steps = setup.value("steps").toArray();
         const int i = p[1].toInt(), k = p[2].toInt();
         QJsonObject step = steps.at(i).toObject();
@@ -747,10 +785,13 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             return root;
         }
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
-                                                                      "ThermalConductivity", "ThermalExpansionCoefficient"});
+                                                                      "KinematicViscosity", "ThermalConductivity", "ThermalExpansionCoefficient"});
         if (!changed)
             return {};
-        m["values"] = *changed;
+        if (changed->isEmpty())
+            m.remove("values");  // as a study that never typed one
+        else
+            m["values"] = *changed;
         materials[name] = m;
         setup["materials"] = materials;
     } else {
