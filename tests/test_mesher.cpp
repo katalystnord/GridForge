@@ -1032,6 +1032,30 @@ CASE(a_recipe_made_finer_divides_every_size_it_makes)
     CHECK(recipeFrom(QJsonObject{{"maxSize", 3}}).finer == 1);
 }
 
+// Round parts too: Netgen's own size on a curved face, half its radius,
+// stayed as it was, so a convergence check's first two meshes of a pipe were
+// as good as one (3462 and 3916 elements), and of a ball were one (106 both).
+CASE(a_round_part_made_finer_is_finer)
+{
+    for (const char *file : {"pipe.step", "ball.step"}) {
+        double before = 0;
+        for (double finer : {1.0, 1.5, 2.25}) {
+            Recipe r{8, 1};
+            r.finer = finer;
+            QString error;
+            const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/" + file, r, &error);
+            CHECK(grid(s));
+            if (!grid(s))
+                break;
+            const double elements = double(grid(s)->GetNumberOfCells());
+            std::printf("  (%s, finer %g: %g elements)\n", file, finer, elements);
+            // The element sizes' ratio, 1.5 if evenly refined.
+            CHECK(before == 0 || std::cbrt(elements / before) > 1.2);
+            before = elements;
+        }
+    }
+}
+
 // A finer size on chosen faces (a group's, study.json's "refine"): the
 // face and the solid under it meshed at that size, the rest as before.
 // The box's x = 0 and x = 10 faces are alike, 20 x 30; one asked for 1.
