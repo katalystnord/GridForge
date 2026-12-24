@@ -171,6 +171,29 @@ class Results:
         return TimePoint(self.times[k], fields, self.names[k])
 
 
+class Geometry:
+    """What a mesh is to be made of, numbered from 1 as GridForge numbers it
+    (docs/specs/toolkits-v1.md, section 4); lengths in mm.
+
+    brep           the shape, a file OpenCASCADE and Gmsh read
+    faces          dicts: "kind" ("plane", "cylinder", ...), "area", "centre",
+                   "thickness", "size" (the largest element asked there, 0
+                   for none), "solids"; face 1 is faces[0]
+    edges          dicts: "ends", "straight", "length", "centre", "faces"
+    solids         dicts: "volume", "centre"
+    """
+
+    def __init__(self, folder):
+        self.brep = os.path.join(folder, "part.brep")
+        path = os.path.join(folder, "geometry.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                said = json.load(f)
+        except (OSError, ValueError) as e:
+            raise Refused(f"{path} cannot be read: {e}") from e
+        self.faces, self.edges, self.solids = said["faces"], said["edges"], said["solids"]
+
+
 class Job:
     """What GridForge asks for, and how to answer it.
 
@@ -181,6 +204,7 @@ class Job:
     setup          a solve's materials, steps, loads and supports, as
                    docs/specs/study-v1.md has them, card values filled in
     inputs         a derive's files, {input: [paths]}
+    geometry       a mesh's: what to mesh (Geometry)
     """
 
     def __init__(self, folder):
@@ -198,6 +222,7 @@ class Job:
         self.parameters, self.setup = self.document.get("parameters", {}), self.document.get("setup", {})
         self.inputs = {name: [os.path.join(self.folder, *i["file"].split("/")) for i in files]
                        for name, files in self.document.get("inputs", {}).items()}
+        self.geometry = Geometry(os.path.join(self.folder, "geometry")) if self.stage == "mesh" else None
         self.work = os.path.join(self.folder, "work")
         for sub in ("work", "results"):
             os.makedirs(os.path.join(self.folder, sub), exist_ok=True)
@@ -239,7 +264,7 @@ class Job:
     # What it is given.
 
     def value(self, name, default=None):
-        """A derive's number, by its name in the step's parameters."""
+        """A derive's or a mesh's number, by its name in the step's parameters."""
         given = self.parameters.get(name, default)
         if isinstance(given, bool) or not isinstance(given, (int, float)):
             raise Refused(f'the step\'s parameter "{name}" is '
@@ -331,8 +356,32 @@ class Job:
         os.replace(path + ".part", path)
         self._say(type="file", path="results/results.vtkhdf")
 
+    def write_mesh(self, points, cells, faces, mesher, solids=None, provenance=()):
+        """Writes results/mesh.vtu, the geometry's parts named in it, and
+        tells GridForge.
+
+        points      the nodes, N by 3, in mm
+        cells       {VTK's cell type: nodes, one row an element}, in VTK's
+                    order: 10 and 24 are the linear and the quadratic
+                    tetrahedron, 12 and 25 the hexahedron; one type a mesh
+        faces       {face number: the outside's sides on it, one row a side:
+                    its corners, then its middle nodes if quadratic}, for
+                    every face of the geometry, from 1; both solids' of a
+                    face they share is not needed twice
+        mesher      what made it, and its version
+        solids      {solid number: element numbers, from 0}; not needed
+                    when there is one solid
+        provenance  lines to keep with it
+        """
+        _write_mesh(self, points, cells, faces, mesher, solids, list(provenance))
+        report = {"format": "gridforge-results", "version": "1.0", "mesher": mesher, "files": ["results/mesh.vtu"],
+                  "provenance": [f"mesher: {mesher}", *provenance]}
+        with open(os.path.join(self.folder, "results", "results.json"), "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=1)
+        self._say(type="file", path="results/mesh.vtu")
+
     def _no_results(self):
-        for name in ("results.json", "results.vtkhdf", "results.vtkhdf.part", "results.json.part"):
+        for name in ("mesh.vtu", "mesh.vtu.part", "results.json", "results.vtkhdf", "results.vtkhdf.part", "results.json.part"):
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(self.folder, "results", name))
 
@@ -503,6 +552,149 @@ def _write(path, mesh, points, provenance, components):
         raise Refused(f"cannot write {path}: {failed[0] if failed else 'the writer gave no reason'}")
     del writer
     os.replace(path + ".part", path)
+
+
+def _write_mesh(job, points, cells, faces, mesher, solids, provenance):
+    numpy, vtk, support = _packages()
+    corners = {10: 4, 24: 4, 12: 8, 25: 8}
+    if len(cells) != 1 or next(iter(cells)) not in corners:
+        raise ValueError(f"a mesh is of one kind of element, VTK's 10, 24, 12 or 25; not {sorted(cells)}")
+    (kind, nodes), = cells.items()
+    points, nodes = numpy.asarray(points, dtype=float), numpy.asarray(nodes, dtype=numpy.int64)
+    wide = {10: 4, 24: 10, 12: 8, 25: 20}[kind]
+    if points.ndim != 2 or points.shape[1] != 3 or not numpy.isfinite(points).all():
+        raise ValueError(f"points of the shape {points.shape}; N by 3 numbers are needed")
+    if nodes.ndim != 2 or nodes.shape[1] != wide or not len(nodes) or nodes.min() < 0 or nodes.max() >= len(points):
+        raise ValueError(f"elements of VTK's type {kind} are rows of {wide} node numbers from 0")
+    if len(numpy.unique(nodes)) != len(points):
+        raise Refused("the mesh has nodes no element uses")
+    # The right way out: at its first corner, along its three edges there.
+    a, b, c, d = (points[nodes[:, i]] for i in ((0, 1, 2, 3) if corners[kind] == 4 else (0, 1, 3, 4)))
+    wrong = int((numpy.einsum("ij,ij->i", numpy.cross(b - a, c - a), d - a) <= 0).sum())
+    if wrong:
+        raise Refused(f"{wrong} of the mesh's {len(nodes)} elements are inside out or flat")
+    geometry = job.geometry
+    if solids is None and len(geometry.solids) == 1:
+        solids = {1: numpy.arange(len(nodes))}
+    solids = {int(k): numpy.unique(numpy.asarray(v, dtype=numpy.int64)) for k, v in (solids or {}).items()}
+    faces = {int(k): numpy.asarray(v, dtype=numpy.int64) for k, v in faces.items()}
+    for what, given, count in (("solid", solids, len(geometry.solids)), ("face", faces, len(geometry.faces))):
+        lacks = [k for k in range(1, count + 1) if k not in given or not len(given[k])]
+        if lacks or len(given) != count:
+            raise Refused(f"the mesh does not say which are its parts of {what} {lacks[0]}" if lacks
+                          else f"the geometry has {count} {what}s, the mesh {len(given)}")
+    if sorted(numpy.concatenate(list(solids.values())).tolist()) != list(range(len(nodes))):
+        raise Refused("each element belongs to one solid: some are in none, or in two")
+    around = 3 if corners[kind] == 4 else 4
+    width = around if kind in (10, 12) else 2 * around
+    for k, sides in faces.items():
+        if sides.ndim != 2 or sides.shape[1] != width:
+            raise ValueError(f"face {k}: rows of {width} nodes are needed, not of the shape {sides.shape}")
+
+    grid = vtk.vtkUnstructuredGrid()
+    spots = vtk.vtkPoints()
+    spots.SetData(support.numpy_to_vtk(points, deep=True))
+    grid.SetPoints(spots)
+    held = vtk.vtkCellArray()
+    held.SetData(wide, support.numpy_to_vtkIdTypeArray(numpy.ascontiguousarray(nodes.ravel()), deep=True))
+    grid.SetCells(kind, held)
+    fields = vtk.vtkFieldData()
+
+    def add(name, values, columns=1, whole=None):
+        v = numpy.asarray(values, dtype=whole or float).reshape(-1, columns)
+        a = (support.numpy_to_vtkIdTypeArray(numpy.ascontiguousarray(v), deep=True) if whole is numpy.int64
+             else support.numpy_to_vtk(numpy.ascontiguousarray(v), deep=True))
+        a.SetName(name)
+        fields.AddArray(a)
+
+    def words(name, lines):
+        a = vtk.vtkStringArray()
+        a.SetName(name)
+        for text in lines:
+            a.InsertNextValue(text)
+        fields.AddArray(a)
+
+    sides = []
+    for k in sorted(faces):
+        first = numpy.sort(faces[k][:, :around], axis=1)
+        fourth = first[:, 3:] if around == 4 else numpy.full((len(first), 1), -1)
+        sides.append(numpy.column_stack([first[:, :3], fourth, numpy.full(len(first), k)]))
+    add("side faces", numpy.concatenate(sides), 5, numpy.int64)
+    add("edge segments", _edges(geometry, points, faces, around), 3, numpy.int32)
+    add("edge ends", [e["ends"] for e in geometry.edges], 6)
+    add("edge straight", [int(e["straight"]) for e in geometry.edges], 1, numpy.int32)
+    add("face thickness", [f["thickness"] for f in geometry.faces])
+    add("solid volume", [s["volume"] for s in geometry.solids])
+    add("solid centre", [s["centre"] for s in geometry.solids], 3)
+    words("face kind", [f["kind"] for f in geometry.faces])
+    add("face area", [f["area"] for f in geometry.faces])
+    add("face centre", [f["centre"] for f in geometry.faces], 3)
+    for k in sorted(solids):
+        add(f"set nodes Solid{k}", numpy.unique(nodes[solids[k]]), 1, numpy.int64)
+    for k in sorted(faces):
+        add(f"set nodes Face{k}", numpy.unique(faces[k]), 1, numpy.int64)
+    for k in sorted(solids):
+        add(f"set elements Solid{k}", solids[k], 1, numpy.int64)
+    words("provenance", [f"mesher: {mesher}", *provenance, f"model: {len(nodes)} elements, {len(points)} nodes"])
+    grid.SetFieldData(fields)
+    for data, name, count in ((grid.GetPointData(), "node id", len(points)), (grid.GetCellData(), "element id", len(nodes))):
+        a = support.numpy_to_vtk(numpy.arange(1, count + 1, dtype=numpy.int32), deep=True)
+        a.SetName(name)
+        data.AddArray(a)
+    path = os.path.join(job.folder, "results", "mesh.vtu")
+    writer = vtk.vtkXMLUnstructuredGridWriter()
+    writer.SetFileName(path + ".part")
+    writer.SetInputData(grid)
+    writer.SetDataModeToAppended()
+    writer.EncodeAppendedDataOff()
+    writer.SetCompressorTypeToNone()
+    writer.SetHeaderTypeToUInt64()
+    if writer.Write() != 1:
+        raise Refused(f"cannot write {path}")
+    os.replace(path + ".part", path)
+
+
+def _edges(geometry, points, faces, around):
+    """The geometry's edges as segments of the mesh, (edge, node, node): where
+    two faces' rims meet. Two faces that meet along several edges have each
+    run of segments given to the edge nearest it."""
+    numpy, _, _ = _packages()
+    rims = {}
+    for k, sides in faces.items():
+        count = {}
+        for row in sides.tolist():
+            for i in range(around):
+                a, b = row[i], row[(i + 1) % around]
+                key = (min(a, b), max(a, b))
+                count.setdefault(key, [0, row[around + i] if len(row) > around else None])[0] += 1
+        rims[k] = {key: middle for key, (times, middle) in count.items() if times == 1}
+    between = {}
+    for number, e in enumerate(geometry.edges, 1):
+        if len(set(e["faces"])) == 2:
+            between.setdefault(tuple(sorted(set(e["faces"]))), []).append(number)
+    out = []
+    for (a, b), numbers in between.items():
+        shared = {key: middle for key, middle in rims[a].items() if key in rims[b]}
+        runs, left = [], set(shared)
+        while left:  # each connected run of them
+            first = left.pop()
+            run, touched, grew = [first], set(first), True
+            while grew:
+                more = [s for s in left if s[0] in touched or s[1] in touched] if len(numbers) > 1 else list(left)
+                grew = bool(more)
+                for s in more:
+                    left.discard(s)
+                    touched.update(s)
+                    run.append(s)
+            runs.append(run)
+        for run in runs:
+            middle = numpy.mean([points[list(s)].mean(0) for s in run], axis=0)
+            number = min(numbers, key=lambda n: numpy.linalg.norm(numpy.array(geometry.edges[n - 1]["centre"]) - middle))
+            for s in run:
+                m = shared[s]
+                for x, y in ([s] if m is None else [(s[0], m), (m, s[1])]):
+                    out.append((number, min(x, y), max(x, y)))
+    return sorted(out)
 
 
 def main(work, arguments=None):

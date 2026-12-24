@@ -267,7 +267,7 @@ bool StudyRunner::startMesh(Run &r, QString *why)
     gf::core::endsWithThisProcess(*r.worker);
     r.worker->start(m_options.worker, {"mesh-worker", geometry, "--recipe",
                                        QString::fromUtf8(QJsonDocument(recipe).toJson(QJsonDocument::Compact)), "-o",
-                                       QDir(r.folder).filePath("mesh.vtu")});
+                                       QDir(r.folder).filePath("mesh.vtu"), "--study", m_study.folder});
     return true;
 }
 

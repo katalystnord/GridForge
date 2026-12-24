@@ -272,7 +272,74 @@ def a_model_is_trained_on_a_parameter_study():
         check("a model is not written over", "there already" in str(e), str(e))
 
 
+def the_box_is_meshed_from_python():
+    def of(name, change=None):
+        folder = study(name)
+        path = os.path.join(folder, "study.json")
+        d = json.load(open(path))
+        for s in d["steps"]:
+            if s["kind"] == "mesh":
+                s["by"] = "even-box"
+                s["parameters"].update(change or {})
+        json.dump(d, open(path, "w"))
+        return folder
+
+    held = of("own-mesher")
+    # Another program than the one the first box was allowed to run.
+    with open(os.path.join(held, "toolkits", "even-box", "run.py"), "a") as f:
+        f.write("# changed\n")
+    said = subprocess.run([STUDY, "run", held], capture_output=True, text=True)
+    check("not run before it is allowed", said.returncode != 0 and "not been allowed" in said.stdout + said.stderr
+          and not os.path.exists(os.path.join(held, "steps", "mesh", "runs", "1", "mesh.vtu")), said.stderr)
+    said = subprocess.run([STUDY, "mesh-worker", os.path.join(held, "box.step"), "--recipe",
+                           '{"toolkit": "even-box", "maxSize": 5, "order": 1}', "-o", os.path.join(HERE, "held.vtu"),
+                           "--study", held], capture_output=True, text=True)
+    check("nor by the worker itself", said.returncode != 0 and "not been allowed" in said.stderr
+          and not os.path.exists(os.path.join(HERE, "held.vtu")), said.stderr)
+    gf_study("trust", held)
+    gf_study("run", held)
+    r = Study(held).results("solve")
+    # 2.5 mm bricks of a 10 x 20 x 30 mm box: 4 x 8 x 12, six tetrahedra each.
+    check("4 x 8 x 12 bricks", len(r.mesh.cells[10][0]) == 6 * 4 * 8 * 12 and len(r.mesh.points) == 5 * 9 * 13,
+          f"{len(r.mesh.cells[10][0])} elements, {len(r.mesh.points)} nodes")
+    check("210 MPa on it, by hand", abs(r[-1].fields["STRESS"][:, 0] - 210).max() < 1e-3)
+    check("the pull's group has its face's nodes", len(r.mesh.node_sets["Pulled"]) == 9 * 13,
+          str({k: len(v) for k, v in r.mesh.node_sets.items()}))
+    # Its edges: each one's segments add up to its own length.
+    import numpy
+    import vtk
+    from vtk.util.numpy_support import vtk_to_numpy
+    reader = vtk.vtkXMLUnstructuredGridReader()
+    reader.SetFileName(os.path.join(held, "steps", "mesh", "runs", "1", "mesh.vtu"))
+    reader.Update()
+    grid = reader.GetOutput()
+    segments = vtk_to_numpy(grid.GetFieldData().GetArray("edge segments"))
+    at = vtk_to_numpy(grid.GetPoints().GetData())
+    lengths = numpy.linalg.norm(at[segments[:, 1]] - at[segments[:, 2]], axis=1)
+    edges = json.load(open(os.path.join(held, "steps", "mesh", "runs", "1", "mesh-job", "geometry", "geometry.json")))["edges"]
+    check("the twelve edges, each as long as it is", len(edges) == 12 and all(
+        abs(lengths[segments[:, 0] == n].sum() - e["length"]) < 1e-9 for n, e in enumerate(edges, 1)))
+    refusing = of("own-mesher-refuses", {"order": 2})
+    gf_study("trust", refusing)
+    said = subprocess.run([STUDY, "run", refusing], capture_output=True, text=True)
+    check("what it cannot do is said", said.returncode != 0 and "order 1" in said.stdout + said.stderr, said.stderr)
+
+    # A mesh that does not name every face is refused by the module.
+    job = toolkit.Job(os.path.join(held, "steps", "mesh", "runs", "1", "mesh-job"))
+    points = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    sides = {k: [[0, 1, 2]] for k in range(1, 7)}
+    for what, words, cells, faces in (("a face left out", "face 6", [[0, 1, 2, 3]], {k: sides[k] for k in range(1, 6)}),
+                                      ("an element inside out", "inside out", [[0, 2, 1, 3]], sides)):
+        try:
+            job.write_mesh(points, {10: cells}, faces, mesher="none")
+            why = "written"
+        except toolkit.Refused as e:
+            why = str(e)
+        check(what + " is refused", words in why, why)
+
+
 the_box_by_hand()
+the_box_is_meshed_from_python()
 a_model_is_trained_on_a_parameter_study()
 a_study_is_changed_and_run_from_python()
 what_it_cannot_do_is_refused()

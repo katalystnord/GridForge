@@ -67,6 +67,10 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # value set not written, 5 checks red; the model's scales left out, 2 red
 # (204 MPa for 210); a part's dimension let through, 1; a model written over
 # another, 1.
+# A mesher of the study's own, 2026-12-24: the_box_is_meshed_from_python red
+# before the mesh worker looked in the study ("no mesh toolkit"); the
+# walkthrough's a_studys_own_mesher_runs_only_when_allowed red with the
+# window not holding it.
 # Trained from the window, 2026-12-24: a_model_is_trained_from_the_window
 # red before the button was there; and with the Prediction dock refusing
 # every value not above 0, as it did, at "-5 is asked".

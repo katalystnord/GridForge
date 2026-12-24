@@ -386,6 +386,7 @@ private:
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window
     // does not run itself, and that run starting.
+    QString m_meshHeld;  // the study's own mesher, not allowed yet; else empty
     core::ToolkitSet studyToolkits() const;
     bool hasMoreSteps() const;
     // gf-study run on the study, in a process of its own; `again`: steps

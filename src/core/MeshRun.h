@@ -54,8 +54,9 @@ public:
     // Meshes `geometry` with the mesh step's `parameters` (study.json's
     // "maxSize", "order", "throughWall") by running `program`, the mesh to
     // `out`. A run already going is stopped first, and its end not said.
+    // `study` is the study's folder, whose own toolkits may mesh too.
     void start(const QString &program, const QString &geometry, const QJsonObject &parameters,
-               const QString &out);
+               const QString &out, const QString &study = {});
     // Ends a run at once and says nothing of it: its mesh is no longer wanted.
     void drop();
     // Ends the worker at once; finished() says Stopped.

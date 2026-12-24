@@ -1371,11 +1371,26 @@ void MainWindow::startMeshing()
     // wanted: its end would be taken for this one's (review 2026-12-23).
     m_meshRun.drop();
     m_meshPending = false;
+    m_meshHeld.clear();
     const std::vector<const core::StudyStep *> meshes = m_study.stepsOf("mesh");
-    // GridForge's own mesher, or the Gmsh toolkit through the same worker
+    // GridForge's own mesher, or a toolkit through the same worker
     // (gf-study mesh-worker runs it on a job folder beside the mesh file).
-    if (meshes.empty() || (meshes.front()->by != "gridforge" && meshes.front()->by != "gmsh"))
+    if (meshes.empty())
         return;
+    const core::ToolkitSet toolkits = meshes.front()->by == "gridforge" ? core::ToolkitSet{} : studyToolkits();
+    const core::Toolkit *mesher = toolkits.find(meshes.front()->by);
+    if (!mesher)
+        for (const QString &problem : toolkits.problems)
+            say(tr("A toolkit is left out: %1").arg(problem), Tone::Problem);
+    // A study is opened without a program of its own being run, not even to
+    // ask its version: Run asks for leave first (core/ToolkitTrust).
+    if (mesher && mesher->held) {
+        m_meshHeld = mesher->name;
+        say(tr("Not meshed: the study brings its own mesher, %1, and it has not been allowed to run").arg(mesher->name),
+            Tone::Warning);
+        updateActions();
+        return;
+    }
     const core::StudyStep &step = *meshes.front();
     m_meshStepId = step.id;
     const QString link = step.inputs.count("geometry") ? step.inputs.at("geometry").value(0) : QString();
@@ -1414,9 +1429,7 @@ void MainWindow::startMeshing()
     // folder cannot be written is meshed in the window's own, unrecorded.
     QJsonObject who = mesh::mesherWho();
     if (step.by != "gridforge") {
-        const core::ToolkitSet toolkits = core::findToolkits(
-            core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
-        const core::Toolkit *t = toolkits.find(step.by);
+        const core::Toolkit *t = mesher;
         who = t ? core::toolkitWho(*t) : QJsonObject{{"toolkit", step.by}};
         m_meshRepeatable = false;
         for (const core::ToolkitStage &stage : t ? t->stages : std::vector<core::ToolkitStage>{})
@@ -1438,7 +1451,7 @@ void MainWindow::startMeshing()
             return;
         }
     }
-    say(step.by == "gridforge" ? tr("Meshing %1...").arg(input->file) : tr("Meshing %1 with Gmsh...").arg(input->file));
+    say(step.by == "gridforge" ? tr("Meshing %1...").arg(input->file) : tr("Meshing %1 with %2...").arg(input->file, mesher ? mesher->name : step.by));
     m_meshStepRun = step;
     m_meshFingerprint = fingerprint;
     m_meshRunFolder = core::nextRunFolder(m_study, step.id);
@@ -1447,7 +1460,7 @@ void MainWindow::startMeshing()
         m_meshFingerprint = {};
     }
     m_meshClock.start();
-    m_meshRun.start(worker, file, parameters, QDir(m_meshRunFolder).filePath("mesh.vtu"));
+    m_meshRun.start(worker, file, parameters, QDir(m_meshRunFolder).filePath("mesh.vtu"), m_study.folder);
     updateActions();
 }
 
@@ -1745,6 +1758,7 @@ void MainWindow::updateBanner()
         s.geometry = QFileInfo(i->file).fileName();
     s.meshing = m_meshPending;
     s.meshProblem = m_meshProblem;
+    s.meshHeld = m_meshHeld;
     s.meshStopped = m_meshStopped;
     s.changedGroup = m_changedGroup;
     if (!m_mesh.points.empty())
@@ -1799,7 +1813,7 @@ void MainWindow::updateActions()
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
     m_addContact->setEnabled(!m_study.folder.isEmpty());
-    m_runAction->setEnabled(meshed && m_changedGroup.isEmpty() && !jobRunning() && !m_studyRun.running()
+    m_runAction->setEnabled((meshed || !m_meshHeld.isEmpty()) && m_changedGroup.isEmpty() && !jobRunning() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
     m_stopAction->setEnabled(m_installer->running() || jobRunning() || m_meshRun.running() || m_studyRun.running());
     m_runAgain->setEnabled(!chosenRun().isEmpty() && !jobRunning() && !m_meshRun.running() && !m_studyRun.running());
@@ -1852,6 +1866,11 @@ void MainWindow::setJobState(const QString &state)
 void MainWindow::run()
 {
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
+    if (!m_meshHeld.isEmpty() && !jobRunning()) {  // allowed, it is meshed first, as on opening
+        if (allowOwnToolkits(m_study.folder))
+            startMeshing();
+        return;
+    }
     if (solves.empty() || m_mesh.points.empty() || jobRunning())
         return;
     const core::StudyStep &step = *solves.front();

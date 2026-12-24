@@ -17,6 +17,10 @@ QString nextStep(const WindowState &s)
         return QStringLiteral("Meshing %1 ... the window stays yours meanwhile; Stop ends it.").arg(s.geometry);
     if (s.meshStopped)
         return QStringLiteral("Meshing stopped. Change the mesh's size in Properties, or File, Reload to mesh again.");
+    if (!s.meshHeld.isEmpty())
+        return QStringLiteral("This study brings its own mesher, %1. Press Run (F5) to allow it, if you trust who made "
+                              "the study.")
+            .arg(s.meshHeld);
     if (!s.meshProblem.isEmpty())
         return QStringLiteral("The mesh could not be made: %1. Fix the geometry or the recipe, then File, Reload.")
             .arg(s.meshProblem);

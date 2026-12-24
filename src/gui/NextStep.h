@@ -12,6 +12,7 @@ struct WindowState {
     QString geometry;         // the geometry file's name
     bool meshing = false;
     QString meshProblem;      // why the mesh could not be made
+    QString meshHeld;         // the study's own mesher, not allowed to run yet
     bool meshStopped = false; // the user stopped the meshing
     QString changedGroup;     // a group whose faces the geometry no longer has
     bool meshed = false;

@@ -2,11 +2,13 @@
 
 A box of steel, 10 x 20 x 30 mm, pulled along x by 126 kN. It is solved by a
 finite-element solver of 200 lines and then given a safety factor against
-yielding, both written in Python and brought by the study itself:
+yielding, both written in Python and brought by the study itself; a mesher
+stands ready beside them:
 
 | Toolkit | Stage | What it shows |
 |---|---|---|
 | [`small-solver`](toolkits/small-solver/run.py) | solve | the mesh, its groups, the loads and supports read; progress and a residual said as it goes; results written |
+| [`even-box`](toolkits/even-box/run.py) | mesh | a geometry's faces told apart and named in the mesh; what it cannot mesh refused. Used when the study's mesh step says `"by": "even-box"` in place of `"gridforge"` |
 | [`safety-factor`](toolkits/safety-factor/run.py) | derive | a solve's results read, a field added, written again |
 
 They need a Python with VTK (9.5 or later) and numpy. GridForge uses

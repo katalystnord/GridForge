@@ -65,7 +65,21 @@ what it knows, and refuses the rest.
 mesh or results, and writing them, needs VTK (9.5 or later) and numpy; where
 they are missing, the message says how to install them.
 
-Not built yet: meshing from Python with this module.
+A **mesher** gets the geometry and gives a mesh whose faces are named, so that
+the study's groups, loads and supports find them whoever meshed it:
+
+| | |
+|---|---|
+| `job.geometry` | `brep`, the shape's file; `faces`, `edges` and `solids` with their measures, numbered as GridForge numbers them |
+| `job.value("maxSize")` | the mesh step's parameters: also `order`, `throughWall` (elements through a wall, always given) and what else the step asks; refuse what you do not do |
+| `job.write_mesh(points, cells, faces, mesher=...)` | the mesh; `faces` says which sides lie on which face |
+
+A mesh that leaves out a face or a solid, or has an element inside out, is
+refused. `even-box` in the example meshes boxes; a real one would hand `brep` to
+its engine and match what it gets back by the measures, never by guessing.
+
+A study's own mesher is not run when the study is opened, only once it is
+allowed: Run asks.
 
 ## Running studies from Python: `gridforge.study`
 

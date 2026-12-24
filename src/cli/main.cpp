@@ -275,20 +275,29 @@ bool sizeFromOnto(gf::mesh::Recipe &recipe)
 // written (geometry/part.brep and geometry.json by gf_mesh, job.json with
 // the recipe), the toolkit run on it, its results/mesh.vtu read. The job
 // folder is kept (tenet 10). Progress said on standard output if `say`.
+// With a study's folder, the user's toolkits and the study's own mesh too,
+// the study's own once it has been allowed (core/ToolkitTrust).
 gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &recipe, const QString &mesher,
-                                 const QString &jobDir, bool say, QString *error)
+                                 const QString &jobDir, bool say, QString *error, const QString &study = {})
 {
     if (mesher.isEmpty() || mesher == "gridforge")
         return gf::mesh::meshStep(input, recipe, error);
     qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
-    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
-        gf::core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+    const QString here = QCoreApplication::applicationDirPath();
+    gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+        study.isEmpty() ? gf::core::shippedToolkitFolders(here, GF_SHIPPED_TOOLKITS)
+                        : gf::core::studyToolkitFolders(here, GF_SHIPPED_TOOLKITS, study));
+    gf::core::holdUntrusted(toolkits, study);
     const gf::core::Toolkit *toolkit = toolkits.find(mesher);
     bool meshes = false;
     for (const gf::core::ToolkitStage &stage : toolkit ? toolkit->stages : std::vector<gf::core::ToolkitStage>{})
         meshes = meshes || stage.stage == "mesh";
     if (!toolkit || !meshes) {
         *error = QString("no mesh toolkit \"%1\"; gridforge meshes, or a toolkit with a mesh stage").arg(mesher);
+        return {};
+    }
+    if (toolkit->held) {
+        *error = gf::core::heldWords(*toolkit);
         return {};
     }
     if (const gf::core::Availability a = gf::core::availability(*toolkit); !a.ready) {
@@ -347,7 +356,26 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
                                    : problem;
         return {};
     }
-    return gf::core::readMeshFile(job.filePath("results/mesh.vtu"), error);
+    const gf::core::ResultsSeries made = gf::core::readMeshFile(job.filePath("results/mesh.vtu"), error);
+    if (!error->isEmpty())
+        return {};
+    // Every solid and face of the geometry has its set, whoever meshed it:
+    // a load on one that has none would be left out without a word.
+    QFile described(job.filePath("geometry/geometry.json"));
+    const QJsonObject geometry =
+        described.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(described.readAll()).object() : QJsonObject();
+    std::set<QString> named;
+    for (const gf::core::NamedSet &s : made.sets)
+        if (!s.members.empty())
+            named.insert((s.nodes ? "nodes " : "elements ") + s.name);
+    for (const auto &[what, set, kind] : {std::tuple{"faces", "nodes Face", "nodes on face"},
+                                          std::tuple{"solids", "elements Solid", "elements in solid"}})
+        for (int k = 1; k <= int(geometry[what].toArray().size()); ++k)
+            if (!named.count(set + QString::number(k))) {
+                *error = QString("%1's mesh names no %2 %3").arg(toolkit->name, kind).arg(k);
+                return {};
+            }
+    return made;
 }
 
 // --dual: the mesh's polyhedral dual written as an OpenFOAM case's mesh.
@@ -561,7 +589,7 @@ int mesh(const QString &input, const QString &size, const QString &order, const 
 
 // The window's meshing, in a process of its own (core/MeshRun): a crash in
 // the engine ends this process, not the window.
-int meshWorker(const QString &input, const QString &recipeJson, const QString &out)
+int meshWorker(const QString &input, const QString &recipeJson, const QString &out, const QString &study)
 {
     QJsonParseError parse;
     const QJsonDocument doc = QJsonDocument::fromJson(recipeJson.toUtf8(), &parse);
@@ -576,7 +604,7 @@ int meshWorker(const QString &input, const QString &recipeJson, const QString &o
     const QString toolkit = doc.object()["toolkit"].toString();
     const gf::mesh::Recipe recipe = gf::mesh::recipeFrom(doc.object());
     gf::core::ResultsSeries series =
-        meshWith(input, recipe, toolkit, QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error);
+        meshWith(input, recipe, toolkit, QFileInfo(out).absoluteDir().filePath("mesh-job"), false, &error, study);
     // Wall layers, if the step asks them, on whoever's tetrahedra; their
     // report, face by face, kept in the mesh's provenance.
     if (error.isEmpty() && !recipe.layers.walls.empty()) {
@@ -2221,6 +2249,8 @@ int main(int argc, char *argv[])
                                                      "hexahedra (Gmsh's, of blocks: --mesher gmsh).",
                                          "KIND");
     parser.addOption(elementsOpt);
+    const QCommandLineOption studyOpt("study", "mesh-worker: the study, whose own toolkits may mesh.", "DIR");
+    parser.addOption(studyOpt);
     const QCommandLineOption recipeOpt("recipe", "mesh-worker: the mesh step's parameters, as study.json "
                                                  "keeps them (JSON).", "JSON");
     parser.addOption(recipeOpt);
@@ -2333,7 +2363,7 @@ int main(int argc, char *argv[])
             {"converge", out + recipe + QStringList{"verbose", "ratio"}},
             {"compare", out + QStringList{"force-on", "gauge", "times"}},
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
-            {"mesh-worker", out + QStringList{"recipe"}},
+            {"mesh-worker", out + QStringList{"recipe", "study"}},
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
             {"parameters", QStringList{"json"}},
@@ -2463,7 +2493,7 @@ int main(int argc, char *argv[])
     if (args.size() == 2 && args[0] == "check")
         return checkStudyFiles(args[1]);
     if (args.size() == 2 && args[0] == "mesh-worker")
-        return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt));
+        return meshWorker(args[1], parser.value(recipeOpt), parser.value(outOpt), parser.value(studyOpt));
     if (args.size() == 2 && args[0] == "mesh")
         return mesh(args[1], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt), parser.value(outOpt),
                     parser.isSet(pvdOpt), parser.isSet(inpOpt), parser.isSet(apartOpt));

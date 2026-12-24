@@ -4051,6 +4051,73 @@ private slots:
         qunsetenv("GF_TRUSTED_TOOLKITS");
     }
 
+    // A study whose mesh a program of its own makes: opened, that program is
+    // not run, and the window says so; Run asks, and then it is meshed.
+    void a_studys_own_mesher_runs_only_when_allowed()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        qputenv("GF_TRUSTED_TOOLKITS", dir.filePath("trusted.json").toLocal8Bit());
+        const QString study = boxStudy(dir), own = study + "/toolkits/own-mesher";
+        const auto meshed = [](MainWindow &w) { return w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Meshed: "); };
+        {
+            MainWindow w;
+            QVERIFY(w.openStudy(study));
+            QTRY_VERIFY_WITH_TIMEOUT(meshed(w), 60000);
+        }
+        // Its own mesher gives the mesh GridForge's has just made.
+        QDir().mkpath(own);
+        QVERIFY(QFile::copy(study + "/steps/mesh/runs/1/mesh.vtu", own + "/mesh.vtu"));
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+        };
+        QVERIFY(write(own + "/toolkit.json", R"({"format": "gridforge-toolkit", "version": "1.0", "id": "own-mesher",
+            "name": "Own mesher", "toolkit_version": "1", "stages": [{"stage": "mesh", "kinds": ["solid.tetrahedra"], "trust": "solved"}],
+            "command": ["cmake", "-P", "{toolkit}/mesh.cmake", "{job}"]})"));
+        QVERIFY(write(own + "/mesh.cmake", R"(file(COPY "${CMAKE_CURRENT_LIST_DIR}/mesh.vtu" DESTINATION "${CMAKE_ARGV3}/results")
+)"));
+        QFile s(study + "/study.json");
+        QVERIFY(s.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(s.readAll()).object();
+        s.close();
+        QJsonArray steps = o["steps"].toArray();
+        for (qsizetype i = 0; i < steps.size(); ++i)
+            if (QJsonObject step = steps[i].toObject(); step["kind"] == "mesh") {
+                step["by"] = QJsonObject{{"toolkit", "own-mesher"}};
+                steps[i] = step;
+            }
+        o["steps"] = steps;
+        QVERIFY(write(study + "/study.json", QJsonDocument(o).toJson()));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *run = w.findChild<QAction *>("run");
+        const auto said = [&w] { return w.findChild<QPlainTextEdit *>("messages")->toPlainText(); };
+        QTRY_VERIFY2(said().contains("Not meshed: the study brings its own mesher, Own mesher"), qPrintable(said()));
+        QTest::qWait(300);
+        QVERIFY(!meshed(w) && !QFile::exists(study + "/steps/mesh/runs/2"));
+        QVERIFY(run->isEnabled());
+        QVERIFY2(w.findChild<QLabel *>("nextStep")->text().contains("its own mesher, Own mesher. Press Run (F5)"),
+                 qPrintable(w.findChild<QLabel *>("nextStep")->text()));
+        auto answer = [&w](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, &w, [&w, b] {
+                if (auto *box = w.findChild<QMessageBox *>("trustToolkit"))
+                    box->button(b)->click();
+            });
+        };
+        answer(QMessageBox::Cancel);
+        run->trigger();
+        QVERIFY(said().contains("Not run: the study's own program was not allowed") && !meshed(w) && run->isEnabled());
+        answer(QMessageBox::Ok);
+        run->trigger();
+        QTRY_VERIFY2_WITH_TIMEOUT(meshed(w), qPrintable(said()), 60000);
+        QVERIFY(said().contains(" with Own mesher..."));
+        QTRY_VERIFY(QFile::exists(study + "/steps/mesh/runs/2/run.json"));
+        QVERIFY(run->isEnabled());
+        qunsetenv("GF_TRUSTED_TOOLKITS");
+    }
+
     // What a study derives from its solve is shown in the solve's place, the
     // field it names first; solved again, the solve is, until it is derived
     // again. The step here passes the solve's results on, by cmake.

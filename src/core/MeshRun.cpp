@@ -202,15 +202,18 @@ void MeshRun::drop()
 }
 
 void MeshRun::start(const QString &program, const QString &geometry, const QJsonObject &parameters,
-                    const QString &out)
+                    const QString &out, const QString &study)
 {
     drop();  // the run replaced is not said: its end would be taken for this one's
     m_stopping = false;
     m_file = QFileInfo(geometry).fileName();
     QFile::remove(out);
     endsWithThisProcess(m_process);
-    m_process.start(program, {"mesh-worker", geometry, "--recipe",
-                              QString::fromUtf8(QJsonDocument(parameters).toJson(QJsonDocument::Compact)), "-o", out});
+    QStringList arguments{"mesh-worker", geometry, "--recipe",
+                          QString::fromUtf8(QJsonDocument(parameters).toJson(QJsonDocument::Compact)), "-o", out};
+    if (!study.isEmpty())
+        arguments << "--study" << study;
+    m_process.start(program, arguments);
 }
 
 void MeshRun::stop()

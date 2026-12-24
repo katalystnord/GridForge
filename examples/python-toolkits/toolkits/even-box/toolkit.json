@@ -1,0 +1,17 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "even-box",
+  "name": "Even box",
+  "toolkit_version": "1.0.0",
+  "licence": "LGPL-2.1-or-later",
+  "stages": [
+    {
+      "stage": "mesh",
+      "kinds": ["solid.tetrahedra"],
+      "trust": "solved",
+      "repeatable": true
+    }
+  ],
+  "command": ["{python}", "{toolkit}/run.py", "{job}"]
+}
