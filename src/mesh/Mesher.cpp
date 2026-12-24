@@ -34,6 +34,10 @@
 #include <BOPAlgo_Builder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepLProp_CLProps.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
@@ -143,6 +147,37 @@ struct Joined {
     int numberOf(int walked) const { return faceNumber.empty() ? walked : faceNumber[size_t(walked - 1)]; }
 };
 
+// The least distance across a face: between two of its edges that do not
+// meet. INFINITY where every two do.
+double leastAcross(const TopoDS_Shape &face)
+{
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(face, TopAbs_EDGE, edges);
+    double least = INFINITY;
+    for (int a = 1; a <= edges.Extent(); ++a)
+        for (int b = a + 1; b <= edges.Extent(); ++b) {
+            const TopoDS_Edge one = TopoDS::Edge(edges(a)), other = TopoDS::Edge(edges(b));
+            if (BRep_Tool::Degenerated(one) || BRep_Tool::Degenerated(other))
+                continue;
+            TopoDS_Vertex shared;
+            if (TopExp::CommonVertex(one, other, shared))
+                continue;
+            BRepExtrema_DistShapeShape across(one, other);
+            if (across.IsDone())
+                least = std::min(least, across.Value());
+        }
+    return least;
+}
+
+// Whether a face was left without triangles.
+bool facesUncovered(const netgen::OCCGeometry &geometry)
+{
+    for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
+        if (geometry.facemeshstatus[i] == -1)
+            return true;
+    return false;
+}
+
 // Why Netgen failed, when it can be told: faces whose surface meshing
 // failed (Netgen keeps a status per face), or faces whose triangles pass
 // through each other, so that the volume between cannot be filled
@@ -158,9 +193,16 @@ QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry,
         return n.isEmpty() ? last : n.join(", ") + " and " + last;
     };
     std::set<int> unmeshed;
+    double across = INFINITY;
     for (int i = 0; i < geometry.facemeshstatus.Size(); ++i)
-        if (geometry.facemeshstatus[i] == -1)
+        if (geometry.facemeshstatus[i] == -1) {
             unmeshed.insert(joined.numberOf(i + 1));
+            across = std::min(across, leastAcross(geometry.fmap(i + 1)));
+        }
+    // So narrow for the part that it is a flaw, not a feature.
+    Bnd_Box whole;
+    BRepBndLib::Add(geometry.shape, whole);
+    const bool sliver = across < 1e-4 * std::sqrt(whole.SquareExtent());
     // A cone's tip: Netgen has no way over a point the surface has no
     // normal at.
     bool tip = false;
@@ -174,7 +216,10 @@ QString whyNetgenFailed(netgen::Mesh &mesh, const netgen::OCCGeometry &geometry,
             .arg(unmeshed.size() == 1 ? "face" : "faces", list(unmeshed),
                  tip ? QString("; a cone there comes to a point, which Netgen does not mesh; Gmsh's mesher does, or cut "
                                "the point off a little in the geometry")
-                     : QString());
+                 : sliver ? QString("; only %1 across at the narrowest, which is most often a flaw in the drawing, two "
+                                    "surfaces meant to be level: make them level there, or the step larger")
+                                .arg(QString::number(across, 'g', 3))
+                          : QString());
     if (mesh.GetNSE() == 0 || !mesh.CheckOverlappingBoundary())
         return {};
     std::set<int> crossing;
@@ -468,6 +513,104 @@ static Walls measureWalls(const TopoDS_Shape &shape, const TopTools_IndexedMapOf
         }
     }
     BRepTools::Clean(shape);
+    return out;
+}
+
+// Curved edges running close to another edge of the same face, as round the
+// narrow ring of a shaft's shoulder. Netgen cuts each edge into straight
+// pieces by itself, and a piece as long as the largest element cuts across
+// the ring to the edge beside it: such a face could not be covered with
+// triangles (a shoulder of 0.1 mm on a 21 mm shaft, at 8, 6 and 4 mm, seen
+// 2026-12-24). A chord of length h leaves an arc of radius R by h^2 / 8R; a
+// quarter of the way across the gap g is h = sqrt(2 R g). Not the gap itself,
+// as Netgen's own "close edges" has it: elements 0.1 mm wide all the way
+// round, where 1.4 will do.
+struct Narrow {
+    std::vector<std::pair<gp_Pnt, double>> finer;  // a point and its largest element
+    std::set<int> faces;                           // in the map
+    double gap = INFINITY, size = INFINITY;        // the least of each
+};
+
+static Narrow measureNarrow(const TopTools_IndexedMapOfShape &faces, double maxSize, double size)
+{
+    Narrow out;
+    const double grid = std::pow(10.0, std::floor(std::log10(1e-6 * size)));  // as measureWalls
+    for (int f = 1; f <= faces.Extent(); ++f) {
+        TopTools_IndexedMapOfShape edges;
+        TopExp::MapShapes(faces(f), TopAbs_EDGE, edges);
+        struct Side {
+            TopoDS_Edge edge;
+            TopoDS_Vertex first, last;
+            Bnd_Box box;
+        };
+        std::vector<Side> sides;
+        for (int k = 1; k <= edges.Extent(); ++k) {
+            Side s{TopoDS::Edge(edges(k)), {}, {}, {}};
+            if (BRep_Tool::Degenerated(s.edge))
+                continue;
+            TopExp::Vertices(s.edge, s.first, s.last);
+            BRepBndLib::Add(s.edge, s.box);
+            sides.push_back(s);
+        }
+        for (const Side &s : sides) {
+            BRepAdaptor_Curve curve(s.edge);
+            if (curve.GetType() == GeomAbs_Line)
+                continue;
+            // The size wanted at points along the edge; INFINITY where
+            // nothing is near.
+            constexpr int Samples = 64;
+            const double from = curve.FirstParameter(), to = curve.LastParameter();
+            std::vector<double> wanted(Samples + 1, INFINITY);
+            bool any = false;
+            for (int i = 0; i <= Samples; ++i) {
+                BRepLProp_CLProps at(curve, from + (to - from) * i / Samples, 2, 1e-9);
+                if (!at.IsTangentDefined() || at.Curvature() * size < 1e-6)
+                    continue;
+                const double radius = 1 / at.Curvature();
+                // Netgen's own size on a curve, half its radius, or the
+                // largest: a gap that leaves room for its chords is let be.
+                const double usual = std::min(maxSize, radius / 2), clear = usual * usual / (2 * radius);
+                double gap = INFINITY;
+                for (const Side &o : sides) {
+                    // Edges that meet come as near each other as one likes.
+                    if (o.edge.IsSame(s.edge) || o.first.IsSame(s.first) || o.first.IsSame(s.last)
+                        || o.last.IsSame(s.first) || o.last.IsSame(s.last))
+                        continue;
+                    Bnd_Box here;
+                    here.Add(at.Value());
+                    if (o.box.Distance(here) >= std::min(gap, clear))
+                        continue;
+                    BRepExtrema_DistShapeShape across(BRepBuilderAPI_MakeVertex(at.Value()), o.edge);
+                    if (across.IsDone() && across.Value() > 1e-7)
+                        gap = std::min(gap, across.Value());
+                }
+                if (gap >= clear)
+                    continue;
+                // Nine figures, as a wall's thickness.
+                wanted[size_t(i)] = QString::number(std::sqrt(2 * radius * gap), 'g', 9).toDouble();
+                out.gap = std::min(out.gap, gap);
+                any = true;
+            }
+            if (!any)
+                continue;
+            out.faces.insert(f);
+            // Points no further apart than the size they ask for, or the
+            // size grows back between them.
+            const double length = GCPnts_AbscissaPoint::Length(curve);
+            for (int i = 0; i < Samples; ++i) {
+                const double h = std::min(wanted[size_t(i)], wanted[size_t(i) + 1]);
+                if (std::isinf(h))
+                    continue;
+                out.size = std::min(out.size, h);
+                const int pieces = std::max(1, int(std::ceil(length / Samples / h)));
+                for (int k = 0; k <= pieces; ++k) {
+                    const gp_Pnt p = curve.Value(from + (to - from) * (i + double(k) / pieces) / Samples);
+                    auto snap = [&](double x) { return std::round(x / grid) * grid; };
+                    out.finer.push_back({gp_Pnt(snap(p.X()), snap(p.Y()), snap(p.Z())), h});
+                }
+            }
+        }
+    }
     return out;
 }
 
@@ -995,6 +1138,7 @@ struct Prepared {
     TopTools_IndexedMapOfShape joinedFaces;
     std::vector<double> thickness, thinFaces;
     Walls walls;
+    Narrow narrow;
     std::vector<gf::core::SolidSignature> solidSignatures;
     std::shared_ptr<netgen::OCCGeometry> geometry;
 };
@@ -1104,6 +1248,11 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
         walls = measureWalls(joined.shape, joinedFaces, recipe.maxSize, recipe.throughWall, recipe.finer, walkedSizes);
         thickness = walls.thickness;
         thinFaces = walls.thin;
+        Bnd_Box around;
+        BRepBndLib::Add(joined.shape, around);
+        prepared.narrow = measureNarrow(joinedFaces, recipe.maxSize, std::sqrt(around.SquareExtent()));
+        for (const auto &[p, h] : prepared.narrow.finer)
+            walls.finer.push_back({p, h / recipe.finer});
         for (const auto &[s, size] : recipe.solidSizes)
             if (s < 1 || s > fileSolids)
                 return failed(QString("the recipe asks a size for solid %1, and %2 has solids 1 to %3")
@@ -1746,7 +1895,7 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
             }
         } else if (recipe.hexCore > 0) {
             parameters.perfstepsend = netgen::MESHCONST_OPTSURFACE;
-            if (geometry->GenerateMesh(mesh, parameters) != 0)
+            if (geometry->GenerateMesh(mesh, parameters) != 0 || facesUncovered(*geometry))
                 return fail("Netgen could not mesh the surface of " + file + whyNetgenFailed(*mesh, *geometry, joined));
             std::vector<TopoDS_Shape> domains;  // Netgen's domain d is the geometry's solid d
             for (int d = 1; d <= geometry->somap.Extent(); ++d)
@@ -1754,8 +1903,21 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
             const QString why = addCore(*mesh, domains, recipe.hexCore, recipe.hexCoreRoom, parameters, core);
             if (!why.isEmpty())
                 return fail(why + " (" + file + ")");
-        } else if (geometry->GenerateMesh(mesh, parameters) != 0) {
-            return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry, joined));
+        } else {
+            // The surface first. Netgen goes on to fill the volume though a
+            // face was left uncovered, and ended the program there (memory
+            // written past its end, seen 2026-12-24 on a face 0.0001 mm
+            // wide).
+            netgen::MeshingParameters staged = parameters;
+            staged.perfstepsend = netgen::MESHCONST_OPTSURFACE;
+            bool failed = geometry->GenerateMesh(mesh, staged) != 0 || facesUncovered(*geometry);
+            if (!failed) {
+                staged = parameters;
+                staged.perfstepsstart = netgen::MESHCONST_MESHVOLUME;
+                failed = geometry->GenerateMesh(mesh, staged) != 0;
+            }
+            if (failed)
+                return fail("Netgen could not mesh " + file + whyNetgenFailed(*mesh, *geometry, joined));
         }
         if (recipe.order == 2) {
             geometry->GetRefinement().MakeSecondOrder(*mesh);
@@ -2056,6 +2218,12 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
                                             *thickest / (recipe.throughWall + 1) / recipe.finer))
                                  .arg(recipe.throughWall);
     }
+    if (!prepared.narrow.faces.empty())
+        series.provenance << QString("narrow faces: %1, %2 across at the least, sized from %3 along their curved edges, "
+                                     "so that no element's straight side reaches the edge beside")
+                                 .arg(plural(int(prepared.narrow.faces.size()), "face", "faces"),
+                                      QString::number(prepared.narrow.gap, 'g', 4),
+                                      QString::number(prepared.narrow.size / recipe.finer, 'g', 4));
     if (fileSolids > 1 && recipe.apart)
         series.provenance << QString("kept apart: %1, each meshed as it is, for contact")
                                  .arg(plural(fileSolids, "solid", "solids"));

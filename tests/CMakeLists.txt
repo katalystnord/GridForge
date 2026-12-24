@@ -948,6 +948,13 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # against 4729 at 2 throughout; the last of two boxes 4201 against 4745.
 # Green with them: 4660 and 4559. Its recipe fields red before they were.
 
+# NEGATIVE CHECKS, 2026-12-24, found by meshing a thousand made parts:
+# a_shafts_small_shoulder_is_meshed red at 8, 6 and 4 without measureNarrow
+# ("face 3 could not be covered with triangles"); a face 0.0001 mm wide ended
+# the program in Netgen's volume meshing ("double free or corruption"), which
+# went on though the face was uncovered: a_sliver_of_a_face_is_said_and_
+# never_ends_the_program.
+
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a
 # part's mesh folds is not (the ring folded one here, none on CI).

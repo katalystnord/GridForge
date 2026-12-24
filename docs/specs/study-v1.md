@@ -190,6 +190,18 @@ meshed at its thickness over `throughWall` + 1: at half the thickness, a
 tetrahedron still spans the wall (measured on a 1.5 mm plate). The mesh's
 provenance names every face made finer.
 
+A curved edge running close to another edge of the same face (the ring of a
+shaft's shoulder) is cut into pieces short enough that none reaches the edge
+beside it: at most sqrt(2 R g) for a radius R and a gap g, 1.4 mm for a
+shoulder of 0.1 mm on a 21 mm shaft (added 2026-12-24; such a face could not
+be meshed before at the usual sizes). The triangles across the gap are long and
+thin, as with a
+[proximity gap factor](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_msh/msh_Num_Cells_Gap_SF.html)
+under 1 in Ansys, or a
+[resolution of narrow regions](https://doc.comsol.com/6.3/doc/com.comsol.help.comsol/comsol_ref_mesh.24.86.html)
+under 1 in COMSOL; elements as small as the gap would be millions. The
+provenance says how many faces, how narrow and what size.
+
 ### 2.2 Out of date, and running again
 
 After a step runs, its **run record** (`steps/<id>/runs/<n>/run.json`) keeps a

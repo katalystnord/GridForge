@@ -1534,6 +1534,37 @@ CASE(another_mesher_is_handed_touching_solids_joined_or_apart_as_asked)
     CHECK(error.contains("overlap"));
 }
 
+// A shaft's shoulder of 0.1 mm: Netgen's straight pieces crossed the ring.
+CASE(a_shafts_small_shoulder_is_meshed)
+{
+    const double exact = 23784.53;  // pi (10.5^2 33 + 10.6^2 35)
+    for (double size : {8.0, 6.0, 4.0, 2.0}) {
+        const ResultsSeries s = mesh("shoulder.step", size, 2);
+        vtkUnstructuredGrid *g = grid(s);
+        CHECK(g);
+        if (!g)
+            continue;
+        // By its corners, so under the round part's own: 2.9 % at 8 mm.
+        CHECK(enclosedVolume(g) < exact && relative(enclosedVolume(g), exact) < 0.03);
+        CHECK(g->GetNumberOfCells() < 60000);  // not elements as small as the step
+        CHECK(!s.provenance.filter("narrow faces: 1 face, 0.1 across").isEmpty());
+    }
+    // A shape with none says nothing, and is meshed as it was.
+    CHECK(mesh("dogbone.step", 2, 1).provenance.filter("narrow faces").isEmpty());
+}
+
+// A step of 0.0001 mm: Netgen could not cover its sides, went on to the
+// volume and ended the program. Said, with what it most likely is.
+CASE(a_sliver_of_a_face_is_said_and_never_ends_the_program)
+{
+    for (double size : {8.0, 6.0, 4.0}) {
+        QString error;
+        CHECK(!grid(mesh("sliver.step", size, 1, &error)));
+        std::printf("  (%s)\n", qPrintable(error));
+        CHECK(error.contains("could not be covered with triangles; only 0.0001 across at the narrowest"));
+    }
+}
+
 // Damaged files (fixtures/damaged): said, where each ended the program.
 CASE(a_damaged_file_is_said_and_never_ends_the_program)
 {
