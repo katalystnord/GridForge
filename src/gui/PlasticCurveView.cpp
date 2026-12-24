@@ -59,51 +59,58 @@ void PlasticPlot::paintEvent(QPaintEvent *)
         p.drawText(rect(), Qt::AlignCenter, tr("No plastic curve: the material is elastic"));
         return;
     }
-    double maxStrain = 0, maxStress = 0;
-    for (const auto &pt : m_points) {
-        maxStrain = std::max(maxStrain, pt.strain);
-        maxStress = std::max(maxStress, pt.stress);
+    std::vector<QPointF> points;
+    for (const auto &pt : m_points)
+        points.emplace_back(pt.strain, pt.stress);
+    drawCurve(p, this, points, tr("plastic strain"), tr("yield stress (%1)").arg(m_unit));
+}
+
+void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &points, const QString &across, const QString &up)
+{
+    if (points.empty())
+        return;
+    double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (const QPointF &pt : points) {
+        x0 = std::min(x0, pt.x()), x1 = std::max(x1, pt.x());
+        y0 = std::min(y0, pt.y()), y1 = std::max(y1, pt.y());
     }
-    const std::vector<double> xs = niceTicks(0, maxStrain > 0 ? maxStrain : 1),
-                              ys = niceTicks(0, maxStress > 0 ? maxStress : 1);
-    const QFontMetrics fm(font());
+    const std::vector<double> xs = niceTicks(x0, x1 > x0 ? x1 : x0 + 1), ys = niceTicks(y0, y1 > y0 ? y1 : y0 + 1);
+    const QFontMetrics fm(on->font());
     const int left = fm.horizontalAdvance("0000000") + 10, bottom = 2 * fm.height() + 8, top = fm.height() + 6,
               right = 14;
-    const QRectF area(left, top, width() - left - right, height() - top - bottom);
-    auto at = [&](double strain, double stress) {
-        return QPointF(area.left() + area.width() * strain / xs.back(),
-                       area.bottom() - area.height() * stress / ys.back());
+    const QRectF area(left, top, on->width() - left - right, on->height() - top - bottom);
+    auto at = [&](double x, double y) {
+        return QPointF(area.left() + area.width() * (x - xs.front()) / (xs.back() - xs.front()),
+                       area.bottom() - area.height() * (y - ys.front()) / (ys.back() - ys.front()));
     };
-    const QColor text = palette().color(QPalette::Text);
+    const QColor text = on->palette().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(45);
     for (double x : xs) {
         p.setPen(QPen(grid, 0.5));
-        p.drawLine(at(x, 0), at(x, ys.back()));
+        p.drawLine(at(x, ys.front()), at(x, ys.back()));
         p.setPen(text);
-        p.drawText(QRectF(at(x, 0).x() - 30, area.bottom() + 2, 60, fm.height()), Qt::AlignCenter, QString::number(x));
+        p.drawText(QRectF(at(x, ys.front()).x() - 30, area.bottom() + 2, 60, fm.height()), Qt::AlignCenter, QString::number(x));
     }
     for (double y : ys) {
         p.setPen(QPen(grid, 0.5));
-        p.drawLine(at(0, y), at(xs.back(), y));
+        p.drawLine(at(xs.front(), y), at(xs.back(), y));
         p.setPen(text);
-        p.drawText(QRectF(0, at(0, y).y() - fm.height() / 2.0, left - 6, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
+        p.drawText(QRectF(0, at(xs.front(), y).y() - fm.height() / 2.0, left - 6, fm.height()), Qt::AlignRight | Qt::AlignVCenter,
                    QString::number(y));
     }
     p.setPen(text);
-    p.drawText(QRectF(area.left(), area.bottom() + fm.height() + 4, area.width(), fm.height()), Qt::AlignCenter,
-               tr("plastic strain"));
-    p.drawText(QRectF(0, 0, width(), fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter,
-               tr("yield stress (%1)").arg(m_unit));
-    QPainterPath path(at(m_points[0].strain, m_points[0].stress));
-    for (size_t i = 1; i < m_points.size(); ++i)
-        path.lineTo(at(m_points[i].strain, m_points[i].stress));
+    p.drawText(QRectF(area.left(), area.bottom() + fm.height() + 4, area.width(), fm.height()), Qt::AlignCenter, across);
+    p.drawText(QRectF(0, 0, on->width(), fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter, up);
+    QPainterPath path(at(points[0].x(), points[0].y()));
+    for (size_t i = 1; i < points.size(); ++i)
+        path.lineTo(at(points[i].x(), points[i].y()));
     p.setPen(QPen(ember, 2));
     p.setBrush(Qt::NoBrush);
     p.drawPath(path);
     p.setBrush(ember);
-    for (const auto &pt : m_points)
-        p.drawEllipse(at(pt.strain, pt.stress), 2.5, 2.5);
+    for (const QPointF &pt : points)
+        p.drawEllipse(at(pt.x(), pt.y()), 2.5, 2.5);
 }
 
 } // namespace gf::gui

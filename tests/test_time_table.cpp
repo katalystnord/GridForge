@@ -93,8 +93,24 @@ static void what_repeats_is_told_with_its_frequency()
     CHECK(!repeating(few, 1));
 }
 
+// Rows as a spreadsheet, a CSV file or a person gives them.
+static void pairs_are_read_from_pasted_text()
+{
+    using Pairs = std::vector<std::array<double, 2>>;
+    const Pairs want{{0, 0}, {0.5, 1.25}};
+    QString error;
+    CHECK(readPairs("0\t0\n0.5\t1.25\n", &error) == want && error.isEmpty());
+    CHECK(readPairs("time s,share\r\n0,0\r\n0.5,1.25\r\n", &error) == want && error.isEmpty());
+    CHECK(readPairs("Zeit (s);Anteil\n0;0\n0,5;1,25", &error) == want && error.isEmpty());
+    CHECK(readPairs("0 0\n\n 0.5   1.25", &error) == want && error.isEmpty());
+    CHECK(readPairs("0,0\n0.5\n", &error).empty() && error == "line 2 is not a pair of numbers: 0.5");
+    CHECK(readPairs("0,0,3\n", &error).empty() && error.startsWith("line 1 "));
+    CHECK(readPairs("time,share\n", &error).empty() && error == "no pairs of numbers in it");
+}
+
 int main()
 {
+    pairs_are_read_from_pasted_text();
     what_repeats_is_told_with_its_frequency();
     written_and_read_back();
     what_is_no_table_is_refused();

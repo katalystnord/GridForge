@@ -6,6 +6,7 @@
 //   Flow      [Inlet] [Outlet] [Symmetry]
 //   Given by  [Speed v]             (an inlet: or its total pressure)
 //   Speed     10 mm/s               (into the fluid, along the faces' normal)
+//   Over time [Always all of it v]  (an inlet of a flow over time: or a table)
 //   Pressure  0 MPa                 (an outlet: the static pressure there)
 //   [Apply] [Delete]
 //
@@ -22,6 +23,8 @@ class QPushButton;
 
 namespace gf::gui {
 
+class ShareView;
+
 class FlowForm : public QWidget
 {
     Q_OBJECT
@@ -34,6 +37,7 @@ public:
         bool developed = false;   // or its mean speed, fully developed
         bool editing = false;
         QString length = "mm", stress = "MPa";
+        bool overTime = false;   // the step is a flow over time
         bool turbulent = false;  // the step has a turbulence model
         double intensity = 0.05;
         QJsonObject was;  // the entry, for what the form does not show
@@ -47,6 +51,7 @@ public:
 signals:
     void applyClicked();
     void removeClicked();
+    void refused(const QString &why);  // rows that could not be pasted
 
 private:
     void showKind();
@@ -59,6 +64,9 @@ private:
     QLabel *m_givenLabel = nullptr;
     QLabel *m_valueLabel = nullptr, *m_unit = nullptr, *m_note = nullptr;
     QLineEdit *m_value = nullptr;
+    QComboBox *m_varies = nullptr;
+    QLabel *m_variesLabel = nullptr;
+    ShareView *m_share = nullptr;
     QWidget *m_valueRow = nullptr, *m_intensityRow = nullptr;
     QLabel *m_intensityLabel = nullptr;
     QLineEdit *m_intensity = nullptr;

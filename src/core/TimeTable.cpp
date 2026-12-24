@@ -1,5 +1,7 @@
 #include "core/TimeTable.h"
 
+#include <QRegularExpression>
+
 #include <algorithm>
 #include <cmath>
 
@@ -89,6 +91,33 @@ TimeTable readTimeTable(const QString &text, QString *error)
     }
     error->clear();
     return t;
+}
+
+std::vector<std::array<double, 2>> readPairs(const QString &text, QString *error)
+{
+    std::vector<std::array<double, 2>> out;
+    const QStringList lines = text.split('\n');
+    bool first = true;
+    for (qsizetype n = 0; n < lines.size(); ++n) {
+        QString line = lines[n].trimmed();
+        if (line.isEmpty())
+            continue;
+        static const QRegularExpression strong("[\t;]"), any("[\\s,;]+");
+        if (line.contains(strong))
+            line.replace(',', '.');
+        const QStringList cells = line.split(any, Qt::SkipEmptyParts);
+        bool a = false, b = false;
+        const std::array<double, 2> pair{cells.value(0).toDouble(&a), cells.value(1).toDouble(&b)};
+        if (cells.size() == 2 && a && b && std::isfinite(pair[0]) && std::isfinite(pair[1]))
+            out.push_back(pair);
+        else if (!first || a) {
+            *error = QString("line %1 is not a pair of numbers: %2").arg(n + 1).arg(lines[n].trimmed().left(60));
+            return {};
+        }
+        first = false;
+    }
+    *error = out.empty() ? "no pairs of numbers in it" : "";
+    return out;
 }
 
 int firstChanging(const TimeTable &table)

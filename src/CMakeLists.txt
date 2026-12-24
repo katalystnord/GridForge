@@ -146,6 +146,7 @@ add_library(gf_gui STATIC
     gui/PredictPanel.cpp
     gui/CameraFit.cpp
     gui/PlasticCurveView.cpp
+    gui/ShareView.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp

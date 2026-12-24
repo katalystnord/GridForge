@@ -1,5 +1,6 @@
 #include "gui/FlowForm.h"
 
+#include "gui/ShareView.h"
 #include "gui/Style.h"
 #include "gui/WrapLayout.h"
 
@@ -7,6 +8,7 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -78,6 +80,23 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
     m_valueLabel = new QLabel(this);
     form->addRow(m_valueLabel, m_valueRow);
 
+    m_varies = new QComboBox(this);
+    m_varies->setObjectName(QStringLiteral("inletVaries"));
+    m_varies->addItems({tr("Always all of it"), tr("By a table"), tr("By a table that repeats")});
+    m_variesLabel = new QLabel(tr("Over time"), this);
+    form->addRow(m_variesLabel, m_varies);
+    m_share = new ShareView(this);
+    std::vector<std::array<double, 2>> points;
+    // value(), not []: that would put an empty table in it.
+    for (const QJsonValue &pair : m_start.was.value("over time").toArray())
+        points.push_back({pair[0].toDouble(), pair[1].toDouble()});
+    m_varies->setCurrentIndex(points.empty() ? 0 : m_start.was.value("repeats").toBool() ? 2 : 1);
+    // From nothing: brought up to the whole in the first second.
+    m_share->setPoints(points.empty() ? std::vector<std::array<double, 2>>{{0, 0}, {1, 1}} : points);
+    form->addRow(m_share);
+    connect(m_varies, &QComboBox::currentIndexChanged, this, &FlowForm::showKind);
+    connect(m_share, &ShareView::pasteRefused, this, &FlowForm::refused);
+
     m_intensityRow = new QWidget(this);
     auto *t = new QHBoxLayout(m_intensityRow);
     t->setContentsMargins(0, 0, 0, 0);
@@ -129,6 +148,9 @@ void FlowForm::showKind()
     // A turbulent flow's inlet needs its speed.
     m_given->setVisible(k == Inlet && (!m_start.turbulent || m_start.byPressure || m_start.developed));
     m_givenLabel->setVisible(!m_given->isHidden());
+    m_varies->setVisible(k == Inlet && m_start.overTime);
+    m_variesLabel->setVisible(k == Inlet && m_start.overTime);
+    m_share->setVisible(k == Inlet && m_start.overTime && m_varies->currentIndex() > 0);
     m_intensityRow->setVisible(k == Inlet && m_start.turbulent);
     m_intensityLabel->setVisible(k == Inlet && m_start.turbulent);
     if (byPressure()) {
@@ -192,6 +214,21 @@ QJsonObject FlowForm::entry(const QString &group, QString *problem) const
     out.remove("speed");
     out.remove("total pressure");
     out[byPressure() ? "total pressure" : k == Inlet ? "speed" : "pressure"] = value;
+    if (k == Inlet && m_start.overTime) {
+        out.remove("over time");
+        out.remove("repeats");
+        if (m_varies->currentIndex() > 0) {
+            QString why;
+            QJsonArray pairs;
+            for (const auto &[time, share] : m_share->points(&why))
+                pairs << QJsonArray{time, share};
+            if (!why.isEmpty())
+                return fail(why);
+            out["over time"] = pairs;
+            if (m_varies->currentIndex() == 2)
+                out["repeats"] = true;
+        }
+    }
     if (k == Inlet && m_start.turbulent) {
         const double percent = m_intensity->text().trimmed().toDouble(&ok);
         if (!ok || !(percent > 0) || percent > 100)

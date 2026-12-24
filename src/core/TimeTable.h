@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -24,6 +25,12 @@ struct TimeTable {
 QString timeTableText(const TimeTable &table);
 // An empty table, and *error saying which line, for one that is none.
 TimeTable readTimeTable(const QString &text, QString *error);
+
+// Pairs of numbers from text, a row to each, as copied from a spreadsheet or a
+// CSV file: parted by a tab, a semicolon, a comma or spaces; with a tab or a
+// semicolon a comma is a decimal one. A first line that is no numbers is a
+// heading. Empty, and *error saying which line, if a line is no pair.
+std::vector<std::array<double, 2>> readPairs(const QString &text, QString *error);
 
 // The column to look at first: the first quantity that changes by more than
 // a hundredth of itself once the start is over, else the first; -1 for none.

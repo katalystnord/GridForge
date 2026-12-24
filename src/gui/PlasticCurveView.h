@@ -12,6 +12,8 @@
 
 #include <vector>
 
+class QPainter;
+
 namespace gf::gui {
 
 // The rows of stress and plastic strain; Paste (Ctrl+V) puts the
@@ -34,6 +36,10 @@ protected:
 private:
     gf::core::Units m_units = gf::core::Units::MillimetreNewtonSecond;
 };
+
+// Points joined in ember over a grid, from 0 (or below, if any are) on both
+// axes; `across` and `up` name them.
+void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &points, const QString &across, const QString &up);
 
 // Yield stress against plastic strain, the points joined, in ember.
 class PlasticPlot : public QWidget

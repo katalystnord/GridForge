@@ -427,8 +427,16 @@ void viewAndRowFit(MainWindow &w)
 static void clickLaidOut(QPushButton *button)
 {
     QVERIFY(button);
-    if (!QTest::qWaitFor([button] { return button->height() >= button->minimumSizeHint().height(); }))
+    // Shown too: before that it has a default size, high enough for any button.
+    if (!QTest::qWaitFor([button] { return button->isVisible() && button->height() >= button->minimumSizeHint().height(); }))
         qWarning("%s: never laid out", qPrintable(button->objectName()));
+    // Below the fold, it is scrolled to.
+    for (QWidget *up = button->parentWidget(); up; up = up->parentWidget())
+        if (auto *scroll = qobject_cast<QScrollArea *>(up)) {
+            QCoreApplication::processEvents();
+            scroll->ensureWidgetVisible(button);
+            break;
+        }
     QTest::mouseClick(button, Qt::LeftButton);
 }
 
@@ -845,6 +853,36 @@ private slots:
         QTest::keyClicks(lasts, "10");
         clickLaidOut(props->findChild<QPushButton *>("apply"));
         QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("flow over 10 s, laminar"));
+
+        // The inlet may then vary: by a table, its rows pasted, that repeats.
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        auto *varies = props->findChild<QComboBox *>("inletVaries");
+        auto *shares = props->findChild<QTableWidget *>("shareTable");
+        QVERIFY(varies && shares);
+        QTRY_VERIFY(varies->isVisibleTo(props) && !shares->isVisibleTo(props));
+        varies->setCurrentIndex(2);
+        QTRY_VERIFY(shares->isVisibleTo(props) && props->findChild<QWidget *>("sharePlot")->isVisibleTo(props));
+        QCOMPARE(shares->rowCount(), 2);
+        shares->setCurrentCell(0, 0);
+        QApplication::clipboard()->setText("time s,share\n0,1\n0.3,oops\n");
+        QTest::keyClick(shares, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Cannot paste: line 3 is not a pair of numbers: 0.3,oops"));
+        QCOMPARE(shares->rowCount(), 2);
+        QApplication::clipboard()->setText("time s,share\n0,1\n0.3,0.5\n0.8,1\n");
+        QTest::keyClick(shares, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(shares->rowCount(), 3);
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in, times a share that repeats every 0.8 s"));
+        // Kept in the form, and always all of it again.
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        varies = props->findChild<QComboBox *>("inletVaries");
+        QCOMPARE(varies->currentIndex(), 2);
+        QCOMPARE(props->findChild<QTableWidget *>("shareTable")->rowCount(), 3);
+        varies->setCurrentIndex(0);
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
         tree->setCurrentItem(findItem(tree, "Flow"));
         props = w.findChild<QWidget *>("properties");
         props->findChild<QComboBox *>("edit:over time")->setCurrentIndex(0);
@@ -872,8 +910,8 @@ private slots:
         auto *plane = props->findChild<QToolButton *>("flow:symmetry");
         auto *panel = w.findChild<QScrollArea *>("propertiesScroll")->viewport();
         // Laid out first, its full height, or the check is of nothing.
-        QTRY_VERIFY(plane->height() >= plane->sizeHint().height());
-        QVERIFY(plane->mapTo(panel, QPoint(plane->width(), 0)).x() <= panel->width());
+        QTRY_VERIFY(plane->isVisible() && plane->height() >= plane->sizeHint().height());
+        QTRY_VERIFY(plane->mapTo(panel, QPoint(plane->width(), 0)).x() <= panel->width());
         QCOMPARE(swirl->text(), QString("5"));
         swirl->selectAll();
         QTest::keyClicks(swirl, "10");

@@ -146,8 +146,9 @@ ten times stricter, the lift is half a percent below its own.
    on 0.7 mm in steps of 1 ms, 1.5 % on 1 mm in steps of 2 ms, by the
    Foundation's and OpenCFD's alike. A fully developed inlet keeps its shape and
    follows its table; a fast pulse in a long pipe would really have
-   Womersley's shape, which this is not. **To do**: the table in the window,
-   and starting from a steady flow, as Ansys recommends for CFX
+   Womersley's shape, which this is not. The window has the table in the
+   inlet's form, rows pasted from a spreadsheet, and its curve beneath it, as
+   the plastic curve's. **To do**: starting from a steady flow, as Ansys recommends for CFX
    ([initial conditions](https://ansyshelp.ansys.com/public/Views/Secured/corp/v271/en/cfx_mod/i1302199.html)).
 
 Turbulent flows over time come after these: averages, and what a wall function

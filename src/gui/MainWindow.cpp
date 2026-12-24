@@ -2836,10 +2836,12 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     else if (key.startsWith("symmetry:"))
         start.kind = FlowForm::Symmetry;
     start.turbulent = !m_study.setup.steps.front().turbulence.isEmpty();
+    start.overTime = m_study.setup.steps.front().overTime.has_value();
     start.intensity = entry["turbulence intensity"].toDouble(start.intensity);
     auto *form = new FlowForm(start, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &FlowForm::applyClicked, this, [this, form, key] { applyFlow(form, key); });
+    connect(form, &FlowForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
     connect(form, &FlowForm::removeClicked, this, [this, key] {
         const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
         QString error;
