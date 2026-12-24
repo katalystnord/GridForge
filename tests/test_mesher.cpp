@@ -17,6 +17,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <vtkMath.h>
+#include <vtkGenericCell.h>
 #include <vtkFieldData.h>
 #include <vtkStringArray.h>
 
@@ -1575,6 +1577,40 @@ CASE(a_shafts_small_shoulder_is_meshed)
     }
     // A shape with none says nothing, and is meshed as it was.
     CHECK(mesh("dogbone.step", 2, 1).provenance.filter("narrow faces").isEmpty());
+}
+
+// A coarse round end: putting one folded element's sides straight folds the
+// one beside it, so it was left folded, and CalculiX refuses such a mesh.
+// 7 of 600 made parts had one (2026-12-24). Each element's Jacobian is
+// reckoned here at the points CalculiX takes it at (C3D10's four).
+CASE(a_folded_element_is_mended_with_those_around_it)
+{
+    Recipe r{10, 2};
+    r.throughWall = 0;
+    QString error;
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/dome.step", r, &error);
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g && error.isEmpty());
+    if (!g)
+        return;
+    std::printf("  (%s)\n", qPrintable(s.provenance.filter("second order").join('\n')));
+    CHECK(s.provenance.filter("still folded").isEmpty());
+    int folded = 0;
+    const double a = 0.1381966011250105, b = 0.5854101966249685;
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        g->GetCell(c, cell);
+        for (const auto &at : {std::array{a, a, a}, std::array{b, a, a}, std::array{a, b, a}, std::array{a, a, b}}) {
+            double d[30], J[3][3] = {};
+            cell->InterpolateDerivs(at.data(), d);
+            for (int k = 0; k < 10; ++k)
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        J[i][j] += d[10 * i + k] * cell->GetPoints()->GetPoint(k)[j];
+            folded += vtkMath::Determinant3x3(J) <= 0;
+        }
+    }
+    CHECK(folded == 0);
 }
 
 // A step of 0.0001 mm: Netgen could not cover its sides, went on to the

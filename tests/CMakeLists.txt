@@ -960,6 +960,9 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # at 1 and at 1.5). test_convergence's meshes_too_alike_give_no_verdict
 # written with it: three equal values on one mesh had been "the same on all
 # three meshes", and settled.
+# NEGATIVE CHECK, 2026-12-24: a_folded_element_is_mended_with_those_around_it
+# red with Netgen at 9da790fb, which mended each folded element on its own
+# ("1 still folded"). Found by meshing 600 made round parts: 7 had one.
 
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a
