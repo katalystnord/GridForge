@@ -1,3 +1,4 @@
+#include "core/ToolkitTrust.h"
 #include "core/ProcessTree.h"
 #include "gui/MainWindow.h"
 #include "core/StudyLengths.h"
@@ -1983,6 +1984,8 @@ QString MainWindow::chosenRun() const
 
 void MainWindow::runRest(const QStringList &again)
 {
+    if (!allowOwnToolkits(m_study.folder))
+        return;
     // gf-study run (study spec 2.2): the first mesh and solve are up to
     // date by their records, so only the rest runs.
     QStringList arguments{"run"};
@@ -2004,6 +2007,8 @@ void MainWindow::runRest(const QStringList &again)
 
 void MainWindow::checkAgainstMesh()
 {
+    if (!allowOwnToolkits(m_study.folder))
+        return;
     const QString folder = core::meshCheckFolder(m_study.folder);
     const QDir there(folder);
     if (there.exists() && !there.isEmpty() && !there.exists("mesh-1/study.json")) {
@@ -2020,6 +2025,8 @@ void MainWindow::checkAgainstMesh()
 
 void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs)
 {
+    if (!allowOwnToolkits(m_sweep->study()))
+        return;
     appendLine(m_job, tr("A parameter study, by gf-study sweep %1 -o %2").arg(plan, folder), Tone::Detail);
     say(tr("Solving the parameter study..."));
     m_restRefine = m_restCheck = false;
@@ -2072,6 +2079,8 @@ void MainWindow::offerInstall(const core::Toolkit &toolkit, bool missing)
 
 void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
 {
+    if (!allowOwnToolkits(m_predict->study()))
+        return;
     appendLine(m_job, tr("By gf-study %1").arg(arguments.join(' ')), Tone::Detail);
     m_restRefine = m_restCheck = m_restSweep = false;
     m_restPredict = what;
@@ -2111,6 +2120,8 @@ void MainWindow::showMeshCheck()
 
 void MainWindow::refineStudy(double targetError)
 {
+    if (!allowOwnToolkits(m_study.folder))
+        return;
     const QString target = QString::number(targetError, 'g', 6);
     appendLine(m_job,
                tr("Refined by its error, under %1 %, by gf-study refine --target-error %1 %2").arg(target, m_study.folder),
@@ -2128,6 +2139,44 @@ QString MainWindow::studyProgram() const
     return qEnvironmentVariableIsSet("GF_STUDY")
                ? qEnvironmentVariable("GF_STUDY")
                : core::meshWorkerProgram(QCoreApplication::applicationDirPath(), GF_BUILT_STUDY);
+}
+
+// A toolkit a study brings with it is a program its maker chose: run only
+// when the user says so, once, until it changes (core/ToolkitTrust).
+bool MainWindow::allowOwnToolkits(const QString &studyFolder)
+{
+    core::ToolkitSet toolkits = core::findToolkits(
+        core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, studyFolder));
+    core::holdUntrusted(toolkits, studyFolder);
+    const std::vector<core::Toolkit> held = core::heldToolkits(toolkits);
+    if (held.empty())
+        return true;
+    QStringList named;
+    for (const core::Toolkit &t : held)
+        named << tr("%1, in %2\nIts command: %3")
+                     .arg(t.name, QDir::toNativeSeparators(t.folder), core::commandFor(t, QStringLiteral("JOB")).join(' '));
+    QMessageBox ask(QMessageBox::Warning, tr("The Study's Own Program"),
+                    (held.size() == 1 ? tr("This study brings a program of its own, and wants to run it:")
+                                      : tr("This study brings programs of its own, and wants to run them:"))
+                        + "\n\n" + named.join("\n"),
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    ask.setObjectName(QStringLiteral("trustToolkit"));
+    ask.setTextFormat(Qt::PlainText);
+    ask.setInformativeText(tr("It can do anything you can do on this computer. Run it only if you trust who made "
+                              "the study. You are asked again if it changes."));
+    ask.button(QMessageBox::Ok)->setText(tr("Trust and Run"));
+    ask.setDefaultButton(QMessageBox::Cancel);
+    QString error;
+    if (ask.exec() != QMessageBox::Ok) {
+        say(tr("Not run: the study's own program was not allowed"), Tone::Warning);
+        return false;
+    }
+    for (const core::Toolkit &t : held)
+        if (!core::trustToolkit(t, studyFolder, &error)) {
+            say(tr("Not run: %1").arg(error), Tone::Problem);
+            return false;
+        }
+    return true;
 }
 
 void MainWindow::startStudyProcess(const QStringList &arguments)

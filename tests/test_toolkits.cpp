@@ -4,10 +4,13 @@
 // can do what a study needs and why another cannot, and refuse a broken
 // manifest with its reason.
 
+#include "core/ToolkitTrust.h"
 #include "core/JobRunner.h"
 #include "core/Signals.h"
 #include "core/Toolkit.h"
 
+#include <QFileInfo>
+#include <QFile>
 #include <QCoreApplication>
 #include <QDir>
 #include <QStandardPaths>
@@ -563,6 +566,62 @@ CASE(a_stop_asked_by_signal_reaches_the_handler)
     CHECK(stopped == SIGINT);
     std::signal(SIGINT, SIG_DFL);
     std::signal(SIGTERM, SIG_DFL);
+}
+
+// A study's own toolkit is held until it is allowed: no program of its is
+// started, not even to ask a version (opening a study did, 2026-12-24).
+// Allowed by what it holds: a copy needs no asking, a change does.
+CASE(a_studys_own_toolkit_is_held_until_allowed_and_again_when_changed)
+{
+    QTemporaryDir dir;
+    qputenv("GF_TRUSTED_TOOLKITS", dir.filePath("trusted.json").toLocal8Bit());
+    auto write = [](const QString &path, const QByteArray &text) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        CHECK(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+    };
+    const QByteArray manifest = R"({"format": "gridforge-toolkit", "version": "1.0", "id": "own", "name": "Own",
+        "toolkit_version": "1", "stages": [{"stage": "solve", "kinds": ["structural.static"], "trust": "solved"}],
+        "command": ["../../run", "{job}"], "requires": [], "notices": []})";
+    auto study = [&](const char *name) {
+        const QString folder = dir.filePath(name);
+        write(folder + "/toolkits/own/toolkit.json", manifest);
+        write(folder + "/toolkits/own/lib/part.py", "print(1)");
+        write(folder + "/run", "#!/bin/sh");
+        write(folder + "/run.exe", "MZ");
+        for (const char *f : {"/run", "/run.exe"})
+            QFile::setPermissions(folder + f, QFile::permissions(folder + f) | QFile::ExeOwner);
+        return folder;
+    };
+    auto held = [](const QString &folder) {
+        ToolkitSet set = findToolkits({GF_SHIPPED_TOOLKITS, folder + "/toolkits"});
+        holdUntrusted(set, folder);
+        return heldToolkits(set);
+    };
+    const QString a = study("a"), b = study("b");
+    CHECK(held(a).size() == 1 && held(a).front().id == "own");  // the shipped ones never
+    // Held: nothing asked of its programs, and no job started.
+    Toolkit t = held(a).front();
+    ToolkitRequirement r;
+    r.oneOf = QStringList{"cmake"}, r.versionArguments = QStringList{"--version"}, r.versionPattern = "([0-9.]+)";
+    t.requirements = {r};
+    CHECK(programVersions(t).empty());
+    JobRunner runner;
+    QString error;
+    CHECK(!runner.start(t, dir.path(), &error) && error.contains("gf-study trust"));
+    CHECK(trustToolkit(held(a).front(), a, &error) && error.isEmpty());
+    CHECK(held(a).empty() && held(b).empty());  // and its copy
+    // Changed: a file in it, a file more, or the program it starts beside it.
+    write(b + "/toolkits/own/lib/part.py", "print(2)");
+    CHECK(held(b).size() == 1 && held(a).empty());
+    write(b + "/toolkits/own/lib/part.py", "print(1)");
+    CHECK(held(b).empty());
+    write(b + "/toolkits/own/.hidden", "x");
+    CHECK(held(b).size() == 1);
+    write(a + "/run", "#!/bin/sh\necho other");
+    write(a + "/run.exe", "MZ other");
+    CHECK(held(a).size() == 1);
+    qunsetenv("GF_TRUSTED_TOOLKITS");
 }
 
 int main(int argc, char *argv[])

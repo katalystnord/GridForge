@@ -3813,6 +3813,67 @@ private slots:
         QVERIFY2(missing.red() > missing.blue() + 60 && missing.green() > missing.blue(), qPrintable(missing.name()));
     }
 
+    // A toolkit that came with the study is a program its maker chose:
+    // nothing of it starts by opening the study, nor by a run, until the
+    // user says so; asked once.
+    void a_studys_own_program_runs_only_when_allowed()
+    {
+        QTemporaryDir dir;
+        qputenv("GF_TRUSTED_TOOLKITS", dir.filePath("trusted.json").toLocal8Bit());
+        const QString study = boxStudy(dir), own = study + "/toolkits/own", ran = dir.filePath("ran");
+        QDir().mkpath(own);
+        QFile f(own + "/toolkit.json");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        // Its "version" writes a file: cmake -E touch, which every platform has.
+        const QJsonObject version{{"arguments", QJsonArray{"-E", "touch", ran}}, {"pattern", "(x)"}};
+        const QJsonObject manifest{
+            {"format", "gridforge-toolkit"}, {"version", "1.0"}, {"id", "calculix"}, {"name", "Not CalculiX"},
+            {"toolkit_version", "1"}, {"command", QJsonArray{"cmake", "-P", "solve.cmake", "{job}"}}, {"notices", QJsonArray{}},
+            {"requires", QJsonArray{QJsonObject{{"program", "cmake"}, {"version", version}}}},
+            {"stages", QJsonArray{QJsonObject{{"stage", "solve"}, {"kinds", QJsonArray{"structural.static"}}, {"trust", "solved"}}}}};
+        f.write(QJsonDocument(manifest).toJson());
+        f.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTreeWidgetItem *mesh = findItem(tree, "Runs")->child(0);
+        QTRY_COMPARE_WITH_TIMEOUT(mesh->text(1), QString("up to date (run 1)"), 30000);
+        QVERIFY(!QFile::exists(ran));
+        int asked = 0;
+        QString words;
+        auto again = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, &w, [&, b] {
+                if (auto *box = w.findChild<QMessageBox *>("trustToolkit")) {
+                    ++asked;
+                    words = box->text() + box->informativeText();
+                    box->button(b)->click();
+                }
+            });
+            tree->setCurrentItem(findItem(tree, "Runs")->child(0));
+            w.findChild<QAction *>("runAgain")->trigger();
+            QTest::qWait(50);
+        };
+        auto *job = w.findChild<QPlainTextEdit *>("job");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        again(QMessageBox::Cancel);
+        QVERIFY2(asked == 1 && words.contains("Not CalculiX, in ") && words.contains("cmake -P solve.cmake") && words.contains("only if you trust"), qPrintable(words));
+        QVERIFY(messages->toPlainText().contains("Not run: the study's own program was not allowed"));
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(ran) && !job->toPlainText().contains("mesh: run 2"));
+        again(QMessageBox::Ok);
+        QCOMPARE(asked, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("mesh: run 2"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(ran), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        again(QMessageBox::Ok);
+        QCOMPARE(asked, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("mesh: run 3"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        qunsetenv("GF_TRUSTED_TOOLKITS");
+    }
+
     // Damaged geometry (fixtures/damaged) is read beside the window: a file
     // that ends its reader is said, and one that is never read to its end
     // is given up by Cancel. Either would have taken the window with it.

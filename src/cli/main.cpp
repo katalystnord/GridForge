@@ -73,6 +73,7 @@
 //   terminal, the report for agents in <name>.quality.json beside it, and
 //   each cell's "mean ratio" on the grid for ParaView.
 
+#include "core/ToolkitTrust.h"
 #include "core/ProcessTree.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/DeckWriter.h"
@@ -1867,8 +1868,9 @@ int studyStatus(const QString &path)
         return 1;
     }
     qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
-    const gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+    gf::core::ToolkitSet toolkits = gf::core::findToolkits(
         gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, study.folder));
+    gf::core::holdUntrusted(toolkits, study.folder);  // opening a study runs none of its programs
     gf::core::HashCache hashes(study.folder);
     const auto states = gf::core::studyState(
         study, [&](const gf::core::StudyStep &step, QString *why) { return gf::mesh::stepWho(step, toolkits, why); },
@@ -1876,6 +1878,31 @@ int studyStatus(const QString &path)
     for (const gf::core::StepState &st : states)
         std::printf("%s: %s\n", qPrintable(st.id), qPrintable(st.words()));
     hashes.save(nullptr);
+    return 0;
+}
+
+// The toolkits a study brings with it allowed to run, each said.
+int trustStudy(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    gf::core::ToolkitSet toolkits = gf::core::findToolkits(
+        gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, study.folder));
+    gf::core::holdUntrusted(toolkits, study.folder);
+    const std::vector<gf::core::Toolkit> held = gf::core::heldToolkits(toolkits);
+    for (const gf::core::Toolkit &t : held) {
+        if (!gf::core::trustToolkit(t, study.folder, &error)) {
+            std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+            return 1;
+        }
+        std::printf("allowed to run, until it changes: %s (%s)\n", qPrintable(t.name), qPrintable(t.folder));
+    }
+    if (held.empty())
+        std::printf("the study brings no toolkit that is not allowed already\n");
     return 0;
 }
 
@@ -1994,6 +2021,8 @@ int main(int argc, char *argv[])
                                      "times: a flow's pressure drop and the forces on its walls, a part's "
                                      "displacement and stress\n"
                                      "  parameters STUDY   what of a study a parameter study may vary\n"
+                                     "  trust STUDY        a toolkit the study brings with it allowed to run "
+                                     "(a program its maker chose), until it changes\n"
                                      "  size PART          the largest element suggested for a STEP or .brep, mm\n"
                                      "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
                                      "changed from case to case: every case kept, and a table of what each gave\n"
@@ -2209,6 +2238,7 @@ int main(int argc, char *argv[])
             {"check", QStringList{}},
             {"parameters", QStringList{}},
             {"size", QStringList{}},
+            {"trust", QStringList{}},
             {"sweep", out + QStringList{"jobs"}},
             {"predict", out + QStringList{"set"}},
             {"status", QStringList{}},
@@ -2262,6 +2292,8 @@ int main(int argc, char *argv[])
             }
         return convergeStudy(args[1], parser.value(outOpt), parser.value(ratioOpt));
     }
+    if (args.size() == 2 && args[0] == "trust")
+        return trustStudy(args[1]);
     if (args.size() == 2 && args[0] == "size") {
         // For the window, which reads no geometry itself: a damaged file can
         // end or hang the program that reads it.

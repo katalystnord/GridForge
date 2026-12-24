@@ -382,6 +382,8 @@ std::map<QString, QString> programVersions(const Toolkit &t)
     // a second to start.
     static std::map<QString, QString> asked;
     std::map<QString, QString> out;
+    if (t.held)
+        return out;
     for (const ToolkitRequirement &r : t.requirements) {
         if (r.versionArguments.isEmpty() && r.versionPattern.isEmpty())
             continue;

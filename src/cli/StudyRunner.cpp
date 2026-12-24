@@ -1,4 +1,5 @@
 #include "core/ProcessTree.h"
+#include "core/ToolkitTrust.h"
 #include "cli/StudyRunner.h"
 
 #include "core/Job.h"
@@ -28,6 +29,7 @@ StudyRunner::StudyRunner(const Study &study, const RunOptions &options, QObject 
     : QObject(parent), m_study(study), m_options(options), m_toolkits(findToolkits(options.toolkitFolders)),
       m_hashes(study.folder)
 {
+    holdUntrusted(m_toolkits, study.folder);
 }
 
 StudyRunner::~StudyRunner()

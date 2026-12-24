@@ -1,4 +1,5 @@
 #include "mesh/Mesher.h"
+#include "core/ToolkitTrust.h"
 #include "mesh/FluidInside.h"
 #include "mesh/ResultsSizes.h"
 #include "core/Setup.h"
@@ -276,6 +277,11 @@ QJsonObject stepWho(const gf::core::StudyStep &step, const gf::core::ToolkitSet 
             *error = !toolkit ? QString("no toolkit \"%1\" (found: %2)").arg(step.by, found.join(", "))
                               : QString("%1 has no %2 stage%3").arg(toolkit->name, step.kind,
                                                                     kind.isEmpty() ? QString() : " for " + kind);
+        return {};
+    }
+    if (toolkit->held) {
+        if (error)
+            *error = gf::core::heldWords(*toolkit);
         return {};
     }
     if (stage)

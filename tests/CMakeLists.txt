@@ -1522,11 +1522,29 @@ add_test(NAME cli_says_each_steps_state_before_a_run
 set_tests_properties(cli_says_each_steps_state_before_a_run PROPERTIES
     FIXTURES_REQUIRED branch_study_copy
     PASS_REGULAR_EXPRESSION "^mesh: not run yet\ncoarse: not run yet\nsolve: runs after mesh\nsolve-coarse: runs after coarse\nsizes: runs after solve, solve-coarse\n$")
+# The study's own toolkit does not run until it is allowed (core/
+# ToolkitTrust), by gf-study trust; the shipped ones run.
+# NEGATIVE CHECK, 2026-12-24: before it, opening a study (gf-study status)
+# ran /usr/bin/touch, which its toolkit.json named as a requirement's
+# place with the file to make as the version's arguments.
+set(GF_BRANCH_TRUST GF_TRUSTED_TOOLKITS=${CMAKE_CURRENT_BINARY_DIR}/branch-study/trusted.json)
+add_test(NAME cli_does_not_run_a_studys_own_toolkit_unasked
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --again sizes)
+set_tests_properties(cli_does_not_run_a_studys_own_toolkit_unasked PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_runs_a_studys_branches_derived_sizes
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};GF_TRUSTED_TOOLKITS=${CMAKE_CURRENT_BINARY_DIR}/branch-study/none.json"
+    PASS_REGULAR_EXPRESSION "gf-study: sizes: the study brings its own toolkit, Byte count \\([^\n]*\\), and it has not been allowed to run: gf-study trust STUDY allows it")
+add_test(NAME cli_allows_a_studys_own_toolkit
+    COMMAND gf-study trust ${CMAKE_CURRENT_BINARY_DIR}/branch-study)
+set_tests_properties(cli_allows_a_studys_own_toolkit PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
+    ENVIRONMENT "${GF_BRANCH_TRUST}"
+    PASS_REGULAR_EXPRESSION "^allowed to run, until it changes: Byte count \\([^\n]*bytecount\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --jobs 2)
 set_tests_properties(cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both PROPERTIES
-    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
-    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_allows_a_studys_own_toolkit
+    ENVIRONMENT "${GF_BRANCH_TRUST};GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
     PASS_REGULAR_EXPRESSION "sizes: run 1, deriving with Byte count \\(derive\\.count\\)\n.*sizes: run 1 made steps/sizes/runs/1/results/sizes\\.csv \\(derived\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_derived_sizes
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/branch-study/steps/sizes/runs/1/results/sizes.csv)

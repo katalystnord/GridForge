@@ -397,6 +397,7 @@ private:
     // its lines in the Job dock; the one door for runRest and refineStudy.
     void startStudyProcess(const QStringList &arguments);
     double suggestedSize(const QString &geometry, QString *error);
+    bool allowOwnToolkits(const QString &studyFolder);
     // The step chosen under Runs; empty when the current item is not one.
     QString chosenRun() const;
     void onRestFinished(int exitCode);

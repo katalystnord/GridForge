@@ -132,6 +132,14 @@ user's folder (`~/.local/share/<app>/toolkits/`); a study's own
 `toolkits/` folder. The same id found twice: the later one is used, and
 the window says so.
 
+A study's own toolkit is a program that came with the study. None of its
+programs is started, not even to ask a version, until the user has allowed
+it: the window asks before a run (Trust and Run), `gf-study trust STUDY`
+does it from the command line. It is allowed by what its folder holds, so
+a copy of the study is not asked about again and a changed toolkit is
+(David, 2026-12-24, as VS Code, Blender and Revit ask). The shipped ones
+and the user's own folder are not asked about.
+
 ## 4. The job folder
 
 The application writes, the toolkit reads; the toolkit writes, the
@@ -300,6 +308,4 @@ solver for a fluid.incompressible.steady one, laminar). Not yet: parameter schem
 2. The surrogate: should the application also help make one (run a
    parameter study with CalculiX, collect the training set), or only run
    one made elsewhere?
-3. Should installing a toolkit from outside (a folder someone sends) ask
-   the user to confirm its command before its first run? It runs a
-   program of its own choosing.
+3. (Settled 2026-12-24: a study's own toolkit is asked about, section 3.)

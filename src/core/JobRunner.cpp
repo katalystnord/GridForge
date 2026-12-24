@@ -1,5 +1,6 @@
 #include "core/ProcessTree.h"
 #include "core/JobRunner.h"
+#include "core/ToolkitTrust.h"
 
 #include <QDir>
 #include <QProcessEnvironment>
@@ -105,6 +106,11 @@ bool JobRunner::start(const Toolkit &toolkit, const QString &jobFolder, QString 
             *error = "a job is already running";
         return false;
     }
+    if (toolkit.held) {
+        if (error)
+            *error = heldWords(toolkit);
+        return false;
+    }
     m_job = QDir(jobFolder).absolutePath();
     m_results.clear();
     m_pending.clear();
@@ -115,6 +121,9 @@ bool JobRunner::start(const Toolkit &toolkit, const QString &jobFolder, QString 
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     for (const auto &[variable, program] : namedByPlaces(toolkit))
         environment.insert(variable, program);
+    // Python leaves no __pycache__ in the toolkit's folder, which is what a
+    // study's own was allowed by (core/ToolkitTrust).
+    environment.insert("PYTHONDONTWRITEBYTECODE", "1");
     m_process.setProcessEnvironment(environment);
     m_process.start(command.first(), command.mid(1));
     if (!m_process.waitForStarted(10000)) {
