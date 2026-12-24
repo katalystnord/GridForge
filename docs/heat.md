@@ -81,7 +81,7 @@ Left out: transient heat, temperature-dependent values, and radiation. Two
 users report cavity radiation in ccx off from their hand answers
 (calculix.discourse.group 1241, prepomax.discourse.group 1979); not checked.
 
-## Chosen on the recommendation, for David to confirm (2026-12-23)
+## Settled by David (1 and 2: 2026-12-24)
 
 1. **Kelvin in the files, degrees Celsius in the window.** The first
    recommendation was Celsius everywhere; David asked why not the SI unit.

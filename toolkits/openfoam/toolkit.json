@@ -3,7 +3,7 @@
   "version": "1.0",
   "id": "openfoam",
   "name": "OpenFOAM®",
-  "toolkit_version": "0.1.0",
+  "toolkit_version": "1.0.0",
   "licence": "OpenFOAM: GPL-3.0-or-later, run as separate programs; this adapter: LGPL-2.1-or-later",
   "homepage": "https://openfoam.org/",
   "stages": [

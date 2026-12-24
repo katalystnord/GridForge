@@ -8,32 +8,33 @@ results go out to ParaView as files.
 **New here? [Your first study](docs/first-study.md)** goes from a
 part to a stress you can check by hand, in six short steps.
 
-**Status: 0.1, the first release (2026-12).** A study is meshed, set up,
-solved by CalculiX and handed to ParaView, from the window or the command
-line, and every step it runs is recorded so it can be traced and run
-again. What it is for, and why, is in [docs/survey/](docs/survey/README.md);
-what comes next in [ROADMAP.md](ROADMAP.md); what 0.1 holds in
-[docs/releases/0.1.0.md](docs/releases/0.1.0.md). This page describes the
-source as it is now, which does more than 0.1: heat, flow, parameter
-studies and predictions came after it.
+**Version 1.0, for Linux and Windows.** A study is meshed, set up, solved
+and handed to ParaView, from the window or the command line; every step it
+runs is recorded, so it can be traced and run again. What 1.0 holds, and
+what it was checked against, is in
+[docs/releases/1.0.0.md](docs/releases/1.0.0.md); what comes next in
+[ROADMAP.md](ROADMAP.md); what GridForge is for, and why, in
+[docs/survey/](docs/survey/README.md).
 
 ## Install
 
-From a release page: the AppImage (one file, CalculiX's ccx 2.23 inside,
-for Linux distributions at least as new as Ubuntu 26.04), or the
-.deb packages for Ubuntu 26.04 (`gridforge`, `gridforge-calculix` with
-ccx 2.23, and `gridforge-gmsh`, the Gmsh toolkit, with Gmsh from the
-archive):
+From the [release page](https://github.com/katalystnord/GridForge/releases).
 
-    chmod +x GridForge-0.1.0-x86_64.AppImage && ./GridForge-0.1.0-x86_64.AppImage
-    sudo apt install ./gridforge_0.1.0-1_amd64.deb ./gridforge-calculix_0.1.0-1_amd64.deb
-
-0.1 is for Linux. The Windows installer, with CalculiX inside, is built
-and tested with the source and comes with the next release
-([docs/windows-installer.md](docs/windows-installer.md)); there is
-no macOS download yet. The installer is not signed: where Windows says it "protected
-your PC", choose More info, then Run anyway
+**Windows:** `GridForge-1.0.0-Windows-x86_64.exe`, an installer with
+CalculiX's ccx 2.23 inside (or the .zip, which needs no installing). It is
+not signed: where Windows says it "protected your PC", choose More info,
+then Run anyway
 ([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
+
+**Linux:** the AppImage (one file, ccx 2.23 inside, for distributions at
+least as new as Ubuntu 26.04), or the .deb packages for Ubuntu 26.04
+(`gridforge`, `gridforge-calculix` with ccx 2.23, and `gridforge-gmsh`,
+the Gmsh toolkit, with Gmsh from the archive):
+
+    chmod +x GridForge-1.0.0-x86_64.AppImage && ./GridForge-1.0.0-x86_64.AppImage
+    sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb
+
+There is no macOS download.
 
 Flow needs OpenFOAM, which is installed on its own: on Linux from its
 packages, on Windows from OpenCFD's installer.
@@ -126,8 +127,8 @@ CalculiX, Gmsh and OpenFOAM are separate programs under their own
 licenses (GPL); GridForge runs them and reads and writes their files,
 and does not include their code. The AppImage carries a ccx (CalculiX
 2.23, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
-it solves out of the box; its source is offered on each release page
-beside the AppImage. NOTICE lists it, and the libraries it brings
+it solves out of the box, as the Windows installer does; its source is
+offered on each release page beside them. NOTICE lists it, and the libraries it brings
 (SPOOLES, ARPACK, LAPACK, BLAS and the GCC runtime).
 
 ---
