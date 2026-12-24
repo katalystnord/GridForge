@@ -150,7 +150,15 @@ The bent dogbone (`examples/dogbone-bend`), its force, Young's modulus and
 Poisson's ratio varied over 50 CalculiX solves: trained in 27 s; on the ten
 held out the displacement is 0.034 % off and the peak von Mises stress
 0.0002 % (2026-12-24). That is a linear problem, which such a model takes to
-easily; plasticity and contact have not been measured yet. Only the last time
+easily; contact has not been measured yet.
+
+**Past yield it is much less sure.** A part of measured steel, pulled and bent
+from elastic to well past yield over 50 solves: on the ten held out the peak
+von Mises stress is 3 % off on average and 17 % at worst, where a linear part
+gives 0.4 and 0.8 (2026-12-24). Eight of the ten are within 1.2 %. The worst
+says why: past yield the solved stress levels off, near 307 MPa there, and a
+model that blends solved cases does not know that it does; it gave 361. Solve
+what matters. Only the last time
 point is learnt.
 
 **A flow** is learnt as its velocity and pressure, and its pressure drop and the

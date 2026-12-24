@@ -1004,6 +1004,7 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # the program in Netgen's volume meshing ("double free or corruption"), which
 # went on though the face was uncovered: a_sliver_of_a_face_is_said_and_
 # never_ends_the_program.
+# solids_that_nearly_touch_are_named red before join() looked for them.
 
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a

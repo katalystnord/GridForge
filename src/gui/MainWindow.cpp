@@ -1642,6 +1642,8 @@ void MainWindow::meshArrived(const MeshDone &done)
     for (const QString &line : m_mesh.provenance) {
         if (line.startsWith("wall layers"))
             say(line, line.contains(" made ") || line.contains("thinned") ? Tone::Warning : Tone::Detail);
+        else if (line.startsWith("not joined"))
+            say(line, Tone::Warning);
         else if (line.startsWith("finite-volume case"))
             say(line, Tone::Detail);  // in the mesh's run folder, case/ (study spec 2.2)
     }

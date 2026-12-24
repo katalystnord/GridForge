@@ -1553,6 +1553,17 @@ CASE(a_shafts_small_shoulder_is_meshed)
     CHECK(mesh("dogbone.step", 2, 1).provenance.filter("narrow faces").isEmpty());
 }
 
+// Two solids with a hair of air between them are not joined, and that is
+// said; ones that touch, or stand well apart, are not remarked on.
+CASE(solids_that_nearly_touch_are_named)
+{
+    const QStringList said = mesh("nearly.step", 5, 1).provenance.filter("not joined");
+    std::printf("  (%s)\n", qPrintable(said.join('\n')));
+    CHECK(said.size() == 1 && said[0].startsWith("not joined: solids 1 and 2 are 0.0001 apart"));
+    CHECK(mesh("twoboxes.step", 5, 1).provenance.filter("not joined").isEmpty());
+    CHECK(mesh("tworoots.step", 5, 1).provenance.filter("not joined").isEmpty());
+}
+
 // A step of 0.0001 mm: Netgen could not cover its sides, went on to the
 // volume and ended the program. Said, with what it most likely is.
 CASE(a_sliver_of_a_face_is_said_and_never_ends_the_program)

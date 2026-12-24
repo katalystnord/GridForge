@@ -143,6 +143,7 @@ struct Joined {
     // it was whole. Empty: the faces' numbers are the walk's own.
     std::vector<int> faceNumber;
     std::vector<gf::core::FaceSignature> whole;
+    QStringList nearly;  // solids a hair apart, said
     int faceCount(int walked) const { return faceNumber.empty() ? walked : int(whole.size()); }
     int numberOf(int walked) const { return faceNumber.empty() ? walked : faceNumber[size_t(walked - 1)]; }
 };
@@ -285,6 +286,28 @@ Joined join(const TopoDS_Shape &shape, const QString &file)
     TopExp::MapShapesAndAncestors(joined.shape, TopAbs_FACE, TopAbs_SOLID, owners);
     for (int f = 1; f <= owners.Extent(); ++f)
         joined.sharedFaces += owners(f).Extent() > 1 ? 1 : 0;
+    // Solids a hair apart: meant to touch, most often, and two parts to a
+    // solver (13 of a thousand made shafts, 2026-12-24, by a rounded
+    // coordinate). OpenCASCADE joins only what touches.
+    std::vector<Bnd_Box> boxes(inputs.size());
+    Bnd_Box whole;
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        BRepBndLib::Add(inputs[i], boxes[i]);
+        whole.Add(boxes[i]);
+    }
+    const double hair = 1e-4 * std::sqrt(whole.SquareExtent());
+    for (size_t i = 0; i < inputs.size(); ++i)
+        for (size_t j = i + 1; j < inputs.size(); ++j) {
+            if (boxes[i].Distance(boxes[j]) > hair)
+                continue;
+            BRepExtrema_DistShapeShape between(inputs[i], inputs[j]);
+            if (between.IsDone() && between.Value() > 1e-7 && between.Value() < hair)
+                joined.nearly << QString("not joined: solids %1 and %2 are %3 apart and do not touch, so nothing holds "
+                                         "them together; if they are meant to, close the gap in the geometry")
+                                     .arg(i + 1)
+                                     .arg(j + 1)
+                                     .arg(QString::number(between.Value(), 'g', 3));
+        }
     return joined;
 }
 
@@ -2218,6 +2241,7 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
                                             *thickest / (recipe.throughWall + 1) / recipe.finer))
                                  .arg(recipe.throughWall);
     }
+    series.provenance << joined.nearly;
     if (!prepared.narrow.faces.empty())
         series.provenance << QString("narrow faces: %1, %2 across at the least, sized from %3 along their curved edges, "
                                      "so that no element's straight side reaches the edge beside")

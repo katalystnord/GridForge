@@ -260,7 +260,7 @@ bool StudyRunner::startMesh(Run &r, QString *why)
                 .arg(r.clock.elapsed() / 1000.0, 0, 'f', 1));
         for (const QString &line : mesh.provenance)
             if (line.startsWith("sizes from results") || line.startsWith("wall layers")
-                || line.startsWith("finite-volume case"))
+                || line.startsWith("finite-volume case") || line.startsWith("not joined"))
                 say(nullptr, id, "  " + line);
         made(r, gf::core::meshRunOutputs(r.folder), "mesh.log");
     });
