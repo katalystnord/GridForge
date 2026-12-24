@@ -271,13 +271,14 @@ def a_model_is_trained_on_a_parameter_study():
         check("a model is not written over", "there already" in str(e), str(e))
 
 
-def drawn(name, script, *constants):
+def drawn(name, script, *constants, recipe=None):
     """A Gmsh script's part, meshed by GridForge: its mesh file."""
     geo, step, mesh = (os.path.join(HERE, name + end) for end in (".geo", ".step", ".vtu"))
     with open(geo, "w") as f:
         f.write('SetFactory("OpenCASCADE");\n' + script)
     subprocess.run(["gmsh", geo, "-0", "-o", step, *constants], check=True, capture_output=True)
-    gf_study("mesh-worker", step, "--recipe", '{"maxSize": 3, "order": 2, "throughWall": 2}', "-o", mesh)
+    gf_study("mesh-worker", step, "--recipe", json.dumps(recipe or {"maxSize": 3, "order": 2, "throughWall": 2}),
+             "-o", mesh)
     return mesh
 
 
@@ -317,6 +318,16 @@ BooleanDifference{ Volume{1}; Delete; }{ Volume{2}; Delete; }"""
     line = numpy.array([[1.0], [2], [-3]])
     got, = carried(large, [large.points @ line], laid)
     check("fields read off where the nodes are", abs(got - laid @ line).max() < 0.1, str(abs(got - laid @ line).max()))
+    # With wall layers: prisms beside the tetrahedra.
+    layers = {"maxSize": 3, "order": 1, "layers": {"walls": [small.kinds.index("cylinder") + 1], "firstThickness": 0.2, "count": 3}}
+    thin, wide = (PartMesh(drawn(name, block, *how, recipe=layers)) for name, how in (
+        ("layers-a", ()), ("layers-b", ("-setnumber", "r", "4", "-setnumber", "l", "24"))))
+    laying = Morph(thin)
+    laid = laying.onto(wide)
+    kinds = [thin.grid.GetCellType(i) for i in range(thin.grid.GetNumberOfCells())]
+    check("prisms too", 13 in kinds and 10 in kinds and laying.upside_down(laid) == 0, str(laying.upside_down(laid)))
+    got, = carried(wide, [wide.points @ line], laid)
+    check("read off through the layers", abs(got - laid @ line).max() < 0.2, str(abs(got - laid @ line).max()))
     other = PartMesh(drawn("block-c", block.replace("Cylinder(2)", "Box(2) = {8, 6, -1, 4, 4, 10}; //")))
     try:
         morph.onto(other)

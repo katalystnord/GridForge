@@ -25,7 +25,9 @@ _TETRAHEDRON = [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)]
 _HEXAHEDRON = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
 _SIX = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
 _KINDS = {10: (4, [], [(0, 1, 2, 3)]), 24: (4, _TETRAHEDRON, [(0, 1, 2, 3)]),
-          12: (8, [], _SIX), 25: (8, _HEXAHEDRON, _SIX)}
+          12: (8, [], _SIX), 25: (8, _HEXAHEDRON, _SIX),
+          13: (6, [], [(0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5)]),  # a wall layer's prism
+          14: (5, [], [(0, 1, 2, 4), (0, 2, 3, 4)])}  # between a core of cubes and tetrahedra
 
 
 class PartMesh:
@@ -47,18 +49,22 @@ class PartMesh:
             return vtk_to_numpy(a)
 
         self.points = vtk_to_numpy(self.grid.GetPoints().GetData()).astype(float)
-        kinds = np.unique(vtk_to_numpy(self.grid.GetCellTypesArray()))
-        if len(kinds) != 1 or int(kinds[0]) not in _KINDS:
-            raise Refused(f"{path}: a mesh of tetrahedra, or of hexahedra, is needed")
-        corners, middles, tetrahedra = _KINDS[int(kinds[0])]
-        cells = vtk_to_numpy(self.grid.GetCells().GetConnectivityArray()).reshape(self.grid.GetNumberOfCells(), -1)
-        self.tetrahedra = np.concatenate([cells[:, list(t)] for t in tetrahedra])
+        types = vtk_to_numpy(self.grid.GetCellTypesArray())
+        nodes = vtk_to_numpy(self.grid.GetCells().GetConnectivityArray())
+        starts = vtk_to_numpy(self.grid.GetCells().GetOffsetsArray())
+        simple, between = [], []
+        for kind in np.unique(types).tolist():
+            if kind not in _KINDS:
+                raise Refused(f"{path}: elements of VTK's type {kind}, which one mesh is not laid over another with")
+            corners, middles, tetrahedra = _KINDS[kind]
+            of = starts[:-1][types == kind]
+            cells = nodes[of[:, None] + np.arange(starts[1:][types == kind][0] - of[0])]
+            simple += [cells[:, list(t)] for t in tetrahedra]
+            between += [np.column_stack([np.sort(cells[:, list(e)], axis=1), cells[:, corners + k]])
+                        for k, e in enumerate(middles)]
+        self.tetrahedra = np.concatenate(simple)
         # The nodes between two corners: (corner, corner, node), each once.
-        self.middles = np.zeros((0, 3), dtype=np.int64)
-        if middles:
-            every = np.concatenate([np.column_stack([np.sort(cells[:, list(e)], axis=1), cells[:, corners + k]])
-                                    for k, e in enumerate(middles)])
-            self.middles = np.unique(every, axis=0)
+        self.middles = np.unique(np.concatenate(between), axis=0) if between else np.zeros((0, 3), dtype=np.int64)
         between = {(a, b): m for a, b, m in self.middles.tolist()}
         self.faces = {}  # its sides as flat triangles, by number
         sides = field("side faces").reshape(-1, 5)
