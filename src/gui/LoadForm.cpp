@@ -1,4 +1,5 @@
 #include "gui/LoadForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "gui/Style.h"
 #include "gui/Tone.h"
@@ -78,7 +79,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
                       .arg(ember.green())
                       .arg(ember.blue())
                       .arg(emberTint.name()));
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
 
     // What: supports and loads as two rows of choices.

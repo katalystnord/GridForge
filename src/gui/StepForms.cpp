@@ -1,4 +1,5 @@
 #include "gui/StepForms.h"
+#include "gui/MeasuredForm.h"
 
 #include "core/StudyEdit.h"
 #include "gui/Icon.h"
@@ -26,7 +27,7 @@ QString proposedStepName(const QStringList &names)
 NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A name not taken, to keep or change.
     auto *name = new QLineEdit(proposedStepName(context.names), this);
@@ -113,7 +114,7 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
     const int index = context.index, count = context.count;
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A step renamed, moved among the others, or deleted with its loads.
     auto *name = new QLineEdit(context.name, this);

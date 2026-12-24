@@ -17,6 +17,7 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/LoadForm.h"
+#include "gui/MeasuredForm.h"
 #include "gui/MaterialWindow.h"
 #include "gui/MetricPlot.h"
 #include "gui/PlasticCurveView.h"
@@ -431,7 +432,7 @@ void MainWindow::buildDocks()
 
     m_properties = new QWidget(this);
     m_properties->setObjectName(QStringLiteral("properties"));
-    m_propertyForm = new QFormLayout(m_properties);
+    m_propertyForm = new MeasuredForm(m_properties);
     // A long label over its field where the panel is too narrow for both.
     m_propertyForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_information = new QLabel(this);

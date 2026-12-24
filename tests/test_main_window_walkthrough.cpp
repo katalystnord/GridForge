@@ -1881,6 +1881,50 @@ private slots:
         }
     }
 
+    // Every item's Properties in a narrow panel with its scroll bar: no wrapped
+    // row or text lower than it needs to be at its width.
+    void nothing_in_the_properties_is_cut_off()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/hot";
+        QVERIFY(QDir().mkpath(study));
+        for (const char *f : {"study.json", "column.step"})
+            QVERIFY(QFile::copy(QString(GF_FIXTURES) + "/studies/column-heat/" + f, study + "/" + f));
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *props = w.findChild<QWidget *>("properties");
+        auto cutOff = [&] {
+            QStringList out;
+            for (const QWidget *c : props->findChildren<QWidget *>())
+                if (c->isVisible() && (c->layout() ? c->layout()->hasHeightForWidth() : c->sizePolicy().hasHeightForWidth())
+                    && c->height() < c->heightForWidth(c->width())) {
+                    const auto *label = qobject_cast<const QLabel *>(c);
+                    out << QString("%1 %2: %3 high, needs %4").arg(c->metaObject()->className(), label ? label->text().left(40) : c->objectName())
+                               .arg(c->height()).arg(c->heightForWidth(c->width()));
+                }
+            return out;
+        };
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QStringList found;
+        int looked = 0;
+        for (int width : {230, 262, 300}) {
+            w.resizeDocks({w.findChild<QDockWidget *>("propertiesDock")}, {width}, Qt::Horizontal);
+            for (QTreeWidgetItemIterator it(tree); *it; ++it, ++looked) {
+                tree->setCurrentItem(*it);
+                QTest::qWait(30);
+                // Laid out a moment later on a busy machine; what is cut off stays so.
+                if (!QTest::qWaitFor([&] { return cutOff().isEmpty(); }, 1000))
+                    for (const QString &one : cutOff())
+                        found << QString("%1 wide, %2: %3").arg(width).arg((*it)->text(0), one);
+            }
+        }
+        QVERIFY(looked > 30);
+        QVERIFY2(found.isEmpty(), qPrintable(found.join("\n")));
+    }
+
     void heat_made_inside_a_solid_is_set_on_a_face_of_it()
     {
         QTemporaryDir dir;

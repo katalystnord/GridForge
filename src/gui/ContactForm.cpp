@@ -1,4 +1,5 @@
 #include "gui/ContactForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "core/StudyEdit.h"
 #include "gui/Icon.h"
@@ -15,7 +16,7 @@ namespace gf::gui {
 ContactForm::ContactForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     // Two groups of faces; ccx's contact between them.
     auto *dependent = new QComboBox(this);
