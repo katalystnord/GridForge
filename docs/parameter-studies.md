@@ -132,9 +132,8 @@ Prediction dock takes it up and says how far off it was. Without a window:
 
     gf-study train DIR -o MODEL
 
-on the folder of any parameter study whose cases share one mesh: forces,
-pressures and material values may vary, not the part's dimensions, which are
-refused. It needs Python with numpy, VTK and scikit-learn (on Ubuntu 26.04
+on the folder of any parameter study: forces, pressures, material values and
+the part's dimensions may vary. It needs Python with numpy, VTK and scikit-learn (on Ubuntu 26.04
 `sudo apt install python3-vtk9 python3-numpy python3-sklearn`), not a graphics
 card. Sample the cases rather than combine them (`"cases": {"sample": 50}`).
 Every fifth is held out, and the error measured on those is what the model
@@ -151,8 +150,22 @@ held out the displacement is 0.034 % off and the peak von Mises stress
 easily; plasticity and contact have not been measured yet. Only the last time
 point is learnt.
 
-A part whose dimensions vary needs its meshes brought onto one, as the plate's
-own `train.py` does.
+**With a dimension** every case has a mesh of its own, so the mesh of the case
+nearest the middle is laid over all the others (`gridforge.morph`): an edge's
+nodes at the same fraction of the same edge, a face's following its edges and
+laid on the same face, the inside following smoothly. The solves' fields are
+read off there. This is how reduced-order models of parts that change shape are
+made ([MMGP](https://arxiv.org/abs/2305.12871),
+[Kabalan et al.](https://arxiv.org/abs/2407.02433)). Refused, with the reason:
+
+- a dimension that adds or removes a face or an edge;
+- one that moves the surface along a curve, as an angle does, by more than a
+  tenth of a side: a model moves its nodes in straight lines;
+- dimensions so far apart that elements turn inside out.
+
+The plate with a hole, trained this way on the 120 solves its own `train.py`
+uses: on the 24 held out the peak von Mises stress is 0.35 % off (worst 0.84),
+where the formulas written for that plate give 0.41 (worst 0.94) (2026-12-24).
 
 ## Next
 

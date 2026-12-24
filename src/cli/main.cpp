@@ -1853,6 +1853,14 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         for (const gf::core::Variable &v : gf::core::studyVariables(study))
             if (!p.item.isEmpty() && v.item == p.item && v.field == p.field)
                 inputs.append(QJsonObject{{"name", p.name}, {"value", v.value}, {"unit", v.unit}});
+    // A dimension's own value is its script's, if that is a plain number; its
+    // unit is the script's too, which does not say it (it may be an angle).
+    for (const gf::core::SweepParameter &p : sweep.parameters)
+        if (QFile script(planDir.absoluteFilePath(p.script)); !p.constant.isEmpty() && script.open(QIODevice::ReadOnly))
+            for (const auto &c : gf::core::scriptConstants(QString::fromUtf8(script.readAll())))
+                if (c.name == p.constant)
+                    inputs.append(QJsonObject{{"name", p.name}, {"unit", ""},
+                                              {"value", c.number ? QJsonValue(c.value) : QJsonValue()}});
     QDir().mkpath(to.absolutePath());
     if (!write())  // the folder is this sweep's from the start, and can be gone on with
         return fail(error);

@@ -693,10 +693,6 @@ QString SweepPanel::whyNotTrained() const
         return tr("A model is trained on 10 solved cases or more; there are %1").arg(solved);
     if (m_isOld)
         return tr("The study was changed since these cases were solved: Run solves them again");
-    for (const QJsonValue &p : m_table.plan["parameters"].toArray())
-        if (p.toObject().contains("constant"))
-            return tr("A dimension of the part varies, and the mesh with it: a model is trained here only on cases that "
-                      "share one mesh");
     return {};
 }
 

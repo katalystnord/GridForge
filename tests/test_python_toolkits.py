@@ -261,8 +261,6 @@ def a_model_is_trained_on_a_parameter_study():
             why = str(e)
         check(what, words in why and not os.path.exists(os.path.join(HERE, to + "-model")), why)
 
-    not_trained("a dimension is refused", "moves the mesh",
-                lambda r: r["plan"]["parameters"][0].update(constant="r"), "dimension")
     not_trained("too few cases are refused", "9 solved cases", lambda r: r.update(cases=r["cases"][:9]), "few")
     not_trained("an older sweep is refused", "run the parameter study again", lambda r: r.pop("inputs"), "older")
     try:
@@ -270,6 +268,100 @@ def a_model_is_trained_on_a_parameter_study():
         check("a model is not written over", False)
     except toolkit.Refused as e:
         check("a model is not written over", "there already" in str(e), str(e))
+
+
+def drawn(name, script, *constants):
+    """A Gmsh script's part, meshed by GridForge: its mesh file."""
+    geo, step, mesh = (os.path.join(HERE, name + end) for end in (".geo", ".step", ".vtu"))
+    with open(geo, "w") as f:
+        f.write('SetFactory("OpenCASCADE");\n' + script)
+    subprocess.run(["gmsh", geo, "-0", "-o", step, *constants], check=True, capture_output=True)
+    gf_study("mesh-worker", step, "--recipe", '{"maxSize": 3, "order": 2, "throughWall": 2}', "-o", mesh)
+    return mesh
+
+
+def one_mesh_is_laid_over_a_part_of_other_dimensions():
+    import numpy
+    try:
+        import scipy  # noqa: F401
+    except ImportError:
+        print("not tried: one mesh laid over other dimensions (no scipy here)")
+        return
+    if not shutil.which("gmsh"):
+        print("not tried: one mesh laid over other dimensions (no Gmsh here)")
+        return
+    from gridforge.morph import Morph, PartMesh, carried
+
+    # A block with a hole right through: its rims are closed edges.
+    block = """DefineConstant[ r = 3, l = 20 ];
+Box(1) = {0, 0, 0, l, 16, 8}; Cylinder(2) = {l/2, 8, -1, 0, 0, 10, r};
+BooleanDifference{ Volume{1}; Delete; }{ Volume{2}; Delete; }"""
+    small = PartMesh(drawn("block-a", block))
+    large = PartMesh(drawn("block-b", block, "-setnumber", "r", "4.5", "-setnumber", "l", "26"))
+    morph = Morph(small)
+    laid = morph.onto(large)
+    hole = numpy.unique(small.faces[small.kinds.index("cylinder") + 1])
+    off = abs(numpy.hypot(laid[hole, 0] - 13, laid[hole, 1] - 8) - 4.5).max()
+    check("the hole's nodes on the larger hole", off < 0.05, f"{off} mm")
+    check("the block's ends on the longer block's", abs(numpy.ptp(laid, axis=0) - [26, 16, 8]).max() < 1e-9)
+    check("no element inside out", morph.upside_down(laid) == 0)
+    # Not turned round the hole: each rim node stays at its angle, and those
+    # between the rims within a tenth of a side.
+    turn = numpy.angle((laid[hole, 0] - 13 + 1j * (laid[hole, 1] - 8)) /
+                       (small.points[hole, 0] - 10 + 1j * (small.points[hole, 1] - 8)))
+    rim = numpy.isin(hole, morph.on_edges)
+    check("nor turned", abs(turn[rim]).max() < 1e-3 and abs(turn).max() < 0.1,
+          f"rims {abs(turn[rim]).max()} rad, between {abs(turn).max()}")
+    # A field that is a straight line in x, y and z is read off exactly.
+    line = numpy.array([[1.0], [2], [-3]])
+    got, = carried(large, [large.points @ line], laid)
+    check("fields read off where the nodes are", abs(got - laid @ line).max() < 0.1, str(abs(got - laid @ line).max()))
+    other = PartMesh(drawn("block-c", block.replace("Cylinder(2)", "Box(2) = {8, 6, -1, 4, 4, 10}; //")))
+    try:
+        morph.onto(other)
+        check("another shape is refused", False)
+    except toolkit.Refused as e:
+        check("another shape is refused", "not the same ones" in str(e), str(e))
+
+
+def a_model_takes_a_parts_dimension():
+    try:
+        import sklearn  # noqa: F401
+    except ImportError:
+        print("not tried: a model of a part's dimension (no scikit-learn here)")
+        return
+    if not shutil.which("gmsh"):
+        print("not tried: a model of a part's dimension (no Gmsh here)")
+        return
+    box = study("box-dimension")
+    gf_study("trust", box)
+    script = os.path.join(HERE, "box.geo")
+    with open(script, "w") as f:
+        f.write('SetFactory("OpenCASCADE");\nDefineConstant[ long = 10, high = 30 ];\nBox(1) = {0, 0, 0, long, 20, high};\n')
+    plan = {"format": "gridforge-parameter-study", "version": "1.0", "study": box,
+            "parameters": [{"name": "height", "geometry": "part", "script": "box.geo", "constant": "high", "from": 20, "to": 40},
+                           {"name": "length", "geometry": "part", "script": "box.geo", "constant": "long", "from": 8, "to": 14},
+                           {"name": "pull", "item": "load:0:0", "field": "x", "from": 63000, "to": 189000}],
+            "cases": {"sample": 30, "seed": 1}}
+    plan_file = os.path.join(HERE, "dimension.json")
+    with open(plan_file, "w") as f:
+        json.dump(plan, f)
+    where, model, out = (os.path.join(HERE, n) for n in ("dimension-sweep", "dimension-model", "dimension-asked"))
+    gf_study("sweep", plan_file, "-o", where, "--jobs", "4")
+    gf_study("train", where, "-o", model)
+    said = json.load(open(os.path.join(model, "model.json")))
+    check("the dimensions' own values are the script's", {p["name"]: p["usual"] for p in said["parameters"]}
+          == {"height": 30, "length": 10, "pull": 126000}, str(said["parameters"]))
+    check("held-out peak within 1 %", said["measured error"]["held out"]["peak von Mises, worst %"] < 1,
+          str(said["measured error"]))
+    gf_study("predict", model, "--set", "height=24", "--set", "length=13", "--set", "pull=100000", "-o", out)
+    r = toolkit.Results(os.path.join(out, "results", "results.vtkhdf"),
+                        json.load(open(os.path.join(out, "results", "results.json"))))
+    size = r.mesh.points.max(0) - r.mesh.points.min(0)
+    check("the box asked for is the box shown", abs(size - [13, 20, 24]).max() < 1e-4, str(size))
+    # By hand: 100 kN over 20 x 24 mm2.
+    s = r[-1].fields["STRESS"][:, 0]
+    check("208.3 MPa on it by hand", abs(s / (100000 / 480) - 1).max() < 0.01, f"{s.min()} to {s.max()}")
 
 
 def the_box_is_meshed_from_python():
@@ -351,6 +443,8 @@ the_box_by_hand()
 a_missing_package_is_said_with_what_gets_it()
 the_box_is_meshed_from_python()
 a_model_is_trained_on_a_parameter_study()
+one_mesh_is_laid_over_a_part_of_other_dimensions()
+a_model_takes_a_parts_dimension()
 a_study_is_changed_and_run_from_python()
 what_it_cannot_do_is_refused()
 how_a_script_ends_is_said()

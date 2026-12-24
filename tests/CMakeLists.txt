@@ -67,6 +67,10 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # value set not written, 5 checks red; the model's scales left out, 2 red
 # (204 MPa for 210); a part's dimension let through, 1; a model written over
 # another, 1.
+# A model of a part's dimensions (gridforge.morph), 2026-12-24, each undone in
+# turn: a hole's rim followed the wrong way round, 3 checks red; the nodes not
+# laid on the face, 2 (0.8 mm off a 4.5 mm hole); the nodes not moved with the
+# dimensions, no model at all.
 # A mesher of the study's own, 2026-12-24: the_box_is_meshed_from_python red
 # before the mesh worker looked in the study ("no mesh toolkit"); the
 # walkthrough's a_studys_own_mesher_runs_only_when_allowed red with the

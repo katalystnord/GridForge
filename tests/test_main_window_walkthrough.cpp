@@ -3006,7 +3006,7 @@ private slots:
         QVERIFY2(!train->isEnabled() && train->toolTip().contains("there are 9"), qPrintable(train->toolTip()));
         QVERIFY(cases(12, {{"name", "pull"}, {"geometry", "part"}, {"constant", "r"}}));
         panel->reload();
-        QVERIFY2(!train->isEnabled() && train->toolTip().contains("dimension"), qPrintable(train->toolTip()));
+        QVERIFY2(train->isEnabled(), qPrintable(train->toolTip()));  // a dimension too
         QVERIFY(cases(12, pull));
         panel->reload();
         QVERIFY2(train->isEnabled(), qPrintable(train->toolTip()));
