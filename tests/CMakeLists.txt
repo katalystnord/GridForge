@@ -1849,6 +1849,9 @@ endif()
 # named for theirs. With SIGINT not caught by the adapter, ctrl_c_reaching_
 # the_adapter_is_a_cancel red; with the old results left, an_earlier_solves_
 # results_are_not_left_in_the_job red.
+# NEGATIVE CHECK, 2026-12-24: bends_with_sharp_inner_edges_are_sound_with_
+# layers red on the code before (elbow, tee and mitre each with face
+# pyramids turned inside out).
 # NEGATIVE CHECK, 2026-12-24: run_is_prepared_beside_the_window_and_stop_
 # ends_it_there red with Stop's flag not heeded ("running (run 1)").
 # NEGATIVE CHECKS, 2026-12-23, the review's mesher and flow parts, each red

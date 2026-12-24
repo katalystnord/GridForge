@@ -60,7 +60,9 @@ gf::core::PolyMesh dualMesh(const gf::core::ResultsSeries &mesh, QString *error)
 // in the plain dual: a column's cell the node's at its outer level (the
 // first layer's, the wall node's). Round a sharp edge of a part (the space
 // beside it turning over 210 degrees) one cell would wrap the edge, its
-// centre in the part, so the column is parted there, a cell on each side;
+// centre in the part, so the column is parted there, a cell for each wall
+// triangle; so is one whose cell's centre lies outside it for the wall's
+// bend alone;
 // the further cells come after the nodes', with PolyMesh::extraCellNodes
 // saying whose they are (OpenFOAM's polyDualMesh parts such cells with
 // -concaveMultiCells). An empty mesh, with
@@ -97,6 +99,7 @@ struct PolyQuality {
     double boundaryOpenness = 0;      // the boundary faces' area vectors summed, over their magnitudes (at most 1e-6)
     int noArea = 0;                   // faces of no area
     int wrongPyramids = 0;            // face pyramids from a cell's centre of negative volume (an inside-out face)
+    std::vector<int> wrongCells;      // the cell of each
     double maxSkewness = 0;           // checkMesh's: the face centre's distance from where the centres' line crosses it,
     int skewFaces = 0;                //   over the face's reach that way; faces over 4
     double maxAspectRatio = 0;        // checkMesh's: the larger of its faces' projected areas' spread and their

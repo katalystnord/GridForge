@@ -580,9 +580,22 @@ CASE(the_layers_go_round_a_parts_sharp_edges)
     for (int f = 1; f <= 6; ++f)
         for (vtkIdType v : nodeSet(m, QString("Face%1").arg(f))->members)
             ++on[v];
+    // At an edge's node a cell in each layer for each wall triangle there.
     size_t further = 0;
+    std::map<vtkIdType, int> trianglesAt;
+    {
+        vtkUnstructuredGrid *grid = m.points.front().grid;
+        for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+            vtkIdType n;
+            const vtkIdType *p;
+            grid->GetCellPoints(c, n, p);
+            if (grid->GetCellType(c) == VTK_WEDGE && on.count(p[0]) && on.count(p[1]) && on.count(p[2]))
+                for (int k = 0; k < 3; ++k)
+                    ++trianglesAt[p[k]];
+        }
+    }
     for (const auto &[v, faces] : on)
-        further += size_t(faces - 1) * 3;
+        further += faces > 1 ? size_t(trianglesAt[v] - 1) * 3 : 0;
     // The layers' further cells are at nodes no tetrahedron has; the
     // others are the polyhedra's, parted too at the layers' inner ends.
     vtkUnstructuredGrid *g = m.points.front().grid;
@@ -657,6 +670,44 @@ CASE(a_narrow_ducts_dual_is_sound_with_layers)
     CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - 8000) < 1e-9 * 8000);
     if (!q.sound() || !error.isEmpty() || std::abs(q.volume - 8000) >= 1e-9 * 8000)
         std::printf("  (%s; volume %.12g; %s)\n", qPrintable(unsound(q).join("; ")), q.volume, qPrintable(error));
+}
+
+// Layers on every wall of a bend: at the end of an elbow's inner edge one
+// cell wrapped it, on a tee's and a mitred bend's curved edges the cells
+// were thin shells, their centres outside them (up to 26 face pyramids
+// turned inside out; review 2026-12-23).
+CASE(bends_with_sharp_inner_edges_are_sound_with_layers)
+{
+    const struct {
+        const char *file;
+        double size;
+        std::vector<int> walls;
+    } bends[] = {{"duct-elbow", 3, {1, 2, 3, 4, 7, 8}}, {"duct-tee", 3, {1, 2}},
+                 {"duct-mitre", 3, {1, 2, 3}},          {"duct-mitre", 2, {1, 2, 3}}};
+    for (const auto &bend : bends) {
+        QString error;
+        const ResultsSeries tets = meshStep(QString(GF_FIXTURES) + "/step/" + bend.file + ".step", {bend.size, 1}, &error);
+        CHECK(error.isEmpty() && !tets.points.empty());
+        LayerReport report;
+        LayerRecipe r;
+        r.walls = bend.walls;
+        r.layers = 3;
+        r.firstThickness = 0.1;
+        const ResultsSeries m = addLayers(tets, r, &report, &error);
+        CHECK(error.isEmpty() && !m.points.empty());
+        if (m.points.empty())
+            continue;
+        const gf::core::PolyMesh poly = dualWithLayers(m, &error);
+        const PolyQuality q = measure(poly);
+        // As much as its tetrahedra and prisms together.
+        const double volume = measure(cellsAsPolyMesh(m, &error)).volume;
+        // (On a round wall a cell's side is flat across two triangles, so the
+        // dual holds a little less: 2.5 % at this size.)
+        const double off = bend.file == std::string("duct-elbow") ? 1e-9 : 0.03;
+        CHECK(error.isEmpty() && q.sound() && std::abs(q.volume - volume) < off * volume);
+        std::printf("  (%s at %g: %s; volume %.8g, its cells' %.8g)\n", bend.file, bend.size,
+                    qPrintable(q.sound() ? soundness(q) : unsound(q).join("; ")), q.volume, volume);
+    }
 }
 
 CASE(what_cannot_be_layered_is_refused_by_name)
