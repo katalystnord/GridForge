@@ -57,7 +57,7 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
 - **Toolkits (David, 2026-11-14):** CalculiX and OpenFOAM® are toolkits the
   user selects, and more follow (Python first). Every toolkit, the shipped
   ones included, is a separate program behind one door: a `toolkit.json`
-  manifest and a job folder (`docs/specs/toolkits-v1.md`, DRAFT). Every
+  manifest and a job folder (`docs/specs/toolkits-v1.md`, version 1 approved by David, 2026-12-24). Every
   toolkit is optional and installable (David, 2026-11-16). AI surrogates
   come into GridForge after 1.0 (David, 2026-12-13, reversing 2026-12-12),
   save one small model of the plate with a hole, brought forward with

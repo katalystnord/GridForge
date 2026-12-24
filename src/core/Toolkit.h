@@ -1,6 +1,6 @@
 #pragma once
 
-// Toolkits (docs/specs/toolkits-v1.md, DRAFT): what does a stage of a study
+// Toolkits (docs/specs/toolkits-v1.md): what does a stage of a study
 // (mesh, solve, derive). Each is a folder with a toolkit.json and a command;
 // the application talks to it through a job folder only, whatever its
 // language or licence. The shipped CalculiX and OpenFOAM toolkits use the
