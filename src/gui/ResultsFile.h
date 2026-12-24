@@ -8,6 +8,8 @@
 // (derived)), and each of three as its magnitude ("DISP (magnitude)").
 // Tensors (STRESS, TOSTRAIN) are left to ParaView, which shows them whole.
 
+#include "core/TimeTable.h"
+
 #include <QString>
 #include <QStringList>
 
@@ -129,6 +131,8 @@ public:
     bool hasVelocity() const { return m_velocity; }
     // A flow over time, by what results.json says: its times are seconds.
     bool overTime() const { return m_overTime; }
+    // What it gave at every step (results.json's "table"); empty if none.
+    const core::TimeTable &table() const { return m_table; }
     // The time point to show first: the last, or a buckling's or a
     // frequency step's first mode.
     int firstShown() const;
@@ -148,6 +152,7 @@ private:
     QString m_displacement;  // the point field of displacements, if any
     bool m_velocity = false;
     bool m_overTime = false;
+    core::TimeTable m_table;
 };
 
 } // namespace gf::gui

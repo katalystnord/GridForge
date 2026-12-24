@@ -22,6 +22,7 @@
 #include "gui/PlasticCurveView.h"
 #include "gui/Markers.h"
 #include "gui/Style.h"
+#include "gui/TimePlot.h"
 
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
@@ -510,6 +511,11 @@ void MainWindow::buildDocks()
     tabifyDockWidget(stepsDock, deck);
     tabifyDockWidget(deck, compare);
     tabifyDockWidget(compare, sweep);
+    m_timePlot = new TimePlot(this);
+    QDockWidget *overTime = dock(this, tr("Over Time"), "overTimeDock", m_timePlot);
+    tabifyDockWidget(stepsDock, overTime);
+    overTime->hide();  // there with a flow over time (onResultsRead)
+    connect(m_timePlot, &TimePlot::timeAsked, this, &MainWindow::showIncrement);
     m_predict = new PredictPanel(this);
     QDockWidget *predict = dock(this, tr("Prediction"), "predictDock", m_predict);
     tabifyDockWidget(sweep, predict);
@@ -928,6 +934,7 @@ void MainWindow::setCamera(double dx, double dy, double dz, double ux, double uy
     c->SetFocalPoint(0, 0, 0);
     c->SetPosition(-dx, -dy, -dz);
     c->SetViewUp(ux, uy, uz);
+    m_viewPlaced = true;
     fitCamera();
     m_view->renderWindow()->Render();
 }
@@ -1115,6 +1122,9 @@ bool MainWindow::openStudy(const QString &path)
             m_colourBy->clear();
         }
         m_curvePlot->setCurves({}, {});
+        m_timePlot->setTable({}, {});
+        if (auto *d = findChild<QDockWidget *>("overTimeDock"))
+            d->hide();
     }
     if (m_meshActor && !keepMesh) {
         m_meshActor->UnRegister(nullptr);
@@ -1125,6 +1135,7 @@ bool MainWindow::openStudy(const QString &path)
         m_drawn = nullptr;
         m_surfaceLocator = nullptr;
         m_hovered = 0;
+        m_viewPlaced = false;  // another part's
     }
     m_layouts->setCurrentIndex(0);
     if (!earlier.isEmpty() && showResults(earlier, keepResults))
@@ -2585,6 +2596,8 @@ bool MainWindow::restoreLayout(const QSettings &settings)
     // full walkthrough, not when its case runs alone; 2026-12-14).
     if (auto *vcr = findChild<QToolBar *>(QStringLiteral("vcrToolbar")))
         vcr->setVisible(m_layouts && m_layouts->currentIndex() == 1);
+    if (auto *d = findChild<QDockWidget *>("overTimeDock"))
+        d->setVisible(m_timePlot->table().rows() > 0);
     nameDocksOnce();
     return restored;
 }
@@ -4274,6 +4287,12 @@ void MainWindow::onResultsRead()
                 m_colourBy->setCurrentText(done.frame.field);
             }
             m_increment = done.frame.k;
+            std::vector<double> kept;
+            for (int k = 0; k < m_results->timeCount(); ++k)
+                kept.push_back(m_results->time(k));
+            m_timePlot->setTable(m_results->table(), kept);
+            if (auto *d = findChild<QDockWidget *>("overTimeDock"))
+                d->setVisible(m_results->table().rows() > 0);
             drawFrame(done.frame);
             // A mode's size is arbitrary (ccx scales each to its own): drawn
             // so it shows, as Auto would.
@@ -4416,6 +4435,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
+    m_timePlot->setShown(frame.k);
     m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption,
                        !predicted.isEmpty());
     showLayer(m_layouts->currentIndex());
@@ -4445,6 +4465,9 @@ void MainWindow::showLayer(int layout)
     m_renderer->RemoveAllViewProps();
     if (layout == 1 && !m_resultsView.empty()) {
         m_resultsView.addTo(m_renderer);
+        // No mesh drawn yet to have placed the camera: as it would.
+        if (!m_viewPlaced)
+            setCamera(-1, -1, -1, 0, 0, 1);
     } else if (m_meshActor) {
         m_renderer->AddActor(m_meshActor);
         m_renderer->AddActor(m_edgesActor);

@@ -33,6 +33,7 @@
 // the OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM®
 // and OpenCFD® trade marks.
 
+#include "core/TimeTable.h"
 #include "core/ProcessTree.h"
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
@@ -492,14 +493,11 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               {"force unit", "N"},
                               {"density", fluid.density}};
     if (over) {
-        QString table = heads.join(',') + '\n';
-        for (const std::vector<double> &row : rows) {
-            QStringList cells;
-            for (const double x : row)
-                cells << (std::isnan(x) ? QString() : QString::number(x, 'g', 10));
-            table += cells.join(',') + '\n';
-        }
-        if (!writeText(job.filePath("results/over-time.csv"), table))
+        gf::core::TimeTable table{heads, std::vector<std::vector<double>>(size_t(heads.size()))};
+        for (const std::vector<double> &row : rows)
+            for (size_t c = 0; c < row.size(); ++c)
+                table.columns[c].push_back(row[c]);
+        if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(table)))
             return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
         summary["over time"] = QJsonObject{{"duration", lastTime},
                                            {"steps", progress.iterations},

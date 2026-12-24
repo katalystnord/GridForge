@@ -335,6 +335,7 @@ private:
     gf::core::MeshRun m_meshRun;
     QAction *m_compareTest = nullptr;
     class CurvePlot *m_curvePlot = nullptr;
+    class TimePlot *m_timePlot = nullptr;
     QTemporaryDir m_meshFolder;  // a mesh's folder when the study's own cannot be written
     // The mesh step's run (study spec 2.2): its folder, and the fingerprint
     // its record is written with when the mesh is made (empty: no record).
@@ -418,6 +419,7 @@ private:
     // the view's width or height: VTK leaves room for the sphere around
     // it, so a long part took half the view (David, 2026-12-14).
     void fitCamera();
+    bool m_viewPlaced = false;  // the camera set on what is shown
     // A dock in a group of tabs named by its tab only, its title bar
     // hidden; alone or floating, its title shown. Asked again whenever a
     // dock moves (once per turn of the event loop).

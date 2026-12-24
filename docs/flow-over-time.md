@@ -2,7 +2,7 @@
 
 After 1.0. Today a flow is steady: OpenFOAM® is run until nothing changes, and
 one picture is kept. This adds flows that start, stop, pulse or shed eddies.
-Planned 2026-12-24; steps 1 to 3 are built.
+Planned 2026-12-24; steps 1 to 4 are built.
 
 ## How others do it
 
@@ -64,7 +64,15 @@ mean speed was:
    Built 2026-12-24: within 0.2 % at every step from 0.016 R^2/nu on, by the
    Foundation's foamRun and by OpenCFD's pimpleFoam alike.
 4. **The window**: the step's values, the times played as a solid's are, and a
-   quantity drawn against time.
+   quantity drawn against time. Built 2026-12-24: an Over Time tab, there only
+   with such a flow: one quantity of the table, the times kept as dots, a line
+   at the time the view shows, as ParaView marks it
+   ([its marker](https://vtk.org/Bug/view.php?id=10999)); a click goes to the
+   nearest time kept. SimScale draws its forces so too, while it runs
+   ([forces and moments](https://www.simscale.com/docs/simulation-setup/result-control/forces-and-moments/));
+   ours is drawn when the solve has ended. A flow set off at once starts with
+   a spike of pressure that would flatten the rest: it is left off the scale,
+   and that is said.
 5. **A flow that will not settle**: the cylinder in a channel at Re 100, the
    DFG benchmark 2D-2
    ([its reference values](https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/flow/dfg_benchmark2_re100.html)):

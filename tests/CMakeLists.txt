@@ -316,6 +316,14 @@ target_link_libraries(test_study_run PRIVATE gf_core)
 target_compile_definitions(test_study_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_study_runs_only_its_out_of_date_steps COMMAND test_study_run)
 
+# A solve over time's table: its text, and what is drawn of it first.
+# The walkthrough draws it. NEGATIVE CHECK, 2026-12-24: results shown before
+# any mesh seen from inside the part (a corner at 20 views' width) until the
+# camera was placed on them.
+add_executable(test_time_table test_time_table.cpp)
+target_link_libraries(test_time_table PRIVATE gf_core)
+add_test(NAME a_table_over_time_is_written_read_and_shown COMMAND test_time_table)
+
 # A solve stage's job folder: written from a set-up and mesh, read back.
 add_executable(test_test_curve test_test_curve.cpp)
 target_link_libraries(test_test_curve PRIVATE gf_calculix)

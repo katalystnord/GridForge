@@ -36,6 +36,7 @@ add_library(gf_core STATIC
     core/ReducedModel.cpp
     core/Refine.cpp
     core/TestCurve.cpp
+    core/TimeTable.cpp
     core/StudyLengths.cpp
     core/Hdf5.cpp
     core/SideFaces.cpp
@@ -139,6 +140,7 @@ add_library(gf_gui STATIC
     gui/LoadForm.cpp
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
+    gui/TimePlot.cpp
     gui/SweepPanel.cpp
     gui/PredictPanel.cpp
     gui/CameraFit.cpp

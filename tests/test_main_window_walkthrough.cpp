@@ -12,6 +12,7 @@
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 #include "gui/CurvePlot.h"
+#include "gui/TimePlot.h"
 #include "core/MaterialCard.h"
 #include "gui/MainWindow.h"
 #include "gui/MaterialWindow.h"
@@ -2686,6 +2687,54 @@ private slots:
         qunsetenv("FAKE_CCX_JOB");
     }
 
+    // A flow over time: its table drawn in a tab of its own, the time shown
+    // marked, a click on the plot going to the nearest time kept.
+    void a_flow_over_time_is_drawn_and_followed()
+    {
+        QTemporaryDir dir;
+        const QString folder = QDir(dir.path()).filePath("steps/solve/runs/1/results");
+        QDir().mkpath(folder);
+        const QString steady = gf::test::shearFlowResults(folder);
+        MainWindow w;
+        w.resize(1280, 800);
+        w.show();
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        auto *tab = w.findChild<QDockWidget *>("overTimeDock");
+        auto *plot = w.findChild<gf::gui::TimePlot *>("timePlot");
+        auto *label = w.findChild<QLabel *>("incrementLabel");
+        QVERIFY(tab && plot && label);
+        // A steady one has no such tab.
+        QVERIFY(write(folder + "/results.json", R"({"solver": "hand", "trust": "solved", "flow": {"converged": true}})"));
+        QVERIFY(w.showResults(steady));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QVERIFY(tab->isHidden());
+        QCOMPARE(label->text().trimmed(), QString("steady flow"));
+
+        const QString later = QDir(dir.path()).filePath("steps/solve/runs/2/results");
+        QDir().mkpath(later);
+        const QString results = gf::test::shearFlowResults(later, 3);  // at 1, 2 and 3 s
+        const QByteArray said = R"({"solver": "hand", "trust": "solved", "time points": [1, 2, 3],
+                                    "flow": {"over time": {"table": "results/over-time.csv"}}})";
+        QVERIFY(write(later + "/results.json", said));
+        QVERIFY(write(later + "/over-time.csv", "time s,pressure drop MPa,flow in mm^3/s\n0.5,1,1\n1,1,2\n1.5,1,3\n2,1,4\n"
+                                                 "2.5,1,5\n3,1,6\n"));
+        QVERIFY(w.showResults(results));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        QVERIFY(!tab->isHidden());
+        tab->raise();
+        QCOMPARE(plot->table().rows(), size_t(6));
+        QCOMPARE(plot->column(), 2);  // the drop does not change
+        QTest::qWait(50);
+        QTest::mouseClick(plot, Qt::LeftButton, {}, plot->at(1.9, 4).toPoint());
+        QTRY_COMPARE(label->text().trimmed(), QString("2 s (time 2 of 3)"));
+        QCOMPARE(plot->shown(), 1);
+        QTest::mouseClick(plot, Qt::LeftButton, {}, plot->at(0.1, 4).toPoint());
+        QTRY_COMPARE(plot->shown(), 0);
+    }
+
     // A flow's quick look (docs/flow-quick-look.md): a slice through the
     // fluid in the field's colors and the velocity's arrows on it, moved
     // across x, y or z and along it; the caption saying where it lies and
@@ -2713,6 +2762,17 @@ private slots:
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the model and its edges
+        // Shown with no mesh before them, whole in the view all the same: it
+        // was seen from inside, 2026-12-24.
+        double box[6];
+        r->ComputeVisiblePropBounds(box);
+        for (int corner = 0; corner < 8; ++corner) {
+            r->SetWorldPoint(box[corner & 1], box[2 + (corner >> 1 & 1)], box[4 + (corner >> 2 & 1)], 1);
+            r->WorldToView();
+            const double *seen = r->GetViewPoint();
+            QVERIFY2(std::abs(seen[0]) <= 1 && std::abs(seen[1]) <= 1,
+                     qPrintable(QString("corner %1 at %2, %3").arg(corner).arg(seen[0]).arg(seen[1])));
+        }
         auto caption = [&] {
             auto *c = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
             return c ? QString(c->GetInput()) : QString();

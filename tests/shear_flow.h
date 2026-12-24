@@ -23,7 +23,7 @@
 namespace gf::test {
 
 // Writes <folder>/results.vtkhdf and returns its path.
-inline QString shearFlowResults(const QString &folder)
+inline QString shearFlowResults(const QString &folder, int times = 1)
 {
     auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
     vtkNew<vtkPoints> points;
@@ -55,7 +55,8 @@ inline QString shearFlowResults(const QString &folder)
     grid->GetPointData()->AddArray(velocity);
     grid->GetPointData()->AddArray(speed);
     gf::core::ResultsSeries s;
-    s.points.push_back({1, grid, {}});
+    for (int k = 1; k <= times; ++k)  // the same at 1, 2, ... s
+        s.points.push_back({double(k), grid, {}});
     s.provenance << "solver: by hand, (0, 0, y)";
     const QString path = QDir(folder).filePath("results.vtkhdf");
     QString error;
