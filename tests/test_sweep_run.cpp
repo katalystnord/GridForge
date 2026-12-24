@@ -114,16 +114,19 @@ void a_freecad_files_dimension_is_varied()
     Ran r = gfStudy({"parameters", dir.filePath("box.FCStd")});
     CHECK(r.code == 0 && r.said.contains("\"constant\": \"VarSet.length\"   10 mm"));
     const char *length = R"({"name": "length", "geometry": "part", "script": "box.FCStd",
-                             "constant": "VarSet.length", "values": [10, -1]})";
+                             "constant": "VarSet.length", "values": [10, -1, 99, 12]})";
     put(dir.filePath("plan.json"), plan(length));
     const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out")};
     r = gfStudy(sweep);
     const QStringList table = QString::fromUtf8(text(dir.filePath("out/table.csv"))).split('\n', Qt::SkipEmptyParts);
-    if (table.size() != 3)
+    if (table.size() != 5)
         std::printf("%s\n", qPrintable(r.said));
-    CHECK(r.code == 1 && table.size() == 3);
+    CHECK(r.code == 1 && table.size() == 5);
     CHECK(table.value(0).startsWith("case,length (mm),state,") && table.value(1).startsWith("1,10,solved,"));
     CHECK(table.value(2).startsWith("2,-1,failed,") && table.value(2).contains("Length of box too small"));
+    // FreeCAD's end fails the case it was at, and the next has a new one.
+    CHECK(table.value(3).startsWith("3,99,failed,") && table.value(3).contains("ended without an answer"));
+    CHECK(table.value(4).startsWith("4,12,solved,"));
     const QJsonObject drawn = json(dir.filePath("out/cases/001/geometry/box.FCStd.json"));
     CHECK(drawn["drawn by"].toString() == "FreeCAD 0.0.0");
     CHECK(drawn["constants"].toObject()["VarSet.length"].toDouble() == 10);

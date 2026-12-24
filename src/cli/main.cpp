@@ -1438,7 +1438,7 @@ int studyParameters(const QString &path, bool json)
 {
     QString error;
     if (gf::core::isFreeCadFile(path) || path.endsWith(".geo")) {
-        const auto dimensions = gf::core::dimensionsOf(path, &error);
+        const auto dimensions = gf::core::PartDrawer().dimensionsOf(path, &error);
         if (!error.isEmpty()) {
             std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
             return 1;
@@ -1663,6 +1663,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     // A geometry drawn anew for each case, from the plan's Gmsh script or
     // FreeCAD file.
     std::map<QString, QString> drawn;  // the geometry's file in the study, and its script
+    gf::core::PartDrawer drawer;
     std::map<QString, std::vector<gf::core::ScriptConstant>> dimensions;  // each script's
     for (const gf::core::SweepParameter &p : sweep.parameters) {
         if (p.geometry.isEmpty())
@@ -1673,7 +1674,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         const QString name = from.relativeFilePath(from.absoluteFilePath(input->file));
         const QString script = planDir.absoluteFilePath(p.script);
         if (!dimensions.count(script)) {
-            dimensions[script] = gf::core::dimensionsOf(script, &error);
+            dimensions[script] = drawer.dimensionsOf(script, &error);
             if (!error.isEmpty())
                 return fail(QString("parameter \"%1\": %2").arg(p.name, error));
         }
@@ -1727,6 +1728,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     // A case's folder: the study's files without its runs, its own
     // study.json, and its geometry drawn unless it is these values' already.
     auto prepare = [&](size_t k, QString *why) {
+        if (!drawn.empty())
+            drawer.willReach(to.absolutePath());
         const QDir dir = caseDir(k);
         QDirIterator files(from.absolutePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
         while (files.hasNext()) {
@@ -1780,7 +1783,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             }
             copy.close();
             QString by;
-            if (!gf::core::drawPart(kept, values, step, why, &by))
+            if (!drawer.draw(kept, values, step, why, &by))
                 return false;
             if (!by.isEmpty())
                 now["drawn by"] = by;

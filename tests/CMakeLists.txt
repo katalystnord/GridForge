@@ -390,6 +390,8 @@ set_tests_properties(freecad_draws_a_part_with_other_dimensions PROPERTIES SKIP_
 # NEGATIVE CHECKS, 2026-12-24, each undone in core/DrawnPart and put back,
 # test_drawn_part red: the features' states not looked at (a hole of radius -1
 # "drawn", with the hole it had before); what expressions work out offered too.
+# test_sweep_run's a_freecad_files_dimension_is_varied has FreeCAD (its
+# stand-in) end in the middle of a study.
 # The window's Dimensions button came on again while FreeCAD still read the
 # file, once a mesh ended: found by a_dimension_of_the_part_is_offered_from_
 # its_freecad_file, red until the button's state was kept in one place.

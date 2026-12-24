@@ -484,7 +484,7 @@ void SweepPanel::fillChoices()
             dimensions = m_dimensions[script].are;
         } else {
             QString unread;
-            dimensions = core::dimensionsOf(script, &unread);
+            dimensions = core::PartDrawer().dimensionsOf(script, &unread);
         }
         for (const core::ScriptConstant &k : dimensions) {
             Choice c;
@@ -652,7 +652,7 @@ void SweepPanel::readDimensions(const QString &file)
     });
     watch->setFuture(QtConcurrent::run([file] {
         Read read;
-        read.are = core::dimensionsOf(file, &read.error);
+        read.are = core::PartDrawer().dimensionsOf(file, &read.error);
         return read;
     }));
 }

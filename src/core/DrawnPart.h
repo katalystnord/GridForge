@@ -14,10 +14,12 @@
 
 #include "core/Sweep.h"
 
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace gf::core {
@@ -29,15 +31,33 @@ bool isFreeCadFile(const QString &file);  // by its name: .FCStd
 // on Windows the newest in Program Files. Empty: none.
 QStringList freeCadCommand();
 
-// The dimensions `file` lets be set, with their values now. FreeCAD takes
-// seconds: not on the window's thread. *error if it cannot be read; none,
-// and no error, if it lets none be set.
-std::vector<ScriptConstant> dimensionsOf(const QString &file, QString *error);
+// Reads and draws them. FreeCAD is started when it is first needed and kept
+// for what follows, until this is gone: its start takes seconds, a part after
+// it hardly any time. All of it on one thread, and not the window's.
+class PartDrawer {
+public:
+    PartDrawer();
+    ~PartDrawer();
 
-// The part with these values, as a STEP file. False and *error if it was
-// not drawn, or not with these values. *by: FreeCAD and its version (Gmsh writes its
-// own into the STEP file).
-bool drawPart(const QString &file, const std::map<QString, double> &values, const QString &step, QString *error,
+    // The dimensions `file` lets be set, with their values now. *error if it
+    // cannot be read; none, and no error, if it lets none be set.
+    std::vector<ScriptConstant> dimensionsOf(const QString &file, QString *error);
+
+    // The part with these values, as a STEP file. False and *error if it was
+    // not drawn, or not with these values. *by: FreeCAD and its version (Gmsh
+    // writes its own into the STEP file).
+    bool draw(const QString &file, const std::map<QString, double> &values, const QString &step, QString *error,
               QString *by = nullptr);
+
+    // A folder what follows lies in: said at first, it saves a Flatpak of
+    // FreeCAD starting again to be let into another.
+    void willReach(const QString &folder);
+
+private:
+    struct Running;
+    std::unique_ptr<Running> m_running;
+    QStringList m_folders;
+    QJsonObject ask(const QJsonObject &job, QString *error);
+};
 
 } // namespace gf::core

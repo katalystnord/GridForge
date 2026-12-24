@@ -55,9 +55,10 @@ int main()
     const QString file = at.filePath("plate.FCStd"), step = at.filePath("plate.step");
     CHECK(QFile::copy(QString(GF_FIXTURES) + "/freecad/plate.FCStd", file));
 
+    gf::core::PartDrawer drawer;
     QString error;
     QStringList are;
-    for (const gf::core::ScriptConstant &c : gf::core::dimensionsOf(file, &error))
+    for (const gf::core::ScriptConstant &c : drawer.dimensionsOf(file, &error))
         are << QString("%1 %2 %3").arg(c.name).arg(c.value).arg(c.unit).trimmed();
     // Not Spreadsheet.diameter, VarSet.twice or Sketch.Constraints.depth,
     // which follow from others.
@@ -69,7 +70,7 @@ int main()
 
     // All three kinds at once; the depth is half the width.
     QString by;
-    const bool drawn = gf::core::drawPart(
+    const bool drawn = drawer.draw(
         file, {{"Spreadsheet.radius", 3}, {"VarSet.thickness", 4}, {"Sketch.Constraints.width", 60}}, step, &error, &by);
     if (!drawn)
         std::printf("  (%s)\n", qPrintable(error));
@@ -81,7 +82,7 @@ int main()
     // A value it cannot be built with: FreeCAD keeps the shape it had, and
     // that must not be taken for the one asked for.
     auto refused = [&](const std::map<QString, double> &values, const char *why) {
-        const bool ok = gf::core::drawPart(file, values, step, &error);
+        const bool ok = drawer.draw(file, values, step, &error);
         if (ok || !error.contains(why))
             std::printf("  (%s)\n", qPrintable(ok ? QString("drawn") : error));
         CHECK(!ok && error.contains(why) && !QFile::exists(step));
@@ -93,7 +94,7 @@ int main()
     QFile empty(at.filePath("no.FCStd"));
     CHECK(empty.open(QIODevice::WriteOnly));
     empty.close();
-    CHECK(gf::core::dimensionsOf(at.filePath("no.FCStd"), &error).empty() && error.startsWith("FreeCAD, on no.FCStd: "));
+    CHECK(drawer.dimensionsOf(at.filePath("no.FCStd"), &error).empty() && error.startsWith("FreeCAD, on no.FCStd: "));
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

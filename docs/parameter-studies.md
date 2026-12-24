@@ -92,10 +92,11 @@ set is what is typed in the file and has a name there:
   be. FreeCAD itself then keeps the shape it had before, so every feature's
   state is looked at, and each value is read back.
 - FreeCAD is found as `freecadcmd` on PATH, as the Flatpak or the Snap, or in
-  Windows' Program Files; `GF_FREECADCMD` names another. It takes its own time
-  to start, for each case: 6 s on the computer this was tried on (FreeCAD 26.3,
-  Flatpak, with an add-on of many materials), nearly all of it before the part
-  is touched.
+  Windows' Program Files; `GF_FREECADCMD` names another. It is started once
+  for the whole study: 6 s on the computer this was tried on (FreeCAD 26.3,
+  Flatpak, with an add-on of many materials), and a hundredth of a second for
+  each part of a small file after that. Should FreeCAD crash, the case it was
+  at fails and the next has a new one.
 
 Tried on a box pulled 0.01 mm at 10, 20 and 40 mm of length, by FreeCAD 26.3
 and CalculiX: 210.0, 105.0 and 52.5 MPa, as E x 0.01 / length gives (2026-12-24).
@@ -227,7 +228,3 @@ made ([MMGP](https://arxiv.org/abs/2305.12871),
 The plate with a hole, trained this way on the 120 solves its own `train.py`
 uses: on the 24 held out the peak von Mises stress is 0.35 % off (worst 0.84),
 where the formulas written for that plate give 0.41 (worst 0.94) (2026-12-24).
-
-## Next
-
-One start of FreeCAD for many cases, instead of one for each.

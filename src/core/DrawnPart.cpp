@@ -3,6 +3,7 @@
 #include "core/ProcessTree.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -16,23 +17,23 @@ namespace gf::core {
 
 namespace {
 
-// Run by freecadcmd. What it is to do stands beside it in job.json, and its
-// answer goes there too: freecadcmd ends with 0 whatever its script did.
+// Run by freecadcmd. A line on its input, "3", asks for what job-3.json
+// beside it says; the answer goes into answer-3.json, for freecadcmd ends
+// with 0 whatever its script did, and a line says that it is there. It ends
+// with its input. One process for many cases: before its first document
+// FreeCAD reads all its materials, which can take seconds, and a document
+// after that opens in hundredths of one.
 // A value that cannot be built leaves a feature Invalid with its former
 // shape (FreeCAD 26.3), so every object's state is looked at.
 const char *const kScript = R"py(
-import json, os
-here = os.path.dirname(os.path.abspath(__file__))
-job = json.load(open(os.path.join(here, "job.json"), encoding="utf-8"))
-answer = {}
+import json, os, sys
+import FreeCAD
+Q = FreeCAD.Units.Quantity
 
 class Said(Exception):
     pass
 
-try:
-    import FreeCAD
-    Q = FreeCAD.Units.Quantity
-    answer["by"] = "FreeCAD " + ".".join(FreeCAD.Version()[:3])
+def do(job, answer):
     doc = FreeCAD.openDocument(job["file"], True)
 
     def number(v):
@@ -135,63 +136,31 @@ try:
             raise Said("it shows %d parts (%s): hide all but the one the study is of, and save it"
                        % (len(parts), ", ".join(o.Label for o in parts)))
         Import.export(parts, job["step"])
-except Said as e:
-    answer["error"] = str(e)
-except Exception as e:
-    answer["error"] = "%s: %s" % (type(e).__name__, e)
-with open(os.path.join(here, "answer.json"), "w", encoding="utf-8") as f:
-    json.dump(answer, f)
+here = os.path.dirname(os.path.abspath(__file__))
+for asked in iter(sys.stdin.readline, ""):
+    asked = asked.strip()
+    if not asked:
+        continue
+    answer = {"by": "FreeCAD " + ".".join(FreeCAD.Version()[:3])}
+    try:
+        with open(os.path.join(here, "job-%s.json" % asked), encoding="utf-8") as f:
+            job = json.load(f)
+        do(job, answer)
+    except Said as e:
+        answer["error"] = str(e)
+    except Exception as e:
+        answer["error"] = "%s: %s" % (type(e).__name__, e)
+    for name in list(FreeCAD.listDocuments()):
+        FreeCAD.closeDocument(name)
+    with open(os.path.join(here, "answer-%s.json" % asked), "w", encoding="utf-8") as f:
+        json.dump(answer, f)
+    print("\ngridforge: answered " + asked, flush=True)
 os._exit(0)
 )py";
 
 bool isFlatpak(const QStringList &command)
 {
     return QFileInfo(command.value(0)).fileName() == "flatpak";
-}
-
-QJsonObject askFreeCad(QJsonObject job, QString *error)
-{
-    const QString name = QFileInfo(job["file"].toString()).fileName();
-    QStringList command = freeCadCommand();
-    if (command.isEmpty()) {
-        *error = QString("%1 needs FreeCAD, and none was found (freecadcmd on PATH, or GF_FREECADCMD)").arg(name);
-        return {};
-    }
-    const QTemporaryDir work;
-    const QDir at(work.path());
-    for (const auto &[file, bytes] : {std::pair{QString("gridforge_draw.py"), QByteArray(kScript)},
-                                      std::pair{QString("job.json"), QJsonDocument(job).toJson()}}) {
-        QFile f(at.filePath(file));
-        if (!work.isValid() || !f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) {
-            *error = "cannot write " + f.fileName();
-            return {};
-        }
-    }
-    if (isFlatpak(command)) {
-        // A Flatpak has a /tmp of its own: it is given these folders.
-        QStringList folders{at.absolutePath(), QFileInfo(job["file"].toString()).absolutePath()};
-        if (job.contains("step"))
-            folders << QFileInfo(job["step"].toString()).absolutePath();
-        for (const QString &folder : folders)
-            command.insert(2, "--filesystem=" + folder);
-    }
-    QProcess run;
-    endsWithThisProcess(run);
-    run.setProcessChannelMode(QProcess::MergedChannels);
-    run.setStandardInputFile(QProcess::nullDevice());
-    run.start(command.first(), command.mid(1) + QStringList{at.filePath("gridforge_draw.py")});
-    const bool ended = run.waitForFinished(300000);
-    QFile f(at.filePath("answer.json"));
-    if (!f.open(QIODevice::ReadOnly)) {
-        *error = ended ? "FreeCAD gave no answer: " + QString::fromUtf8(run.readAll()).trimmed().right(300)
-                 : run.error() == QProcess::FailedToStart ? "cannot start " + command.first()
-                                                          : QString("FreeCAD was not done in five minutes");
-        return {};
-    }
-    const QJsonObject answer = QJsonDocument::fromJson(f.readAll()).object();
-    if (answer.contains("error"))
-        *error = QString("FreeCAD, on %1: %2").arg(name, answer["error"].toString());
-    return answer;
 }
 
 } // namespace
@@ -222,7 +191,101 @@ QStringList freeCadCommand()
     return {};
 }
 
-std::vector<ScriptConstant> dimensionsOf(const QString &file, QString *error)
+struct PartDrawer::Running {
+    QTemporaryDir work;
+    QProcess freecad;
+    int asked = 0;
+    ~Running()
+    {
+        freecad.closeWriteChannel();
+        if (freecad.state() != QProcess::NotRunning && !freecad.waitForFinished(5000)) {
+            freecad.kill();
+            freecad.waitForFinished(5000);
+        }
+    }
+};
+
+PartDrawer::PartDrawer() = default;
+PartDrawer::~PartDrawer() = default;
+
+void PartDrawer::willReach(const QString &folder)
+{
+    // A Flatpak has a /tmp of its own, and is given a folder as it starts.
+    const QString path = QDir(folder).absolutePath() + "/";
+    for (const QString &given : m_folders)
+        if (path.startsWith(given + "/"))
+            return;
+    m_folders << QDir(folder).absolutePath();
+    if (isFlatpak(freeCadCommand()) && !path.startsWith(QDir::homePath() + "/"))
+        m_running.reset();
+}
+
+QJsonObject PartDrawer::ask(const QJsonObject &job, QString *error)
+{
+    const QString name = QFileInfo(job["file"].toString()).fileName();
+    willReach(QFileInfo(job["file"].toString()).absolutePath());
+    if (job.contains("step"))
+        willReach(QFileInfo(job["step"].toString()).absolutePath());
+    auto write = [&](const QString &file, const QByteArray &bytes) {
+        QFile f(m_running->work.filePath(file));
+        if (f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size())
+            return true;
+        *error = "cannot write " + f.fileName();
+        return false;
+    };
+    if (!m_running || m_running->freecad.state() != QProcess::Running) {
+        QStringList command = freeCadCommand();
+        if (command.isEmpty()) {
+            *error = QString("%1 needs FreeCAD, and none was found (freecadcmd on PATH, or GF_FREECADCMD)").arg(name);
+            return {};
+        }
+        m_running = std::make_unique<Running>();
+        const QString script = "gridforge_draw.py";
+        if (!write(script, kScript))
+            return {};
+        if (isFlatpak(command))
+            for (const QString &folder : m_folders + QStringList{m_running->work.path()})
+                command.insert(2, "--filesystem=" + folder);
+        QProcess &run = m_running->freecad;
+        endsWithThisProcess(run);
+        run.setProcessChannelMode(QProcess::MergedChannels);
+        run.start(command.first(), command.mid(1) + QStringList{m_running->work.filePath(script)});
+        if (!run.waitForStarted()) {
+            *error = "cannot start " + command.first();
+            m_running.reset();
+            return {};
+        }
+    }
+    QProcess &run = m_running->freecad;
+    const QString number = QString::number(++m_running->asked);
+    if (!write("job-" + number + ".json", QJsonDocument(job).toJson()))
+        return {};
+    run.write(number.toLatin1() + "\n");
+    const QByteArray done = "gridforge: answered " + number.toLatin1();
+    QByteArray said;
+    QElapsedTimer since;
+    since.start();
+    while (!said.contains(done) && since.elapsed() < 300000 && run.state() == QProcess::Running) {
+        run.waitForReadyRead(1000);
+        said += run.readAll();
+    }
+    said += run.readAll();
+    QFile f(m_running->work.filePath("answer-" + number + ".json"));
+    if (!said.contains(done) || !f.open(QIODevice::ReadOnly)) {
+        *error = run.state() == QProcess::Running
+                     ? QString("FreeCAD was not done with %1 in five minutes").arg(name)
+                     : QString("FreeCAD, on %1, ended without an answer: %2").arg(name, QString::fromUtf8(said).trimmed().right(300));
+        run.kill();
+        m_running.reset();  // started anew for the next
+        return {};
+    }
+    const QJsonObject answer = QJsonDocument::fromJson(f.readAll()).object();
+    if (answer.contains("error"))
+        *error = QString("FreeCAD, on %1: %2").arg(name, answer["error"].toString());
+    return answer;
+}
+
+std::vector<ScriptConstant> PartDrawer::dimensionsOf(const QString &file, QString *error)
 {
     error->clear();
     QFile f(file);
@@ -233,14 +296,14 @@ std::vector<ScriptConstant> dimensionsOf(const QString &file, QString *error)
     if (!isFreeCadFile(file))
         return scriptConstants(QString::fromUtf8(f.readAll()));
     f.close();
-    const QJsonObject answer = askFreeCad({{"file", QFileInfo(file).absoluteFilePath()}}, error);
+    const QJsonObject answer = ask({{"file", QFileInfo(file).absoluteFilePath()}}, error);
     std::vector<ScriptConstant> out;
     for (const QJsonValue &v : answer["dimensions"].toArray())
         out.push_back({v["name"].toString(), v["value"].toDouble(), true, v["unit"].toString()});
     return out;
 }
 
-bool drawPart(const QString &file, const std::map<QString, double> &values, const QString &step, QString *error,
+bool PartDrawer::draw(const QString &file, const std::map<QString, double> &values, const QString &step, QString *error,
               QString *by)
 {
     error->clear();
@@ -249,7 +312,7 @@ bool drawPart(const QString &file, const std::map<QString, double> &values, cons
         QJsonObject set;
         for (const auto &[name, v] : values)
             set[name] = v;
-        const QJsonObject answer = askFreeCad({{"file", QFileInfo(file).absoluteFilePath()},
+        const QJsonObject answer = ask({{"file", QFileInfo(file).absoluteFilePath()},
                                                {"step", QFileInfo(step).absoluteFilePath()},
                                                {"values", set}},
                                               error);
