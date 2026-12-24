@@ -1002,7 +1002,7 @@ bool MainWindow::openStudy(const QString &path)
     const QJsonObject madeFrom = meshInputs(study);
     const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && madeFrom == m_meshInputs;
     m_meshInputs = madeFrom;
-    const core::ResultsSeries keptMesh = m_mesh;
+    core::ResultsSeries keptMesh = std::move(m_mesh);
     const bool sameStudy = study.folder == m_study.folder;
     m_study = study;
     ++m_opening;
@@ -1059,9 +1059,13 @@ bool MainWindow::openStudy(const QString &path)
     }
     fillSteps();
     m_tree->expandAll();
-    m_step->clear();
-    for (const core::AnalysisStep &s : m_study.setup.steps)
-        m_step->addItem(s.name);
+    {
+        // Quietly: the markers are drawn below, once, with the mesh.
+        const QSignalBlocker quiet(m_step);
+        m_step->clear();
+        for (const core::AnalysisStep &s : m_study.setup.steps)
+            m_step->addItem(s.name);
+    }
     m_units->setText(unitsText(m_study.setup.units));
     m_meshCheck = core::readMeshCheck(m_study.folder);
     m_sweep->setStudy(m_study);
@@ -1124,7 +1128,7 @@ bool MainWindow::openStudy(const QString &path)
     if (!earlier.isEmpty() && showResults(earlier, keepResults))
         m_layouts->setCurrentIndex(0);  // the model first; the results are a tab away
     if (keepMesh) {
-        m_mesh = keptMesh;
+        m_mesh = std::move(keptMesh);
         // The groups' sets made again, as they are in the study now.
         m_mesh.sets.resize(std::min(m_mesh.sets.size(), m_meshOwnSets));
         QString groupProblem;
