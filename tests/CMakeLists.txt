@@ -2339,6 +2339,15 @@ add_test(NAME openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark
     COMMAND test_openfoam_flow --shedding-cylinder $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-cylinder)
 set_tests_properties(openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1500)
+# Inlets that vary over time: a pulsing pressure to Womersley's exact flow, and
+# a shaped inlet to its table at every step.
+# NEGATIVE CHECKS, 2026-12-24: the pulse red (and test_setup's case) with its
+# repeating left out; test_study's red with the table left on a steady flow.
+# OpenCFD's pimpleFoam (tools/simplefoam-docker.sh): green.
+add_test(NAME openfoam_pulses_the_pipe_as_womersley
+    COMMAND test_openfoam_flow --pulse-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-pulse)
+set_tests_properties(openfoam_pulses_the_pipe_as_womersley PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1500)
 # The pipe's pressure drop against the mesh (gf-study converge STUDY).
 # NEGATIVE CHECKS, 2026-12-23: red before converge took a study, as were
 # test_convergence's cases of a finer study and a flow's values.

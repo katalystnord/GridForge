@@ -1070,6 +1070,28 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     // Over time: every word of it, and a last time that is kept.
     auto over = [&](const QByteArray &t) { return withSteps(flow(in + ", " + out + R"(, "over time": )" + t)); };
     CHECK(over(R"({"duration": 10, "time step": 0.05, "largest Courant number": 5, "keep every": 2})").isEmpty());
+    // An inlet's share over time.
+    auto share = [&](const QByteArray &t, const QByteArray &time = R"(, "over time": {"duration": 1, "time step": 0.1})") {
+        QByteArray inlet = in;
+        inlet.replace("\"group\": \"Inlet\"", "\"group\": \"Inlet\", " + t);
+        CHECK(inlet != in);
+        return withSteps(flow(inlet + ", " + out + time));
+    };
+    CHECK(share(R"("over time": [[0, 0], [0.5, 1]])") == "");
+    CHECK(share(R"("over time": [[0, 1], [0.2, 0.4], [0.5, 1]], "repeats": true)") == "");
+    CHECK(share(R"("over time": [[0, 0], [0.5, 1]])", "") == "steps[0].inlets[0].over time: the flow is steady; give its step an \"over time\" too");
+    CHECK(share(R"("over time": [[0, 0]])").startsWith("steps[0].inlets[0].over time: two or more pairs"));
+    CHECK(share(R"("over time": [[0.1, 0], [0.5, 1]])") == "steps[0].inlets[0].over time[0]: the first time is to be 0");
+    CHECK(share(R"("over time": [[0, 0], [0.5, 1], [0.5, 2]])") == "steps[0].inlets[0].over time[2]: each time is to be after the one before");
+    CHECK(share(R"("over time": [[0, 0], [0.5, -1]])").startsWith("steps[0].inlets[0].over time[1]: -1; an inlet's speed is into the fluid"));
+    CHECK(share(R"("over time": [[0, 0], [0.5]])").startsWith("steps[0].inlets[0].over time[1]: not a pair of numbers"));
+    CHECK(share(R"("over time": [[0, 0], [0.5, 0]])").startsWith("steps[0].inlets[0].over time: 0 all the time"));
+    CHECK(share(R"("over time": [[0, 0], [0.5, 1]], "repeats": true)") == "steps[0].inlets[0].over time: what repeats is to end as it begins, or it would jump");
+    CHECK(share(R"("repeats": true)").startsWith("steps[0].inlets[0].repeats: nothing to repeat"));
+    // Gone through again, no point twice; held where it does not repeat.
+    using Points = std::vector<std::array<double, 2>>;
+    CHECK((gf::core::unrolled({{{0, 1}, {1, 3}, {4, 1}}, true}, 8.5) == Points{{0, 1}, {1, 3}, {4, 1}, {5, 3}, {8, 1}, {9, 3}, {12, 1}}));
+    CHECK((gf::core::unrolled({{{0, 1}, {1, 3}}, false}, 8.5) == Points{{0, 1}, {1, 3}}));
     CHECK(over("10") == R"(steps[0].over time: not an object: {"duration": 10, "time step": 0.05}, in seconds)");
     CHECK(over(R"({"time step": 0.05})") == "steps[0].over time.duration: not given; how long, in seconds, above 0");
     CHECK(over(R"({"duration": 1})") == "steps[0].over time.time step: not given; the longest step in time, in seconds, above 0");

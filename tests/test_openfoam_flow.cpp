@@ -35,6 +35,7 @@
 #include <vtkUnstructuredGrid.h>
 
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -1133,6 +1134,106 @@ int solveTheSheddingCylinder(const QString &gfStudy, const QString &examples, co
     return failures == 0 ? 0 : 1;
 }
 
+// J0 and J1 of a complex number, by their series: good to a dozen digits for
+// the |z| < 6 here.
+std::array<std::complex<double>, 2> besselJ(std::complex<double> z)
+{
+    std::complex<double> j0 = 0, j1 = 0, a = 1, b = z / 2.0;
+    for (int n = 0; n < 40; ++n) {
+        j0 += a, j1 += b;
+        const std::complex<double> q = -z * z / 4.0;
+        a *= q / double((n + 1) * (n + 1)), b *= q / double((n + 1) * (n + 2));
+    }
+    return {j0, j1};
+}
+
+// An inlet that varies over time. The pipe under a pressure that pulses, 1 +
+// 0.5 sin(2 pi t / 0.1 s) of its mean, from rest: past 0.3 s, when the start
+// is over (e^-7), the flow is Womersley's (1955), at a Womersley number of 4,
+// where it lags the pressure and swings by less than half. Then a fully
+// developed inlet whose speed goes up, down and up again: what comes in is
+// what the table says, at every step.
+int pulseThePipe(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    const double pi = std::acos(-1.0), nu = 100.5, rho = 9.98e-10, drop = 8 * rho * nu * 10 * 200 / 25, period = 0.1;
+    // Each run's table: the time and what came in.
+    auto solve = [&](const QString &name, const QJsonObject &inlet, const QJsonObject &overTime) {
+        const QString dir = out + "/" + name;
+        QDir(dir).removeRecursively();
+        QDir().mkpath(dir);
+        CHECK(QFile::copy(examples + "/pipe-flow/pipe.step", dir + "/pipe.step"));
+        QFile from(examples + "/pipe-flow/study.json"), to(dir + "/study.json");
+        CHECK(from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly));
+        // Coarser than the example, for the suite's sake: on its 0.7 mm in
+        // steps of 1 ms the pulse was 0.27 % of the mean off at most
+        // (2026-12-24, in six minutes).
+        QJsonObject study = QJsonDocument::fromJson(from.readAll()
+                                                        .replace("fluid.incompressible.steady", "fluid.incompressible.transient")
+                                                        .replace("\"maxSize\": 0.7", "\"maxSize\": 1"))
+                                .object();
+        QJsonObject setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+        step["inlets"] = QJsonArray() << inlet;
+        step["over time"] = overTime;
+        setup["steps"] = QJsonArray() << step;
+        setup["materials"] = QJsonObject{{"Water", QJsonObject{{"values", QJsonObject{{"Density", rho}, {"KinematicViscosity", nu}}}}}};
+        study["setup"] = setup;
+        to.write(QJsonDocument(study).toJson());
+        to.close();
+        QProcess run;
+        run.setProcessChannelMode(QProcess::MergedChannels);
+        run.start(gfStudy, {"run", dir});
+        run.waitForFinished(1200000);
+        std::printf("%s", run.readAll().right(1200).constData());
+        CHECK(run.exitCode() == 0);
+        QFile table(dir + "/steps/solve/runs/1/results/over-time.csv");
+        CHECK(table.open(QIODevice::ReadOnly));
+        std::vector<std::array<double, 2>> rows;
+        for (const QString &line : QString::fromUtf8(table.readAll()).split('\n', Qt::SkipEmptyParts).mid(1))
+            rows.push_back({line.section(',', 0, 0).toDouble(), line.section(',', 2, 2).toDouble()});
+        return rows;
+    };
+
+    QJsonArray pulse;
+    for (int k = 0; k <= 50; ++k)
+        pulse << QJsonArray{period * k / 50, k == 50 ? 1.0 : 1 + 0.5 * std::sin(2 * pi * k / 50)};
+    const auto flow = solve("pulse", {{"group", "Inlet"}, {"total pressure", drop}, {"over time", pulse}, {"repeats", true}},
+                            {{"duration", 0.4}, {"time step", 0.002}, {"keep every", 0.1}});
+    const std::complex<double> i(0, 1);
+    const double w = 2 * pi / period, mean = 785.398, gradient = drop / 200;
+    const std::complex<double> z = std::pow(i, 1.5) * 5.0 * std::sqrt(w / nu);
+    const auto [j0, j1] = besselJ(z);
+    const std::complex<double> swing = pi * 25 * 0.5 * gradient / (i * w * rho) * (1.0 - 2.0 * j1 / (z * j0));
+    double worst = 0;
+    int late = 0;
+    for (const auto &[t, q] : flow) {
+        if (t < 0.3)
+            continue;
+        const double exact = mean + (swing * std::exp(i * w * t)).imag();
+        worst = std::max(worst, std::abs(q - exact)), ++late;
+        if (late % 5 == 1)
+            std::printf("  (%g s: %.5g mm^3/s, Womersley's %.5g)\n", t, q, exact);
+    }
+    std::printf("  (a swing of %.4g mm^3/s, %.3g degrees behind the pressure, where a slow one's is %.4g; off by %.2g at most)\n",
+                std::abs(swing), -std::arg(swing) * 180 / pi, mean / 2, worst);
+    CHECK(late >= 50 && std::abs(swing) < 0.45 * mean && worst < 0.02 * mean);  // 1.5 % by either OpenFOAM
+
+    const auto shaped = solve("shaped", {{"group", "Inlet"}, {"speed", 10}, {"profile", "fully developed"},
+                                         {"over time", QJsonArray{QJsonArray{0, 0}, QJsonArray{0.02, 1}, QJsonArray{0.05, 0.4}, QJsonArray{0.06, 0.8}}}},
+                              {{"duration", 0.08}, {"time step", 0.002}, {"keep every", 0.04}});
+    const double whole = shaped.empty() ? 0 : shaped.back()[1] / 0.8;
+    CHECK(std::abs(whole / mean - 1) < 0.01);
+    for (const auto &[t, q] : shaped) {
+        const double share = t < 0.02 ? t / 0.02 : t < 0.05 ? 1 - 0.6 * (t - 0.02) / 0.03 : t < 0.06 ? 0.4 + 0.4 * (t - 0.05) / 0.01 : 0.8;
+        CHECK(std::abs(q - share * whole) < 1e-4 * whole);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 // How far the pipe's pressure drop can be trusted against the mesh:
 // gf-study converge on the study, at 2, 1.43 and 1.02 mm.
 int convergeThePipe(const QString &gfStudy, const QString &examples, const QString &out)
@@ -1183,6 +1284,8 @@ int main(int argc, char *argv[])
         return solveThePipeDevelopedFromItsInlet(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--shedding-cylinder")
         return solveTheSheddingCylinder(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--pulse-pipe")
+        return pulseThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")

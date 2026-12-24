@@ -19,6 +19,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <map>
 #include <optional>
 #include <vector>
@@ -105,11 +106,22 @@ struct Increments {
 // uniform speed into the fluid, in the study's lengths per second; or from
 // still fluid at a pressure, its total pressure, in the study's pressure
 // units: what comes in is then the flow's to say.
+// How much of a value there is at a time: (time in s, share) pairs, straight
+// between them and held after the last, or the whole gone through again and
+// again. Empty: all of it, always.
+struct ShareOverTime {
+    std::vector<std::array<double, 2>> points;
+    bool repeats = false;
+};
+// The same as points that reach `until` without repeating.
+std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double until);
+
 struct Inlet {
     QString group;
     double speed = 0;                     // 0 with a total pressure
     bool developed = false;               // that mean speed, spread as down a long duct of its shape
     std::optional<double> totalPressure;
+    ShareOverTime share;  // of the speed or of the total pressure, in a flow over time
     // With a turbulence model, what turbulence it brings: the size of its
     // fluctuations over the speed, and its eddy viscosity over the fluid's.
     double turbulenceIntensity = 0.05;

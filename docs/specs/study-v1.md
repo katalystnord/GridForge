@@ -862,6 +862,15 @@ step gone over until it settles (`steps not settled` counts those that did not
 in 20 passes); the first step is a tenth of the rest. A pipe started from rest
 is within about 1 % of Szymanski's series (docs/flow-over-time.md).
 
+An inlet of a flow over time may vary (added 2026-12-24): beside its `speed`
+or `total pressure`, `"over time": [[0, 0], [0.5, 1]]` is the share of that
+value there is at each time in seconds, from 0 on, straight between them and
+held after the last; with `"repeats": true` the whole is gone through again and
+again, and is to end as it begins. A speed's share is never below 0. A table
+measured in the study's units is given with a value of 1. On a steady flow it
+is refused, and making a flow steady takes it out. A pipe under a pulsing
+pressure is held to Womersley's exact flow (docs/flow-over-time.md).
+
 What ends up repeating itself, as behind a cylinder that sheds its swirls, is
 listed under `"repeats"`: its `quantity` and `unit`, the `frequency` in 1/s,
 its `least`, `most` and `mean` over time, and the number of `periods` they are

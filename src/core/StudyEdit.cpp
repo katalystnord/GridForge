@@ -579,6 +579,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                         step.remove("iterations");
                     } else if (*value == 0) {
                         step.remove("over time");
+                        // A steady inlet's value is all of it, always.
+                        QJsonArray inlets = step["inlets"].toArray();
+                        for (qsizetype k = 0; k < inlets.size(); ++k) {
+                            QJsonObject inlet = inlets[k].toObject();
+                            inlet.remove("over time");
+                            inlet.remove("repeats");
+                            inlets[k] = inlet;
+                        }
+                        if (!inlets.isEmpty())
+                            step["inlets"] = inlets;
                     }
                     // The solve asks for the kind that is.
                     QJsonArray study = root.value("steps").toArray();

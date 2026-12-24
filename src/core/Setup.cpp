@@ -289,6 +289,37 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
             if (inlet.developed && !step.turbulence.isEmpty())
                 fault(at + ".profile", "a fully developed inlet is a laminar one here; a turbulent flow's is uniform");
         }
+        if (o.contains("repeats") && !o.contains("over time"))
+            fault(at + ".repeats", "nothing to repeat: the inlet has no \"over time\"");
+        if (o.contains("over time")) {
+            const QString here = at + ".over time";
+            if (!st.contains("over time"))
+                fault(here, "the flow is steady; give its step an \"over time\" too");
+            const QString wants = "pairs of a time in seconds and the share of the value there, [[0, 0], [0.5, 1]]";
+            const QJsonArray pairs = o["over time"].toArray();
+            if (pairs.size() < 2)
+                fault(here, "two or more " + wants);
+            double most = 0;
+            for (qsizetype n = 0; n < pairs.size(); ++n) {
+                const QJsonArray pair = pairs[n].toArray();
+                if (pair.size() != 2 || !pair[0].isDouble() || !pair[1].isDouble())
+                    fault(here + QString("[%1]").arg(n), "not a pair of numbers; " + wants);
+                const double time = pair[0].toDouble(), share = pair[1].toDouble();
+                if (n == 0 ? time != 0 : !(time > inlet.share.points.back()[0]))
+                    fault(here + QString("[%1]").arg(n), n == 0 ? "the first time is to be 0" : "each time is to be after the one before");
+                if (share < 0 && !inlet.totalPressure)
+                    fault(here + QString("[%1]").arg(n), QString("%1; an inlet's speed is into the fluid, never below 0").arg(share));
+                most = std::max(most, std::abs(share));
+                inlet.share.points.push_back({time, share});
+            }
+            if (most == 0)
+                fault(here, "0 all the time: nothing would flow");
+            if (o.contains("repeats") && !o["repeats"].isBool())
+                fault(at + ".repeats", "true or false");
+            inlet.share.repeats = o["repeats"].toBool();
+            if (inlet.share.repeats && inlet.share.points.front()[1] != inlet.share.points.back()[1])
+                fault(here, "what repeats is to end as it begins, or it would jump");
+        }
         for (const auto &[key, into, wants] :
              {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
               std::tuple{"viscosity ratio", &inlet.viscosityRatio, "above 0 (absent: 10)"}}) {
@@ -845,6 +876,19 @@ Setup read(const QJsonObject &o)
 }
 
 } // namespace
+
+std::vector<std::array<double, 2>> unrolled(const ShareOverTime &share, double until)
+{
+    std::vector<std::array<double, 2>> out = share.points;
+    if (!share.repeats || out.empty())
+        return out;
+    // The first point of each round is the last of the one before.
+    const double length = share.points.back()[0];
+    for (int round = 1; out.back()[0] < until; ++round)
+        for (size_t n = 1; n < share.points.size(); ++n)
+            out.push_back({round * length + share.points[n][0], share.points[n][1]});
+    return out;
+}
 
 bool isHeat(const AnalysisStep &step) { return step.kind == "heat" || step.kind == "thermal stress"; }
 

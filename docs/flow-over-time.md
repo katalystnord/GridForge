@@ -74,8 +74,10 @@ dual; measured 2026-12-24.
 | 16721 | 3 ms | backward | 2 | 3.225 | 1.020 | 0.286 |
 | 16721 | 1.5 ms | backward | 2 | 3.209 | 0.973 | 0.295 |
 | **25787** | 2 ms | backward | until 1e-3 (4.8) | **3.229** | **0.999** | **0.296** |
+| 25787 | 2 ms | backward | until 1e-4 (8.8) | 3.224 | 0.985 | 0.301 |
 
-**As built, on 25787 nodes, all three are inside the benchmark's bounds.**
+**As built, on 25787 nodes, all three are inside the benchmark's bounds**; solved
+ten times stricter, the lift is half a percent below its own.
 
 - **Euler loses a third of the lift** at the same step (0.612 against 0.934,
   both solved to the end), so backward it is.
@@ -85,7 +87,8 @@ dual; measured 2026-12-24.
   step are 6 to 8 % low in lift.
 - The passes go on until a step starts from what it ends in: residuals of 1e-3
   for the speed, 1e-2 for the pressure. A hundred times stricter moves the lift
-  by 0.4 % and takes twice the time. At most 20; steps left before that are
+  by 0.4 % on the coarse mesh, ten times stricter by 1.4 % on the fine one, and
+  either takes 1.6 to 2 times as long. At most 20; steps left before that are
   counted and said.
 - Each OpenFOAM has its own name for that control (`outerCorrectorResidualControl`,
   OpenCFD's `residualControl`) and passes over the other's in silence.
@@ -129,7 +132,23 @@ dual; measured 2026-12-24.
    beside the plot. The benchmark takes any one cycle of a developed flow; ours
    looks for the cycles itself, where an exercise for Fluent has the user pick
    the window ([lab sheet](https://arche.univ-lorraine.fr/pluginfile.php/680111/mod_resource/content/1/lab_exercise_fluent_2.pdf)).
-6. **An inlet that varies in time**, from a table.
+6. **An inlet that varies in time**, from a table. The study's part built
+   2026-12-24: a share over time beside the inlet's speed or total pressure,
+   straight between its points, held after the last or repeating. SimScale
+   takes a table of times and values
+   ([its tables](https://www.simscale.com/docs/simulation-setup/boundary-conditions/tables/)),
+   and OpenFOAM's tables are straight between points too
+   ([its guide](https://doc.cfd.direct/openfoam/user-guide-v11/derived-boundary-conditions));
+   ours is a share, so that a sweep can still vary the value. Test: the pipe
+   under a pressure that pulses ten times a second, by Womersley's exact
+   solution (1955) a flow that lags it by 65 degrees and swings by 141 mm^3/s
+   where a slow pulse's would by 393: within 0.27 % of the mean at every step
+   on 0.7 mm in steps of 1 ms, 1.5 % on 1 mm in steps of 2 ms, by the
+   Foundation's and OpenCFD's alike. A fully developed inlet keeps its shape and
+   follows its table; a fast pulse in a long pipe would really have
+   Womersley's shape, which this is not. **To do**: the table in the window,
+   and starting from a steady flow, as Ansys recommends for CFX
+   ([initial conditions](https://ansyshelp.ansys.com/public/Views/Secured/corp/v271/en/cfx_mod/i1302199.html)).
 
 Turbulent flows over time come after these: averages, and what a wall function
 means in a flow that turns, are questions of their own.

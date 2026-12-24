@@ -58,6 +58,17 @@ std::array<double, 3> outward(const gf::core::PolyMesh &mesh, int face)
     return area;
 }
 
+// The mean of a face's corners.
+std::array<double, 3> middle(const gf::core::PolyMesh &mesh, int face)
+{
+    const std::vector<int> &loop = mesh.faces[size_t(face)];
+    std::array<double, 3> c{};
+    for (int p : loop)
+        for (size_t d = 0; d < 3; ++d)
+            c[d] += mesh.points[size_t(p)][d] / double(loop.size());
+    return c;
+}
+
 } // namespace
 
 FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error, Line line)
@@ -153,6 +164,20 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
 
     // Each patch's condition: inlet, outlet, symmetry, else wall.
     std::map<QString, QString> velocity, pressure;  // patch -> its entry
+    // An inlet's share over time as OpenFOAM's table of (time value) pairs,
+    // times `scale` and `more` added; straight between them, as ours.
+    auto tableOf = [&](const gf::core::Inlet &in, double scale, double more) {
+        QString pairs = "table\n        (\n";
+        for (const auto &[time, share] : gf::core::unrolled(in.share, over->duration))
+            pairs += QString("            (%1 %2)\n").arg(foamNumber(time), foamNumber(share * scale + more));
+        return pairs + "        )";
+    };
+    auto sayShare = [&](const gf::core::Inlet &in) {
+        if (!in.share.points.empty())
+            out.said << QString("%1: that times a share given at %2 times, up to %3 s, %4")
+                            .arg(in.group).arg(in.share.points.size())
+                            .arg(foamNumber(in.share.points.back()[0]), in.share.repeats ? "again and again" : "and held from there");
+    };
     for (const gf::core::Inlet &in : step.inlets) {
         const gf::core::Group *g = setup.group(in.group);
         if (!g)
@@ -164,13 +189,20 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             for (int f : g->faces) {
                 velocity[patchOf(f)] = "        type            pressureInletOutletVelocity;\n"
                                        "        value           uniform (0 0 0);\n";
-                pressure[patchOf(f)] = QString("        type            totalPressure;\n        p0              uniform %1;\n"
+                if (!in.share.points.empty())
+                    pressure[patchOf(f)] = QString("        type            uniformTotalPressure;\n        p0              %1;\n"
+                                                   "        value           uniform %2;\n")
+                                               .arg(tableOf(in, kinematic, -out.referencePressure),
+                                                    foamNumber(kinematic * in.share.points.front()[1] - out.referencePressure));
+                else
+                    pressure[patchOf(f)] = QString("        type            totalPressure;\n        p0              uniform %1;\n"
                                                "        value           uniform %1;\n")
                                            .arg(foamNumber(kinematic - out.referencePressure));
                 out.inlets << patchOf(f);
             }
             out.said << QString("%1: an inlet, from still fluid at a total pressure of %2 Pa (%3 m^2/s^2 over the density)")
                             .arg(in.group, foamNumber(*in.totalPressure * toPascals), foamNumber(kinematic));
+            sayShare(in);
             continue;
         }
         const double speed = in.speed * toMetres;
@@ -182,9 +214,10 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             // surfaceNormalFixedValue is along the normal out of the fluid.
             velocity[patchOf(f)] = (openCfd ? QString("        type            surfaceNormalFixedValue;\n"
                                                       "        refValue        uniform -%1;\n")
+                                                  + (in.share.points.empty() ? QString() : "        ramp            " + tableOf(in, 1, 0) + ";\n")
                                             : QString("        type            flowRateInletVelocity;\n"
                                                       "        meanVelocity    %1;\n"))
-                                           .arg(foamNumber(speed))
+                                           .arg(openCfd || in.share.points.empty() ? foamNumber(speed) : tableOf(in, speed, 0))
                                        + "        value           uniform (0 0 0);\n";
             pressure[patchOf(f)] = "        type            zeroGradient;\n";
             out.inlets << patchOf(f);
@@ -194,6 +227,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         }
         out.said << QString("%1: an inlet, the fluid coming in at %2 m/s along each face's normal")
                         .arg(in.group, foamNumber(speed));
+        sayShare(in);
         if (turbulent)
             out.said << QString("%1: its turbulence %2 % of the speed, its eddy viscosity %3 times the fluid's (k %4 m^2/s^2, "
                                 "omega %5 1/s)")
@@ -248,16 +282,43 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             const auto it = shares.find(patch.name);
             if (it == shares.end())
                 continue;
-            QString list = QString("        type            fixedValue;\n        value           nonuniform List<vector>\n%1\n(\n")
-                               .arg(patch.size);
+            const bool varies = !in.share.points.empty();
+            QString list = QString("%1\n(\n").arg(patch.size), centres = list, along = list;
             for (int f = 0; f < patch.size; ++f) {
                 std::array<double, 3> n = outward(mesh, patch.start + f);
                 const double size = std::hypot(n[0], n[1], n[2]);
                 for (double &x : n)
                     x *= size > 0 ? -it->second[size_t(f)] * in.speed * toMetres / size : 0;
+                along += foamNumber(-it->second[size_t(f)] * in.speed * toMetres) + '\n';
+                const std::array<double, 3> c = middle(mesh, patch.start + f);
+                centres += QString("(%1 %2 %3)\n").arg(foamNumber(c[0] * toMetres), foamNumber(c[1] * toMetres), foamNumber(c[2] * toMetres));
                 list += QString("(%1 %2 %3)\n").arg(foamNumber(n[0]), foamNumber(n[1]), foamNumber(n[2]));
             }
-            velocity[patch.name] = list + ");\n";
+            if (!varies)
+                velocity[patch.name] = "        type            fixedValue;\n        value           nonuniform List<vector>\n" + list + ");\n";
+            else if (openCfd)
+                velocity[patch.name] = "        type            surfaceNormalFixedValue;\n        refValue        nonuniform List<scalar>\n" + along
+                                       + ");\n        ramp            " + tableOf(in, 1, 0) + ";\n        value           uniform (0 0 0);\n";
+            else {
+                // The Foundation has no such ramp: its mapped condition, a
+                // field at each time, straight between them, each face taking
+                // the nearest of the points given, its own middle.
+                const QString data = "constant/boundaryData/" + patch.name + '/';
+                velocity[patch.name] = "        type            timeVaryingMappedFixedValue;\n        mapMethod       nearest;\n"
+                                       "        value           uniform (0 0 0);\n";
+                out.files[data + "points"] = centres + ")\n";
+                for (const auto &[time, share] : gf::core::unrolled(in.share, over->duration)) {
+                    QString field = QString("%1\n(\n").arg(patch.size);
+                    for (int f = 0; f < patch.size; ++f) {
+                        std::array<double, 3> n = outward(mesh, patch.start + f);
+                        const double size = std::hypot(n[0], n[1], n[2]);
+                        for (double &x : n)
+                            x *= size > 0 ? -share * it->second[size_t(f)] * in.speed * toMetres / size : 0;
+                        field += QString("(%1 %2 %3)\n").arg(foamNumber(n[0]), foamNumber(n[1]), foamNumber(n[2]));
+                    }
+                    out.files[data + foamNumber(time) + "/U"] = field + ")\n";
+                }
+            }
         }
         out.said << QString("%1: that is its mean speed, spread as fully developed laminar flow is over an inlet of its shape")
                         .arg(in.group);

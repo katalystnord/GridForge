@@ -300,6 +300,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                           ? QString("total pressure %1 %2").arg(number(*st.inlets[k].totalPressure), u.stress)
                                           : QString(st.inlets[k].developed ? "%1 %2/s in on average, fully developed" : "%1 %2/s in")
                                                 .arg(number(st.inlets[k].speed), u.length))
+                                         + (st.inlets[k].share.points.empty() ? QString()
+                                            : st.inlets[k].share.repeats
+                                                ? QString(", times a share that repeats every %1 s").arg(number(st.inlets[k].share.points.back()[0]))
+                                                : QString(", times a share given up to %1 s").arg(number(st.inlets[k].share.points.back()[0])))
                                          + (st.turbulence.isEmpty()
                                                 ? QString()
                                                 : QString(", turbulence %1 %").arg(number(100 * st.inlets[k].turbulenceIntensity))),

@@ -36,8 +36,9 @@ frequency times D / U. The bounds are
 | finer, 25787 nodes, steps of 2 ms | 3.229 | 0.999 | 0.296 |
 
 The example is a coarse one, to be run in minutes: 1 % under in drag, 6 % in
-lift, 2 % in frequency. The finer one is inside the bounds on all three, and
-takes half an hour: a slab 4 mm thick, 14 mm elements, 4 mm in the box behind
+lift, 2 % in frequency. The finer one is inside the bounds on all three (with
+each step solved ten times as strictly its lift is 0.985, just under), and takes
+half an hour: a slab 4 mm thick, 14 mm elements, 4 mm in the box behind
 the cylinder and 1 mm on it. How the steps are solved, and why a coarse mesh
 may look right by accident, is in
 [docs/flow-over-time.md](../../docs/flow-over-time.md).
