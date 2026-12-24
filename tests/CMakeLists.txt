@@ -2300,6 +2300,13 @@ set_tests_properties(openfoam_solves_the_turbulent_pipe_example_to_prandtls_law 
 add_test(NAME openfoam_solves_the_sphere_flow_example_to_its_published_drag
     COMMAND test_openfoam_flow --solve-sphere $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-sphere)
+# The pipe driven by a total pressure, to Hagen and Poiseuille's flow rate.
+# NEGATIVE CHECK, 2026-12-24: an_inlet_at_a_total_pressure_... red with the
+# pressure the case is solved about left in the inlet's.
+add_test(NAME openfoam_finds_the_flow_a_pressure_drives
+    COMMAND test_openfoam_flow --drive-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-driven)
+set_tests_properties(openfoam_finds_the_flow_a_pressure_drives PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 # The pipe's pressure drop against the mesh (gf-study converge STUDY).
 # NEGATIVE CHECKS, 2026-12-23: red before converge took a study, as were
 # test_convergence's cases of a finer study and a flow's values.
@@ -2341,6 +2348,7 @@ if(GF_FOAMRUN_LAST)
         openfoam_solves_the_sphere_flow_example_to_its_published_drag
         openfoam_solves_half_the_sphere_to_half_its_drag
         openfoam_solves_the_sphere_with_wall_layers_to_its_published_drag
+        openfoam_finds_the_flow_a_pressure_drives
         openfoam_checks_the_pipe_flow_against_the_mesh PROPERTIES
         ENVIRONMENT "GF_FOAMRUN=${GF_FOAMRUN_LAST}")
     # And from a shell that has read OpenFOAM's environment already, as its

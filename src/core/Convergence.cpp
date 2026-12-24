@@ -262,7 +262,11 @@ std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
         *error = "the flow had not converged when its iterations ran out; what it lacks would be taken for the mesh's";
         return {};
     }
-    std::vector<FlowValue> out{{"pressure drop", flow["pressure unit"].toString(), flow["pressure drop"].toDouble()}};
+    std::vector<FlowValue> out;
+    // Driven by its pressures, the drop is all but given: what comes is the answer.
+    if (flow["driven by pressure"].toBool())
+        out.push_back({"flow rate", flow["flow unit"].toString(), flow["inflow"].toDouble()});
+    out.push_back({"pressure drop", flow["pressure unit"].toString(), flow["pressure drop"].toDouble()});
     for (const QJsonValue &v : flow["forces"].toArray()) {
         const QJsonArray f = v["force"].toArray();
         out.push_back({"force on " + v["on"].toString(), flow["force unit"].toString(),

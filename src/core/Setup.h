@@ -102,10 +102,13 @@ struct Increments {
 };
 
 // Where a flow comes in (study spec 4.10): through a group's faces, at a
-// uniform speed into the fluid, in the study's lengths per second.
+// uniform speed into the fluid, in the study's lengths per second; or from
+// still fluid at a pressure, its total pressure, in the study's pressure
+// units: what comes in is then the flow's to say.
 struct Inlet {
     QString group;
-    double speed = 0;
+    double speed = 0;                     // 0 with a total pressure
+    std::optional<double> totalPressure;
     // With a turbulence model, what turbulence it brings: the size of its
     // fluctuations over the speed, and its eddy viscosity over the fluid's.
     double turbulenceIntensity = 0.05;

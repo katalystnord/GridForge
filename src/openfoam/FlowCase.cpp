@@ -113,12 +113,37 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                        "        value           uniform %1;\n").arg(foamNumber(v));
     };
 
+    // The pressure solved about: the outlets' own, or halfway between the
+    // least and the most of them.
+    double least = INFINITY, most = -INFINITY;
+    for (const gf::core::Outlet &o : step.outlets) {
+        least = std::min(least, o.pressure * toPascals / out.density);
+        most = std::max(most, o.pressure * toPascals / out.density);
+    }
+    out.referencePressure = least > most ? 0 : least == most ? least : least + (most - least) / 2;
+
     // Each patch's condition: inlet, outlet, symmetry, else wall.
     std::map<QString, QString> velocity, pressure;  // patch -> its entry
     for (const gf::core::Inlet &in : step.inlets) {
         const gf::core::Group *g = setup.group(in.group);
         if (!g)
             return refuse(QString("no group \"%1\"").arg(in.group));
+        if (in.totalPressure) {
+            // From still fluid at p0: the pressure on the face p0 less half
+            // the speed squared, the velocity free along the normal.
+            const double kinematic = *in.totalPressure * toPascals / out.density;
+            for (int f : g->faces) {
+                velocity[patchOf(f)] = "        type            pressureInletOutletVelocity;\n"
+                                       "        value           uniform (0 0 0);\n";
+                pressure[patchOf(f)] = QString("        type            totalPressure;\n        p0              uniform %1;\n"
+                                               "        value           uniform %1;\n")
+                                           .arg(foamNumber(kinematic - out.referencePressure));
+                out.inlets << patchOf(f);
+            }
+            out.said << QString("%1: an inlet, from still fluid at a total pressure of %2 Pa (%3 m^2/s^2 over the density)")
+                            .arg(in.group, foamNumber(*in.totalPressure * toPascals), foamNumber(kinematic));
+            continue;
+        }
         const double speed = in.speed * toMetres;
         const double k = 1.5 * std::pow(speed * in.turbulenceIntensity, 2), omega = k / (in.viscosityRatio * nuSi);
         if (k0 == 0)
@@ -146,14 +171,6 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                             .arg(in.group, foamNumber(100 * in.turbulenceIntensity), foamNumber(in.viscosityRatio))
                             .arg(k, 0, 'g', 4).arg(omega, 0, 'g', 4);
     }
-    // The pressure solved about: the outlets' own, or halfway between the
-    // least and the most of them.
-    double least = INFINITY, most = -INFINITY;
-    for (const gf::core::Outlet &o : step.outlets) {
-        least = std::min(least, o.pressure * toPascals / out.density);
-        most = std::max(most, o.pressure * toPascals / out.density);
-    }
-    out.referencePressure = least > most ? 0 : least == most ? least : least + (most - least) / 2;
     for (const gf::core::Outlet &o : step.outlets) {
         const gf::core::Group *g = setup.group(o.group);
         if (!g)

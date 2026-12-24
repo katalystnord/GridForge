@@ -213,7 +213,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"pressure", "Pressure", u.stress, st.outlets[k].pressure, {}});
         } else if (k < int(st.inlets.size())) {
             const Inlet &in = st.inlets[k];
-            out.push_back({"speed", "Speed", u.length + "/s", in.speed, {}});
+            if (in.totalPressure)
+                out.push_back({"total pressure", "Total pressure", u.stress, *in.totalPressure, {}});
+            else
+                out.push_back({"speed", "Speed", u.length + "/s", in.speed, {}});
             if (!st.turbulence.isEmpty()) {
                 out.push_back({"turbulence intensity", "Turbulence intensity (0.05: 5 %)", {}, in.turbulenceIntensity, {}});
                 out.push_back({"viscosity ratio", "Eddy viscosity over the fluid's", {}, in.viscosityRatio, {}});
@@ -671,7 +674,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         QJsonArray of = step.value(list).toArray();
         if (i < 0 || i >= steps.size() || k < 0 || k >= of.size())
             return fail("nothing to edit at " + key);
-        const auto changed = apply(of[k].toObject(), list == "inlets" ? QStringList{"speed", "turbulence intensity", "viscosity ratio"}
+        const auto changed = apply(of[k].toObject(), list == "inlets" ? QStringList{"speed", "total pressure", "turbulence intensity", "viscosity ratio"}
                                                                       : QStringList{"pressure"});
         if (!changed)
             return {};
@@ -1855,12 +1858,12 @@ bool exists(const QJsonObject &setup, const Slot &s)
 }
 
 // Which list of a place an entry goes in, or empty with *error. In a
-// flow step: an inlet has a speed, an outlet a pressure, a plane of
+// flow step: an inlet has a speed or a total pressure, an outlet a pressure, a plane of
 // symmetry only its group; a support or a load is refused there.
 QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = false)
 {
     if (flow) {
-        if (entry.contains("speed"))
+        if (entry.contains("speed") || entry.contains("total pressure"))
             return "inlets";
         if (entry.contains("pressure") && entry.size() == 2)
             return "outlets";

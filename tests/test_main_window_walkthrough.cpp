@@ -794,6 +794,29 @@ private slots:
         QVERIFY(QString::fromUtf8(f.readAll()).contains("\"speed\": 20"));
         f.close();  // or Windows does not let the next edit replace it
 
+        // Driven by a pressure instead, and back.
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        auto *given = props->findChild<QComboBox *>("inletGiven");
+        QVERIFY(given);
+        QTRY_VERIFY(given->isVisibleTo(props));
+        given->setCurrentIndex(1);
+        value = props->findChild<QLineEdit *>("flowValue");
+        QCOMPARE(value->text(), QString());
+        QTest::keyClicks(value, "0.001");
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("total pressure 0.001 MPa"));
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+        given = props->findChild<QComboBox *>("inletGiven");
+        QCOMPARE(given->currentIndex(), 1);
+        QCOMPARE(props->findChild<QLineEdit *>("flowValue")->text(), QString("0.001"));
+        given->setCurrentIndex(0);
+        QTest::keyClicks(props->findChild<QLineEdit *>("flowValue"), "20");
+        clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
+        QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
+        props = w.findChild<QWidget *>("properties");
+
         // Made turbulent in the step's Properties; the inlet then has a
         // turbulence of its own, 5 % offered.
         QVERIFY(!props->findChild<QLineEdit *>("turbulenceIntensity")->isVisibleTo(props));

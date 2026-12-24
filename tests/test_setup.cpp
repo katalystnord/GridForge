@@ -1055,7 +1055,14 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "speed": 0}], )" + out))
           == "steps[0].inlets[0].speed: 0; a speed above 0, into the fluid across the face");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet"}], )" + out))
-          == "steps[0].inlets[0].speed: not given; a speed above 0, into the fluid across the face");
+          == "steps[0].inlets[0].speed: not given; a speed above 0, into the fluid across the face, or a \"total pressure\"");
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "total pressure": 0.002}], )" + out)).isEmpty());
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "total pressure": 0.002, "speed": 1}], )" + out))
+          == "steps[0].inlets[0]: a speed or a total pressure, not both");
+    CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "total pressure": "high"}], )" + out))
+          == "steps[0].inlets[0].total pressure: not a number");
+    CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "total pressure": 1}], )" + out))
+          == "steps[0].inlets[0].total pressure: a turbulent flow needs its inlet's speed, which its turbulence is given by");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Pipe", "speed": 1}], )" + out))
           == "steps[0].inlets[0]: no group \"Pipe\"");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Water", "speed": 1}], )" + out))

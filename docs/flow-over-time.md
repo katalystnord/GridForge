@@ -2,7 +2,7 @@
 
 After 1.0. Today a flow is steady: OpenFOAM® is run until nothing changes, and
 one picture is kept. This adds flows that start, stop, pulse or shed eddies.
-Planned 2026-12-24; nothing of it is built yet.
+Planned 2026-12-24; step 1 is built.
 
 ## How others do it
 
@@ -47,7 +47,12 @@ mean speed was:
 ## Steps, each with its test first
 
 1. **An inlet at a pressure**, as well as at a speed, for the steady flow too.
-   Test: the steady pipe against Hagen and Poiseuille.
+   Test: the steady pipe against Hagen and Poiseuille. Built 2026-12-24: the
+   total pressure, that of the still fluid it comes from, which is what
+   SimScale's inlet takes
+   ([boundary conditions](https://www.simscale.com/docs/simulation-setup/boundary-conditions/pressure-inlet-and-pressure-outlet/))
+   and Fluent's
+   ([pressure inlet](https://wwwafs.portici.enea.it/project/neptunius/docs/fluent/html/ug/node239.htm)).
 2. **A flow step over time** in the study file: how long, the time step (or a
    largest Courant number), how often results are kept, from rest or from a
    steady solve. An addition to the format; older studies read as before.

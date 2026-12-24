@@ -117,6 +117,26 @@ QString file(const gf::openfoam::FlowCase &c, const char *path)
 
 } // namespace
 
+// From still water at 0.003 MPa to 0.001: 2000 Pa over 998 kg/m^3 above the
+// outlet's, which the case is solved about.
+CASE(an_inlet_at_a_total_pressure_lets_the_flow_find_its_speed)
+{
+    QString error;
+    for (const auto line : {gf::openfoam::Line::Foundation, gf::openfoam::Line::OpenCfd}) {
+        const gf::openfoam::FlowCase c =
+            gf::openfoam::flowCase(pipeSetup(R"({"name": "Flow", "kind": "flow",
+                "inlets": [{"group": "Inlet", "total pressure": 0.003}], "outlets": [{"group": "Outlet", "pressure": 0.001}]})"),
+                                   pipeDual(), &error, line);
+        CHECK(error.isEmpty() && c.inlets == QStringList{"Face3"});
+        CHECK(entry(file(c, "0/U"), "Face3") == "Face3 { type pressureInletOutletVelocity; value uniform (0 0 0);");
+        const QRegularExpressionMatch p0 =
+            QRegularExpression("type totalPressure; p0 uniform ([0-9.e+-]+); value uniform ([0-9.e+-]+);")
+                .match(entry(file(c, "0/p"), "Face3"));
+        CHECK(std::abs(p0.captured(1).toDouble() - 2000.0 / 998) < 1e-9 && p0.captured(1) == p0.captured(2));
+        CHECK(entry(file(c, "0/p"), "Face2") == "Face2 { type fixedValue; value uniform 0;");
+    }
+}
+
 CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
 {
     QString error;
@@ -817,6 +837,51 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
     return failures == 0 ? 0 : 1;
 }
 
+// The same pipe driven by a pressure, its fluid a hundred times as thick
+// (Re 1), so that the water's own speed costs next to nothing: 6.42e-5
+// MPa is what Hagen and Poiseuille ask for 10 mm/s, 8 rho nu U L / R^2,
+// where half rho (2U)^2, on the axis, is 2e-7. The faceted bore lets a little less through than the round.
+int driveThePipeByPressure(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *f : {"study.json", "pipe.step", "Water.FCMat"})
+        CHECK(QFile::copy(examples + "/pipe-flow/" + f, out + "/" + f));
+    QFile file(out + "/study.json");
+    CHECK(file.open(QIODevice::ReadOnly));
+    QJsonObject study = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    QJsonObject setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+    const double nu = 100.5, drop = 8 * 9.98e-10 * nu * 10 * 200 / 25;
+    step["inlets"] = QJsonArray() << QJsonObject{{"group", "Inlet"}, {"total pressure", drop}};
+    setup["steps"] = QJsonArray() << step;
+    setup["materials"] = QJsonObject{{"Water", QJsonObject{{"values", QJsonObject{{"Density", 9.98e-10}, {"KinematicViscosity", nu}}}}}};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(QJsonDocument(study).toJson());
+    file.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    run.waitForFinished(1200000);
+    std::printf("%s", run.readAll().constData());
+    CHECK(run.exitCode() == 0);
+    QFile report(out + "/steps/solve/runs/1/results/results.json");
+    CHECK(report.open(QIODevice::ReadOnly));
+    const QJsonObject flow = QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject();
+    const double in = flow["inflow"].toDouble(), want = 785.398;
+    std::printf("  (%.6g mm^3/s; Hagen and Poiseuille's %.6g: %+.2f%%)\n", in, want, 100 * (in / want - 1));
+    CHECK(flow["converged"].toBool() && flow["driven by pressure"].toBool());
+    CHECK(in < want && in > 0.98 * want);
+    CHECK(std::abs(flow["outflow"].toDouble() / in - 1) < 1e-4);
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 // How far the pipe's pressure drop can be trusted against the mesh:
 // gf-study converge on the study, at 2, 1.43 and 1.02 mm.
 int convergeThePipe(const QString &gfStudy, const QString &examples, const QString &out)
@@ -861,6 +926,8 @@ int convergeThePipe(const QString &gfStudy, const QString &examples, const QStri
 
 int main(int argc, char *argv[])
 {
+    if (argc == 5 && QString(argv[1]) == "--drive-pipe")
+        return driveThePipeByPressure(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")

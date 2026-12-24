@@ -264,11 +264,21 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
         const QJsonObject o = inlets[k].toObject();
         Inlet inlet{o["group"].toString(), 0};
         const Group *g = faces(inlet.group, at, "an inlet");
-        if (!o.contains("speed"))
-            fault(at + ".speed", "not given; " + speedWants);
-        if (!o["speed"].isDouble() || !(o["speed"].toDouble() > 0) || !std::isfinite(o["speed"].toDouble()))
-            fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
-        inlet.speed = o["speed"].toDouble();
+        if (o.contains("total pressure")) {
+            if (o.contains("speed"))
+                fault(at, "a speed or a total pressure, not both");
+            if (!o["total pressure"].isDouble())
+                fault(at + ".total pressure", "not a number");
+            if (!step.turbulence.isEmpty())
+                fault(at + ".total pressure", "a turbulent flow needs its inlet's speed, which its turbulence is given by");
+            inlet.totalPressure = o["total pressure"].toDouble();
+        } else {
+            if (!o.contains("speed"))
+                fault(at + ".speed", "not given; " + speedWants + ", or a \"total pressure\"");
+            if (!o["speed"].isDouble() || !(o["speed"].toDouble() > 0) || !std::isfinite(o["speed"].toDouble()))
+                fault(at + ".speed", o["speed"].toVariant().toString() + "; " + speedWants);
+            inlet.speed = o["speed"].toDouble();
+        }
         for (const auto &[key, into, wants] :
              {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
               std::tuple{"viscosity ratio", &inlet.viscosityRatio, "above 0 (absent: 10)"}}) {

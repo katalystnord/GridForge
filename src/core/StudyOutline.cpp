@@ -296,7 +296,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             item.children.push_back(support(st.supports[k], u, QString("support:%1:%2").arg(i).arg(k)));
         for (size_t k = 0; k < st.inlets.size(); ++k)
             item.children.push_back({"Inlet: " + st.inlets[k].group,
-                                     QString("%1 %2/s in").arg(number(st.inlets[k].speed), u.length)
+                                     (st.inlets[k].totalPressure
+                                          ? QString("total pressure %1 %2").arg(number(*st.inlets[k].totalPressure), u.stress)
+                                          : QString("%1 %2/s in").arg(number(st.inlets[k].speed), u.length))
                                          + (st.turbulence.isEmpty()
                                                 ? QString()
                                                 : QString(", turbulence %1 %").arg(number(100 * st.inlets[k].turbulenceIntensity))),

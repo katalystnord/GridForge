@@ -2815,7 +2815,8 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     start.stress = metres ? "Pa" : "MPa";
     start.editing = !key.isEmpty();
     if (key.startsWith("inlet:"))
-        start.kind = FlowForm::Inlet, start.value = entry["speed"].toDouble(), start.was = entry;
+        start.kind = FlowForm::Inlet, start.byPressure = entry.contains("total pressure"),
+        start.value = entry[start.byPressure ? "total pressure" : "speed"].toDouble(), start.was = entry;
     else if (key.startsWith("outlet:"))
         start.kind = FlowForm::Outlet, start.value = entry["pressure"].toDouble();
     else if (key.startsWith("symmetry:"))

@@ -302,6 +302,15 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                       .arg(flowUnit)
                       .arg(outflow, 0, 'g', 6)}});
 
+    // Given its pressures, what comes in is the answer; the other way round
+    // is most likely a slip in them.
+    const auto &comes = setup.steps.front().inlets;
+    const bool driven = std::any_of(comes.begin(), comes.end(), [](const gf::core::Inlet &i) { return i.totalPressure.has_value(); });
+    if (driven && inflow <= 0)
+        say({{"type", "log"},
+             {"level", "warning"},
+             {"text", "the fluid leaves through the inlets: their total pressure is not above what the outlets hold"}});
+
     // The force on each named group of walls, in newtons in both of the
     // study's unit systems.
     QJsonArray forces;
@@ -415,6 +424,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               {"outflow", outflow},
                               {"pressure unit", pressureUnit},
                               {"flow unit", flowUnit},
+                              {"driven by pressure", driven},
                               {"forces", forces},
                               {"force unit", "N"},
                               {"density", fluid.density}};

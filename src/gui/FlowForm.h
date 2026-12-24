@@ -4,7 +4,8 @@
 // spec 4.10), in place of the load form when the study is a flow:
 //
 //   Flow      [Inlet] [Outlet] [Symmetry]
-//   Speed     10 mm/s               (an inlet: into the fluid, along the faces' normal)
+//   Given by  [Speed v]             (an inlet: or its total pressure)
+//   Speed     10 mm/s               (into the fluid, along the faces' normal)
 //   Pressure  0 MPa                 (an outlet: the static pressure there)
 //   [Apply] [Delete]
 //
@@ -14,6 +15,7 @@
 #include <QWidget>
 
 class QButtonGroup;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -28,6 +30,7 @@ public:
     struct Start {
         int kind = -1;  // none chosen yet, for new faces
         double value = 0;
+        bool byPressure = false;  // an inlet's value is its total pressure
         bool editing = false;
         QString length = "mm", stress = "MPa";
         bool turbulent = false;  // the step has a turbulence model
@@ -49,6 +52,9 @@ private:
 
     Start m_start;
     QButtonGroup *m_kinds = nullptr;
+    bool byPressure() const;  // an inlet, by its total pressure
+    QComboBox *m_given = nullptr;
+    QLabel *m_givenLabel = nullptr;
     QLabel *m_valueLabel = nullptr, *m_unit = nullptr, *m_note = nullptr;
     QLineEdit *m_value = nullptr;
     QWidget *m_valueRow = nullptr, *m_intensityRow = nullptr;
