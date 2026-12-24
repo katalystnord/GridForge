@@ -2345,7 +2345,8 @@ set_tests_properties(openfoam_sheds_swirls_behind_a_cylinder_as_the_benchmark PR
 # repeating left out; test_study's red with the table left on a steady flow.
 # OpenCFD's pimpleFoam (tools/simplefoam-docker.sh): green.
 # The window's table: the walkthrough's a_flow_is_set_up_in_the_window, seen
-# red while the form put an empty table in every steady inlet.
+# red while the form put an empty table in every steady inlet. The start from
+# a steady flow: red while it was left at rest.
 add_test(NAME openfoam_pulses_the_pipe_as_womersley
     COMMAND test_openfoam_flow --pulse-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
             ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-pulse)

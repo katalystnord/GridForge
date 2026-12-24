@@ -121,7 +121,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (over) {
         // As long as asked at most, and a whole number to each time kept.
         out.timeStep = over->keepEvery / std::ceil(over->keepEvery / over->timeStep - 1e-9);
-        out.said << QString("over time, from rest: %1 s, %2 of at most %3 s, the first a tenth of it, kept every %4 s")
+        out.said << QString("over time, from " + QString(over->fromSteady ? "the steady flow of its first moment" : "rest") + ": %1 s, %2 of at most %3 s, the first a tenth of it, kept every %4 s")
                         .arg(foamNumber(over->duration),
                              over->largestCourant ? QString("in steps cut to a Courant number of about %1,")
                                                         .arg(foamNumber(*over->largestCourant))
@@ -610,6 +610,34 @@ bool settled(const FlowProgress &p, const FlowCase &c, double moved)
 {
     return !c.turbulence.isEmpty() && p.iterations >= 100 && moved <= kSettledMove
            && p.velocity <= 10 * c.velocityResidual && p.pressure <= 10 * c.pressureResidual;
+}
+
+gf::core::Setup firstMoment(gf::core::Setup setup)
+{
+    gf::core::AnalysisStep &step = setup.steps.front();
+    step.overTime.reset();
+    for (gf::core::Inlet &in : step.inlets) {
+        const double share = in.share.points.empty() ? 1 : in.share.points.front()[1];
+        in.speed *= share;
+        if (in.totalPressure)
+            *in.totalPressure *= share;
+        in.share = {};
+    }
+    return setup;
+}
+
+QString startingFrom(const QString &file, const QString &solved)
+{
+    // From the word to the first semicolon: a list of numbers has none.
+    auto inside = [](const QString &text) {
+        const qsizetype from = text.indexOf("\ninternalField");
+        return std::pair{from, from < 0 ? -1 : text.indexOf(';', from)};
+    };
+    const auto [a, b] = inside(file);
+    const auto [c, d] = inside(solved);
+    if (b < 0 || d < 0)
+        return {};
+    return file.left(a) + solved.mid(c, d - c) + file.mid(b);
 }
 
 void followFlow(FlowProgress &p, const QString &lines)

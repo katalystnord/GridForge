@@ -1989,7 +1989,7 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     offered.clear();
     for (const EditableField &f : editableFields(s, "step:0"))
         offered << f.name;
-    CHECK(offered == (QStringList{"over time", "duration", "time step", "largest Courant number", "keep every"}));
+    CHECK(offered == (QStringList{"over time", "duration", "starts from", "time step", "largest Courant number", "keep every"}));
     CHECK(editStudy(folder, "step:0", {{"over time", 1.0}, {"duration", 10.0}, {"time step", 0.05}, {"keep every", 2.5}}, &error));
     s = readStudy(folder, &error);
     CHECK(s.setup.steps[0].overTime->duration == 10 && s.setup.steps[0].overTime->keepEvery == 2.5);

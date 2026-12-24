@@ -1088,6 +1088,10 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     CHECK(share(R"("over time": [[0, 0], [0.5, 0]])").startsWith("steps[0].inlets[0].over time: 0 all the time"));
     CHECK(share(R"("over time": [[0, 0], [0.5, 1]], "repeats": true)") == "steps[0].inlets[0].over time: what repeats is to end as it begins, or it would jump");
     CHECK(share(R"("repeats": true)").startsWith("steps[0].inlets[0].repeats: nothing to repeat"));
+    const QByteArray steadily = R"(, "over time": {"duration": 1, "time step": 0.1, "starts from": "steady flow"})";
+    CHECK(share(R"("over time": [[0, 0.5], [0.5, 1]])", steadily) == "");
+    CHECK(share(R"("over time": [[0, 0], [0.5, 1]])", steadily) == "steps[0].over time.starts from: every inlet starts at a share of 0, so the steady flow of that moment is rest");
+    CHECK(over(R"({"duration": 1, "time step": 0.1, "starts from": "noon"})") == "steps[0].over time.starts from: noon; rest or steady flow");
     // Gone through again, no point twice; held where it does not repeat.
     using Points = std::vector<std::array<double, 2>>;
     CHECK((gf::core::unrolled({{{0, 1}, {1, 3}, {4, 1}}, true}, 8.5) == Points{{0, 1}, {1, 3}, {4, 1}, {5, 3}, {8, 1}, {9, 3}, {12, 1}}));

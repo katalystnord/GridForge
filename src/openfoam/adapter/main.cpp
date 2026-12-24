@@ -62,6 +62,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -218,7 +219,8 @@ QString solverOf(const QString &log, const QString &module)
 // written as a structural solve's are, results.json with a "flow" part.
 int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core::Setup &setup,
                 const gf::core::PolyMesh &dual, const gf::openfoam::FlowCase &fluid,
-                const gf::openfoam::FlowProgress &progress, const QString &log, double toMetres, double toPascals)
+                const gf::openfoam::FlowProgress &progress, const QString &start, const QString &log, double toMetres,
+                double toPascals)
 {
     const QDir work(job.filePath("work"));
     const QDir caseDir(work.filePath("case"));
@@ -445,7 +447,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         "condition says",
         QString("%1, incompressible and %2; the pressure is the solver's pressure over the density times "
                 "the fluid's density, %3 kg/m^3")
-            .arg(over ? QString("over time, from rest") : QString("steady"),
+            .arg(over ? "over time, from " + start : QString("steady"),
                  fluid.turbulence.isEmpty() ? QString("laminar")
                                             : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
                                                   .arg(fluid.turbulence))
@@ -537,6 +539,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               .arg(r->periods)}});
         }
         summary["over time"] = QJsonObject{{"duration", lastTime},
+                                           {"started from", start},
                                            {"steps", progress.iterations},
                                            {"steps not settled", progress.unsettled},
                                            {"largest Courant number", progress.courant},
@@ -578,6 +581,89 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     }
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
     return 0;
+}
+
+// Runs `program` on a case, `follow` given the whole lines of its log as they
+// come. None when it ended well; else what this program is to end with, said.
+// `reached`: how far it had come, in words, should it be cancelled.
+std::optional<int> runSolver(const Runner &runner, const QString &program, const QString &casePath, const QString &logPath,
+                             const std::function<void(const QString &)> &follow, const std::function<QString()> &reached)
+{
+    // OpenFOAM takes no space, quote or other such letter in a case's path:
+    // where there is one, the case is reached by a link with a plain path.
+    QString path = casePath;
+    QTemporaryDir plain;
+#ifndef Q_OS_WIN
+    static const QRegularExpression odd("[^A-Za-z0-9/._+-]");
+    if (casePath.contains(odd)) {
+        path = plain.filePath("case");
+        if (!plain.isValid() || path.contains(odd) || !QFile::link(casePath, path))
+            return refuse(QString("OpenFOAM does not take the letters in the path %1, and no plain link to it could be "
+                                  "made in %2; move the study to a folder without spaces or quotes in its path")
+                              .arg(casePath, QDir::tempPath()),
+                          2);
+    }
+#endif
+    QProcess process;
+    process.setWorkingDirectory(path == casePath ? casePath : plain.path());
+    process.setStandardOutputFile(logPath);
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    process.setStandardInputFile(QProcess::nullDevice());
+    gf::core::endsWithThisProcess(process);
+    if (runner.native)
+        process.setProcessEnvironment(gf::openfoam::nativeEnvironment(
+            runner.program, QProcessEnvironment::systemEnvironment(), QDir::listSeparator()));
+    process.start(runner.program, runner.arguments + QStringList{path});
+    if (!process.waitForStarted(10000))
+        return refuse(program + " did not start: " + runner.where, 2);
+    say({{"type", "log"}, {"level", "info"}, {"text", program + " started: " + runner.where}});
+
+    qsizetype seen = 0;
+    auto read = [&] {
+        const QByteArray log = readAll(logPath);
+        const qsizetype end = log.lastIndexOf('\n') + 1;
+        if (end <= seen)
+            return;
+        const QString text = QString::fromUtf8(log.mid(seen, end - seen));
+        seen = end;
+        follow(text);
+    };
+    while (!process.waitForFinished(200)) {
+        read();
+        if (cancelled) {
+            gf::core::stopAndWait(process, 5000);
+            read();
+            return refuse("cancelled: " + reached(), 3);
+        }
+    }
+    read();
+    if (cancelled)
+        return refuse("cancelled: " + program + " had finished, its results not yet read; its files are kept in work/"
+                          + QFileInfo(casePath).fileName(),
+                      3);
+    if (process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0)
+        return {};
+
+    // OpenFOAM's own words: the FATAL ERROR's message, its first lines.
+    const QString log = QString::fromUtf8(readAll(logPath));
+    const qsizetype at = log.indexOf("FOAM FATAL");
+    QString words;
+    if (at >= 0) {
+        const QStringList lines = log.mid(at).split('\n');
+        for (qsizetype k = 1; k < lines.size() && k < 6; ++k)
+            if (!lines[k].trimmed().isEmpty() && !lines[k].trimmed().startsWith("From ") && !lines[k].contains(" in file "))
+                words += (words.isEmpty() ? "" : " ") + lines[k].simplified();
+    }
+    // Windows's own code for a DLL that is not there: OpenCFD's links
+    // Microsoft's MPI even to run on one processor.
+    if (runner.native && uint(process.exitCode()) == 0xC0000135u)
+        words = "a library it needs is not there; OpenCFD's OpenFOAM for Windows needs Microsoft MPI, which its "
+                "installer offers (msmpisetup.exe)";
+    return refuse(QString("%1 stopped with exit code %2%3 (work/%4)")
+                      .arg(program)
+                      .arg(process.exitCode())
+                      .arg(words.isEmpty() ? QString() : ": " + words, QFileInfo(logPath).fileName()),
+                  1);
 }
 
 int main(int argc, char *argv[])
@@ -627,6 +713,7 @@ int main(int argc, char *argv[])
     std::optional<Runner> runner = findOpenFoam(&looked);
     const gf::openfoam::Line line = runner ? runner->line : gf::openfoam::Line::Foundation;
     program = programOf(line);
+    const std::optional<Runner> steadyRunner = runner;  // OpenCFD's steady solver is another program
     if (runner && overTime && line == gf::openfoam::Line::OpenCfd) {
         // OpenCFD's solver over time is another program beside the steady
         // one. A container's own script reads the case's `application`.
@@ -678,42 +765,64 @@ int main(int argc, char *argv[])
     const QString deck = flow ? "work/case/0/U" : "work/case/0/D";
     say({{"type", "file"}, {"path", deck}, {"role", "deck"}});
 
-    // foamRun.
     if (!runner)
         return refuse("OpenFOAM not found: " + looked, 2);
-    // OpenFOAM takes no space, quote or other such letter in a case's path:
-    // where there is one, the case is reached by a link with a plain path.
-    QString reached = casePath;
-    QTemporaryDir plain;
-#ifndef Q_OS_WIN
-    static const QRegularExpression odd("[^A-Za-z0-9/._+-]");
-    if (casePath.contains(odd)) {
-        reached = plain.filePath("case");
-        if (!plain.isValid() || reached.contains(odd) || !QFile::link(casePath, reached))
-            return refuse(QString("OpenFOAM does not take the letters in the path %1, and no plain link to it could be "
-                                  "made in %2; move the study to a folder without spaces or quotes in its path")
-                              .arg(casePath, QDir::tempPath()),
-                          2);
+
+    // From a steady flow: that of the first moment is solved first, in a case
+    // of its own on the same mesh, and its fields are what this one starts as.
+    QString start = "rest";
+    if (overTime && setup.steps.front().overTime->fromSteady) {
+        const gf::core::Setup first = gf::openfoam::firstMoment(setup);
+        const gf::openfoam::FlowCase steady = gf::openfoam::flowCase(first, dual, &error, line);
+        if (!error.isEmpty())
+            return refuse("the steady flow it starts from: " + error, 2);
+        const QString path = work.filePath("steady-start");
+        QDir(path).removeRecursively();
+        if (!gf::openfoam::writeCase(dual, path, "steady-start", toMetres, &error))
+            return refuse(error, 2);
+        for (const auto &[file, text] : steady.files)
+            if (!QDir().mkpath(QFileInfo(QDir(path).filePath(file)).absolutePath()) || !writeText(QDir(path).filePath(file), text))
+                return refuse("cannot write " + QDir(path).filePath(file), 2);
+        gf::openfoam::FlowProgress come;
+        int saidAt = 0;
+        const auto follow = [&](const QString &text) {
+            gf::openfoam::followFlow(come, text);
+            if (come.iterations == saidAt || !come.pressureSeen)
+                return;
+            saidAt = come.iterations;
+            say({{"type", "progress"},
+                 {"fraction", 0},
+                 {"text", QString("the steady flow it starts from: iteration %1 of at most %2").arg(saidAt).arg(first.steps.front().iterations)}});
+        };
+        const QString steadyProgram = programOf(line);
+        const auto reached = [&] {
+            return QString("%1 stopped after %2 iterations of the steady flow to start from; its files are kept in work/steady-start")
+                .arg(steadyProgram).arg(come.iterations);
+        };
+        if (const std::optional<int> failed = runSolver(*steadyRunner, steadyProgram, path, work.filePath("steady-start.log"), follow, reached))
+            return *failed;
+        // Its last time, written as this case's first.
+        QString last;
+        for (const QString &d : QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            if (bool number = false; d.toDouble(&number) > last.toDouble() && number)
+                last = d;
+        for (const char *field : {"U", "p"}) {
+            const QString text = gf::openfoam::startingFrom(caseFiles.at(QString("0/") + field),
+                                                            QString::fromUtf8(readAll(path + "/" + last + "/" + field)));
+            if (last.isEmpty() || text.isEmpty())
+                return refuse(QString("the steady flow to start from left no field %1 (work/steady-start)").arg(field), 1);
+            if (!writeText(QDir(casePath).filePath(QString("0/") + field), text))
+                return refuse("cannot write " + QDir(casePath).filePath(QString("0/") + field), 2);
+        }
+        start = come.converged
+                    ? QString("the steady flow of its first moment (converged in %1 iterations)").arg(come.convergedAt)
+                    : QString("the steady flow of its first moment, which was NOT converged after %1 iterations").arg(come.iterations);
+        say({{"type", "log"}, {"level", come.converged ? "info" : "warning"}, {"text", "starting from " + start}});
     }
-#endif
-    QProcess process;
-    process.setWorkingDirectory(reached == casePath ? casePath : plain.path());
-    process.setStandardOutputFile(work.filePath(program + ".log"));
-    process.setProcessChannelMode(QProcess::MergedChannels);
-    process.setStandardInputFile(QProcess::nullDevice());
-    gf::core::endsWithThisProcess(process);
-    if (runner->native)
-        process.setProcessEnvironment(gf::openfoam::nativeEnvironment(
-            runner->program, QProcessEnvironment::systemEnvironment(), QDir::listSeparator()));
-    process.start(runner->program, runner->arguments + QStringList{reached});
-    if (!process.waitForStarted(10000))
-        return refuse(program + " did not start: " + runner->where, 2);
-    say({{"type", "log"}, {"level", "info"}, {"text", program + " started: " + runner->where}});
 
     // Progress: the displacement's initial residual, per correction, from
     // the log as it grows ("Solving for Dx, Initial residual = ...").
     static const QRegularExpression residual("Solving for D([xyz]), Initial residual = ([^,]+),");
-    qsizetype seen = 0;
     int corrections = 0;
     double first = 0, last = 0;
     std::array<double, 3> latest{1, 1, 1};
@@ -765,13 +874,7 @@ int main(int argc, char *argv[])
                           .arg(flowProgress.pressure, 0, 'g', 3)
                           .arg(fluid.pressureResidual)}});
     };
-    auto follow = [&] {
-        const QByteArray log = readAll(work.filePath(program + ".log"));
-        const qsizetype end = log.lastIndexOf('\n') + 1;
-        if (end <= seen)
-            return;
-        const QString text = QString::fromUtf8(log.mid(seen, end - seen));
-        seen = end;
+    auto follow = [&](const QString &text) {
         if (flow) {
             followFlow(text);
             return;
@@ -804,51 +907,21 @@ int main(int argc, char *argv[])
              {"fraction", fraction},
              {"text", QString("correction %1, residual %2 (to %3)").arg(corrections).arg(last, 0, 'g', 3).arg(kTolerance)}});
     };
-    while (!process.waitForFinished(200)) {
-        follow();
-        if (cancelled) {
-            gf::core::stopAndWait(process, 5000);
-            follow();
-            if (flow)
-                return refuse(QString("cancelled: " + program + " stopped after %1; its files are kept in work/case")
-                                  .arg(overTime ? QString("%1 s").arg(flowProgress.time)
-                                                : QString("%1 iterations").arg(flowProgress.iterations)),
-                              3);
-            return refuse(corrections == 0 ? QString("cancelled: before " + program + "'s first correction")
-                                           : QString("cancelled: " + program + " stopped after %1 corrections, the residual "
-                                                     "%2; its files are kept in work/case")
-                                                 .arg(corrections)
-                                                 .arg(last, 0, 'g', 3),
-                          3);
-        }
-    }
-    follow();
-    if (cancelled)
-        return refuse("cancelled: " + program + " had finished, its results not yet read; its files are kept in work/case", 3);
-
+    // How far it had come, should it be cancelled.
+    auto reached = [&] {
+        if (flow)
+            return QString(program + " stopped after %1; its files are kept in work/case")
+                .arg(overTime ? QString("%1 s").arg(flowProgress.time) : QString("%1 iterations").arg(flowProgress.iterations));
+        return corrections == 0 ? "before " + program + "'s first correction"
+                                : QString(program + " stopped after %1 corrections, the residual %2; its files are kept in work/case")
+                                      .arg(corrections)
+                                      .arg(last, 0, 'g', 3);
+    };
+    if (const std::optional<int> failed = runSolver(*runner, program, casePath, work.filePath(program + ".log"), follow, reached))
+        return *failed;
     const QString log = QString::fromUtf8(readAll(work.filePath(program + ".log")));
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        // OpenFOAM's own words: the FATAL ERROR's message, its first lines.
-        const qsizetype at = log.indexOf("FOAM FATAL");
-        QString words;
-        if (at >= 0) {
-            const QStringList lines = log.mid(at).split('\n');
-            for (qsizetype k = 1; k < lines.size() && k < 6; ++k)
-                if (!lines[k].trimmed().isEmpty() && !lines[k].trimmed().startsWith("From ") && !lines[k].contains(" in file "))
-                    words += (words.isEmpty() ? "" : " ") + lines[k].simplified();
-        }
-        // Windows's own code for a DLL that is not there: OpenCFD's links
-        // Microsoft's MPI even to run on one processor.
-        if (runner->native && uint(process.exitCode()) == 0xC0000135u)
-            words = "a library it needs is not there; OpenCFD's OpenFOAM for Windows needs Microsoft MPI, which its "
-                    "installer offers (msmpisetup.exe)";
-        return refuse(QString(program + " stopped with exit code %1%2 (work/" + program + ".log)")
-                          .arg(process.exitCode())
-                          .arg(words.isEmpty() ? QString() : ": " + words),
-                      1);
-    }
     if (flow)
-        return flowResults(job, solve, setup, dual, fluid, flowProgress, log, toMetres, toPascals);
+        return flowResults(job, solve, setup, dual, fluid, flowProgress, start, log, toMetres, toPascals);
     if (!(last <= kTolerance))
         return refuse(QString("OpenFOAM's solid solver did not converge: the displacement's residual %1 after %2 "
                               "corrections, where %3 was asked (work/" + program + ".log)")

@@ -243,6 +243,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     const QJsonObject given =
                         study.setupJson["steps"].toArray().at(i).toObject()["over time"].toObject();
                     out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
+                    out.push_back({"starts from", "Starts from", {}, st.overTime->fromSteady ? 1.0 : 0.0, {}, {"rest", "a steady flow"}});
                     out.push_back({"time step", "Longest time step", "s", st.overTime->timeStep, {}});
                     out.push_back({"largest Courant number", "Largest Courant no.", {}, st.overTime->largestCourant,
                                    "no limit"});
@@ -571,9 +572,20 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         for (const auto &[name, value] : edit) {
             if (kind == "flow") {
                 static const QStringList inTime{"duration", "time step", "largest Courant number", "keep every"};
-                if (name == "over time") {
+                if (name == "starts from") {
+                    if (!step.contains("over time"))
+                        return fail(QString("%1 is steady; it has no %2 to edit").arg(key, name));
                     if (!value || (*value != 0 && *value != 1))
-                        return fail("over time is one of 0 (steady), 1 (over time, from rest)");
+                        return fail("starts from is one of 0 (rest), 1 (the steady flow of its first moment)");
+                    QJsonObject t = step["over time"].toObject();
+                    if (*value == 1)
+                        t["starts from"] = "steady flow";
+                    else
+                        t.remove("starts from");
+                    step["over time"] = t;
+                } else if (name == "over time") {
+                    if (!value || (*value != 0 && *value != 1))
+                        return fail("over time is one of 0 (steady), 1 (over time)");
                     if (*value == 1 && !step.contains("over time")) {
                         step["over time"] = QJsonObject{{"duration", 1}, {"time step", 0.01}};
                         step.remove("iterations");

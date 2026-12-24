@@ -227,6 +227,21 @@ CASE(a_step_left_before_it_settled_is_counted)
     CHECK(p.courant == 2.5 && p.time == 0.4);
 }
 
+// The steady flow a flow over time starts from is its first moment's, and only
+// the inside of its fields is taken.
+CASE(a_flow_starts_from_the_steady_flow_of_its_first_moment)
+{
+    const gf::core::Setup s = pipeSetup(R"({"name": "Flow", "kind": "flow", "outlets": [{"group": "Outlet"}],
+        "inlets": [{"group": "Inlet", "speed": 0.1, "over time": [[0, 0.5], [1, 1]]}],
+        "over time": {"duration": 1, "time step": 0.1, "starts from": "steady flow"}})");
+    const gf::core::Setup first = gf::openfoam::firstMoment(s);
+    CHECK(s.steps[0].overTime && s.steps[0].overTime->fromSteady && !first.steps[0].overTime);
+    CHECK(std::abs(first.steps[0].inlets[0].speed - 0.05) < 1e-15 && first.steps[0].inlets[0].share.points.empty());
+    CHECK(gf::openfoam::startingFrom("a\ninternalField   uniform 0;\nboundaryField { mine; }", "b\ninternalField nonuniform List<scalar>\n2\n(\n1\n2\n)\n;\nboundaryField { its; }")
+          == "a\ninternalField nonuniform List<scalar>\n2\n(\n1\n2\n)\n;\nboundaryField { mine; }");
+    CHECK(gf::openfoam::startingFrom("a\ninternalField   uniform 0;", "nothing").isEmpty());
+}
+
 CASE(a_flow_over_time_lands_on_every_time_it_keeps)
 {
     const char *step = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
@@ -1153,6 +1168,9 @@ std::array<std::complex<double>, 2> besselJ(std::complex<double> z)
 // where it lags the pressure and swings by less than half. Then a fully
 // developed inlet whose speed goes up, down and up again: what comes in is
 // what the table says, at every step.
+// And one from a steady flow: the pressure halved at once, the flow falls from
+// its steady value to half of it as Szymanski's series has a start from rest,
+// turned over.
 int pulseThePipe(const QString &gfStudy, const QString &examples, const QString &out)
 {
     if (!openFoamHere()) {
@@ -1220,6 +1238,24 @@ int pulseThePipe(const QString &gfStudy, const QString &examples, const QString 
     std::printf("  (a swing of %.4g mm^3/s, %.3g degrees behind the pressure, where a slow one's is %.4g; off by %.2g at most)\n",
                 std::abs(swing), -std::arg(swing) * 180 / pi, mean / 2, worst);
     CHECK(late >= 50 && std::abs(swing) < 0.45 * mean && worst < 0.02 * mean);  // 1.5 % by either OpenFOAM
+
+    const auto halved = solve("halved", {{"group", "Inlet"}, {"total pressure", drop}, {"over time", QJsonArray{QJsonArray{0, 1}, QJsonArray{1e-7, 0.5}}}},
+                              {{"duration", 0.1}, {"time step", 0.001}, {"keep every", 0.05}, {"starts from", "steady flow"}});
+    double furthest = 0;
+    for (const auto &[t, q] : halved) {
+        double sum = 0;
+        for (const double l : {2.404825557695773, 5.520078110286311, 8.653727912911012, 11.79153443901428, 14.93091770848779,
+                               18.07106396791092, 21.21163662987926, 24.35247153074930, 27.49347913204025, 30.63460646843198})
+            sum += std::exp(-l * l * nu * t / 25) / (l * l * l * l);
+        const double exact = mean * (0.5 + 16 * sum);
+        furthest = std::max(furthest, std::abs(q - exact));
+    }
+    std::printf("  (from the steady flow, the pressure halved: %.5g mm^3/s at first and %.5g at last, off the series by %.2g at most)\n",
+                halved.empty() ? 0 : halved.front()[1], halved.empty() ? 0 : halved.back()[1], furthest);
+    CHECK(halved.size() > 100 && halved.front()[1] > 0.95 * mean && furthest < 0.02 * mean);
+    QFile report(out + "/halved/steps/solve/runs/1/results/results.json");
+    CHECK(report.open(QIODevice::ReadOnly)
+          && QJsonDocument::fromJson(report.readAll()).object().value("flow")["over time"]["started from"].toString().startsWith("the steady flow of its first moment (converged in "));
 
     const auto shaped = solve("shaped", {{"group", "Inlet"}, {"speed", 10}, {"profile", "fully developed"},
                                          {"over time", QJsonArray{QJsonArray{0, 0}, QJsonArray{0.02, 1}, QJsonArray{0.05, 0.4}, QJsonArray{0.06, 0.8}}}},

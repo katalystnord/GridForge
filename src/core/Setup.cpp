@@ -364,7 +364,7 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
         if (st.contains("iterations"))
             fault(where + ".iterations", "a steady flow's; one over time ends with its duration");
         const QJsonObject o = st["over time"].toObject();
-        static const QStringList words{"duration", "time step", "largest Courant number", "keep every"};
+        static const QStringList words{"duration", "time step", "largest Courant number", "keep every", "starts from"};
         for (const QString &key : o.keys())
             if (!words.contains(key))
                 fault(at + "." + key, "not a word of a flow over time's; those are " + words.join(", "));
@@ -377,6 +377,16 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
             return v;
         };
         OverTime t;
+        if (o.contains("starts from")) {
+            const QString from = o["starts from"].toString();
+            if (from != "rest" && from != "steady flow")
+                fault(at + ".starts from", o["starts from"].toVariant().toString() + "; rest or steady flow");
+            t.fromSteady = from == "steady flow";
+            if (t.fromSteady && !step.inlets.empty()
+                && std::all_of(step.inlets.begin(), step.inlets.end(),
+                               [](const Inlet &i) { return !i.share.points.empty() && i.share.points.front()[1] == 0; }))
+                fault(at + ".starts from", "every inlet starts at a share of 0, so the steady flow of that moment is rest");
+        }
         t.duration = above("duration", "how long, in seconds, above 0");
         t.timeStep = above("time step", "the longest step in time, in seconds, above 0");
         if (t.timeStep > t.duration)

@@ -143,13 +143,18 @@ ten times stricter, the lift is half a percent below its own.
    under a pressure that pulses ten times a second, by Womersley's exact
    solution (1955) a flow that lags it by 65 degrees and swings by 141 mm^3/s
    where a slow pulse's would by 393: within 0.27 % of the mean at every step
-   on 0.7 mm in steps of 1 ms, 1.5 % on 1 mm in steps of 2 ms, by the
-   Foundation's and OpenCFD's alike. A fully developed inlet keeps its shape and
+   on 0.7 mm in steps of 1 ms by the Foundation's; 1.5 % on 1 mm in steps of
+   2 ms, by it and by OpenCFD's. A fully developed inlet keeps its shape and
    follows its table; a fast pulse in a long pipe would really have
    Womersley's shape, which this is not. The window has the table in the
    inlet's form, rows pasted from a spreadsheet, and its curve beneath it, as
-   the plastic curve's. **To do**: starting from a steady flow, as Ansys recommends for CFX
-   ([initial conditions](https://ansyshelp.ansys.com/public/Views/Secured/corp/v271/en/cfx_mod/i1302199.html)).
+   the plastic curve's. Starting from the steady flow of the
+   first moment, as Ansys recommends for CFX
+   ([initial conditions](https://ansyshelp.ansys.com/public/Views/Secured/corp/v271/en/cfx_mod/i1302199.html)),
+   is built too: the steady flow is solved first, in a case of its own on the
+   same mesh, and its speeds and pressures are where the run begins. Test: the
+   pressure halved at once, the flow falls to half as Szymanski's series has it,
+   within 1.4 % on the coarse mesh by either OpenFOAM.
 
 Turbulent flows over time come after these: averages, and what a wall function
 means in a flow that turns, are questions of their own.

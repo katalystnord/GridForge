@@ -155,6 +155,13 @@ struct FlowProgress {
 constexpr double kSettledMove = 1e-3;
 bool settled(const FlowProgress &p, const FlowCase &c, double moved);
 
+// The set-up of the steady flow that a flow over time may start from: its
+// first moment's inlets, held.
+gf::core::Setup firstMoment(gf::core::Setup setup);
+// A case's field file `file` with the inside of a solved one, `solved`: its
+// boundary's conditions stay its own. Empty if either has no internalField.
+QString startingFrom(const QString &file, const QString &solved);
+
 // `p` brought on by `lines`, whole lines of the log in order.
 void followFlow(FlowProgress &p, const QString &lines);
 

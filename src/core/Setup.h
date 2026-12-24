@@ -140,6 +140,7 @@ struct Outlet {
 struct OverTime {
     double duration = 0;
     double timeStep = 0;                 // the longest, s
+    bool fromSteady = false;             // from the steady flow of its first moment, not from rest
     std::optional<double> largestCourant;  // steps cut to keep to it; none: as given
     double keepEvery = 0;                // s between the times kept, a whole number of them
 };

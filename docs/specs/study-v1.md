@@ -840,12 +840,13 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
 
 **Over time** (added 2026-12-24). `"over time": {"duration": 10, "time
-step": 0.05}` makes it a flow from rest, laminar only for now, and without
+step": 0.05}` makes it a flow over time, laminar only for now, and without
 `iterations`:
 
 | field | meaning |
 |---|---|
 | `duration` | how long, s |
+| `starts from` | `"rest"`, or `"steady flow"`: the steady flow of its first moment, solved first with the inlets as they are then; absent: rest |
 | `time step` | the longest step in time, s; it is shortened until a whole number of steps reaches every time kept |
 | `largest Courant number` | the steps are cut so that the fluid crosses about this many cells in one at most; absent: the time step as given |
 | `keep every` | the seconds between the times kept in the results; a whole number of them makes the duration, or the study is refused; absent: 20 times, or every step where there are fewer |
@@ -854,7 +855,8 @@ Its solve step asks for the kind `fluid.incompressible.transient`; a kind and
 a step that do not agree are refused. The results hold a time point for each
 time kept. Under `"flow"` in results.json are the values at the end, without
 `converged` and `iterations`, and `"over time"`: the `duration` reached, the
-`steps`, the `largest Courant number` there was, `in and out apart at most`
+`steps`, what it `started from` (and whether that steady flow converged; one
+that did not is said as a warning), the `largest Courant number` there was, `in and out apart at most`
 (what came in less what went out, over the largest flow), and the `table`,
 `results/over-time.csv`: the pressure drop, the flow in and out and each force
 at every step. Solved by backward differences in time, second order, each
