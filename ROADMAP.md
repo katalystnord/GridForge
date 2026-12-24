@@ -627,7 +627,9 @@ In priority order:
    A turbulence model is in since 2026-12-23: k-omega SST with Spalding's
    wall law, `examples/pipe-turbulent` within 3 % of Prandtl's law at Re
    1e5, each run's y+ said and judged. Left there: resolving the flow at
-   the wall, where y+ 1 comes out 8 % low (omega's cells closest to it). The
+   the wall, where y+ 1 comes out 8 % low (omega's cells closest to it; the
+   cause and a remedy that holds only up to y+ 1 are in that example's
+   README, 2026-12-24). The
    residuals are drawn in the Job panel as they come (2026-12-22: each
    on a log scale against the iteration, its target dashed, as
    foamMonitor -l, Fluent and FreeCAD's CfdOF draw them), CalculiX's
