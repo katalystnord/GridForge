@@ -955,6 +955,12 @@ add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
 # went on though the face was uncovered: a_sliver_of_a_face_is_said_and_
 # never_ends_the_program.
 
+# NEGATIVE CHECK, 2026-12-24: a_round_part_made_finer_is_finer red while
+# Netgen's curvature safety was 2 whatever `finer` said (a ball: 106 elements
+# at 1 and at 1.5). test_convergence's meshes_too_alike_give_no_verdict
+# written with it: three equal values on one mesh had been "the same on all
+# three meshes", and settled.
+
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a
 # part's mesh folds is not (the ring folded one here, none on CI).

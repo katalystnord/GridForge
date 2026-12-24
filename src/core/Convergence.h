@@ -27,7 +27,7 @@
 namespace gf::core {
 
 struct Convergence {
-    enum class Kind { Converging, Irregular, Oscillating, Climbing, Diverging, Unchanged, Scattered } kind = Kind::Unchanged;
+    enum class Kind { Converging, Irregular, Oscillating, Climbing, Diverging, Unchanged, Scattered, TooAlike } kind = Kind::Unchanged;
     double ratio = 0;         // R
     double order = 0;         // p, when converging; or climbing (0 where none above 0 fits)
     double extrapolated = 0;  // f0, when converging
@@ -49,6 +49,10 @@ struct Convergence {
 // (David, 2026-12-24; the least order that Eca and Hoekstra's procedure
 // trusts, J. Comput. Phys. 262, 2014, as arXiv 2611.18763 gives it).
 constexpr double kLeastOrder = 0.5;
+// TooAlike: meshes whose element sizes differ by less than this tell nothing,
+// whatever their values do ("a minimum of r >= 1.1", NASA's NPARC tutorial,
+// www.grc.nasa.gov/www/wind/valid/tutorial/spatconv.html).
+constexpr double kLeastRatio = 1.1;
 Convergence convergence(double coarse, double medium, double fine, double rCoarse, double rFine);
 
 // The ratio between two meshes' element sizes, from their element counts

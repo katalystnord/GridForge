@@ -88,8 +88,25 @@ void a_flows_values_are_its_drop_and_the_forces_on_its_walls()
     CHECK(gf::core::flowValues({}, &error).empty() && !error.isEmpty());
 }
 
+// Meshes all but the same tell nothing: neither that a value settles (three
+// equal ones were "the same on all three meshes") nor that it does not.
+static void meshes_too_alike_give_no_verdict()
+{
+    for (const auto &[coarse, medium, fine] : {std::array{5.0, 5.0, 5.0}, std::array{0.054778, 0.054806, 0.054431},
+                                              std::array{12.25, 11.5, 11.0}}) {
+        const Convergence c = convergence(coarse, medium, fine, 1.0, 1.038);
+        CHECK(c.kind == Convergence::Kind::TooAlike && !c.settles());
+    }
+    CHECK(convergence(5, 5, 5, 1.5, 1.05).kind == Convergence::Kind::TooAlike);
+    CHECK(convergence(5, 5, 5, 1.1, 1.1).kind == Convergence::Kind::Unchanged);
+    const QString words = gf::core::convergenceWords("pressure drop", "MPa", 5, 5, 5, 1.0, 1.038, true);
+    std::printf("  (%s)\n", qPrintable(words));
+    CHECK(words.contains("cannot tell") && words.contains("1.00 and 1.04") && !words.contains("same on all"));
+}
+
 int main()
 {
+    meshes_too_alike_give_no_verdict();
     a_study_is_made_finer_with_its_wall_layers();
     a_flows_values_are_its_drop_and_the_forces_on_its_walls();
     // Converging: order 2, 10 at zero size; R = 2.5 / 5.625; the band

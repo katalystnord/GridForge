@@ -1781,7 +1781,9 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
         // left to Netgen's defaults, which may move between versions; the
         // values are those defaults at the pinned commit (meshtype.hpp).
         parameters.grading = 0.3;
-        parameters.curvaturesafety = 2;
+        // Over finer as every other size: on a curved face Netgen's size
+        // is its radius over this.
+        parameters.curvaturesafety = 2 * recipe.finer;
         parameters.segmentsperedge = 1;
         parameters.minh = 0;
         parameters.closeedgefac = std::nullopt;

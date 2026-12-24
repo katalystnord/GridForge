@@ -27,6 +27,10 @@ namespace gf::core {
 Convergence convergence(double coarse, double medium, double fine, double rCoarse, double rFine)
 {
     Convergence c;
+    if (!(std::min(rCoarse, rFine) >= kLeastRatio)) {
+        c.kind = Convergence::Kind::TooAlike;
+        return c;
+    }
     const double finer = medium - fine;      // f2 - f1
     const double coarser = coarse - medium;  // f3 - f2
     // Differences below what single precision results keep are none.
@@ -115,6 +119,12 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     const QString finestTwo = pct(std::abs((medium - fine) / fine));
     const Convergence c = convergence(coarse, medium, fine, rCoarse, rFine);
     switch (c.kind) {
+    case Convergence::Kind::TooAlike:
+        return head + QString("the check cannot tell: the three meshes are too alike (element sizes' ratios %1 and %2, "
+                              "where %3 is the least). Something other than the largest element sets their sizes, as "
+                              "wall layers do: start from a smaller largest element, or ask a larger ratio")
+                          .arg(QString::number(rCoarse, 'f', 2), QString::number(rFine, 'f', 2))
+                          .arg(kLeastRatio);
     case Convergence::Kind::Unchanged:
         return head + "the same on all three meshes";
     case Convergence::Kind::Scattered:

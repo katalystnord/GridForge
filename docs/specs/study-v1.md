@@ -108,7 +108,9 @@ that ran out of iterations is refused: what it lacks would be taken for
 the mesh's. The study itself is not touched.
 A heat step is compared by how far apart its temperatures are and by the
 heat through each held face. A value whose moves are both under 0.5 % with no
-steady trend is said to scatter, not to grow (2026-12-23). From the window,
+steady trend is said to scatter, not to grow (2026-12-23). Meshes whose
+element sizes differ by less than 1.1 give no verdict: it says that it cannot
+tell (2026-12-24). From the window,
 Run, Check Against the Mesh, kept in `<study>-mesh-check` beside the study,
 with a fingerprint of the study it was made from: once the study or a file
 it names is changed, the verdict is shown as made before.
