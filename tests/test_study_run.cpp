@@ -317,6 +317,57 @@ CASE(a_run_that_did_not_repeat_is_kept_and_not_linked)
     CHECK(QDir(nextRunFolder(s, "mesh")).dirName() == "3");
 }
 
+// What was derived from a solve's results is found by the hashes in the
+// runs' records, through a step derived from a derived one; and not once
+// the solve has made others.
+CASE(what_was_derived_from_a_solves_results_is_found_by_its_record)
+{
+    Copy c;
+    QFile f(c.path("study.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    QJsonArray steps = o["steps"].toArray();
+    auto derive = [&](const char *id, const char *link) {
+        steps.append(QJsonObject{{"id", id}, {"kind", "derive"}, {"by", QJsonObject{{"toolkit", "x"}}},
+                                 {"inputs", QJsonObject{{"results", link}}}, {"parameters", QJsonObject{{"kind", "x"}}}});
+    };
+    derive("first", "solve.results");
+    derive("second", "first.results");
+    o["steps"] = steps;
+    CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(QJsonDocument(o).toJson());
+    f.close();
+    const Study s = c.read();
+    auto derived = [&](const char *id, const char *name, const QByteArray &bytes) {
+        const StudyStep &step = *s.step(id);
+        QString why;
+        const QJsonObject fp = fingerprint(s, step, who, &why);
+        const QString folder = nextRunFolder(s, id), file = QString("results/") + name;
+        QDir(folder).mkpath("results");
+        QFile out(QDir(folder).filePath(file));
+        CHECK(!fp.isEmpty() && out.open(QIODevice::WriteOnly));
+        out.write(bytes);
+        out.close();
+        CHECK(writeRunRecord(folder, step, fp, {{"results", file}}, 0.5, &why));
+        return QDir(folder).filePath(file);
+    };
+    recordRun(s, "mesh", "mesh", "m");
+    recordRun(s, "solve", "results", "one");
+    const QString one = c.path("steps/solve/runs/1/results/results.vtkhdf");
+    CHECK(derivedResults(s, one).isEmpty());
+    const QString first = derived("first", "results.vtkhdf", "one and more");
+    CHECK(derivedResults(s, one) == first);
+    derived("second", "table.csv", "1,2");  // nothing the window shows
+    CHECK(derivedResults(s, one) == first);
+    const QString second = derived("second", "results.vtkhdf", "and more");
+    CHECK(derivedResults(s, one) == second);
+    recordRun(s, "solve", "results", "two");
+    CHECK(derivedResults(s, c.path("steps/solve/runs/2/results/results.vtkhdf")).isEmpty());
+    CHECK(derivedResults(s, one) == second);
+    CHECK(derivedResults(s, {}).isEmpty());
+}
+
 // Spec 5.4: a file is hashed when written; after that, one whose size and
 // time are unchanged is taken as unchanged. The full check hashes every
 // file again and finds what changed under the same size and time.

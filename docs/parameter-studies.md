@@ -124,8 +124,27 @@ Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
   mesh, support or material (its own inputs apart) it is not asked at all:
   its answer would look right and mean nothing.
 
-Training is done with Python, by the example's `train.py`, written for this
-plate; training any study's model from the window is not built.
+### Training one
+
+    python3 -m gridforge.surrogate DIR -o DIR/model
+
+on the folder of any parameter study whose cases share one mesh: forces,
+pressures and material values may vary, not the part's dimensions, which are
+refused. It needs numpy, VTK and scikit-learn, not a graphics card, and
+gridforge's own Python on `PYTHONPATH` ([python-toolkits.md](python-toolkits.md)).
+Sample the cases (`"cases": {"sample": 50}`), ten or more. Every fifth is held
+out, and the error measured on those is what the model says of itself. A
+folder `model` beside the study is taken up by the window.
+
+The bent dogbone (`examples/dogbone-bend`), its force, Young's modulus and
+Poisson's ratio varied over 50 CalculiX solves: trained in 27 s; on the ten
+held out the displacement is 0.034 % off and the peak von Mises stress
+0.0002 % (2026-12-24). That is a linear problem, which such a model takes to
+easily; plasticity and contact have not been measured yet. Only the last time
+point is learnt.
+
+A part whose dimensions vary needs its meshes brought onto one, as the plate's
+own `train.py` does; training from the window is not built.
 
 ## Next
 

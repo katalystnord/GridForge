@@ -91,6 +91,13 @@ struct RunRecord {
 // (its record's "repeated": {"same": false}, study spec 2.3).
 RunRecord latestRun(const Study &study, const QString &stepId);
 
+// The results derived last from a solve's, given by their file (steps/
+// <solve>/runs/<n>/results/results.vtkhdf): of the study's derive steps,
+// the last whose latest run took that very file, by its hash in the runs'
+// records, or one derived from it, and gave results the window can show.
+// Empty when none did.
+QString derivedResults(const Study &study, const QString &solveResults);
+
 // The file a link ("step.output") names as it stands: an input step's
 // file, or that output of the linked step's latest run. Empty, and *why,
 // when the step has not run.

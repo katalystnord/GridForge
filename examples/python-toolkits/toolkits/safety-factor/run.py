@@ -29,7 +29,7 @@ def work(job):
     job.log(said)
     if factor < 1:
         job.warning("the part yields: the stresses there are not to be trusted if the solve had no plastic curve")
-    job.write_results(results.mesh, points, solver="Safety factor 1.0.0", components=results.components, notes=[said],
+    job.write_results(results.mesh, points, solver="Safety factor 1.0.0", components=results.components, notes=[said], show="safety factor",
                       provenance=results.provenance + [f"safety factor: {limit:g} over the von Mises stress"])
 
 

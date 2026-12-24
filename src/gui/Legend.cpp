@@ -113,14 +113,14 @@ QStringList legendNote(const QString &field, const QStringList &provenance)
     return note;
 }
 
-QString resultsSource(const QString &resultsFile, const QString &solver)
+QString resultsSource(const QString &resultsFile, const QString &solver, const QString &trust)
 {
     const QRegularExpressionMatch m =
         QRegularExpression("/steps/([^/]+)/runs/(\\d+)/results/[^/]+$").match(QString(resultsFile).replace('\\', '/'));
     if (!m.hasMatch())
         return solver.isEmpty() ? QString() : QStringLiteral("Solved by %1").arg(solver);
     const QString run = QStringLiteral("%1, run %2").arg(m.captured(1), m.captured(2));
-    return solver.isEmpty() ? run : QStringLiteral("%1, solved by %2").arg(run, solver);
+    return solver.isEmpty() ? run : QStringLiteral("%1, %2 by %3").arg(run, trust == "derived" ? trust : QStringLiteral("solved"), solver);
 }
 
 QString legendNoteLine(const QString &name, const QStringList &note)

@@ -30,9 +30,13 @@ STUDY, SOURCE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 sys.path.insert(0, os.path.join(SOURCE, "python"))
 sys.dont_write_bytecode = True
 from gridforge import toolkit  # noqa: E402
+from gridforge.study import Study, StudyError  # noqa: E402
 
 os.makedirs(OUT, exist_ok=True)
 HERE = tempfile.mkdtemp(prefix="run-", dir=OUT)
+os.environ["GF_STUDY"] = STUDY
+os.environ["GF_PYTHON3"] = sys.executable
+os.environ["GF_TRUSTED_TOOLKITS"] = os.path.join(HERE, "trusted.json")
 ENVIRONMENT = {**os.environ, "GF_PYTHON3": sys.executable, "GF_TRUSTED_TOOLKITS": os.path.join(HERE, "trusted.json")}
 failed = 0
 
@@ -160,7 +164,115 @@ def a_field_of_the_wrong_length_is_not_written():
     check("a field of 3 values refused", "the mesh has" in said and not os.path.exists(target), said)
 
 
+def refused(what, words, f):
+    try:
+        f()
+        said = "not refused"
+    except StudyError as e:
+        said = str(e)
+    check(what, said != "not refused" and words in said, said)
+
+
+def a_study_is_changed_and_run_from_python():
+    first = Study(study("from-python"))
+    s = first.copy(os.path.join(HERE, "from-python-copy"))
+    gf_study("trust", s.folder)
+    named = {(n.item, n.field): n for n in s.numbers()}
+    pull = named.get(("load:0:0", "x"))
+    check("the pull is among the numbers", pull and pull.value == 126000 and pull.unit == "N", str(pull))
+    refused("no results before a run", "run it first", s.results)
+    s["load:0:0", "x"] = 63000
+    check("a value set is read back", s["load:0:0", "x"] == 63000)
+    lines = []
+    s.run(line=lines.append)
+    check("what is said comes a line at a time", any("solve: run 1 made" in text for text in lines), str(lines))
+    check("half the pull, half the stress", abs(s.results("solve")[-1].fields["STRESS"][:, 0] - 105).max() < 1e-3)
+    check("the last step's results", abs(s.results()[-1].fields["safety factor"] - 355 / 105).max() < 1e-4)
+    check("the states", s.status().get("solve") == "up to date (run 1)", str(s.status()))
+    check("the study copied from is as it was", first["load:0:0", "x"] == 126000
+          and not os.path.exists(os.path.join(first.folder, "steps")))
+    before = open(os.path.join(s.folder, "study.json"), "rb").read()
+    refused("a value the study has not", "no (", lambda: s["load:9:0", "x"])
+    refused("nor sets", "has no \"load:9:0\"", lambda: s.__setitem__(("load:9:0", "x"), 1))
+    refused("a value it cannot take", "", lambda: s.__setitem__(("mesh:mesh", "maxSize"), -1))
+    check("study.json left as it was", open(os.path.join(s.folder, "study.json"), "rb").read() == before)
+    refused("a folder that is there", "there already", lambda: first.copy(s.folder))
+    refused("a folder with no study", "no study.json", lambda: Study(HERE))
+
+
+def a_model_is_trained_on_a_parameter_study():
+    try:
+        import sklearn  # noqa: F401
+    except ImportError:
+        print("not tried: a model trained on a parameter study (no scikit-learn here)")
+        return
+    from gridforge import surrogate
+
+    box = study("box-model")
+    gf_study("trust", box)
+    where = os.path.join(HERE, "sweep")
+    plan = {"format": "gridforge-parameter-study", "version": "1.0", "study": box,
+            "parameters": [{"name": "pull", "item": "load:0:0", "field": "x", "from": 63000, "to": 189000},
+                           {"name": "modulus", "item": "material:Steel", "field": "YoungsModulus",
+                            "from": 100000, "to": 220000}],
+            "cases": {"sample": 15, "seed": 1}}
+    plan_file = os.path.join(HERE, "plan.json")
+    with open(plan_file, "w") as f:
+        json.dump(plan, f)
+    gf_study("sweep", plan_file, "-o", where, "--jobs", "4")
+    model = os.path.join(HERE, "model")
+    said = surrogate.train(where, model, line=lambda text: None)
+    check("held-out peak within 0.1 %", said["peak von Mises, worst %"] < 0.1, str(said))
+    check("three held out", said["cases"] == 3)
+    kept = json.load(open(os.path.join(model, "model.json")))["parameters"]
+    check("its ranges are numbers to be read, about the cases", all(
+        len(f"{v!r}") < 10 for p in kept for v in p["range"]) and 63000 - 126 <= kept[0]["range"][0] < 63000 + 126000 / 15
+        and [p["usual"] for p in kept] == [126000, 210000], str([p["range"] for p in kept]))
+
+    def predicted(pull, modulus, name):
+        out = os.path.join(HERE, name)
+        gf_study("predict", model, "--set", f"pull={pull}", "--set", f"modulus={modulus}", "-o", out)
+        with open(os.path.join(out, "results", "results.json")) as f:
+            return toolkit.Results(os.path.join(out, "results", "results.vtkhdf"), json.load(f))
+
+    # By hand: 126 kN over 600 mm2 is 210 MPa, whatever the modulus.
+    r = predicted(126000, 150000, "asked")
+    check("GridForge asks it: 210 MPa by hand", abs(r[-1].fields["STRESS"][:, 0] - 210).max() < 0.2,
+          str(r[-1].fields["STRESS"][:, 0].max()))
+    length = r.mesh.points[:, 0].max() - r.mesh.points[:, 0].min()
+    reach = r[-1].fields["DISP"][:, 0].max()
+    check("and the stretch by hand, 210 / E of its length", abs(reach / (210 / 150000 * length) - 1) < 0.01, str(reach))
+    check("as a prediction", r.report["trust"] == "surrogate" and r.report["prediction"]["inside"] is True)
+
+    def not_trained(what, words, change, to):
+        record = json.load(open(os.path.join(where, "sweep.json")))
+        change(record)
+        other = os.path.join(HERE, to)
+        os.makedirs(other)
+        os.symlink(os.path.join(where, "cases"), os.path.join(other, "cases"))
+        with open(os.path.join(other, "sweep.json"), "w") as f:
+            json.dump(record, f)
+        try:
+            surrogate.train(other, os.path.join(HERE, to + "-model"), line=lambda text: None)
+            why = "trained"
+        except toolkit.Refused as e:
+            why = str(e)
+        check(what, words in why and not os.path.exists(os.path.join(HERE, to + "-model")), why)
+
+    not_trained("a dimension is refused", "moves the mesh",
+                lambda r: r["plan"]["parameters"][0].update(constant="r"), "dimension")
+    not_trained("too few cases are refused", "9 solved cases", lambda r: r.update(cases=r["cases"][:9]), "few")
+    not_trained("an older sweep is refused", "run the parameter study again", lambda r: r.pop("inputs"), "older")
+    try:
+        surrogate.train(where, model, line=lambda text: None)
+        check("a model is not written over", False)
+    except toolkit.Refused as e:
+        check("a model is not written over", "there already" in str(e), str(e))
+
+
 the_box_by_hand()
+a_model_is_trained_on_a_parameter_study()
+a_study_is_changed_and_run_from_python()
 what_it_cannot_do_is_refused()
 how_a_script_ends_is_said()
 a_field_of_the_wrong_length_is_not_written()

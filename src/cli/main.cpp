@@ -1397,7 +1397,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
 
 // What a parameter study may vary: every number of the study that the
 // window's Properties edit, as a plan names it.
-int studyParameters(const QString &path)
+int studyParameters(const QString &path, bool json)
 {
     QString error;
     const gf::core::Study study = gf::core::readStudy(path, &error);
@@ -1405,11 +1405,47 @@ int studyParameters(const QString &path)
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;
     }
+    if (json) {
+        QJsonArray all;
+        for (const gf::core::Variable &v : gf::core::studyVariables(study))
+            all.append(QJsonObject{{"item", v.item}, {"field", v.field}, {"title", v.title}, {"label", v.label},
+                                   {"unit", v.unit}, {"value", v.value}});
+        std::printf("%s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
+        return 0;
+    }
     std::printf("What a parameter study may vary (\"item\", \"field\"), and its value now:\n");
     for (const gf::core::Variable &v : gf::core::studyVariables(study))
         std::printf("  \"item\": \"%s\", \"field\": \"%s\"   %s, %s: %s%s\n", qPrintable(v.item), qPrintable(v.field),
                     qPrintable(v.title), qPrintable(v.label), qPrintable(gf::core::tableNumber(v.value)),
                     qPrintable(v.unit.isEmpty() ? QString() : " " + v.unit));
+    return 0;
+}
+
+// One of those numbers set in study.json, checked as the window's Apply
+// checks it: refused, the file is left as it was.
+int setNumber(const QString &path, const QString &item, const QString &field, const QString &value)
+{
+    bool number = false;
+    const double v = value.toDouble(&number);
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    bool known = false;
+    for (const gf::core::Variable &one : gf::core::studyVariables(study))
+        known = known || (one.item == item && one.field == field);
+    if (!number)
+        error = QString("%1 is not a number").arg(value);
+    else if (!known)
+        error = QString("the study has no \"%1\", \"%2\"; gf-study parameters STUDY lists what it has").arg(item, field);
+    else
+        gf::core::editStudy(study.folder, item, {{field, v}}, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
     return 0;
 }
 
@@ -1667,6 +1703,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         }
         m.state = m.why.isEmpty() ? "solved" : "failed";
     };
+    QJsonArray inputs;  // what varies: the study's own value of each
     auto write = [&]() {
         QStringList columns;  // every quantity any case gave, in the order met
         for (const Made &m : made)
@@ -1723,6 +1760,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                                                  .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                                       gf::core::applicationBuild())},
                                  {"units", units},
+                                 {"inputs", inputs},
                                  {"cases", list}};
         for (const auto &[name, bytes] : {std::pair{QString("table.csv"), table.toUtf8()},
                                           std::pair{QString("sweep.json"), QJsonDocument(record).toJson()}}) {
@@ -1732,6 +1770,12 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         }
         return true;
     };
+    // The study's own value of each that varies, for a model trained on the
+    // cases to say what study it is of (gridforge.surrogate).
+    for (const gf::core::SweepParameter &p : sweep.parameters)
+        for (const gf::core::Variable &v : gf::core::studyVariables(study))
+            if (!p.item.isEmpty() && v.item == p.item && v.field == p.field)
+                inputs.append(QJsonObject{{"name", p.name}, {"value", v.value}, {"unit", v.unit}});
     QDir().mkpath(to.absolutePath());
     if (!write())  // the folder is this sweep's from the start, and can be gone on with
         return fail(error);
@@ -2021,7 +2065,9 @@ int main(int argc, char *argv[])
                                      "  converge STUDY -o DIR   the same for a study, copied and run three "
                                      "times: a flow's pressure drop and the forces on its walls, a part's "
                                      "displacement and stress\n"
-                                     "  parameters STUDY   what of a study a parameter study may vary\n"
+                                     "  parameters STUDY   what of a study a parameter study may vary; "
+                                     "--json for a program to read\n"
+                                     "  set STUDY ITEM FIELD VALUE   one of those numbers set in study.json\n"
                                      "  trust STUDY        a toolkit the study brings with it allowed to run "
                                      "(a program its maker chose), until it changes\n"
                                      "  size PART          the largest element suggested for a STEP or .brep, mm\n"
@@ -2159,6 +2205,8 @@ int main(int argc, char *argv[])
                                       "N");
     parser.addOption(timesOpt);
     parser.addOption(gaugeOpt);
+    const QCommandLineOption jsonOpt("json", "parameters: as JSON.");
+    parser.addOption(jsonOpt);
     const QCommandLineOption jobsOpt("jobs", "run: how many steps may run at once, on separate branches; sweep: how many cases "
                                              "(default 2).",
                                      "N");
@@ -2237,7 +2285,8 @@ int main(int argc, char *argv[])
             {"mesh-worker", out + QStringList{"recipe"}},
             {"run", QStringList{"verbose", "jobs", "again"}},
             {"check", QStringList{}},
-            {"parameters", QStringList{}},
+            {"parameters", QStringList{"json"}},
+            {"set", QStringList{}},
             {"size", QStringList{}},
             {"trust", QStringList{}},
             {"sweep", out + QStringList{"jobs"}},
@@ -2308,7 +2357,9 @@ int main(int argc, char *argv[])
         return 0;
     }
     if (args.size() == 2 && args[0] == "parameters")
-        return studyParameters(args[1]);
+        return studyParameters(args[1], parser.isSet(jsonOpt));
+    if (args.size() == 5 && args[0] == "set")
+        return setNumber(args[1], args[2], args[3], args[4]);
     if (args.size() == 2 && args[0] == "predict")
         return predictWith(args[1], parser.values(setOpt), parser.value(outOpt));
     if (args.size() == 2 && args[0] == "sweep")

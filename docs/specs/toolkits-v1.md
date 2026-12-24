@@ -212,7 +212,8 @@ version, `trust`, what was converted or derived, and the time points
 (`"time points"`: VTK 9.5's reader reports none for a file of one), and,
 where a time alone does not say what a time point is, its name beside it
 (`"time point names"`, one per time point, added 2026-11-27: "buckling
-mode 1, factor 10813.54"). Not built yet: a toolkit whose solver writes
+mode 1, factor 10813.54"). `"show"` names the field the window colours the
+part by at first (added 2026-12-24, after 1.0). Not built yet: a toolkit whose solver writes
 ParaView-readable files already (OpenFOAM) pointing at them instead of
 copying.
 

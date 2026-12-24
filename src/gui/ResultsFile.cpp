@@ -112,6 +112,8 @@ bool ResultsFile::open(const QString &path, QString *error)
         for (const QJsonValue &n : listed.value("time point names").toArray())
             m_names.push_back(n.toString());
         m_solver = listed.value("solver").toString();
+        m_trust = listed.value("trust").toString();
+        m_show = listed.value("show").toString();
         m_prediction = listed.value("trust").toString() == "surrogate" ? core::predictionWords(listed) : QStringList();
         // Short in the view, over the part: its measured error is in the
         // Prediction dock; outside its range is said whole.
@@ -158,6 +160,8 @@ bool ResultsFile::open(const QString &path, QString *error)
 
 QString ResultsFile::preferredField() const
 {
+    if (m_fields.contains(m_show))
+        return m_show;
     for (const char *f : {"PE", "von Mises stress (derived)", "speed", "NDTEMP"})
         if (m_fields.contains(f))
             return f;

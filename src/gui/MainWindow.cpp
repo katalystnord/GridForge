@@ -1095,8 +1095,9 @@ bool MainWindow::openStudy(const QString &path)
     // results: they stay as shown, field, increment and shape, not read and
     // drawn again on the window's thread (review 2026-11-28: 0.4 to 1.6 s).
     const QString earlier = latestResults();
-    const bool keepResults = sameStudy && !earlier.isEmpty() && earlier == m_results->path() &&
-                             fileStamp(earlier) == m_resultsStamp;
+    const QString shown = shownResults();
+    const bool keepResults = sameStudy && !shown.isEmpty() && shown == m_results->path() &&
+                             fileStamp(shown) == m_resultsStamp;
     if (!keepResults) {
         // A read still on the worker keeps its own file, and is not taken.
         m_results = std::make_shared<ResultsFile>();
@@ -2236,7 +2237,7 @@ void MainWindow::onStatus(const QString &folder, const std::map<QString, QString
         return;
     {
         // The step whose results are the latest: "steps/<id>/runs/...".
-        const QString of = QDir(folder).relativeFilePath(latestResults()).section('/', 1, 1);
+        const QString of = QDir(folder).relativeFilePath(shownResults()).section('/', 1, 1);
         const auto found = said.find(of);
         m_resultsOld = found != said.end() && runMark(found->second) == RunMark::Pending;
         updateBanner();
@@ -4075,8 +4076,22 @@ QString MainWindow::latestResults() const
     return {};
 }
 
+QString MainWindow::shownResults() const
+{
+    const QString solved = latestResults(), derived = core::derivedResults(m_study, solved);
+    return derived.isEmpty() ? solved : derived;
+}
+
+// `resultsFile` is a solve's. What was derived from it is shown in its
+// place, as a filter's output is in ParaView: it holds the solve's fields
+// and its own.
 bool MainWindow::showResults(const QString &resultsFile, bool loaded)
 {
+    const QString derived = core::derivedResults(m_study, resultsFile);
+    const QString shown = derived.isEmpty() ? resultsFile : derived;
+    QJsonObject more;
+    if (QFile f(QFileInfo(shown).absoluteDir().filePath("results.json")); !derived.isEmpty() && f.open(QIODevice::ReadOnly))
+        more = QJsonDocument::fromJson(f.readAll()).object();
     const QString run = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -2, -2);
     // steps/<solve>/runs/<n>/results/: which solve, said when there are several.
     const QString solveId = QFileInfo(resultsFile).absoluteDir().absolutePath().section('/', -4, -4);
@@ -4092,7 +4107,10 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
     for (QTreeWidgetItem *i : m_tree->findItems(tr("Results"), Qt::MatchExactly)) {
         i->setText(1, reported ? tr("%1, %2 by %3").arg(runOf, r["trust"].toString(), r["solver"].toString())
                                : tr("%1, who solved it not known").arg(runOf));
-        i->setToolTip(1, resultsFile);
+        if (!derived.isEmpty())
+            i->setText(1, tr("%1; then %2 by %3").arg(i->text(1), more["trust"].toString("derived"),
+                                                      more["solver"].toString(derived.section('/', -5, -5))));
+        i->setToolTip(1, shown);
     }
     // The job that made them, and what the results say about themselves
     // (tenet 9: a value that cannot be, extrapolated by the solver).
@@ -4118,8 +4136,10 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
         showDeck(QFileInfo(resultsFile).absoluteDir().filePath("../" + r["deck"].toString()), run.toInt());
     for (const QJsonValue &note : r["notes"].toArray())
         say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
+    for (const QJsonValue &note : more["notes"].toArray())
+        say(tr("Note from %1: %2").arg(derived.section('/', -5, -5), note.toString()), Tone::Warning);
     if (!loaded) {
-        readResultsFile(resultsFile, tr(" reading the results of run %1... ").arg(run));
+        readResultsFile(shown, tr(" reading the results of run %1... ").arg(run));
     }
     updateActions();
     runComparisons(resultsFile);
@@ -4330,7 +4350,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // the increment and the shape's scale.
     const QStringList predicted = m_results->prediction();
     const QString source =
-        predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver()) : predicted.join("\n");
+        predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver(), m_results->trust()) : predicted.join("\n");
     const QString when = predicted.isEmpty() ? m_increments->text().trimmed() : shape;
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.

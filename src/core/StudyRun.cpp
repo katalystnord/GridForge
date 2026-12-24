@@ -201,6 +201,43 @@ RunRecord latestRun(const Study &study, const QString &stepId)
     return best;
 }
 
+QString derivedResults(const Study &study, const QString &solveResults)
+{
+    if (solveResults.isEmpty())
+        return {};
+    const QDir run(QFileInfo(solveResults).absoluteDir().filePath(".."));
+    const QString id = QDir::cleanPath(run.absolutePath()).section('/', -3, -3);
+    QFile f(run.filePath("run.json"));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    auto hashOf = [](const QJsonObject &record) {
+        return record["outputs"].toObject()["results"].toObject()["sha256"].toString();
+    };
+    // What may be taken from: each link and the hash its file has.
+    std::map<QString, QString> from{{id + ".results", hashOf(QJsonDocument::fromJson(f.readAll()).object())}};
+    if (from.begin()->second.isEmpty())
+        return {};
+    QString last;
+    for (const StudyStep *step : study.stepsOf("derive")) {  // in the order they can run
+        const RunRecord r = latestRun(study, step->id);
+        const QString file = r.output("results");
+        if (!file.endsWith(".vtkhdf") || !QFileInfo(file).isFile())
+            continue;
+        bool of = false;
+        const QJsonObject inputs = r.json["fingerprint"].toObject()["inputs"].toObject();
+        for (const QJsonValue &each : inputs)
+            for (const QJsonValue &v : each.toArray()) {
+                const auto known = from.find(v["link"].toString());
+                of = of || (known != from.end() && known->second == v["sha256"].toString());
+            }
+        if (!of)
+            continue;
+        from[step->id + ".results"] = hashOf(r.json);
+        last = file;
+    }
+    return last;
+}
+
 QString linkedFile(const Study &study, const QString &link, QString *why)
 {
     const QString id = link.section('.', 0, 0), output = link.section('.', 1);

@@ -98,6 +98,7 @@ public:
     QStringList provenance() const { return m_provenance; }
     // The solver that made them, as results.json says it; empty if not.
     QString solver() const { return m_solver; }
+    QString trust() const { return m_trust; }  // "solved", "derived": what the solver there did
     // results.json's own words for a trained model's prediction, a line
     // each (core::predictionWords); empty for a solve.
     QStringList prediction() const { return m_prediction; }
@@ -138,7 +139,8 @@ private:
     std::vector<double> m_keys;   // the file's key for it (core::writeVtkHdf)
     std::vector<QString> m_names;
     QStringList m_provenance;
-    QString m_solver;
+    QString m_show;  // the field results.json asks to be shown first ("show")
+    QString m_solver, m_trust;
     QStringList m_prediction;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any

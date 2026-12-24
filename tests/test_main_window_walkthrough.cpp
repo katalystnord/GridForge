@@ -3956,6 +3956,78 @@ private slots:
         qunsetenv("GF_TRUSTED_TOOLKITS");
     }
 
+    // What a study derives from its solve is shown in the solve's place, the
+    // field it names first; solved again, the solve is, until it is derived
+    // again. The step here passes the solve's results on, by cmake.
+    void what_is_derived_from_a_solve_is_shown_in_its_place()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        qputenv("GF_TRUSTED_TOOLKITS", dir.filePath("trusted.json").toLocal8Bit());
+        const QString study = boxStudy(dir), own = study + "/toolkits/pass-on";
+        QDir().mkpath(own);
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+        };
+        QVERIFY(write(own + "/toolkit.json", R"({"format": "gridforge-toolkit", "version": "1.0", "id": "pass-on",
+            "name": "Pass on", "toolkit_version": "1", "stages": [{"stage": "derive", "kinds": ["x"], "trust": "derived"}],
+            "command": ["cmake", "-P", "{toolkit}/pass-on.cmake", "{job}"]})"));
+        QVERIFY(write(own + "/pass-on.cmake", R"(set(job "${CMAKE_ARGV3}")
+configure_file("${job}/inputs/results/1-results.vtkhdf" "${job}/results/results.vtkhdf" COPYONLY)
+file(WRITE "${job}/results/results.json" [[{"trust": "derived", "solver": "Pass on 1", "show": "ERROR", "notes": ["passed on"]}]])
+execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "results/results.vtkhdf"}]])
+)"));
+        QFile s(study + "/study.json");
+        QVERIFY(s.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(s.readAll()).object();
+        s.close();
+        QJsonArray steps = o["steps"].toArray();
+        steps.append(QJsonObject{{"id", "passed"}, {"kind", "derive"}, {"by", QJsonObject{{"toolkit", "pass-on"}}},
+                                 {"inputs", QJsonObject{{"results", "solve.results"}}},
+                                 {"parameters", QJsonObject{{"kind", "x"}}}});
+        o["steps"] = steps;
+        QVERIFY(write(study + "/study.json", QJsonDocument(o).toJson()));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *run = w.findChild<QAction *>("run");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *colour = w.findChild<QComboBox *>("colourBy");
+        QTRY_VERIFY_WITH_TIMEOUT(run->isEnabled(), 60000);
+        QTimer::singleShot(0, &w, [&w] {
+            if (auto *box = w.findChild<QMessageBox *>("trustToolkit"))
+                box->button(QMessageBox::Ok)->click();
+        });
+        run->trigger();
+        const QString then = "; then derived by Pass on 1";
+        QTRY_VERIFY_WITH_TIMEOUT(findItem(tree, "Results")->text(1).contains(then) || messages->toPlainText().contains("Problem")
+                                     || messages->toPlainText().contains("failed"), 60000);
+        QVERIFY2(findItem(tree, "Results")->text(1).contains(then), qPrintable(messages->toPlainText()));
+        QVERIFY2(findItem(tree, "Results")->text(1).startsWith("run 1, solved by CalculiX"), qPrintable(findItem(tree, "Results")->text(1)));
+        QTRY_COMPARE_WITH_TIMEOUT(colour->currentText(), QString("ERROR"), 30000);
+        QVERIFY(messages->toPlainText().contains("Note from passed: passed on"));
+        // Opened again: the same.
+        QVERIFY(w.openStudy(study));
+        QVERIFY(findItem(tree, "Results")->text(1).contains(then));
+        // The solve now others' (its record's hash): the solve alone is shown.
+        const QString record = study + "/steps/solve/runs/1/run.json";
+        QFile r(record);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        QJsonObject solved = QJsonDocument::fromJson(r.readAll()).object();
+        r.close();
+        QJsonObject outputs = solved["outputs"].toObject(), results = outputs["results"].toObject();
+        results["sha256"] = "0";
+        outputs["results"] = results;
+        solved["outputs"] = outputs;
+        QVERIFY(write(record, QJsonDocument(solved).toJson()));
+        QVERIFY(w.openStudy(study));
+        QVERIFY2(!findItem(tree, "Results")->text(1).contains("then"), qPrintable(findItem(tree, "Results")->text(1)));
+        QTRY_COMPARE_WITH_TIMEOUT(colour->currentText(), QString("von Mises stress (derived)"), 30000);
+        qunsetenv("GF_TRUSTED_TOOLKITS");
+    }
+
     // Damaged geometry (fixtures/damaged) is read beside the window: a file
     // that ends its reader is said, and one that is never read to its end
     // is given up by Cancel. Either would have taken the window with it.

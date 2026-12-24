@@ -40,8 +40,9 @@ QString legendNoteLine(const QString &name, const QStringList &note);
 
 // The caption's first line: the step and run whose results are shown
 // (from the file's place in the study, steps/<step>/runs/<n>/results), and
-// the solver that made them (results.json's "solver"); empty if neither is
+// the solver that made them (results.json's "solver"; "derived by" if its
+// "trust" says a derive step's toolkit did); empty if neither is
 // known.
-QString resultsSource(const QString &resultsFile, const QString &solver);
+QString resultsSource(const QString &resultsFile, const QString &solver, const QString &trust = {});
 
 } // namespace gf::gui

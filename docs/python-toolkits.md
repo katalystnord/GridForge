@@ -46,8 +46,13 @@ as GridForge expects, also when it fails or the user stops it.
 | `job.log(text)`, `job.warning(text)` | said in Messages |
 | `job.run([program, ...])` | another program, in `job.work`, stopped with the toolkit |
 | `job.deck(path)` | the input file written for it, shown in the window |
-| `job.write_results(mesh, points, solver=...)` | the results, a `TimePoint(time, fields)` each |
+| `job.write_results(mesh, points, solver=...)` | the results, a `TimePoint(time, fields)` each; `show="safety factor"` names the field to show first |
 | `raise toolkit.Refused("why")` | the job cannot be done; the reason is shown as it is |
+
+In the window, Run solves and then derives, and the derived results are shown
+in the solve's place while they are made from it: pass on the solve's fields
+with your own, as `safety-factor` does, and nothing is lost from view. Solve
+again, and the new solve is shown until its derive step has run.
 
 Fields are numpy arrays, a value or a row a node. Name the displacement
 `DISP` and the window draws the deformed shape.
@@ -61,3 +66,34 @@ mesh or results, and writing them, needs VTK (9.5 or later) and numpy; where
 they are missing, the message says how to install them.
 
 Not built yet: meshing from Python with this module.
+
+## Running studies from Python: `gridforge.study`
+
+The other way round, a script uses GridForge:
+
+```python
+from gridforge.study import Study
+
+study = Study("plate").copy("plate-thicker")
+for number in study.numbers():
+    print(number.item, number.field, number.label, number.value, number.unit)
+study["load:0:0", "y"] = 3000
+study.run(line=print)
+stress = study.results()[-1].fields["von Mises stress (derived)"]
+print(stress.max())
+```
+
+It is a thin layer over `gf-study`, as Ansys's
+[PyMAPDL](https://github.com/ansys/pymapdl) is over MAPDL: the study it runs
+is the one the window shows, with the same steps, runs and records. What the
+study does not take is refused as in the window, as a `StudyError`.
+
+For a script of your own, name the module's folder: `lib/gridforge/python` in
+an installed GridForge, `python` in the source.
+
+    export PYTHONPATH=/path/to/gridforge/python
+
+`gf-study` is found beside it, on PATH, or where `GF_STUDY` names it. For many
+runs over a range of values, [a parameter study](parameter-studies.md) keeps
+every case and takes up again where it stopped; `gridforge.surrogate` trains a
+model on its cases.

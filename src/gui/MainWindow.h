@@ -218,7 +218,8 @@ private:
     void onResultsRead();
     void drawFrame(const ResultsFrame &frame);
     void exaggerate();
-    QString latestResults() const;
+    QString latestResults() const;  // of a solve
+    QString shownResults() const;   // the same, or what was derived from them
     void updateBanner();
     void applyEdits();
     QString selectedKey() const;

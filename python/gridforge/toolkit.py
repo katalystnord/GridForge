@@ -299,7 +299,7 @@ class Job:
 
     # What it gives.
 
-    def write_results(self, mesh, points, solver, trust=None, notes=(), provenance=(), components=None):
+    def write_results(self, mesh, points, solver, trust=None, notes=(), provenance=(), components=None, show=None):
         """Writes results/results.vtkhdf and results/results.json, and tells
         GridForge.
 
@@ -309,6 +309,7 @@ class Job:
         notes       what the user should know, a line each
         provenance  lines to keep in the file, an input's own among them
         components  {"STRESS": ["SXX", ...]}: names for a field's columns
+        show        the field the window shows first
         """
         points = list(points)
         trust = trust or ("derived" if self.stage == "derive" else "solved")
@@ -320,6 +321,8 @@ class Job:
         report = {"format": "gridforge-results", "version": "1.0", "solver": solver, "trust": trust,
                   "files": ["results/results.vtkhdf"], "provenance": lines, "notes": list(notes),
                   "time points": [p.time for p in points]}
+        if show:
+            report["show"] = show
         if any(p.name for p in points):
             report["time point names"] = [p.name for p in points]
         path = os.path.join(self.folder, "results", "results.json")

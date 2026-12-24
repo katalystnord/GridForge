@@ -61,6 +61,14 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # the refusals), and with it until job.run passed each line on at once: "the
 # program it ran is stopped with it" took the program's whole minute. In
 # test_toolkits "{toolkit}/../run.py" red with the rule on ".." taken out.
+# gridforge.study and gridforge.surrogate, 2026-12-24, each undone in turn: a
+# value set not written, 5 checks red; the model's scales left out, 2 red
+# (204 MPa for 210); a part's dimension let through, 1; a model written over
+# another, 1.
+# What a derive step made, shown in its solve's place, 2026-12-24: with
+# derivedResults giving none, test_study_run 4 checks red and the
+# walkthrough's what_is_derived_from_a_solve_is_shown_in_its_place red;
+# test_legend red while the caption said "solved by" of a derive step.
 find_program(GF_TEST_PYTHON NAMES python3 python)
 if(GF_TEST_PYTHON)
     add_test(NAME python_toolkits_solve_the_box_to_the_hand_answer

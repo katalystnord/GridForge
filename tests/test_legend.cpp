@@ -110,6 +110,9 @@ int main()
     same(resultsSource("/s/crm661/job/results/results.vtkhdf", "CalculiX Version 2.23"),
          "Solved by CalculiX Version 2.23", "caption, a job folder");
     same(resultsSource("/elsewhere/results.vtkhdf", ""), "", "caption, nothing known");
+    // A derive step solved nothing: seen in the window, 2026-12-24.
+    same(resultsSource("/s/box/steps/safety/runs/1/results/results.vtkhdf", "Safety factor 1.0.0", "derived"),
+         "safety, run 1, derived by Safety factor 1.0.0", "caption, a derive step");
 
     if (failures == 0)
         std::printf("all legend cases pass\n");
