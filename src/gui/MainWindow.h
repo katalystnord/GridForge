@@ -414,6 +414,7 @@ private:
     // the view's width or height: VTK leaves room for the sphere around
     // it, so a long part took half the view (David, 2026-12-14).
     void fitCamera();
+    bool m_viewPlaced = false;  // the camera set on what is shown
     // A dock in a group of tabs named by its tab only, its title bar
     // hidden; alone or floating, its title shown. Asked again whenever a
     // dock moves (once per turn of the event loop).

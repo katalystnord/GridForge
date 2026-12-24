@@ -927,6 +927,7 @@ void MainWindow::setCamera(double dx, double dy, double dz, double ux, double uy
     c->SetFocalPoint(0, 0, 0);
     c->SetPosition(-dx, -dy, -dz);
     c->SetViewUp(ux, uy, uz);
+    m_viewPlaced = true;
     fitCamera();
     m_view->renderWindow()->Render();
 }
@@ -1123,6 +1124,7 @@ bool MainWindow::openStudy(const QString &path)
         m_drawn = nullptr;
         m_surfaceLocator = nullptr;
         m_hovered = 0;
+        m_viewPlaced = false;  // another part's
     }
     m_layouts->setCurrentIndex(0);
     if (!earlier.isEmpty() && showResults(earlier, keepResults))
@@ -4369,6 +4371,9 @@ void MainWindow::showLayer(int layout)
     m_renderer->RemoveAllViewProps();
     if (layout == 1 && !m_resultsView.empty()) {
         m_resultsView.addTo(m_renderer);
+        // No mesh drawn yet to have placed the camera: as it would.
+        if (!m_viewPlaced)
+            setCamera(-1, -1, -1, 0, 0, 1);
     } else if (m_meshActor) {
         m_renderer->AddActor(m_meshActor);
         m_renderer->AddActor(m_edgesActor);

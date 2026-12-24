@@ -2666,6 +2666,17 @@ private slots:
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         QCOMPARE(r->GetActors()->GetNumberOfItems(), 2);  // the model and its edges
+        // Shown with no mesh before them, whole in the view all the same: it
+        // was seen from inside, 2026-12-24.
+        double box[6];
+        r->ComputeVisiblePropBounds(box);
+        for (int corner = 0; corner < 8; ++corner) {
+            r->SetWorldPoint(box[corner & 1], box[2 + (corner >> 1 & 1)], box[4 + (corner >> 2 & 1)], 1);
+            r->WorldToView();
+            const double *seen = r->GetViewPoint();
+            QVERIFY2(std::abs(seen[0]) <= 1 && std::abs(seen[1]) <= 1,
+                     qPrintable(QString("corner %1 at %2, %3").arg(corner).arg(seen[0]).arg(seen[1])));
+        }
         auto caption = [&] {
             auto *c = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
             return c ? QString(c->GetInput()) : QString();
