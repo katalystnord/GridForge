@@ -36,8 +36,9 @@ QString locate(const QString &folder, const QString &program)
         if (const QString here = programIn(folder, program); !here.isEmpty())
             return here;
     if (isPath) {
+        // Without its extension here too: "../../run" is run.exe on Windows.
         const QFileInfo f(QDir(folder).absoluteFilePath(program));
-        return f.isFile() && f.isExecutable() ? f.absoluteFilePath() : QString();
+        return programIn(QDir::cleanPath(f.absolutePath()), f.fileName());
     }
     return QStandardPaths::findExecutable(program);
 }

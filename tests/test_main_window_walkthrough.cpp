@@ -3858,7 +3858,7 @@ private slots:
         auto *job = w.findChild<QPlainTextEdit *>("job");
         auto *messages = w.findChild<QPlainTextEdit *>("messages");
         again(QMessageBox::Cancel);
-        QVERIFY2(asked == 1 && words.contains("Not CalculiX, in ") && words.contains("cmake -P solve.cmake") && words.contains("only if you trust"), qPrintable(words));
+        QVERIFY2(asked == 1 && words.contains("Not CalculiX, in ") && words.contains(" -P solve.cmake JOB") && words.contains("only if you trust"), qPrintable(words));
         QVERIFY(messages->toPlainText().contains("Not run: the study's own program was not allowed"));
         QTest::qWait(500);
         QVERIFY(!QFile::exists(ran) && !job->toPlainText().contains("mesh: run 2"));
@@ -3871,6 +3871,88 @@ private slots:
         QCOMPARE(asked, 2);
         QTRY_VERIFY_WITH_TIMEOUT(job->toPlainText().contains("mesh: run 3"), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        qunsetenv("GF_TRUSTED_TOOLKITS");
+    }
+
+    // Run solves with a study's own solver, and with the user's, as gf-study
+    // does (toolkits spec 3), and goes on to the steps that derive from it.
+    // The solver here is the CalculiX adapter under another name.
+    void run_solves_with_a_studys_own_solver_and_derives_from_it()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        qputenv("GF_TRUSTED_TOOLKITS", dir.filePath("trusted.json").toLocal8Bit());
+        const QString study = boxStudy(dir), count = study + "/toolkits/bytecount";
+        QDir().mkpath(count);
+        for (const char *f : {"toolkit.json", "run", "run.cmd"})
+            QVERIFY(QFile::copy(QString(GF_FIXTURES) + "/studies/box-branches/toolkits/bytecount/" + f, count + "/" + f));
+        QFile shipped(QString(GF_SHIPPED_TOOLKITS) + "/calculix/toolkit.json");
+        QVERIFY(shipped.open(QIODevice::ReadOnly));
+        QJsonObject own = QJsonDocument::fromJson(shipped.readAll()).object();
+        own["id"] = "own-solver";
+        own["name"] = "Own solver";
+        QDir().mkpath(study + "/toolkits/own");
+        QFile f(study + "/toolkits/own/toolkit.json");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(own).toJson());
+        f.close();
+        // And one that cannot be read: the reason is said, not lost.
+        QDir().mkpath(study + "/toolkits/typo");
+        QFile typo(study + "/toolkits/typo/toolkit.json");
+        QVERIFY(typo.open(QIODevice::WriteOnly));
+        typo.write("{\"format\": \"gridforge-toolkit\",}");
+        typo.close();
+        QFile s(study + "/study.json");
+        QVERIFY(s.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(s.readAll()).object();
+        s.close();
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject solve = steps[2].toObject();
+        solve["by"] = QJsonObject{{"toolkit", "own-solver"}};
+        steps[2] = solve;
+        steps.append(QJsonObject{{"id", "sizes"}, {"kind", "derive"}, {"by", QJsonObject{{"toolkit", "bytecount"}}},
+                                 {"inputs", QJsonObject{{"results", QJsonArray{"solve.results"}}}},
+                                 {"parameters", QJsonObject{{"kind", "derive.count"}}}});
+        o["steps"] = steps;
+        QVERIFY(s.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        s.write(QJsonDocument(o).toJson());
+        s.close();
+
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *run = w.findChild<QAction *>("run");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(run->isEnabled(), 60000);
+        int asked = 0;
+        auto answer = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, &w, [&, b] {
+                if (auto *box = w.findChild<QMessageBox *>("trustToolkit")) {
+                    ++asked;
+                    box->button(b)->click();
+                }
+            });
+            run->trigger();
+            QTest::qWait(50);
+        };
+        answer(QMessageBox::Cancel);
+        QCOMPARE(asked, 1);
+        QVERIFY(messages->toPlainText().contains("Not run: the study's own program was not allowed"));
+        QVERIFY(run->isEnabled() && !QDir(study + "/steps/solve").exists());
+        answer(QMessageBox::Ok);
+        QCOMPARE(asked, 2);
+        const QString made = study + "/steps/sizes/runs/1/results/sizes.csv";
+        QTRY_VERIFY_WITH_TIMEOUT((QFile::exists(made) && run->isEnabled()) || messages->toPlainText().contains("Cannot run"), 60000);
+        QVERIFY2(QFile::exists(made), qPrintable(messages->toPlainText()));
+        const QString reason = "/toolkits/typo/toolkit.json: not JSON";
+        QVERIFY2(messages->toPlainText().contains(reason), qPrintable(messages->toPlainText()));
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();  // gf-study's words, for the rest
+        QVERIFY2(job.contains(reason), qPrintable(job));
+        QCOMPARE(asked, 2);
+        QVERIFY2(messages->toPlainText().contains("Solving with Own solver (run 1)"), qPrintable(messages->toPlainText()));
+        // Its results are shown under its name, also when the study is opened again.
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY2(findItem(w.findChild<QTreeWidget *>("studyTree"), "Results")->text(1).contains("run 1"), "no results");
         qunsetenv("GF_TRUSTED_TOOLKITS");
     }
 

@@ -1853,12 +1853,18 @@ void MainWindow::run()
     if (solves.empty() || m_mesh.points.empty() || jobRunning())
         return;
     const core::StudyStep &step = *solves.front();
+    if (!allowOwnToolkits(m_study.folder))
+        return;
 
     // The toolkit, found by its manifest; the shipped adapters sit beside
     // the window's own program.
     const QString here = QCoreApplication::applicationDirPath();
     qputenv("PATH", core::pathWith(here, qEnvironmentVariable("PATH")).toLocal8Bit());
-    const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+    const core::ToolkitSet toolkits = studyToolkits();
+    for (const QString &note : toolkits.notes)
+        say(note, Tone::Warning);
+    for (const QString &problem : toolkits.problems)
+        say(tr("A toolkit is left out: %1").arg(problem), Tone::Problem);
     QString why;
     const core::Toolkit *toolkit = core::namedToolkit(
         toolkits, step.by, "solve", step.parameters["kind"].toString("structural.static"), &why);
@@ -1967,13 +1973,24 @@ void MainWindow::onRunPrepared()
     updateActions();
 }
 
+// The shipped ones, the user's and the study's own (toolkits spec 3), the
+// last held until allowed.
+core::ToolkitSet MainWindow::studyToolkits() const
+{
+    core::ToolkitSet toolkits = core::findToolkits(
+        core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, m_study.folder));
+    core::holdUntrusted(toolkits, m_study.folder);
+    return toolkits;
+}
+
 bool MainWindow::hasMoreSteps() const
 {
     // The window meshes the first mesh step and solves the first solve;
-    // a mesh or solve step after that solve is the rest of the study.
+    // a mesh, solve or derive step after that solve is the rest of the
+    // study (a comparison is made as the results are shown).
     bool afterSolve = false;
     for (const core::StudyStep &s : m_study.steps) {
-        if (afterSolve && (s.kind == "mesh" || s.kind == "solve"))
+        if (afterSolve && (s.kind == "mesh" || s.kind == "solve" || s.kind == "derive"))
             return true;
         afterSolve = afterSolve || s.kind == "solve";
     }
@@ -4086,7 +4103,7 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
             solve = solves.empty() ? nullptr : solves.front();
         if (solve) {
             m_solveStep = solve->id;
-            const core::ToolkitSet toolkits = core::findToolkits(core::shippedToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS));
+            const core::ToolkitSet toolkits = studyToolkits();
             const core::Toolkit *t = toolkits.find(solve->by);
             m_toolkitName = t ? t->name : solve->by;
             // Solved only with its run's record: without it the run cannot
