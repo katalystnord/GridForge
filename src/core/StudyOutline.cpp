@@ -277,7 +277,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         QString detail = st.kind;
         if (st.kind == "flow")
-            detail = "steady flow, " + (st.turbulence.isEmpty() ? QString("laminar") : "turbulent, " + st.turbulence);
+            detail = (st.overTime ? QString("flow over %1 s, ").arg(number(st.overTime->duration)) : QString("steady flow, ")) + (st.turbulence.isEmpty() ? QString("laminar") : "turbulent, " + st.turbulence);
         else if (st.kind == "buckle")
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());

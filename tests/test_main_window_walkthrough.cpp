@@ -817,6 +817,30 @@ private slots:
         QTRY_COMPARE(findItem(tree, "Inlet: Inlet")->text(1), QString("20 mm/s in"));
         props = w.findChild<QWidget *>("properties");
 
+        // Over time, from the step's Properties, and steady again.
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        auto *inTime = props->findChild<QComboBox *>("edit:over time");
+        QVERIFY(inTime && !props->findChild<QLineEdit *>("edit:duration"));
+        inTime->setCurrentIndex(1);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("flow over 1 s, laminar"));
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        auto *lasts = props->findChild<QLineEdit *>("edit:duration");
+        QVERIFY(lasts && props->findChild<QLineEdit *>("edit:keep every") && !props->findChild<QLineEdit *>("edit:iterations"));
+        lasts->selectAll();
+        QTest::keyClicks(lasts, "10");
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("flow over 10 s, laminar"));
+        tree->setCurrentItem(findItem(tree, "Flow"));
+        props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("edit:over time")->setCurrentIndex(0);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(findItem(tree, "Flow")->text(1), QString("steady flow, laminar"));
+        tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
+        props = w.findChild<QWidget *>("properties");
+
         // Made turbulent in the step's Properties; the inlet then has a
         // turbulence of its own, 5 % offered.
         QVERIFY(!props->findChild<QLineEdit *>("turbulenceIntensity")->isVisibleTo(props));

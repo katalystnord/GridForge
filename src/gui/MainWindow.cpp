@@ -4391,7 +4391,10 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // for the real one (tenet 9).
     const QString name = m_results->name(frame.k);
     const QString shape = shapeWords(m_results->canDeform(), deform, name.contains("mode"));
-    if (name.isEmpty())
+    if (name.isEmpty() && m_results->hasVelocity())
+        m_increments->setText(' ' + flowTimeWords(m_results->overTime(), m_results->time(frame.k), int(frame.k), int(m_results->timeCount()))
+                              + ' ');
+    else if (name.isEmpty())
         m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
                                   .arg(frame.k + 1)
                                   .arg(m_results->timeCount())

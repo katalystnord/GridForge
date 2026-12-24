@@ -51,7 +51,7 @@ if (-not (Test-Path "$env:SystemRoot/System32/msmpi.dll")) {
 }
 
 $env:GF_OPENFOAM_HERE = '1'
-foreach ($case in '--solve', '--solve-turbulent-pipe') {
+foreach ($case in '--solve', '--solve-turbulent-pipe', '--pipe-from-rest') {
     & $test $case $study "$root/examples" "$out$case"
     if ($LASTEXITCODE -ne 0) { throw "$case failed ($LASTEXITCODE)" }
 }

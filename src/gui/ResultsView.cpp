@@ -73,6 +73,12 @@ QString shapeWords(bool canDeform, double deform, bool mode)
                          : tr("deformed ×%1").arg(deform);
 }
 
+QString flowTimeWords(bool overTime, double time, int k, int count)
+{
+    auto tr = [](const char *s) { return QCoreApplication::translate("gf::gui::MainWindow", s); };
+    return overTime ? tr("%1 s (time %2 of %3)").arg(time).arg(k + 1).arg(count) : tr("steady flow");
+}
+
 QString sliceWords(const ResultsFrame &frame, gf::core::Units units)
 {
     if (!frame.slice)

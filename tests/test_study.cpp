@@ -1979,7 +1979,28 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     QStringList offered;
     for (const EditableField &f : editableFields(s, "step:0"))
         offered << f.name;
-    CHECK(offered == (QStringList{"turbulence", "iterations"}));
+    CHECK(offered == (QStringList{"over time", "turbulence", "iterations"}));
+    // Over time and back, the solve asking for the kind that is.
+    CHECK(editStudy(folder, "step:0", {{"iterations", 300.0}}, &error));
+    CHECK(editStudy(folder, "step:0", {{"over time", 1.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps[0].overTime && s.setup.steps[0].overTime->duration == 1);
+    CHECK(s.step("solve")->parameters["kind"] == "fluid.incompressible.transient");
+    offered.clear();
+    for (const EditableField &f : editableFields(s, "step:0"))
+        offered << f.name;
+    CHECK(offered == (QStringList{"over time", "duration", "time step", "largest Courant number", "keep every"}));
+    CHECK(editStudy(folder, "step:0", {{"over time", 1.0}, {"duration", 10.0}, {"time step", 0.05}, {"keep every", 2.5}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].overTime->duration == 10 && s.setup.steps[0].overTime->keepEvery == 2.5);
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Flow | flow over 10 s, laminar\n"));
+    CHECK(!editStudy(folder, "step:0", {{"keep every", 3.0}}, &error) && error.contains("would not be kept"));
+    CHECK(!editStudy(folder, "step:0", {{"turbulence", 1.0}}, &error) && error.contains("laminar here"));
+    CHECK(editStudy(folder, "step:0", {{"over time", 0.0}}, &error));
+    CHECK(!editStudy(folder, "step:0", {{"duration", 3.0}}, &error) && error.contains("is steady"));
+    s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && !s.setup.steps[0].overTime && s.setup.steps[0].iterations == 2000);
+    CHECK(s.step("solve")->parameters["kind"] == "fluid.incompressible.steady");
     // What drives it can be varied: its inlets' speeds, its outlets'
     // pressures; the turbulence an inlet brings once there is any.
     auto varied = [&](const QString &item) {

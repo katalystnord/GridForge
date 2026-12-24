@@ -238,6 +238,19 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 return out;
             }
             if (st.kind == "flow") {
+                out.push_back({"over time", "Flow", {}, st.overTime ? 1.0 : 0.0, {}, {"steady", "over time"}});
+                if (st.overTime) {
+                    const QJsonObject given =
+                        study.setupJson["steps"].toArray().at(i).toObject()["over time"].toObject();
+                    out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
+                    out.push_back({"time step", "Longest time step", "s", st.overTime->timeStep, {}});
+                    out.push_back({"largest Courant number", "Largest Courant no.", {}, st.overTime->largestCourant,
+                                   "no limit"});
+                    out.push_back({"keep every", "Keep every", "s",
+                                   given.contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
+                                   QString::number(st.overTime->keepEvery, 'g', 6)});
+                    return out;
+                }
                 out.push_back({"turbulence", "Turbulence", {}, st.turbulence.isEmpty() ? 0.0 : 1.0, {},
                                {"laminar", kOmegaSst}});
                 out.push_back({"iterations", "Iterations at most", {}, double(st.iterations), "2000"});
@@ -557,7 +570,38 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         const bool heat = kind == "heat" || kind == "thermal stress";
         for (const auto &[name, value] : edit) {
             if (kind == "flow") {
-                if (name == "turbulence") {
+                static const QStringList inTime{"duration", "time step", "largest Courant number", "keep every"};
+                if (name == "over time") {
+                    if (!value || (*value != 0 && *value != 1))
+                        return fail("over time is one of 0 (steady), 1 (over time, from rest)");
+                    if (*value == 1 && !step.contains("over time")) {
+                        step["over time"] = QJsonObject{{"duration", 1}, {"time step", 0.01}};
+                        step.remove("iterations");
+                    } else if (*value == 0) {
+                        step.remove("over time");
+                    }
+                    // The solve asks for the kind that is.
+                    QJsonArray study = root.value("steps").toArray();
+                    for (qsizetype k = 0; k < study.size(); ++k) {
+                        QJsonObject s = study[k].toObject();
+                        QJsonObject parameters = s["parameters"].toObject();
+                        if (s["kind"] != "solve" || !parameters["kind"].toString().startsWith("fluid.incompressible."))
+                            continue;
+                        parameters["kind"] = *value == 1 ? kTransientFlow : kSteadyFlow;
+                        s["parameters"] = parameters;
+                        study[k] = s;
+                    }
+                    root["steps"] = study;
+                } else if (inTime.contains(name)) {
+                    if (!step.contains("over time"))
+                        return fail(QString("%1 is steady; it has no %2 to edit").arg(key, name));
+                    QJsonObject t = step["over time"].toObject();
+                    if (value)
+                        t[name] = *value;
+                    else
+                        t.remove(name);
+                    step["over time"] = t;
+                } else if (name == "turbulence") {
                     if (!value || (*value != 0 && *value != 1))
                         return fail("turbulence is one of 0 (laminar), 1 (k-omega SST)");
                     if (*value == 1) {
@@ -1087,7 +1131,7 @@ bool makeFlow(const QString &folder, const QString &name, const Study &before, Q
                 if (s["kind"] == "mesh" && s["by"] == "gridforge")
                     parameters["order"] = 1;
                 else if (s["kind"] == "solve") {
-                    parameters["kind"] = "fluid.incompressible.steady";
+                    parameters["kind"] = kSteadyFlow;
                     s["by"] = QJsonObject{{"toolkit", "openfoam"}};
                 } else
                     continue;

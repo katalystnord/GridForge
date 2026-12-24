@@ -3,6 +3,7 @@
 // case files, worked by hand for a pipe's water; what it cannot do refused
 // by name.
 
+#include "core/Convergence.h"
 #include "core/PolyMesh.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
@@ -135,6 +136,33 @@ CASE(an_inlet_at_a_total_pressure_lets_the_flow_find_its_speed)
         CHECK(std::abs(p0.captured(1).toDouble() - 2000.0 / 998) < 1e-9 && p0.captured(1) == p0.captured(2));
         CHECK(entry(file(c, "0/p"), "Face2") == "Face2 { type fixedValue; value uniform 0;");
     }
+}
+
+// Over time: the step cut from 0.03 s to 0.025, four to each time kept; and
+// one held to a Courant number, OpenCFD's by its own program.
+CASE(a_flow_over_time_lands_on_every_time_it_keeps)
+{
+    const char *step = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
+        "outlets": [{"group": "Outlet"}], "over time": {"duration": 1, "time step": 0.03, "keep every": 0.1%1}})";
+    QString error;
+    const gf::openfoam::FlowCase c =
+        gf::openfoam::flowCase(pipeSetup(QString(step).arg("").toUtf8().constData()), pipeDual(), &error);
+    CHECK(error.isEmpty() && std::abs(c.timeStep - 0.025) < 1e-15);
+    const QString control = file(c, "system/controlDict");
+    CHECK(control.contains("solver          incompressibleFluid;") && control.contains(QRegularExpression("endTime +1;")));
+    CHECK(control.contains(QRegularExpression("deltaT +0?\\.025;|deltaT +2\\.5e-02;")) && control.contains("writeControl    runTime;"));
+    CHECK(!control.contains("adjustTimeStep"));
+    CHECK(file(c, "system/fvSchemes").contains("default         Euler;"));
+    CHECK(file(c, "system/fvSchemes").contains("div(phi,U)      Gauss linearUpwind grad(U);"));
+    CHECK(file(c, "system/fvSolution").contains("PIMPLE\n{\n    nOuterCorrectors 1;\n    nCorrectors     2;"));
+    CHECK(!file(c, "system/fvSolution").contains("SIMPLE"));
+
+    const gf::openfoam::FlowCase d =
+        gf::openfoam::flowCase(pipeSetup(QString(step).arg(R"(, "largest Courant number": 5)").toUtf8().constData()),
+                               pipeDual(), &error, gf::openfoam::Line::OpenCfd);
+    const QString held = file(d, "system/controlDict");
+    CHECK(error.isEmpty() && d.solver == "pimpleFoam" && held.contains("application     pimpleFoam;"));
+    CHECK(held.contains("writeControl    adjustableRunTime;") && held.contains("adjustTimeStep  yes;\nmaxCo           5;\nmaxDeltaT "));
 }
 
 CASE(the_pipe_becomes_a_flow_case_as_worked_by_hand)
@@ -841,7 +869,12 @@ int solveTheSphereThroughTheToolkit(const QString &gfStudy, const QString &examp
 // (Re 1), so that the water's own speed costs next to nothing: 6.42e-5
 // MPa is what Hagen and Poiseuille ask for 10 mm/s, 8 rho nu U L / R^2,
 // where half rho (2U)^2, on the axis, is 2e-7. The faceted bore lets a little less through than the round.
-int driveThePipeByPressure(const QString &gfStudy, const QString &examples, const QString &out)
+//
+// Or from rest, `overTime`: its flow rate at every step held to Szymanski's
+// series (1932), 1 - 32 sum exp(-l^2 nu t / R^2) / l^4 of the steady one, l
+// the zeros of J0; R^2 / nu is 0.249 s. The first steps, under 0.004 s, are
+// not held to it: one step of a flow set off at once is no fair time.
+int driveThePipeByPressure(const QString &gfStudy, const QString &examples, const QString &out, bool overTime)
 {
     if (!openFoamHere()) {
         std::printf("no OpenFOAM here: skipped\n");
@@ -858,6 +891,19 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
     QJsonObject setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
     const double nu = 100.5, drop = 8 * 9.98e-10 * nu * 10 * 200 / 25;
     step["inlets"] = QJsonArray() << QJsonObject{{"group", "Inlet"}, {"total pressure", drop}};
+    if (overTime) {
+        step["over time"] = QJsonObject{{"duration", 0.1}, {"time step", 0.0005}, {"keep every", 0.02}};
+        QJsonArray steps = study["steps"].toArray();
+        for (qsizetype k = 0; k < steps.size(); ++k) {
+            QJsonObject s = steps[k].toObject(), p = s["parameters"].toObject();
+            if (s["kind"] != "solve")
+                continue;
+            p["kind"] = "fluid.incompressible.transient";
+            s["parameters"] = p;
+            steps[k] = s;
+        }
+        study["steps"] = steps;
+    }
     setup["steps"] = QJsonArray() << step;
     setup["materials"] = QJsonObject{{"Water", QJsonObject{{"values", QJsonObject{{"Density", 9.98e-10}, {"KinematicViscosity", nu}}}}}};
     study["setup"] = setup;
@@ -872,8 +918,42 @@ int driveThePipeByPressure(const QString &gfStudy, const QString &examples, cons
     CHECK(run.exitCode() == 0);
     QFile report(out + "/steps/solve/runs/1/results/results.json");
     CHECK(report.open(QIODevice::ReadOnly));
-    const QJsonObject flow = QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject();
+    const QJsonObject whole = QJsonDocument::fromJson(report.readAll()).object();
+    const QJsonObject flow = whole["flow"].toObject();
     const double in = flow["inflow"].toDouble(), want = 785.398;
+    if (overTime) {
+        auto series = [&](double t) {
+            double sum = 0;
+            for (const double l : {2.404825557695773, 5.520078110286311, 8.653727912911012, 11.79153443901428, 14.93091770848779,
+                                   18.07106396791092, 21.21163662987926, 24.35247153074930, 27.49347913204025, 30.63460646843198})
+                sum += std::exp(-l * l * nu * t / 25) / (l * l * l * l);
+            return want * (1 - 32 * sum);
+        };
+        QFile table(out + "/steps/solve/runs/1/results/over-time.csv");
+        CHECK(table.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(table.readAll()).split('\n', Qt::SkipEmptyParts);
+        CHECK(lines.size() == 201 && lines[0].startsWith("time s,pressure drop MPa,flow in mm^3/s,flow out mm^3/s,force on Wall"));
+        double worst = 0, atTime = 0;
+        for (qsizetype k = 1; k < lines.size(); ++k) {
+            const QStringList cells = lines[k].split(',');
+            CHECK(cells.size() == 7);
+            const double t = cells.value(0).toDouble(), off = cells.value(3).toDouble() / series(t) - 1;
+            if (t > 0.0039 && std::abs(off) > std::abs(worst))
+                worst = off, atTime = t;
+            if ((k & (k - 1)) == 0 || k == 200)
+                std::printf("  (%g s: %.5g mm^3/s, the series %.5g: %+.2f%%)\n", t, cells.value(3).toDouble(), series(t), 100 * off);
+        }
+        std::printf("  (from 0.004 s on, at most %+.2f%% from the series, at %g s)\n", 100 * worst, atTime);
+        CHECK(std::abs(worst) < 0.01);
+        CHECK(whole["time points"].toArray().size() == 5 && std::abs(whole["time points"].toArray()[0].toDouble() - 0.02) < 1e-9
+              && std::abs(whole["time points"].toArray()[4].toDouble() - 0.1) < 1e-9);
+        CHECK(flow["over time"]["steps"].toInt() == 200 && flow["over time"]["in and out apart at most"].toDouble() < 1e-3);
+        CHECK(!flow.contains("converged") && flow["driven by pressure"].toBool());
+        QString error;
+        CHECK(!gf::core::flowValues(whole, &error).empty() && error.isEmpty());
+        std::printf("%d failure(s)\n", failures);
+        return failures == 0 ? 0 : 1;
+    }
     std::printf("  (%.6g mm^3/s; Hagen and Poiseuille's %.6g: %+.2f%%)\n", in, want, 100 * (in / want - 1));
     CHECK(flow["converged"].toBool() && flow["driven by pressure"].toBool());
     CHECK(in < want && in > 0.98 * want);
@@ -926,8 +1006,8 @@ int convergeThePipe(const QString &gfStudy, const QString &examples, const QStri
 
 int main(int argc, char *argv[])
 {
-    if (argc == 5 && QString(argv[1]) == "--drive-pipe")
-        return driveThePipeByPressure(argv[2], argv[3], argv[4]);
+    if (argc == 5 && (QString(argv[1]) == "--drive-pipe" || QString(argv[1]) == "--pipe-from-rest"))
+        return driveThePipeByPressure(argv[2], argv[3], argv[4], QString(argv[1]) == "--pipe-from-rest");
     if (argc == 5 && QString(argv[1]) == "--converge-pipe")
         return convergeThePipe(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--solve-bent-tube")

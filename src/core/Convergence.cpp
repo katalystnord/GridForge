@@ -258,7 +258,8 @@ std::vector<FlowValue> flowValues(const QJsonObject &results, QString *error)
         *error = "the results are not a flow's";
         return {};
     }
-    if (!flow["converged"].toBool()) {
+    // Over time it is what it is at its end, not converged to anything.
+    if (!flow.contains("over time") && !flow["converged"].toBool()) {
         *error = "the flow had not converged when its iterations ran out; what it lacks would be taken for the mesh's";
         return {};
     }

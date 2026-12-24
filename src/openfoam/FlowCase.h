@@ -3,7 +3,8 @@
 // A study's flow step (study spec 4.10) as OpenFOAM®'s incompressible
 // solver takes it: the incompressibleFluid solver module of the OpenFOAM
 // Foundation's OpenFOAM (written against version 14, its tutorial
-// incompressibleFluid/pitzDailySteady and its source), steady, laminar or
+// incompressibleFluid/pitzDailySteady and its source), steady or over time (a step's overTime: Euler in time, one outer pass and two of the
+// pressure's, docs/flow-over-time.md), laminar or
 // turbulent by k-omega SST (as its drivaerFastback and motorBikeSteady),
 // SIMPLE (consistent) until the residuals are under control. The
 // files are text, for a case whose mesh (constant/polyMesh) has a patch
@@ -79,6 +80,9 @@ struct FlowCase {
     // loop stops on.
     QString turbulence;
     double pressureResidual = kFlowPressureResidual, velocityResidual = kFlowVelocityResidual;
+    // Over time: the step it is solved with, s (the longest, where a largest
+    // Courant number cuts it), so that every time kept is landed on. 0: steady.
+    double timeStep = 0;
     // The solver, as the results name it, and the file `forces` writes.
     QString solver = "incompressibleFluid", forceFile = "forces.dat";
     // What each group was given, in words, for the job's log.
@@ -137,6 +141,8 @@ struct FlowProgress {
     bool converged = false;
     int convergedAt = 0;
     bool pressureSeen = false;  // this iteration's first pressure read
+    // Over time: the time reached, s, and the largest Courant number yet.
+    double time = 0, courant = 0;
 };
 
 // Whether a turbulent flow that ran out of iterations has settled all the

@@ -102,7 +102,8 @@ CASE(the_shipped_calculix_and_openfoam_manifests_are_read)
     // solid solve (OpenFOAM's solidDisplacement), linear elastic; since
     // 2026-12-13 a steady laminar flow too (incompressibleFluid).
     CHECK(of && of->stages.size() == 1 && of->stages[0].stage == "solve"
-          && of->stages[0].kinds == (QStringList{"structural.static", "fluid.incompressible.steady"})
+          && of->stages[0].kinds == (QStringList{"structural.static", "fluid.incompressible.steady",
+                                                         "fluid.incompressible.transient"})
           && of->stages[0].features.isEmpty());
     // Gmsh: a mesh stage, its program named so it can be looked for.
     const Toolkit *gmsh = set.find("gmsh");

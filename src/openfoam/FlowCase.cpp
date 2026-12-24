@@ -48,7 +48,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     FlowCase out;
     const bool openCfd = line == Line::OpenCfd;
     if (openCfd)
-        out.solver = "simpleFoam", out.forceFile = "force.dat";
+        out.solver = setup.steps.size() == 1 && setup.steps.front().overTime ? "pimpleFoam" : "simpleFoam", out.forceFile = "force.dat";
     auto refuse = [&](const QString &why) {
         *error = why;
         return FlowCase{};
@@ -88,6 +88,18 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         return refuse(QString("\"%1\" needs its density, which gives the pressure back from the solver's pressure "
                               "over density")
                           .arg(fluid->name));
+
+    const std::optional<gf::core::OverTime> &over = step.overTime;
+    if (over) {
+        // As long as asked at most, and a whole number to each time kept.
+        out.timeStep = over->keepEvery / std::ceil(over->keepEvery / over->timeStep - 1e-9);
+        out.said << QString("over time, from rest: %1 s, %2 of %3 s, kept every %4 s")
+                        .arg(foamNumber(over->duration),
+                             over->largestCourant ? QString("in steps cut to a Courant number of about %1, the longest of them")
+                                                        .arg(foamNumber(*over->largestCourant))
+                                                  : QString("in steps"),
+                             foamNumber(out.timeStep), foamNumber(over->keepEvery));
+    }
 
     // Units: SI in the case.
     const bool millimetres = setup.units == gf::core::Units::MillimetreNewtonSecond;
@@ -304,20 +316,29 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     }
     out.files["system/controlDict"] =
         foamHeader("dictionary", "system", "controlDict")
-        + (openCfd ? "application     simpleFoam;\n\n" : "solver          incompressibleFluid;\n\n")
-        + QString("startFrom       startTime;\nstartTime       0;\n"
-                  "stopAt          endTime;\nendTime         %1;\ndeltaT          1;\n"
-                  "writeControl    timeStep;\nwriteInterval   %1;\npurgeWrite      0;\n"
-                  "writeFormat     ascii;\nwritePrecision  17;\nwriteCompression off;\n"
-                  "timeFormat      general;\ntimePrecision   6;\nrunTimeModifiable false;\n\n"
-                  "functions\n{\n%2%3%4%5%6}\n")
-              .arg(step.iterations)
+        + (openCfd ? "application     " + out.solver + ";\n\n" : "solver          incompressibleFluid;\n\n")
+        + (over ? QString("startFrom       startTime;\nstartTime       0;\n"
+                          "stopAt          endTime;\nendTime         %1;\ndeltaT          %2;\n"
+                          "writeControl    %3;\nwriteInterval   %4;\npurgeWrite      0;\n%5"
+                          "timeFormat      general;\ntimePrecision   10;\n")
+                      .arg(foamNumber(over->duration), foamNumber(out.timeStep),
+                           over->largestCourant ? "adjustableRunTime" : "runTime", foamNumber(over->keepEvery),
+                           over->largestCourant ? QString("adjustTimeStep  yes;\nmaxCo           %1;\nmaxDeltaT       %2;\n")
+                                                      .arg(foamNumber(*over->largestCourant), foamNumber(out.timeStep))
+                                                : QString())
+                : QString("startFrom       startTime;\nstartTime       0;\n"
+                          "stopAt          endTime;\nendTime         %1;\ndeltaT          1;\n"
+                          "writeControl    timeStep;\nwriteInterval   %1;\npurgeWrite      0;\n"
+                          "timeFormat      general;\ntimePrecision   6;\n")
+                      .arg(step.iterations))
+        + QString("writeFormat     ascii;\nwritePrecision  17;\nwriteCompression off;\nrunTimeModifiable false;\n\n"
+                  "functions\n{\n%1%2%3%4%5}\n")
               .arg(surfaceValue("inletPressure", out.inlets, "areaAverage", "p", line),
                    surfaceValue("outletPressure", out.outlets, "areaAverage", "p", line),
                    surfaceValue("inletFlowRate", out.inlets, "sum", "phi", line),
                    surfaceValue("outletFlowRate", out.outlets, "sum", "phi", line), forces);
     out.files["system/fvSchemes"] = foamHeader("dictionary", "system", "fvSchemes")
-                                    + "ddtSchemes\n{\n    default         steadyState;\n}\n\n"
+                                    + QString("ddtSchemes\n{\n    default         %1;\n}\n\n").arg(over ? "Euler" : "steadyState")
                                       // linearUpwind's gradient by least squares: on the
                                       // polyhedral dual's skewed cells Gauss linear's put
                                       // the pipe's pressure gradient 1.4 % over
@@ -332,7 +353,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                                       + QString("gradSchemes\n{\n    default         Gauss linear;\n    grad(U)         leastSquares;\n%1}\n\n")
                                             .arg(turbulent ? "    limited         cellLimited leastSquares 1;\n" : "")
                                       + "divSchemes\n{\n    default         none;\n"
-                                      + QString("    div(phi,U)      bounded Gauss linearUpwind %1;\n").arg(turbulent ? "limited" : "grad(U)")
+                                      + QString("    div(phi,U)      %1Gauss linearUpwind %2;\n").arg(over ? "" : "bounded ", turbulent ? "limited" : "grad(U)")
                                       + QString(turbulent ? "    div(phi,k)      bounded Gauss limitedLinear 1;\n"
                                                             "    div(phi,omega)  bounded Gauss limitedLinear 1;\n"
                                                           : "")
@@ -355,6 +376,17 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                    turbulent ? "DICGaussSeidel" : "GaussSeidel", turbulent ? "\"(U|k|omega)\"" : "U",
                    turbulent ? QString("        \"(k|omega)\"     %1;\n").arg(foamNumber(kTurbulenceResidual)) : QString(),
                    turbulent ? "0.5" : "0.9", turbulent ? "0.7" : "0.9");
+    if (over)
+        // Solved to its end at every step: what is left over in one is in
+        // the next. No relaxation: it would be a wrong answer in time.
+        out.files["system/fvSolution"] =
+            foamHeader("dictionary", "system", "fvSolution")
+            + "solvers\n{\n    \"p.*\"\n    {\n        solver          GAMG;\n        tolerance       1e-08;\n"
+              "        relTol          0.01;\n        smoother        GaussSeidel;\n    }\n\n"
+              "    \"U.*\"\n    {\n        solver          smoothSolver;\n        smoother        symGaussSeidel;\n"
+              "        tolerance       1e-09;\n        relTol          0.1;\n    }\n}\n\n"
+              "PIMPLE\n{\n    nOuterCorrectors 1;\n    nCorrectors     2;\n    nNonOrthogonalCorrectors 1;\n}\n\n"
+              "relaxationFactors\n{\n    equations\n    {\n        \".*\"            1;\n    }\n}\n";
     error->clear();
     return out;
 }
@@ -467,10 +499,16 @@ bool settled(const FlowProgress &p, const FlowCase &c, double moved)
 void followFlow(FlowProgress &p, const QString &lines)
 {
     static const QRegularExpression time("^Time = ([0-9.e+-]+)s?$");
+    static const QRegularExpression courant("^Courant Number mean: \\S+ max: (\\S+)");
     static const QRegularExpression residual("Solving for (Ux|Uy|Uz|p), Initial residual = ([^,]+),");
     static const QRegularExpression converged("SIMPLE solution converged in ([0-9]+) iterations");
     for (const QString &line : lines.split('\n')) {
-        if (time.match(line.trimmed()).hasMatch()) {
+        if (const QRegularExpressionMatch m = courant.match(line); m.hasMatch()) {
+            p.courant = std::max(p.courant, m.captured(1).toDouble());
+            continue;
+        }
+        if (const QRegularExpressionMatch m = time.match(line.trimmed()); m.hasMatch()) {
+            p.time = m.captured(1).toDouble();
             ++p.iterations;
             p.velocity = 0;
             p.pressureSeen = false;

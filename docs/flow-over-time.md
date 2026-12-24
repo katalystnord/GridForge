@@ -2,7 +2,7 @@
 
 After 1.0. Today a flow is steady: OpenFOAM® is run until nothing changes, and
 one picture is kept. This adds flows that start, stop, pulse or shed eddies.
-Planned 2026-12-24; step 1 is built.
+Planned 2026-12-24; steps 1 to 3 are built.
 
 ## How others do it
 
@@ -54,11 +54,15 @@ mean speed was:
    and Fluent's
    ([pressure inlet](https://wwwafs.portici.enea.it/project/neptunius/docs/fluent/html/ug/node239.htm)).
 2. **A flow step over time** in the study file: how long, the time step (or a
-   largest Courant number), how often results are kept, from rest or from a
-   steady solve. An addition to the format; older studies read as before.
+   largest Courant number), how often results are kept, from rest. An addition
+   to the format; older studies read as before. Built 2026-12-24 (study spec
+   4.10). Starting from a steady solve waits for step 6: with nothing at the
+   inlet that changes, there is little to see.
 3. **The toolkit**: OpenFOAM's case for it, progress by time reached, every
    kept time in the results file, and the pressure drop, flow rates and forces
    at every step as a table. Test: the pipe from rest within 1 % of the series.
+   Built 2026-12-24: within 0.2 % at every step from 0.016 R^2/nu on, by the
+   Foundation's foamRun and by OpenCFD's pimpleFoam alike.
 4. **The window**: the step's values, the times played as a solid's are, and a
    quantity drawn against time.
 5. **A flow that will not settle**: the cylinder in a channel at Re 100, the

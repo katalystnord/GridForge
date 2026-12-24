@@ -11,7 +11,8 @@
       "stage": "solve",
       "kinds": [
         "structural.static",
-        "fluid.incompressible.steady"
+        "fluid.incompressible.steady",
+        "fluid.incompressible.transient"
       ],
       "features": [],
       "trust": "solved",

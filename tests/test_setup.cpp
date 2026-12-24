@@ -1061,6 +1061,20 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
           == "steps[0].inlets[0]: a speed or a total pressure, not both");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Inlet", "total pressure": "high"}], )" + out))
           == "steps[0].inlets[0].total pressure: not a number");
+    // Over time: every word of it, and a last time that is kept.
+    auto over = [&](const QByteArray &t) { return withSteps(flow(in + ", " + out + R"(, "over time": )" + t)); };
+    CHECK(over(R"({"duration": 10, "time step": 0.05, "largest Courant number": 5, "keep every": 2})").isEmpty());
+    CHECK(over("10") == R"(steps[0].over time: not an object: {"duration": 10, "time step": 0.05}, in seconds)");
+    CHECK(over(R"({"time step": 0.05})") == "steps[0].over time.duration: not given; how long, in seconds, above 0");
+    CHECK(over(R"({"duration": 1})") == "steps[0].over time.time step: not given; the longest step in time, in seconds, above 0");
+    CHECK(over(R"({"duration": 1, "time step": 2})") == "steps[0].over time.time step: longer than the duration");
+    CHECK(over(R"({"duration": 1, "time step": 0.1, "step": 2})").startsWith("steps[0].over time.step: not a word of"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1, "largest Courant number": 0})").startsWith("steps[0].over time.largest Courant number: 0;"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 0.3})").contains("would not be kept"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 3})").contains("would not be kept"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1}, "iterations": 5)").startsWith("steps[0].iterations: a steady flow's"));
+    CHECK(over(R"({"duration": 1, "time step": 0.1}, "turbulence": "k-omega SST")").startsWith("steps[0].over time: a flow over time is laminar"));
+    CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow step has them"));
     CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "total pressure": 1}], )" + out))
           == "steps[0].inlets[0].total pressure: a turbulent flow needs its inlet's speed, which its turbulence is given by");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Pipe", "speed": 1}], )" + out))

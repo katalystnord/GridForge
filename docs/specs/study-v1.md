@@ -818,9 +818,10 @@ Checked by `fixtures/calculix/box-contact`: two 10 mm blocks of steel in
 series with a contact between them, pushed 0.021 mm, give -210 MPa and
 an overclosure of 0.001 mm, by hand.
 
-### 4.10 Steady flow (added 2026-12-13)
+### 4.10 Flow (added 2026-12-13)
 
-A step of kind `flow` is the steady, incompressible flow of a fluid
+A step of kind `flow` is the incompressible flow, steady unless it says
+`over time` (below), of a fluid
 through the meshed solid, which is the fluid itself: a pipe's water given
 as a solid, or the fluid around a part (a mesh step's `around`, 2.1).
 Laminar, or turbulent by one model, k-omega SST (added 2026-12-23).
@@ -837,6 +838,28 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
 | `iterations` | the most iterations of the solver; absent: 2000 |
 | `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
+
+**Over time** (added 2026-12-24). `"over time": {"duration": 10, "time
+step": 0.05}` makes it a flow from rest, laminar only for now, and without
+`iterations`:
+
+| field | meaning |
+|---|---|
+| `duration` | how long, s |
+| `time step` | the longest step in time, s; it is shortened until a whole number of steps reaches every time kept |
+| `largest Courant number` | the steps are cut so that the fluid crosses about this many cells in one at most; absent: the time step as given |
+| `keep every` | the seconds between the times kept in the results; a whole number of them makes the duration, or the study is refused; absent: 20 times, or every step where there are fewer |
+
+Its solve step asks for the kind `fluid.incompressible.transient`; a kind and
+a step that do not agree are refused. The results hold a time point for each
+time kept. Under `"flow"` in results.json are the values at the end, without
+`converged` and `iterations`, and `"over time"`: the `duration` reached, the
+`steps`, the `largest Courant number` there was, `in and out apart at most`
+(what came in less what went out, over the largest flow), and the `table`,
+`results/over-time.csv`: the pressure drop, the flow in and out and each force
+at every step. Solved by Euler in time, with one outer pass and two of the
+pressure's; a pipe started from rest is within 0.2 % of Szymanski's series
+(docs/flow-over-time.md).
 
 An inlet of a turbulent flow may also say what turbulence comes in with
 the fluid; on a laminar step either is refused:

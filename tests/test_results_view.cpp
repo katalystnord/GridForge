@@ -104,6 +104,12 @@ CASE(the_shape_says_its_scale_and_a_mode_never_says_true_scale)
     CHECK(shapeWords(true, 1, true) == QString("drawn ×1, a mode's size is arbitrary"));
 }
 
+CASE(a_flow_says_its_time_in_seconds_and_a_steady_one_none)
+{
+    CHECK(flowTimeWords(true, 0.02, 0, 5) == "0.02 s (time 1 of 5)");
+    CHECK(flowTimeWords(false, 1, 0, 1) == "steady flow");
+}
+
 CASE(the_caption_is_split_at_its_notes_semicolons_where_the_view_is_narrow)
 {
     CHECK(captionNarrow("solve, run 1\nDisplacement: at the nodes; magnitude")

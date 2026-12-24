@@ -61,6 +61,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 
 #include <cmath>
@@ -220,17 +221,23 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
 {
     const QDir work(job.filePath("work"));
     const QDir caseDir(work.filePath("case"));
-    // The last iteration written: where it converged, or the last allowed.
-    QString last;
-    double lastTime = 0;
+    const std::optional<gf::core::OverTime> over = setup.steps.front().overTime;
+    // The iterations written, the last where it converged or the last
+    // allowed; over time, every time kept.
+    std::map<double, QString> written;
     for (const QString &d : caseDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool number = false;
         const double t = d.toDouble(&number);
-        if (number && t > lastTime)
-            lastTime = t, last = d;
+        if (number && t > 0)
+            written.emplace(t, d);
     }
-    if (last.isEmpty())
+    if (written.empty())
         return refuse(program + " wrote no solution (work/" + program + ".log)", 1);
+    const double lastTime = written.rbegin()->first;
+    if (!over)
+        written.erase(written.begin(), std::prev(written.end()));
+    else if (lastTime < over->duration * (1 - 1e-6))
+        return refuse(QString("%1 ended at %2 s, before the %3 s asked for (work/%1.log)").arg(program).arg(lastTime).arg(over->duration), 1);
     const int iterations = progress.converged ? progress.convergedAt : int(lastTime);
     const QString solver = solverOf(log, fluid.solver);
     // The most any force or the drop moved over the last tenth, and by that
@@ -238,7 +245,13 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     double movedMost = 0;
     say({{"type", "log"},
          {"level", "info"},
-         {"text", progress.converged
+         {"text", over ? QString("%1 reached %2 s in %3 steps, the largest Courant number %4; reading the %5 times kept")
+                             .arg(program)
+                             .arg(lastTime)
+                             .arg(progress.iterations)
+                             .arg(progress.courant, 0, 'g', 3)
+                             .arg(written.size())
+                  : progress.converged
                       ? QString(program + " converged in %1 iterations; reading its fields").arg(iterations)
                       : QString(program + " did not converge in its %1 iterations: the residuals %2 (velocity) and %3 "
                                 "(pressure), where %4 and %5 were asked; its last iteration is kept and read")
@@ -247,21 +260,34 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                             .arg(progress.pressure, 0, 'g', 3)
                             .arg(fluid.velocityResidual)
                             .arg(fluid.pressureResidual)}});
-    const gf::openfoam::FieldFile u = gf::openfoam::readField(caseDir.filePath(last + "/U"));
-    if (!u.ok())
-        return refuse(u.error, 1);
-    const gf::openfoam::FieldFile p = gf::openfoam::readField(caseDir.filePath(last + "/p"));
-    if (!p.ok())
-        return refuse(p.error, 1);
     QString error;
     const std::set<QString> walls(fluid.walls.begin(), fluid.walls.end());
     // The solver's pressure over density, m^2/s^2, times the density is
     // pascals; over the pascals per study pressure unit, the study's.
     const double toPressure = fluid.density / toPascals;
-    gf::core::ResultsSeries results =
-        gf::openfoam::dualFlowResults(solve.mesh, dual, u, p, 1 / toMetres, toPressure, walls, &error);
-    if (!error.isEmpty())
-        return refuse("the results: " + error, 1);
+    gf::core::ResultsSeries results;
+    QJsonArray times;
+    for (const auto &[t, folder] : written) {
+        const gf::openfoam::FieldFile u = gf::openfoam::readField(caseDir.filePath(folder + "/U"));
+        if (!u.ok())
+            return refuse(u.error, 1);
+        const gf::openfoam::FieldFile p = gf::openfoam::readField(caseDir.filePath(folder + "/p"));
+        if (!p.ok())
+            return refuse(p.error, 1);
+        gf::core::ResultsSeries one =
+            gf::openfoam::dualFlowResults(solve.mesh, dual, u, p, 1 / toMetres, toPressure, walls, &error);
+        if (!error.isEmpty())
+            return refuse("the results: " + error, 1);
+        if (over)
+            one.points.front().time = t;
+        times.append(one.points.front().time);
+        if (results.points.empty())
+            results = std::move(one);
+        else
+            results.points.push_back(std::move(one.points.front()));
+        if (cancelled)
+            return refuse("cancelled: " + program + " had finished, its results not all read; its files are kept in work/case", 3);
+    }
     // The pressure the case was solved about, on top again.
     const double about = fluid.referencePressure * toPressure;
     for (gf::core::TimePoint &t : results.points)
@@ -293,11 +319,11 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     const QString pressureUnit = millimetres ? "MPa" : "Pa", flowUnit = millimetres ? "mm^3/s" : "m^3/s";
     say({{"type", "log"},
          {"level", "info"},
-         {"text", QString("the pressure drop from the inlets to the outlets %1 %2 (it moved %3% over the last "
-                          "tenth of the iterations); %4 %5 in, %6 %5 out")
+         {"text", QString("the pressure drop from the inlets to the outlets %1 %2 (%3); %4 %5 in, %6 %5 out")
                       .arg(pressureDrop, 0, 'g', 6)
                       .arg(pressureUnit)
-                      .arg(settled * 100, 0, 'g', 2)
+                      .arg(over ? QString("at the end, %1 s").arg(lastTime)
+                                : QString("it moved %1% over the last tenth of the iterations").arg(settled * 100, 0, 'g', 2))
                       .arg(inflow, 0, 'g', 6)
                       .arg(flowUnit)
                       .arg(outflow, 0, 'g', 6)}});
@@ -310,6 +336,24 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         say({{"type", "log"},
              {"level", "warning"},
              {"text", "the fluid leaves through the inlets: their total pressure is not above what the outlets hold"}});
+
+    // Over time, the same at every step as a table: its columns, then its
+    // rows. What comes in and what goes out are apart by what the pressure's
+    // solve left over; the most of it, over the largest flow, is said.
+    QStringList heads{"time s", "pressure drop " + pressureUnit, "flow in " + flowUnit, "flow out " + flowUnit};
+    std::vector<std::vector<double>> rows;
+    double apart = 0, largestFlow = 0;
+    if (over)
+        for (size_t k = 0; k < std::min({n, inQ.size(), outQ.size()}); ++k) {
+            if (!(inP[k].first > 0))
+                continue;  // before the first step
+            const double in = -inQ[k].second * toVolume, gone = outQ[k].second * toVolume;
+            rows.push_back({inP[k].first, drop(k), in, gone});
+            apart = std::max(apart, std::abs(in - gone));
+            largestFlow = std::max({largestFlow, std::abs(in), std::abs(gone)});
+        }
+    if (largestFlow > 0)
+        apart /= largestFlow;
 
     // The force on each named group of walls, in newtons in both of the
     // study's unit systems.
@@ -338,20 +382,34 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
             p3[d] += w.reference[d];
         }
         const std::array<double, 3> &v3 = v.back().friction;
-        forces.append(QJsonObject{{"on", w.group},
-                                  {"force", QJsonArray{f[0], f[1], f[2]}},
-                                  {"pressure", QJsonArray{p3[0], p3[1], p3[2]}},
-                                  {"friction", QJsonArray{v3[0], v3[1], v3[2]}},
-                                  {"moved over the last tenth", moved}});
+        if (over) {
+            for (const char *axis : {"x", "y", "z"})
+                heads << QString("force on %1 %2 N").arg(w.group, axis);
+            std::map<double, std::array<double, 3>> at;
+            for (size_t k = 0; k < v.size(); ++k)
+                at[v[k].time] = whole(k);
+            for (std::vector<double> &row : rows) {
+                const auto it = at.find(row[0]);
+                for (int d = 0; d < 3; ++d)
+                    row.push_back(it == at.end() ? std::nan("") : it->second[size_t(d)] + w.reference[size_t(d)]);
+            }
+        }
+        QJsonObject force{{"on", w.group},
+                          {"force", QJsonArray{f[0], f[1], f[2]}},
+                          {"pressure", QJsonArray{p3[0], p3[1], p3[2]}},
+                          {"friction", QJsonArray{v3[0], v3[1], v3[2]}}};
+        if (!over)
+            force["moved over the last tenth"] = moved;
+        forces.append(force);
         auto xyz = [](const std::array<double, 3> &a) {
             return QString("(%1, %2, %3)").arg(a[0], 0, 'g', 4).arg(a[1], 0, 'g', 4).arg(a[2], 0, 'g', 4);
         };
         say({{"type", "log"},
              {"level", "info"},
-             {"text", QString("the force on %1: %2 N in x, y, z; the pressure's part %3, the friction's %4 (it moved "
-                              "%5% over the last tenth of the iterations)")
-                          .arg(w.group, xyz(f), xyz(p3), xyz(v3))
-                          .arg(moved * 100, 0, 'g', 2)}});
+             {"text", QString("the force on %1: %2 N in x, y, z; the pressure's part %3, the friction's %4 (%5)")
+                          .arg(w.group, xyz(f), xyz(p3), xyz(v3),
+                               over ? QString("at the end")
+                                    : QString("it moved %1% over the last tenth of the iterations").arg(moved * 100, 0, 'g', 2))}});
     }
 
     // How the mesh fits the turbulence model's wall law (y+).
@@ -365,7 +423,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     if (!fits.text.isEmpty())
         say({{"type", "log"}, {"level", fits.warning ? "warning" : "info"}, {"text", fits.text}});
 
-    const bool still = !progress.converged && gf::openfoam::settled(progress, fluid, movedMost);
+    const bool still = !over && !progress.converged && gf::openfoam::settled(progress, fluid, movedMost);
     const QString stillWords =
         still ? QString("settled: in the last tenth of its %1 iterations the pressure drop and the forces moved by %2 % at "
                         "most, with the residuals at %3 (velocity) and %4 (pressure), where %5 and %6 were asked")
@@ -376,7 +434,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                     .arg(fluid.velocityResidual)
                     .arg(fluid.pressureResidual)
               : QString();
-    if (!progress.converged)
+    if (!over && !progress.converged)
         say({{"type", "log"},
              {"level", still ? "info" : "warning"},
              {"text", still ? stillWords : QString("the flow is NOT converged: more iterations, or a better mesh")}});
@@ -384,13 +442,21 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
         "centre to the node by the cell's least-squares gradient (derived); on the walls the velocity is 0, as their "
         "condition says",
-        QString("steady, incompressible and %1; the pressure is the solver's pressure over the density times "
-                "the fluid's density, %2 kg/m^3")
-            .arg(fluid.turbulence.isEmpty() ? QString("laminar")
+        QString("%1, incompressible and %2; the pressure is the solver's pressure over the density times "
+                "the fluid's density, %3 kg/m^3")
+            .arg(over ? QString("over time, from rest") : QString("steady"),
+                 fluid.turbulence.isEmpty() ? QString("laminar")
                                             : QString("turbulent by %1 (the mean flow, its swirls modelled, not solved)")
                                                   .arg(fluid.turbulence))
             .arg(fluid.density),
-        progress.converged
+        over ? QString("%1 s in %2 steps, first order in time (Euler); the largest Courant number was %3; what came in and "
+                       "went out were apart by %4 % of the largest flow at most; what the length of the steps costs is not "
+                       "measured: a run with half the step says")
+                   .arg(lastTime)
+                   .arg(progress.iterations)
+                   .arg(progress.courant, 0, 'g', 3)
+                   .arg(100 * apart, 0, 'g', 2)
+        : progress.converged
             ? QString("converged in %1 iterations: every residual under SIMPLE's control (velocity %2, pressure %3)")
                   .arg(iterations)
                   .arg(fluid.velocityResidual)
@@ -414,10 +480,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     QJsonArray provenance;
     for (const QString &line : results.provenance)
         provenance.append(line);
-    QJsonObject summary{{"converged", progress.converged || still},
-                              {"iterations", iterations},
-                              {"pressure drop", pressureDrop},
-                              {"pressure drop moved over the last tenth", settled},
+    QJsonObject summary{{"pressure drop", pressureDrop},
                               {"inlet pressure", inP.back().second * toPressure + about},
                               {"outlet pressure", outP.back().second * toPressure + about},
                               {"inflow", inflow},
@@ -428,6 +491,26 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                               {"forces", forces},
                               {"force unit", "N"},
                               {"density", fluid.density}};
+    if (over) {
+        QString table = heads.join(',') + '\n';
+        for (const std::vector<double> &row : rows) {
+            QStringList cells;
+            for (const double x : row)
+                cells << (std::isnan(x) ? QString() : QString::number(x, 'g', 10));
+            table += cells.join(',') + '\n';
+        }
+        if (!writeText(job.filePath("results/over-time.csv"), table))
+            return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
+        summary["over time"] = QJsonObject{{"duration", lastTime},
+                                           {"steps", progress.iterations},
+                                           {"largest Courant number", progress.courant},
+                                           {"in and out apart at most", apart},
+                                           {"table", "results/over-time.csv"}};
+    } else {
+        summary["converged"] = progress.converged || still;
+        summary["iterations"] = iterations;
+        summary["pressure drop moved over the last tenth"] = settled;
+    }
     if (!fluid.turbulence.isEmpty()) {
         QJsonArray yPlus;
         for (const gf::openfoam::WallDistance &w : atWalls)
@@ -443,7 +526,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                              {"trust", "solved"},
                              {"files", QJsonArray{"results/results.vtkhdf"}},
                              {"deck", "work/case/0/U"},
-                             {"time points", QJsonArray{1}},
+                             {"time points", times},
                              {"flow", summary},
                              {"notes", QJsonArray::fromStringList(notes)},
                              {"provenance", provenance}};
@@ -474,14 +557,21 @@ int main(int argc, char *argv[])
     const gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
     if (!error.isEmpty())
         return refuse(error, 2);
-    const bool flow = solve.kind == "fluid.incompressible.steady";
+    const bool flow = solve.kind == gf::core::kSteadyFlow || solve.kind == gf::core::kTransientFlow;
     if (solve.kind != "structural.static" && !flow)
         return refuse(
-            QString("gf-openfoam solves structural.static and fluid.incompressible.steady; this job is %1").arg(solve.kind),
+            QString("gf-openfoam solves structural.static, %1 and %2; this job is %3")
+                .arg(gf::core::kSteadyFlow, gf::core::kTransientFlow, solve.kind),
             2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
+    // The kind asked for is the set-up's own, or one of them is a slip.
+    const bool overTime = flow && !setup.steps.empty() && setup.steps.front().overTime;
+    if (flow && overTime != (solve.kind == gf::core::kTransientFlow))
+        return refuse(QString("the solve asks for %1, and the flow step is %2; one of the two is not what was meant")
+                          .arg(solve.kind, overTime ? "over time" : "steady"),
+                      2);
     // A flow's mesh may have wall layers (mesh/Layers): their dual keeps them.
     vtkUnstructuredGrid *grid = solve.mesh.points.empty() ? nullptr : solve.mesh.points.front().grid.Get();
     const bool layered = flow && grid && grid->GetCellData()->HasArray("layer");
@@ -497,9 +587,20 @@ int main(int argc, char *argv[])
     // Which OpenFOAM is here decides how the case is written; none, and the
     // case is written all the same, as the Foundation's, before that is said.
     QString looked;
-    const std::optional<Runner> runner = findOpenFoam(&looked);
+    std::optional<Runner> runner = findOpenFoam(&looked);
     const gf::openfoam::Line line = runner ? runner->line : gf::openfoam::Line::Foundation;
     program = programOf(line);
+    if (runner && overTime && line == gf::openfoam::Line::OpenCfd) {
+        // OpenCFD's solver over time is another program beside the steady
+        // one. A container's own script reads the case's `application`.
+        const QString steady = program;
+        program = "pimpleFoam";
+        if (runner->program == "bash")
+            for (QString &a : runner->arguments)
+                a.replace("exec " + steady, "exec " + program);
+        else if (const QFileInfo at(runner->program); at.completeBaseName() == steady)
+            runner->program = at.dir().filePath(at.fileName().replace(steady, program));
+    }
     if (!flow && line == gf::openfoam::Line::OpenCfd)
         return refuse("a solid is solved by the OpenFOAM Foundation's solidDisplacement (foamRun); the OpenFOAM found is "
                           "OpenCFD's, " + runner->where,
@@ -589,6 +690,17 @@ int main(int argc, char *argv[])
         if (flowProgress.iterations == flowSaid || !flowProgress.pressureSeen)
             return;
         flowSaid = flowProgress.iterations;
+        if (overTime) {
+            const double all = setup.steps.front().overTime->duration;
+            say({{"type", "progress"},
+                 {"fraction", std::clamp(flowProgress.time / all, 0.0, 1.0)},
+                 {"text", QString("%1 of %2 s, step %3, the largest Courant number yet %4")
+                              .arg(flowProgress.time)
+                              .arg(all)
+                              .arg(flowSaid)
+                              .arg(flowProgress.courant, 0, 'g', 3)}});
+            return;
+        }
         const double over = std::max(flowProgress.velocity / fluid.velocityResidual,
                                      flowProgress.pressure / fluid.pressureResidual);
         if (flowFirst == 0)
@@ -661,8 +773,9 @@ int main(int argc, char *argv[])
             gf::core::stopAndWait(process, 5000);
             follow();
             if (flow)
-                return refuse(QString("cancelled: " + program + " stopped after %1 iterations; its files are kept in work/case")
-                                  .arg(flowProgress.iterations),
+                return refuse(QString("cancelled: " + program + " stopped after %1; its files are kept in work/case")
+                                  .arg(overTime ? QString("%1 s").arg(flowProgress.time)
+                                                : QString("%1 iterations").arg(flowProgress.iterations)),
                               3);
             return refuse(corrections == 0 ? QString("cancelled: before " + program + "'s first correction")
                                            : QString("cancelled: " + program + " stopped after %1 corrections, the residual "

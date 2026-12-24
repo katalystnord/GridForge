@@ -314,6 +314,47 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
         take(faces(name, where + QString(".symmetry[%1]").arg(k), "a symmetry plane"), "symmetry plane");
         step.symmetryPlanes << name;
     }
+    if (st.contains("over time")) {
+        const QString at = where + ".over time";
+        if (!st["over time"].isObject())
+            fault(at, "not an object: {\"duration\": 10, \"time step\": 0.05}, in seconds");
+        if (!step.turbulence.isEmpty())
+            fault(at, "a flow over time is laminar here; a turbulent one is solved steady");
+        if (st.contains("iterations"))
+            fault(where + ".iterations", "a steady flow's; one over time ends with its duration");
+        const QJsonObject o = st["over time"].toObject();
+        static const QStringList words{"duration", "time step", "largest Courant number", "keep every"};
+        for (const QString &key : o.keys())
+            if (!words.contains(key))
+                fault(at + "." + key, "not a word of a flow over time's; those are " + words.join(", "));
+        auto above = [&](const char *key, const char *what) {
+            if (!o.contains(key))
+                fault(at + "." + key, QString("not given; ") + what);
+            const double v = o[key].toDouble();
+            if (!o[key].isDouble() || !(v > 0) || !std::isfinite(v))
+                fault(at + "." + key, o[key].toVariant().toString() + "; " + what);
+            return v;
+        };
+        OverTime t;
+        t.duration = above("duration", "how long, in seconds, above 0");
+        t.timeStep = above("time step", "the longest step in time, in seconds, above 0");
+        if (t.timeStep > t.duration)
+            fault(at + ".time step", "longer than the duration");
+        if (o.contains("largest Courant number"))
+            t.largestCourant = above("largest Courant number", "how many cells the fluid may cross in a step, above 0");
+        if (o.contains("keep every")) {
+            t.keepEvery = above("keep every", "the seconds between the times kept, above 0");
+            const double times = t.duration / t.keepEvery;
+            if (times < 1 - 1e-6 || std::abs(times - std::round(times)) > 1e-6 * times)
+                fault(at + ".keep every", QString("%1 s does not divide the duration, %2 s, into whole parts, so its end would not be kept")
+                                              .arg(t.keepEvery)
+                                              .arg(t.duration));
+        } else {
+            // Twenty times, or as many as there are steps.
+            t.keepEvery = t.duration / std::clamp(std::floor(t.duration / t.timeStep + 1e-9), 1.0, 20.0);
+        }
+        step.overTime = t;
+    }
     // Inlets and outlets may come after the step, as a buckling step's
     // load may: the case refuses a flow without them.
     if (st.contains("iterations")) {
@@ -488,7 +529,7 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence"};
+                                       "symmetry", "iterations", "turbulence", "over time"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
@@ -519,7 +560,7 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
         if (step.kind != "flow")
-            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence", "over time"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
         if (step.kind == "flow") {

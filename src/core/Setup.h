@@ -122,6 +122,19 @@ struct Outlet {
     double pressure = 0;
 };
 
+// A flow over time rather than a steady one (study spec 4.10): from rest, for
+// `duration` seconds.
+struct OverTime {
+    double duration = 0;
+    double timeStep = 0;                 // the longest, s
+    std::optional<double> largestCourant;  // steps cut to keep to it; none: as given
+    double keepEvery = 0;                // s between the times kept, a whole number of them
+};
+
+// What a flow's solve asks of a toolkit (toolkits spec, kinds).
+inline const QString kSteadyFlow = QStringLiteral("fluid.incompressible.steady");
+inline const QString kTransientFlow = QStringLiteral("fluid.incompressible.transient");
+
 inline const QString kOmegaSst = QStringLiteral("k-omega SST");
 
 struct AnalysisStep {
@@ -129,7 +142,7 @@ struct AnalysisStep {
     QString kind;  // "static"; "buckle": linear buckling, the factors
                    // its own loads are multiplied by to buckle; "frequency":
                    // the lowest natural frequencies and their shapes; "flow":
-                   // steady, incompressible flow of the fluid
+                   // incompressible flow, steady or over time, of the fluid
                    // that fills the solids (study spec 4.10); "heat": the
                    // steady temperatures; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11)
@@ -152,6 +165,7 @@ struct AnalysisStep {
     std::vector<Outlet> outlets;
     QStringList symmetryPlanes;
     int iterations = 2000;
+    std::optional<OverTime> overTime;  // none: steady
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.
     QString turbulence;

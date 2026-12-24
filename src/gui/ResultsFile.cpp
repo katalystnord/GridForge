@@ -114,6 +114,7 @@ bool ResultsFile::open(const QString &path, QString *error)
         m_solver = listed.value("solver").toString();
         m_trust = listed.value("trust").toString();
         m_show = listed.value("show").toString();
+        m_overTime = listed.value("flow").toObject().contains("over time");
         m_prediction = listed.value("trust").toString() == "surrogate" ? core::predictionWords(listed) : QStringList();
         // Short in the view, over the part: its measured error is in the
         // Prediction dock; outside its range is said whole.

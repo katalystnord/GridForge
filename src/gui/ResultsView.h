@@ -48,6 +48,10 @@ bool outlineShown(double deform, double largestDisplacement, double modelSize);
 // its own: never "true scale".
 QString shapeWords(bool canDeform, double deform, bool mode);
 
+// A flow's time point in words: it has no shape to speak of, and a steady
+// one has no time. `k` of `count`, from 0.
+QString flowTimeWords(bool overTime, double time, int k, int count);
+
 // What a slice says in the caption: where it lies, in the study's
 // lengths, and the arrows' scale; empty when the frame has no slice.
 QString sliceWords(const ResultsFrame &frame, gf::core::Units units);

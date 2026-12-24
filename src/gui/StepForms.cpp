@@ -46,7 +46,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     form->addRow(about);
     auto explain = [about, kind] {
         if (kind->currentData().toString() == "flow") {
-            about->setText(tr("Flow: the steady flow of the fluid that fills the part, laminar until its Properties say turbulent. It becomes the "
+            about->setText(tr("Flow: the flow of the fluid that fills the part, steady and laminar until its Properties say over time or turbulent. It becomes the "
                               "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
                               "inlets and outlets are set on faces after."));
             return;

@@ -127,6 +127,8 @@ public:
     // Whether the results hold a velocity at the nodes ("velocity"), as
     // a flow's do: what a slice's arrows need.
     bool hasVelocity() const { return m_velocity; }
+    // A flow over time, by what results.json says: its times are seconds.
+    bool overTime() const { return m_overTime; }
     // The time point to show first: the last, or a buckling's or a
     // frequency step's first mode.
     int firstShown() const;
@@ -145,6 +147,7 @@ private:
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any
     bool m_velocity = false;
+    bool m_overTime = false;
 };
 
 } // namespace gf::gui
