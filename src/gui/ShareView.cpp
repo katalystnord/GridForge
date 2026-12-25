@@ -86,6 +86,16 @@ void ShareView::setValues(const QString &what, const QString &unit, Against agai
     m_plot->update();
 }
 
+void ShareView::setByFrequency()
+{
+    m_along = tr("frequency (Hz)");
+    m_wants = tr("a frequency and a share");
+    m_table->setHorizontalHeaderLabels({tr("Frequency (Hz)"), tr("Share")});
+    m_table->setToolTip(tr("The share of the load at each frequency, straight between them and held beyond both ends. Rows can be "
+                           "pasted from a spreadsheet, as a measurement gives them"));
+    m_plot->update();
+}
+
 void ShareView::setPoints(const std::vector<std::array<double, 2>> &points)
 {
     m_table->setRowCount(int(points.size()));

@@ -182,9 +182,10 @@ QString boltText(const Load &l, const UnitNames &u)
 }
 
 // An inlet's or a load's table over time; empty for none.
-QString shareWords(const ShareOverTime &share)
+QString shareWords(const ShareOverTime &share, bool byFrequency = false)
 {
     return share.points.empty() ? QString()
+           : byFrequency        ? QString(", times a share given from %1 to %2 Hz").arg(number(share.points.front()[0]), number(share.points.back()[0]))
            : share.repeats      ? QString(", times a share that repeats every %1 s").arg(number(share.points.back()[0]))
                                 : QString(", times a share given up to %1 s").arg(number(share.points.back()[0]));
 }
@@ -416,20 +417,20 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                          "load", key, {}});
                 break;
             case Load::Kind::Force:
-                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share) + lagWords(l), "load", key, {}});
+                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share, st.response.has_value()) + lagWords(l), "load", key, {}});
                 break;
             case Load::Kind::Unbalance:
                 item.children.push_back({"Unbalance: " + l.group, momentText(l, u) + lagWords(l), "load", key, {}});
                 break;
             case Load::Kind::Moment:
-                item.children.push_back({"Moment: " + l.group, momentText(l, u) + shareWords(l.share) + lagWords(l), "load", key, {}});
+                item.children.push_back({"Moment: " + l.group, momentText(l, u) + shareWords(l.share, st.response.has_value()) + lagWords(l), "load", key, {}});
                 break;
             case Load::Kind::Pressure:
-                item.children.push_back({"Pressure: " + l.group, number(l.pressure) + " " + u.stress + shareWords(l.share) + lagWords(l), "load", key, {}});
+                item.children.push_back({"Pressure: " + l.group, number(l.pressure) + " " + u.stress + shareWords(l.share, st.response.has_value()) + lagWords(l), "load", key, {}});
                 break;
             case Load::Kind::Gravity:
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
-                                         components(l.vector) + " " + u.acceleration + shareWords(l.share) + lagWords(l), "load", key, {}});
+                                         components(l.vector) + " " + u.acceleration + shareWords(l.share, st.response.has_value()) + lagWords(l), "load", key, {}});
                 break;
             case Load::Kind::Spin:
                 item.children.push_back({"Spin: " + (l.group.isEmpty() ? QString("every solid") : l.group), spinText(l), "load", key, {}});
@@ -550,7 +551,7 @@ StepTable stepTable(const Study &study)
                 break;
             case Load::Kind::Force:
                 title = "Force: " + l.group;
-                text = directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share) + lagWords(l);
+                text = directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share, st.response.has_value()) + lagWords(l);
                 break;
             case Load::Kind::Unbalance:
                 title = "Unbalance: " + l.group;
@@ -558,15 +559,15 @@ StepTable stepTable(const Study &study)
                 break;
             case Load::Kind::Moment:
                 title = "Moment: " + l.group;
-                text = momentText(l, u) + shareWords(l.share) + lagWords(l);
+                text = momentText(l, u) + shareWords(l.share, st.response.has_value()) + lagWords(l);
                 break;
             case Load::Kind::Pressure:
                 title = "Pressure: " + l.group;
-                text = number(l.pressure) + " " + u.stress + shareWords(l.share) + lagWords(l);
+                text = number(l.pressure) + " " + u.stress + shareWords(l.share, st.response.has_value()) + lagWords(l);
                 break;
             case Load::Kind::Gravity:
                 title = "Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group);
-                text = components(l.vector) + " " + u.acceleration + shareWords(l.share) + lagWords(l);
+                text = components(l.vector) + " " + u.acceleration + shareWords(l.share, st.response.has_value()) + lagWords(l);
                 break;
             case Load::Kind::Spin:
                 title = "Spin: " + (l.group.isEmpty() ? QString("every solid") : l.group);

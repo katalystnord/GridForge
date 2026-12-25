@@ -140,6 +140,7 @@ struct Load {
     // In a response over time (study spec 4.13): how much of the force, the
     // pressure or the gravity acts at each time. Empty: all of it, at once.
     ShareOverTime share;
+    // In a frequency response: against the frequency in Hz (4.12), held beyond both ends.
     std::optional<Direction> direction;  // Displacement, Force, Moment, Unbalance: how it was given, if not by components
 };
 

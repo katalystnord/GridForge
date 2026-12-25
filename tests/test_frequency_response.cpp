@@ -124,6 +124,18 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"loads", lagging("90")}}).contains("steps[0].loads[0].lags by: a number of degrees"));
     CHECK(refused({{"kind", "static"}, {"from", QJsonValue()}, {"to", QJsonValue()}, {"damping", QJsonValue()}, {"loads", lagging(90)}})
               .contains("steps[0].loads[0].lags by: a static step's load has none"));
+    // A load by a table of the frequency.
+    const auto pushed = [](const QJsonArray &rows, const char *kind = "force") {
+        return QJsonObject{{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {kind, QJsonObject{{"y", 10}}}, {"over frequency", rows}}}}};
+    };
+    const auto row = [](double hz, double share) { return QJsonValue(QJsonArray{hz, share}); };
+    s = beam(pushed({row(600, 1), row(1000, 0.5)}), &error);
+    CHECK(error.isEmpty() && s.steps[0].loads[0].share.points == (std::vector<std::array<double, 2>>{{600, 1}, {1000, 0.5}}));
+    CHECK(refused(pushed({row(600, 1), row(600, 0.5)})).contains("steps[0].loads[0].over frequency: pairs of a frequency in Hz, each above the one before"));
+    CHECK(refused(pushed({row(0, 1), row(600, 0.5)})).contains("pairs of a frequency in Hz"));
+    CHECK(refused(pushed({row(600, 1)})).contains("two or more pairs of a frequency"));
+    CHECK(refused(pushed({row(20, 0), row(600, 0)})).contains("0 at every frequency"));
+    CHECK(refused(pushed({row(20, 1), row(600, 0)}, "unbalance")).contains("grows with the square of the speed by itself"));
     // Single modes with a damping of their own.
     s = beam({{"damping by mode", QJsonArray{QJsonArray{3, 0.1}, QJsonArray{1, 0.01}}}}, &error);
     CHECK(error.isEmpty() && s.steps[0].dampingByMode == (std::map<int, double>{{1, 0.01}, {3, 0.1}}));
@@ -236,6 +248,21 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
         l.lag = 180;
         CHECK(std::abs(along(analysisInp(u, mesh, "mesh.inp", &error), now, 2) + 5) < 1e-9);
     }
+
+    // By a table of the frequency: the size on the load, the shares in the table. Where
+    // it meets one without, their sum, held beyond the table's ends.
+    const QJsonArray falls{QJsonValue(QJsonArray{600, 1}), QJsonValue(QJsonArray{1000, 0.5})};
+    const QJsonObject changing{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}, {"over frequency", falls}}, same{{"group", "Tip"}, {"force", QJsonObject{{"y", 5}}}};
+    deck = analysisInp(beam({{"loads", QJsonArray{QJsonValue(changing)}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*AMPLITUDE, NAME=L1\n600, 1\n1000, 0.5\n*") && std::abs(along(deck, "*CLOAD, AMPLITUDE=L1\n", 2) - 10) < 1e-9);
+    CHECK(deck.indexOf("*AMPLITUDE") < deck.indexOf("*STEP"));
+    deck = analysisInp(beam({{"loads", QJsonArray{changing, same}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*AMPLITUDE, NAME=SUM1\n600, 1.5\n1000, 1\n*") && std::abs(along(deck, "*CLOAD, AMPLITUDE=SUM1\n", 2) - 10) < 1e-9);
+    // Two tables, the one ending where the other goes on.
+    QJsonObject earlier = same;
+    earlier["over frequency"] = QJsonArray{QJsonValue(QJsonArray{100, 0}), QJsonValue(QJsonArray{800, 2})};
+    deck = analysisInp(beam({{"loads", QJsonArray{changing, earlier}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(deck.contains("*AMPLITUDE, NAME=SUM1\n100, 1\n600, " + QString::number(1 + 5.0 / 7, 'g', 10).left(6)) && deck.contains("\n800, 1.75\n1000, 1.5\n"));
 
     // Beside a force on the same faces, which ccx stops at ("different amplitudes in one
     // step"): one load where they meet, by the table of their sum; across it, its own.
@@ -454,6 +481,15 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
     CHECK(!gf::core::addItem(study, "step:0", behind, &error).isEmpty());
     const gf::core::LoadChoice choice = gf::core::choiceOf(behind);
     CHECK(choice.lag == 90 && gf::core::entryOf(choice, &error) == behind);
+    const QJsonObject level{{"group", "Tip"}, {"pressure", 3}, {"over frequency", QJsonArray{QJsonValue(QJsonArray{20, 1}), QJsonValue(QJsonArray{500, 0.2})}}};
+    CHECK(gf::core::choiceOf(level).byFrequency && gf::core::entryOf(gf::core::choiceOf(level), &error) == level);
+    CHECK(gf::core::addItem(study, "step:0", level, &error) == "load:0:1");
+    said = false;
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(gf::core::readStudy(study, &error)))
+        for (const gf::core::OutlineItem &child : item.children)
+            for (const gf::core::OutlineItem &load : child.children)
+                said = said || load.detail == "3 MPa, times a share given from 20 to 500 Hz";
+    CHECK(said && gf::core::removeItem(study, "load:0:1", &error));
     const QJsonObject off{{"group", "Tip"}, {"unbalance", QJsonObject{{"x", -5}}}, {"direction", "-x"}, {"lags by", 30}};
     const gf::core::LoadChoice round = gf::core::choiceOf(off);
     CHECK(round.kind == gf::core::LoadChoice::Kind::Unbalance && round.magnitude == 5 && gf::core::entryOf(round, &error) == off);
@@ -621,12 +657,16 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
                     round.columns[1][size_t(top)], round.columns[0][size_t(top)], fast);
         CHECK(std::abs(round.columns[1][0] / slow - 1) < 0.015 && std::abs(round.columns[1][size_t(top)] / fast - 1) < 0.01);
     }
-    // The second bending, ccx's third mode, damped five times as much as the others:
-    // its height, each at its own frequency, and the first's left as it was.
+    // The second bending, ccx's third mode, damped five times as much as the others and
+    // pushed half as hard, by a table from 600 to 1000 Hz: its height, each at its own
+    // frequency, and the first's, below the table, left as it was.
     study = example();
     setup = study["setup"].toObject();
     step = setup["steps"].toArray()[0].toObject();
     step["damping by mode"] = QJsonArray{QJsonValue(QJsonArray{3, 0.1})};
+    QJsonObject halved = step["loads"].toArray()[0].toObject();
+    halved["over frequency"] = QJsonArray{QJsonValue(QJsonArray{600, 1}), QJsonValue(QJsonArray{1000, 0.5})};
+    step["loads"] = QJsonArray{QJsonValue(halved)};
     setup["steps"] = QJsonArray{step};
     study["setup"] = setup;
     CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
@@ -650,9 +690,9 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
             most = std::max(most, byHand(f, 0.02, second).most);
         return most;
     };
-    std::printf("the second bending at 2 %% and at 10 %%: %g and %g mm, by hand %g and %g; the first %g and %g mm\n", highest(table, true),
-                highest(damped, true), highestByHand(0), highestByHand(0.1), highest(table, false), highest(damped, false));
-    CHECK(std::abs(highest(table, true) / highestByHand(0) - 1) < 0.04 && std::abs(highest(damped, true) / highestByHand(0.1) - 1) < 0.04);
+    std::printf("the second bending at 2 %%, and at 10 %% pushed half as hard: %g and %g mm, by hand %g and %g; the first %g and %g mm\n", highest(table, true),
+                highest(damped, true), highestByHand(0), highestByHand(0.1) / 2, highest(table, false), highest(damped, false));
+    CHECK(std::abs(highest(table, true) / highestByHand(0) - 1) < 0.04 && std::abs(highest(damped, true) / highestByHand(0.1) * 2 - 1) < 0.04);
     CHECK(std::abs(highest(damped, false) / highest(table, false) - 1) < 0.002);
     return failures == 0 ? 0 : 1;
 }

@@ -954,6 +954,28 @@ Setup read(const QJsonObject &o)
                     fault(at + ".lags by", "a number of degrees: a quarter of the cycle is 90");
                 load.lag = l["lags by"].toDouble();
             }
+            if (l.contains("over frequency")) {
+                const QString here = at + ".over frequency";
+                if (!response)
+                    fault(here, QString("a %1 step's load has none; a frequency response's has").arg(step.kind));
+                if (l.contains("unbalance"))
+                    fault(here, "an unbalance grows with the square of the speed by itself");
+                const QString wants = "pairs of a frequency in Hz, each above the one before, and the share of the load there: [[20, 1], [500, 0.2]]";
+                const QJsonArray rows = l["over frequency"].toArray();
+                double most = 0;
+                for (const QJsonValue &r : rows) {
+                    const QJsonArray row = r.toArray();
+                    if (row.size() != 2 || !row[0].isDouble() || !row[1].isDouble() || !std::isfinite(row[0].toDouble()) || !std::isfinite(row[1].toDouble())
+                        || !(row[0].toDouble() > (load.share.points.empty() ? 0 : load.share.points.back()[0])))
+                        fault(here, wants);
+                    most = std::max(most, std::abs(row[1].toDouble()));
+                    load.share.points.push_back({row[0].toDouble(), row[1].toDouble()});
+                }
+                if (rows.size() < 2)
+                    fault(here, "two or more " + wants);
+                if (most == 0)
+                    fault(here, "0 at every frequency: nothing would act");
+            }
             if (l.contains("over time")) {
                 if (!swings)
                     fault(at + ".over time", QString("a %1 step's load has none; a response over time's has").arg(step.kind));

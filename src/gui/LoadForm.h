@@ -54,6 +54,7 @@ public:
         bool overTime = false;  // the step's: heat's values may change
         bool lags = false;      // a frequency response: a load may come behind the others
         bool shares = false;    // a response over time: a force and a pressure may come and go
+        std::array<double, 2> range{};  // a frequency response's, Hz: its loads may change over it
         QStringList cavities;   // the step's, by name, to radiate in
         QString power = "mW";
         // The group's faces' outward normal, measured on the mesh; none,

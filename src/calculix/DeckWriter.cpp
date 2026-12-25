@@ -1293,7 +1293,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         all[0].insert(all[0].end(), all[1].begin(), all[1].end());
         const std::vector<Part> &pieces = all[0];
         // Loads by tables are gathered first: where they meet, ccx takes only one.
-        const bool gathered = swings || std::any_of(pieces.begin(), pieces.end(), [](const Part &p) { return p.unbalanced; });
+        const bool gathered = swings || std::any_of(pieces.begin(), pieces.end(), [](const Part &p) { return p.unbalanced || !p.load.share.points.empty(); });
         QString cloadsLater, dloadsLater;
         QString cloadsNow, dloadsNow;  // set aside when the later half begins
         bool later = false;
@@ -1546,7 +1546,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             }
             std::vector<Rows> rows;  // each load's table; none: all of it, always
             for (const Part &p : pieces)
-                rows.push_back(p.unbalanced ? square : p.load.share.points.empty() ? Rows{} : gf::core::unrolled(p.load.share, step.overTime->duration));
+                rows.push_back(p.unbalanced ? square : p.load.share.points.empty() ? Rows{}
+                               : step.response ? p.load.share.points : gf::core::unrolled(p.load.share, step.overTime->duration));
             auto nameOf = [&](size_t k) { return rows[k].empty() ? QString() : pieces[k].unbalanced ? QString("UNBALANCE") : QString("L%1").arg(k + 1); };
             auto write = [&](const QString &name, const Rows &points) {
                 tables += "*AMPLITUDE, NAME=" + name + "\n";
@@ -1594,7 +1595,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                 continue;  // one time, told twice with a rounding between
                             double value = 0;
                             for (const auto &[k, size] : parts)
-                                value += size / largest * gf::core::valueOverTime({rows[k], false}, at, 1);
+                                value += size / largest * gf::core::valueOverTime({rows[k], false}, rows[k].empty() ? at : std::max(at, rows[k].front()[0]), 1);
                             points.push_back({at, value});
                         }
                         if (points.size() < 2)

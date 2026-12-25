@@ -2977,6 +2977,8 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
         context.shaken = core::ofModes(m_study.setup.steps.front());
         context.lags = m_study.setup.steps.front().kind == core::kFrequencyResponse;
         context.shares = m_study.setup.steps.front().kind == core::kResponseOverTime;
+        if (const auto &r = m_study.setup.steps.front().response)
+            context.range = {r->from, r->to};
         context.overTime = m_study.setup.steps.front().overTime.has_value();
         for (const core::Load &l : m_study.setup.steps.front().loads)
             if (!l.cavity.isEmpty() && !context.cavities.contains(l.cavity))
@@ -3054,7 +3056,7 @@ void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
     const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
     auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
                                  step.kind == core::kResponseOverTime,
-                                 step.kind == core::kFrequencyResponse, m_properties);
+                                 step.response ? std::optional(std::array{step.response->from, step.response->to}) : std::nullopt, m_properties);
     m_propertyForm->addRow(form);
     wireBodyLoad(form, key);
 }

@@ -2672,8 +2672,29 @@ private slots:
             QTest::qWait(300);
             w.grab().save(screenshot.chopped(4) + "-shaken-lag.png");
         }
+        // And by a table of the frequency: over the step's range to start with.
+        auto *varies = props->findChild<QComboBox *>("loadVaries");
+        QVERIFY(varies && varies->isVisible());
+        varies->setCurrentIndex(1);
+        emit varies->activated(1);  // as by hand
+        QTRY_VERIFY(props->findChild<QTableWidget *>("shareTable")->isVisible());
+        QTest::qWait(100);
+        insidePanel(w);
+        QVERIFY(!props->findChild<QCheckBox *>("loadRepeats")->isVisible());
+        if (!screenshot.isEmpty()) {
+            for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(varies))
+                    area->ensureWidgetVisible(varies, 0, 150);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-by-frequency.png");
+        }
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads[0].lag, 90.0);
+        {
+            const gf::core::Setup now = gf::core::readStudy(study, &error).setup;
+            const auto &rows = now.steps[0].loads[0].share.points;
+            QVERIFY(rows.size() == 2 && rows[0][0] == now.steps[0].response->from && rows[1][0] == now.steps[0].response->to && rows[0][1] == 1);
+        }
         // The shaking of what it stands on, its own form's.
         tree->setCurrentItem(findItem(tree, "Shaken"));
         QTRY_VERIFY(w.findChild<QPushButton *>("addGravity"));
@@ -2681,9 +2702,12 @@ private slots:
         QTRY_VERIFY(w.findChild<QLineEdit *>("component:z") && w.findChild<QLineEdit *>("lag"));
         QTest::qWait(100);
         QTest::keyClicks(w.findChild<QLineEdit *>("lag"), "-45");
+        w.findChild<QComboBox *>("loadVaries")->setCurrentIndex(1);
+        QTest::qWait(100);
         insidePanel(w);
         clickLaidOut(w.findChild<QPushButton *>("applyLoad"));
         QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads.back().lag, -45.0);
+        QCOMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads.back().share.points.size(), size_t(2));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);

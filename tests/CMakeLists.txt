@@ -526,6 +526,8 @@ endif()
 # walkthrough's shaken beam red with the last frequency shown first, ccx's halves
 # offered to color by, the plot on a plain scale, Move offered as a load, and the
 # von Mises stress of one half taken for the whole.
+# Loads by a table of the frequency, the same day: red with the table left out of the deck,
+# with it going on past its ends instead of held, and with the form writing it over time.
 # An unbalance beside a force on its faces, the same day: red with the two taken for
 # loads by one table, and with the sum's table one load short.
 # Damping by mode, the same day: red with the mode's line before the one for all (it is

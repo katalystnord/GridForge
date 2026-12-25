@@ -1097,7 +1097,7 @@ set-up.
 | `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
-| `loads` | `force`, `moment`, `pressure`, `gravity` or `"unbalance": {"x": 5}` (a mass off an axis, going round with the frequency about it by the right hand: the mass times how far off it is, g mm in either unit system, pulling at the group's faces; about x it starts at y, about y at z, about z at x), each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `gravity` is the acceleration of what the part stands on, the movement then told against that |
+| `loads` | `force`, `moment`, `pressure`, `gravity` or `"unbalance": {"x": 5}` (a mass off an axis, going round with the frequency about it by the right hand: the mass times how far off it is, g mm in either unit system, pulling at the group's faces; about x it starts at y, about y at z, about z at x), each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `"over frequency": [[20, 1], [500, 0.2]]` beside one but an unbalance: its share at each frequency, Hz, rising, straight between and held beyond both ends. `gravity` is the acceleration of what the part stands on, the movement then told against that |
 | `supports` | hold still; one that moves is refused |
 | `output` | `displacement`, `stress` |
 

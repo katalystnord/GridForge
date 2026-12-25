@@ -14,8 +14,8 @@
 
 namespace gf::gui {
 
-GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, bool lags, QWidget *parent)
-    : QWidget(parent), m_entry(entry)
+GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, std::optional<std::array<double, 2>> range, QWidget *parent)
+    : QWidget(parent), m_entry(entry), m_over(range ? "over frequency" : "over time")
 {
     auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
@@ -36,7 +36,7 @@ GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool sha
                             this);
     note->setWordWrap(true);
     form->addRow(note);
-    if (lags) {
+    if (range) {
         m_lag = new QLineEdit(this);
         m_lag->setObjectName(QStringLiteral("lag"));
         m_lag->setPlaceholderText(tr("0, in step"));
@@ -46,28 +46,32 @@ GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool sha
         connect(m_lag, &QLineEdit::returnPressed, this, &GravityForm::apply, Qt::QueuedConnection);
         form->addRow(tr("Lags by (degrees)"), m_lag);
     }
-    if (shares) {
+    if (shares || range) {
         m_varies = new QComboBox(this);
         m_varies->setObjectName(QStringLiteral("loadVaries"));
         m_varies->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         m_varies->setMinimumContentsLength(10);
         m_varies->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        m_varies->addItems({tr("All of it, at once and for good"), tr("By a table")});
-        form->addRow(tr("Over time"), m_varies);
+        m_varies->addItems({range ? tr("The same at every frequency") : tr("All of it, at once and for good"), tr("By a table")});
+        form->addRow(range ? tr("Over frequency") : tr("Over time"), m_varies);
         m_table = new ShareView(this);
+        if (range)
+            m_table->setByFrequency();
         form->addRow(m_table);
         m_repeats = new QCheckBox(tr("Again and again"), this);
         m_repeats->setObjectName(QStringLiteral("loadRepeats"));
         m_repeats->setChecked(entry["repeats"].toBool());
         form->addRow(m_repeats);
         std::vector<std::array<double, 2>> points;
-        for (const QJsonValue &pair : entry["over time"].toArray())
+        for (const QJsonValue &pair : entry[m_over].toArray())
             points.push_back({pair[0].toDouble(), pair[1].toDouble()});
         m_varies->setCurrentIndex(points.empty() ? 0 : 1);
-        m_table->setPoints(points.empty() ? std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}} : points);
-        auto show = [this, form] {
+        m_table->setPoints(!points.empty() ? points
+                           : range         ? std::vector<std::array<double, 2>>{{(*range)[0], 1}, {(*range)[1], 1}}
+                                           : std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}});
+        auto show = [this, form, timed = !range] {
             form->setRowVisible(m_table, m_varies->currentIndex() == 1);
-            form->setRowVisible(m_repeats, m_varies->currentIndex() == 1);
+            form->setRowVisible(m_repeats, timed && m_varies->currentIndex() == 1);
         };
         show();
         connect(m_varies, &QComboBox::currentIndexChanged, this, show);
@@ -119,7 +123,7 @@ void GravityForm::apply()
         if (lag != 0)
             entry["lags by"] = lag;
     }
-    entry.remove("over time");
+    entry.remove(m_over);
     entry.remove("repeats");
     if (m_varies && m_varies->currentIndex() == 1) {
         QString why;
@@ -131,8 +135,8 @@ void GravityForm::apply()
         QJsonArray table;
         for (const auto &[time, share] : rows)
             table.append(QJsonArray{time, share});
-        entry["over time"] = table;
-        if (m_repeats->isChecked())
+        entry[m_over] = table;
+        if (m_repeats->isChecked() && m_over == "over time")
             entry["repeats"] = true;
     }
     emit applied(entry);

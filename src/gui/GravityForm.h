@@ -7,6 +7,9 @@
 #include <QJsonObject>
 #include <QWidget>
 
+#include <array>
+#include <optional>
+
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
@@ -20,9 +23,9 @@ class GravityForm : public QWidget
     Q_OBJECT
 public:
     // `shaken`: it is what the part stands on that is accelerated. `shares`: its
-    // step is a response over time, where it may come and go. `lags`: a frequency
-    // response, where it may come behind the other loads.
-    GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, bool lags, QWidget *parent = nullptr);
+    // step is a response over time, where it may come and go. `range`: a frequency
+    // response's, Hz, where it may change with the frequency and come behind the others.
+    GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, std::optional<std::array<double, 2>> range, QWidget *parent = nullptr);
 
 signals:
     void applied(const QJsonObject &entry);
@@ -32,6 +35,7 @@ signals:
 private:
     void apply();
     QJsonObject m_entry;
+    QString m_over;  // the key its table is under
     QLineEdit *m_component[3] = {};
     QLineEdit *m_lag = nullptr;     // null where nothing is in step with it
     QComboBox *m_varies = nullptr;  // null where it does not change

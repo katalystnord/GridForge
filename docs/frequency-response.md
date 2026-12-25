@@ -61,6 +61,15 @@ that can be worked out from an unbalanced mass in the same way. Left out here: t
 which stiffens it and, by its gyroscopic pull, splits its natural frequencies. So this is for what
 holds a rotor (a bracket, a housing, a frame), or a shaft whose own turning matters little.
 
+### Loads that change with the frequency
+
+A force, a moment, a pressure or the shaking of what the part stands on may have a table: its
+share at each frequency, typed or pasted, as a measured level gives it (**Over frequency**;
+`"over frequency": [[20, 1], [500, 0.2]]`). Straight between the rows, held beyond both ends.
+Abaqus takes loads in [this kind of step](https://ceae-server.colorado.edu/v2016/books/usb/pt03ch06s03at09.html)
+by an amplitude of the frequency too. Levels given straight on a chart by powers of ten need
+rows close enough together: between two of them the straight line is another.
+
 ### What a cycle reaches
 
 ccx gives two halves of each cycle, a quarter apart: DISP and DISPI, STRESS and STRESSI.
@@ -94,12 +103,12 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | that a quarter of a cycle behind 1 N at its end | 0.3211 mm | 0.3195 mm |
 | 5 g mm going round at its end, the swing at the first natural frequency | 1.990 mm | 1.992 mm |
 | the second bending damped 10 % in place of 2 %, the swing there | 0.01198 mm | 0.01208 mm |
+| and pushed half as hard there, by a table from 600 to 1000 Hz | 0.00599 mm | 0.00604 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
 ## Left out for now
 
-- Loads by a table of the frequency of one's own.
 - A damping by the mass and the stiffness (Rayleigh's).
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not

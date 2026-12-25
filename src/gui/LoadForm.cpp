@@ -224,8 +224,10 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     m_varies->setMinimumContentsLength(10);
     m_varies->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_varies->addItems({tr("Always the same"), tr("By a table")});
-    form->addRow(tr("Over time"), m_varies);
+    form->addRow(m_context.lags ? tr("Over frequency") : tr("Over time"), m_varies);
     m_table = new ShareView(this);
+    if (m_context.lags)
+        m_table->setByFrequency();
     form->addRow(m_table);
     m_repeats = new QCheckBox(tr("Again and again"), this);
     m_repeats->setObjectName(QStringLiteral("loadRepeats"));
@@ -481,7 +483,7 @@ bool LoadForm::byTable(bool around) const
 bool LoadForm::byShares() const
 {
     const int k = m_kinds->checkedId();
-    return m_context.shares && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)) && m_varies->currentIndex() == 1;
+    return (m_context.shares || m_context.lags) && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)) && m_varies->currentIndex() == 1;
 }
 
 // The table's rows for what it now gives: the start's, or from what stands
@@ -489,15 +491,17 @@ bool LoadForm::byShares() const
 void LoadForm::showTable()
 {
     const int k = m_kinds->checkedId();
-    if (m_context.shares && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure))) {
-        m_varies->setItemText(0, tr("All of it, at once and for good"));
+    if ((m_context.shares || m_context.lags) && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure))) {
+        m_varies->setItemText(0, m_context.lags ? tr("The same at every frequency") : tr("All of it, at once and for good"));
         auto *form = static_cast<QFormLayout *>(layout());
         form->setRowVisible(m_varies, true);
         form->setRowVisible(m_table, byShares());
-        form->setRowVisible(m_repeats, byShares());
+        form->setRowVisible(m_repeats, byShares() && !m_context.lags);
         if (byShares() && m_tableFor != -2) {
             m_tableFor = -2;
-            m_table->setPoints(m_choice.shares.empty() ? std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}} : m_choice.shares);
+            m_table->setPoints(!m_choice.shares.empty() ? m_choice.shares
+                               : m_context.lags        ? std::vector<std::array<double, 2>>{{m_context.range[0], 1}, {m_context.range[1], 1}}
+                                                       : std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}});
         }
         return;
     }
@@ -779,7 +783,8 @@ core::LoadChoice LoadForm::choice() const
     if (byShares()) {
         QString why;
         c.shares = m_table->points(&why);
-        c.repeats = m_repeats->isChecked();
+        c.byFrequency = m_context.lags;
+        c.repeats = m_repeats->isChecked() && !m_context.lags;
     }
     c.othersHeld = m_others->currentIndex() == 1;
     for (int i = 0; i < 3; ++i)
