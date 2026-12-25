@@ -330,8 +330,9 @@ or on opening a study with runs, the latest run in the Results tab,
 coloured by plastic strain or von Mises stress (vectors as magnitudes)
 with ParaView's Cool to Warm and a legend; the increment buttons step
 through it; Open in ParaView hands the file over (paraview on PATH, else
-its Flatpak). The identity layer (David, 2026-11-17): the next-step banner
-in ember orange, ember selections, a graphite view. Editing in
+its Flatpak). The identity layer (David, 2026-11-17): the next step
+said (in a banner first, in the status bar since 2026-12-25), ember
+selections, a graphite view. Editing in
 Properties (core/StudyEdit): the mesh's size and order, loads and
 displacement supports, material values given in the study; Apply (lit in
 ember) writes study.json after the same checks as reading it, Reset
@@ -362,8 +363,8 @@ where a direction came from (study spec 4.6). Each is drawn on the model
 for the step chosen: cones per held direction, arrows in true
 directions, coloured by kind, the selected one in ember.
 
-- Model tree (geometry, mesh, materials, steps, results), the banner-led
-  next step (as in TenSense), the generated deck shown.
+- Model tree (geometry, mesh, materials, steps, results), the next
+  step in the status bar, the generated deck shown.
 - Geometry in: `.brep` + the group file from a FreeCAD macro we ship
   (`docs/specs/groups-v1.md`; built 2026-11-18: File, New Study from
   Geometry, and Study, Add Groups From FreeCAD);
@@ -374,7 +375,7 @@ directions, coloured by kind, the selected one in ember.
 - Run monitor that never blocks; quick look (deformed shape, contours);
   "Open in ParaView" by handing over the file.
 - Exit: walkthrough test from a FreeCAD export to a ParaView file using
-  only on-screen guidance (written 2026-11-18: the banner leads through
+  only on-screen guidance (written 2026-11-18: the next step leads through
   groups, material, support and load to Run; the study the window made
   then solved by the real ccx 2.23, its reaction balancing the load); AppImage (built 2026-11-18, ccx 2.23 inside:
   `tools/appimage/`); .deb packages for Ubuntu 26.04 (gridforge and

@@ -80,9 +80,12 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   the user's choice, ParaView's (the default) or FreeCAD's (CAD), switched
   from the status bar as FreeCAD does. GridForge's own identity on top
   (David, 2026-11-17), so it is told from ParaView at a glance: the
-  next-step banner (TenSense's), ember orange (226, 92, 29) for the
-  accent (the banner, selections, a line under every selected tab, drawn
+  ember orange (226, 92, 29) for the
+  accent (selections, a line under every selected tab, Apply, drawn
   by gui/Style, a proxy over Fusion), a dark graphite gradient in the view.
+  The one next step is said in the status bar, in plain text (David,
+  2026-12-25: the orange banner over the view went; looking like ParaView
+  is no problem, tomviz does); what must not be missed is in Messages too.
   Messages and Job lines coloured by meaning (gui/Tone): problem red,
   warning amber, done green, detail grey; "Problem:" in words too.
 - **Independent kit**: TenSense and SurView hand files across; no code is

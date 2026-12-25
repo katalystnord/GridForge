@@ -219,7 +219,7 @@ private:
     void drawFrame(const ResultsFrame &frame);
     void exaggerate();
     QString latestResults() const;
-    void updateBanner();
+    void updateNextStep();
     void applyEdits();
     QString selectedKey() const;
     int faceAt(const QPoint &at);  // the geometry face drawn there; 0 if none
@@ -502,7 +502,8 @@ private:
     QTableWidget *m_steps = nullptr;
     QComboBox *m_step = nullptr;
     QLabel *m_units = nullptr;
-    QLabel *m_banner = nullptr;
+    QLabel *m_nextStep = nullptr;  // in the status bar
+    QString m_noted;               // what of it was put in Messages, and of which study
     QProgressBar *m_progress = nullptr;
     QAction *m_runAction = nullptr;
     QAction *m_runAgain = nullptr;  // the step chosen under Runs, run again

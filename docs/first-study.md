@@ -9,7 +9,7 @@ and the part, [plate.step](../examples/first-study/plate.step): 100 mm
 long, 20 mm wide and 5 mm thick, with a 5 mm hole through its middle. Any
 CAD program makes such a file; from FreeCAD, File, Export, as STEP.
 
-The orange banner over the picture always says the one next step. If you
+The line at the bottom left of the window always says the one next step. If you
 lose your place, read it.
 
 ## 1. Open the part
@@ -19,7 +19,7 @@ for the study. GridForge keeps everything about this study in that folder.
 
 The part is meshed at once: cut into small pieces the solver can work with.
 
-![The plate, meshed, and the banner asking for a material](first-study/meshed.png)
+![The plate, meshed, and the line at the bottom asking for a material](first-study/meshed.png)
 
 Turn the view by dragging with the left button; zoom with the wheel. The
 arrow buttons in the toolbar look along each axis, and the first of them,
@@ -69,10 +69,10 @@ moves:
 | Mesh | Highest stress |
 |---|---|
 | the first | 154.6 MPa |
-| refined once | 161.9 MPa |
-| refined twice | 161.6 MPa |
+| refined once | 160.8 MPa |
+| refined twice | 162.0 MPa |
 
-![The refined result, 161.6 MPa at the hole](first-study/refined.png)
+![The refined result, 162.0 MPa at the hole](first-study/refined.png)
 
 **By hand.** Beside the hole, 15 mm of the plate's 20 mm width is left, 5 mm
 thick: 5000 N / 75 mm² = 66.7 MPa on average. A hole concentrates the
@@ -80,7 +80,7 @@ stress; for one a quarter of the plate's width, Heywood's formula gives
 2 + (1 - 5/20)³ = 2.42 times the average, which is **161.5 MPa**.
 ([Where the formula comes from](../examples/plate-hole-refine/README.md).)
 
-The first mesh was 4 % short of that, the last is within 0.1 %. Your own
+The first mesh was 4 % short of that, the last is within 0.3 %. Your own
 numbers may differ a little in the last digit.
 
 ## Where next

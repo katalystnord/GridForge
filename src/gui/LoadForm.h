@@ -73,6 +73,8 @@ public:
 
     // The edge picked in the view for a direction along it.
     void setEdge(int edge);
+    // The mesh was made: the direction measured on it, said anew.
+    void meshChanged() { showDirection(); }
     // Whether Edge is the direction chosen (an edge still wanted or given).
     bool wantsEdge() const;
 

@@ -1592,10 +1592,15 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # still the first solve's, not refine-1-solve's); with Stop not reaching
 # gf-study refine, stop_ends_a_refine_and_leaves_nothing_running red.
 
-# The banner's next step for each state of the window.
+# The status bar's next step for each state of the window (a banner's until 2026-12-25).
+# NEGATIVE CHECKS, 2026-12-25, in the walkthrough: gridforge_is_told_from_paraview_at_a_
+# glance red with the sentence over the view again; a_study_that_cannot_be_read_is_said_in_
+# messages red with messages that stay; the case of a study changed after its solve red
+# with the warning kept out of Messages; a_load_opened_while_meshing_finds_its_direction_
+# once_meshed red with the form not told of the mesh, and with the mesh there was kept.
 add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
-add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
+add_test(NAME the_status_bar_says_the_one_next_step COMMAND test_next_step)
 # The camera outside the part however long it is along the view: the fit
 # before, stepping nearer the part's middle, went inside a plate seen end
 # on (2026-12-23, found by walking the first study).
@@ -1716,16 +1721,24 @@ if(GF_XVFB_RUN)
     # material red.
     # "Give it" doing nothing: a_card_picked_and_overridden_reaches_the_
     # deck red (the box's solid section kept Steel).
-    add_test(NAME the_window_is_walked_through
+    # In three parts at once (2026-12-25: in one it ran past its 300 s on a busy
+    # computer). Each looks for a free X server from its own number on, so that two do
+    # not take the same one.
+    foreach(part 1 2 3)
+        math(EXPR gf_server "100 + 50 * ${part}")
+        add_test(NAME the_window_is_walked_through_${part}
+                 COMMAND ${GF_XVFB_RUN} -a -n ${gf_server} -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough> --part ${part}/3)
+    endforeach()
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran
 # "sleep 60" (pgrep found it, exit code 0), twice; green beside the same
 # loop once the stand-in waits 60.<the test's process id> seconds and only
 # that is looked for. A leftover wait of that form is still found.
-             COMMAND ${GF_XVFB_RUN} -a -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough>)
 else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
-    add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
+    foreach(part 1 2 3)
+        add_test(NAME the_window_is_walked_through_${part} COMMAND test_main_window_walkthrough --part ${part}/3)
+    endforeach()
 endif()
 # NEGATIVE CHECK, 2026-12-24, the study's own solver from the window:
 # run_solves_with_a_studys_own_solver_and_derives_from_it red while Run
@@ -1923,13 +1936,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(gf_walkthrough_timeout 300)
     endif()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)
 else()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 300)
 endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_
