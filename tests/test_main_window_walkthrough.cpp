@@ -2360,6 +2360,15 @@ private slots:
         QTRY_VERIFY(props->findChild<QToolButton *>("kind:elastic") && props->findChild<QToolButton *>("kind:elastic")->isChecked());
         QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("11.2"));
         picture("laid");
+        // It may lift off, then.
+        auto *pushes = props->findChild<QComboBox *>("pushes");
+        QVERIFY(pushes && pushes->isVisible() && pushes->currentIndex() == 0);
+        pushes->setCurrentIndex(1);
+        emit pushes->activated(1);
+        picture("lifts");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY(supports()[2].pushesOnly);
+        QTRY_COMPARE(findItem(tree, title)->text(1), QString("gives 11.2 MPa at 1 mm, across the faces, which may lift off"));
     }
 
     void a_shafts_end_is_turned_then_pulled_through_a_point()

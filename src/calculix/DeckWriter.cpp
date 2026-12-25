@@ -529,6 +529,20 @@ QString boltCards(const gf::core::Setup &setup, const gf::core::ResultsSeries &m
     return "*NODE, NSET=GFBOLTS\n" + nodes + ties;
 }
 
+// 1 where a face's normal there points out of the part, else -1.
+double outwards(vtkUnstructuredGrid *grid, const OuterFace &face, const GaussPoint &p)
+{
+    double out[3] = {};  // from the element's middle to the face's
+    for (vtkIdType c : face.corners)
+        for (int d = 0; d < 3; ++d)
+            out[d] += grid->GetPoint(c)[d] / double(face.corners.size());
+    vtkCell *cell = grid->GetCell(face.cell);
+    for (int k = 0; k < cell->GetNumberOfPoints(); ++k)
+        for (int d = 0; d < 3; ++d)
+            out[d] -= cell->GetPoints()->GetPoint(k)[d] / double(cell->GetNumberOfPoints());
+    return vtkMath::Dot(out, p.normal.data()) < 0 ? -1 : 1;
+}
+
 // A spring's node moves in its first direction only, and where there is heat it
 // stays as warm as the part was: ccx solves for a temperature at every node.
 QString springsHeld(const gf::core::Setup &setup)
@@ -558,14 +572,15 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
         node = std::max(node, static_cast<long long>(b.length));
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
         element = std::max(element, elementIds ? static_cast<long long>(elementIds->GetTuple1(c)) : c + 1);
-    QString said, nodes, springs, ties;
+    QString said, nodes, springs[2], ties;  // the springs that pull too, and those that only push
     for (const gf::core::Support &s : setup.supports) {
         if (!s.elastic)
             continue;
-        said += QString("** %1 rests on springs, %2 of pressure for each length it moves across itself\n").arg(s.group, inpNumber(*s.elastic));
+        said += QString("** %1 rests on springs, %2 of pressure for each length it moves across itself%3\n")
+                    .arg(s.group, inpNumber(*s.elastic), s.pushesOnly ? QString("; they only push") : QString());
         for (const OuterFace &face : outerFaces(mesh, setup, sides, s.group, byNodes))
             for (const GaussPoint &p : pointsOf(grid, face)) {
-                const double root = std::sqrt(*s.elastic * p.size);
+                const double root = outwards(grid, face, p) * std::sqrt(*s.elastic * p.size);  // positive: pushed upon
                 double at[3] = {};
                 QStringList terms{QString("%1, 1, -1").arg(++node)};
                 for (const auto &[n, share] : p.shape) {
@@ -578,7 +593,7 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
                     }
                 }
                 nodes += QString("%1, %2, %3, %4\n").arg(node).arg(inpNumber(at[0]), inpNumber(at[1]), inpNumber(at[2]));
-                springs += QString("%1, %2\n").arg(++element).arg(node);
+                springs[s.pushesOnly] += QString("%1, %2\n").arg(++element).arg(node);
                 ties += QString("*EQUATION\n%1\n").arg(terms.size());
                 for (qsizetype k = 0; k < terms.size(); k += 4)
                     ties += terms.mid(k, 4).join(", ") + "\n";
@@ -587,8 +602,13 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
     if (said.isEmpty())
         return {};
     // The point: ccx takes a stiffness without one for a direction.
-    return said + "*NODE, NSET=GFSPRINGS\n" + nodes + "*ELEMENT, TYPE=SPRING1, ELSET=GFSPRING\n" + springs
-           + "*SPRING, ELSET=GFSPRING\n1\n1.\n" + ties
+    QString text = said + "*NODE, NSET=GFSPRINGS\n" + nodes;
+    if (!springs[0].isEmpty())
+        text += "*ELEMENT, TYPE=SPRING1, ELSET=GFSPRING\n" + springs[0] + "*SPRING, ELSET=GFSPRING\n1\n1.\n";
+    if (!springs[1].isEmpty())
+        text += "*ELEMENT, TYPE=SPRING1, ELSET=GFPUSH\n" + springs[1]
+                + "*SPRING, ELSET=GFPUSH, NONLINEAR\n1\n0.,-1.e9\n0.,0.\n1.e9,1.e9\n";
+    return text + ties
            + (setup.steps.empty() || !gf::core::isHeat(setup.steps.front())
                   ? QString()
                   : QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nGFSPRINGS, %1\n").arg(inpNumber(setup.steps.front().startTemperature)));
@@ -740,6 +760,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             largeWhy = foam ? "is a hyperfoam" : "is plastic";
         }
     }
+    // Springs that only push are solved as if they pulled, without a word, unless
+    // the step is one ccx goes through again and again (2.23).
+    for (const gf::core::Support &held : setup.supports)
+        if (held.pushesOnly && largeName.isEmpty()) {
+            largeName = "the elastic support " + held.group;
+            largeWhy = "only pushes";
+        }
 
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
@@ -1043,6 +1070,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
                           "with them on")
                       .arg(step.name, foamName));
+        if (step.nonlinearGeometry == false)
+            for (const gf::core::Support &held : setup.supports)
+                if (held.pushesOnly)
+                    fault(QString("step %1: large displacements turned off, but the elastic support %2 only pushes, and ccx would let it "
+                                  "pull with them off").arg(step.name, held.group));
         const bool nlgeom = step.nonlinearGeometry.value_or(!largeName.isEmpty());
         if (nlgeom && !step.nonlinearGeometry)
             deck += QString("** step %1: large displacements (NLGEOM), turned on by itself: %2 %3\n")
@@ -1644,20 +1676,11 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
             std::map<long long, vtkIdType> of;
             for (vtkIdType p = 0; p < at->GetNumberOfPoints(); ++p)
                 of[named ? static_cast<long long>(named->GetTuple1(p)) : p + 1] = p;
-            double force[3] = {}, area = 0, pulled = 0, push = 0, pull = 0;
+            double force[3] = {}, area = 0, pulled = 0, lifted = 0, push = 0, pull = 0;
             for (const OuterFace &f : faces) {
-                double middle[3] = {}, inside[3] = {};
-                for (vtkIdType p : f.corners)
-                    for (int d = 0; d < 3; ++d)
-                        middle[d] += grid->GetPoint(p)[d] / double(f.corners.size());
-                vtkCell *cell = grid->GetCell(f.cell);
-                for (int k = 0; k < cell->GetNumberOfPoints(); ++k)
-                    for (int d = 0; d < 3; ++d)
-                        inside[d] += cell->GetPoints()->GetPoint(k)[d] / double(cell->GetNumberOfPoints());
                 for (const GaussPoint &p : pointsOf(grid, f)) {
-                    double out[3], across = 0;  // out of the part, and how far it has moved that way
-                    vtkMath::Subtract(middle, inside, out);
-                    const double sense = vtkMath::Dot(out, p.normal.data()) < 0 ? -1 : 1;
+                    double across = 0;  // how far it has moved out of the part
+                    const double sense = outwards(grid, f, p);
                     for (const auto &[node, share] : p.shape) {
                         const auto here = of.find(ids ? static_cast<long long>(ids->GetTuple1(node)) : node + 1);
                         if (here == of.end())
@@ -1666,11 +1689,12 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
                         moved->GetTuple(here->second, u);
                         across += sense * share * vtkMath::Dot(u, p.normal.data());
                     }
-                    const double pressure = *s.elastic * across;
+                    const double pressure = s.pushesOnly ? std::max(0.0, *s.elastic * across) : *s.elastic * across;
                     for (int d = 0; d < 3; ++d)
                         force[d] -= pressure * p.size * sense * p.normal[size_t(d)];
                     area += p.size;
                     pulled += pressure < 0 ? p.size : 0;
+                    lifted += s.pushesOnly && across < 0 ? p.size : 0;
                     push = std::max(push, pressure);
                     pull = std::max(pull, -pressure);
                 }
@@ -1680,6 +1704,11 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
                                      {"largest pressure", push},
                                      {"largest pull", pull},
                                      {"share pulled", area > 0 ? pulled / area : 0}});
+            if (s.pushesOnly) {
+                QJsonObject its = steps.last().toObject();
+                its["share lifted off"] = area > 0 ? lifted / area : 0;
+                steps.replace(steps.size() - 1, its);
+            }
         }
         if (!steps.isEmpty())
             out.append(QJsonObject{{"group", s.group}, {"stiffness", *s.elastic}, {"steps", steps}});
@@ -1698,7 +1727,10 @@ QStringList elasticWords(const QJsonArray &report)
             QStringList parts;  // what is nothing beside the largest left at 0
             for (double d : f)
                 parts << QString::number(std::abs(d) < 1e-5 * most ? 0 : d, 'g', 5);
-            then << QString("(%1) N at the end of %2").arg(parts.join(", "), s["step"].toString());
+            then << QString("(%1) N at the end of %2%3")
+                        .arg(parts.join(", "), s["step"].toString(),
+                             s["share lifted off"].toDouble() > 0.0005 ? QString(" (lifted off on %1 % of its faces)").arg(100 * s["share lifted off"].toDouble(), 0, 'g', 3)
+                                                                       : QString());
         }
         out << QString("elastic support %1: it gives the part %2").arg(v["group"].toString(), then.join(", "));
     }
@@ -1713,7 +1745,7 @@ QStringList elasticNotes(const QJsonArray &report, gf::core::Units units)
         for (const QJsonValue &s : v["steps"].toArray())
             if (s["largest pull"].toDouble() > 0.01 * s["largest pressure"].toDouble()) {
                 out << QString("elastic support %1 pulls on %2 % of its faces at the end of step %3, by up to %4 %5: right where the part is "
-                               "stuck to what it rests on. A part that would lift off there needs contact instead")
+                               "stuck to what it rests on. A part that would lift off there needs one that only pushes")
                            .arg(v["group"].toString()).arg(100 * s["share pulled"].toDouble(), 0, 'f', 0).arg(s["step"].toString())
                            .arg(s["largest pull"].toDouble(), 0, 'g', 3).arg(stress);
                 break;

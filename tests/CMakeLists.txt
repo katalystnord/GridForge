@@ -566,6 +566,9 @@ endif()
 # only: ccx solved it all the same.
 # What they carry, the same day: red with a face's side taken the wrong way, the first of a
 # step's times taken, a small pull told, and a frequency step's modes taken for states.
+# Pushing only, the same day: red with the step solved once, the faces' sides the
+# wrong way round, large displacements off let through, what lifted off not
+# told, and "pushes only" lost in the form.
 add_executable(test_elastic_supports test_elastic_supports.cpp)
 target_link_libraries(test_elastic_supports PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_elastic_supports PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")

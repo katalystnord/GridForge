@@ -269,6 +269,10 @@ Support support(const Setup &s, const QJsonObject &o, const QString &where)
         out.elastic = o["elastic"].toObject()["stiffness"].toDouble();
         if (!(*out.elastic > 0) || !std::isfinite(*out.elastic))
             fault(where + ".elastic.stiffness", "a number above 0, the pressure that moves the faces by one length");
+        const QJsonValue pushes = o["elastic"].toObject().value("pushes only");
+        if (!pushes.isUndefined() && !pushes.isBool())
+            fault(where + ".elastic.pushes only", "true or false");
+        out.pushesOnly = pushes.toBool();
     } else if (!out.fixed && !out.symmetry && !o.contains("displacement")) {
         fault(where, "says neither fixed, symmetry, elastic nor a displacement");
     }

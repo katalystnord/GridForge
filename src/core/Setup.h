@@ -81,6 +81,7 @@ struct Support {
     // Resting on something that gives, across the faces only and both ways: the
     // pressure that moves them by one length (study spec 4.6).
     std::optional<double> elastic;
+    bool pushesOnly = false;  // elastic: the faces may lift off
     Movement displacement;  // used when none of the others
 };
 

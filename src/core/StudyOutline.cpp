@@ -157,7 +157,8 @@ QString toolkitName(const QString &id)
 
 QString elasticText(const Support &s, const UnitNames &u)
 {
-    return QString("gives %1 %2 at 1 %3, across the faces").arg(number(*s.elastic), u.stress, u.length);
+    return QString("gives %1 %2 at 1 %3, across the faces%4")
+        .arg(number(*s.elastic), u.stress, u.length, s.pushesOnly ? QString(", which may lift off") : QString());
 }
 
 OutlineItem support(const Support &s, const UnitNames &u, const QString &key)

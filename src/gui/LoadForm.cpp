@@ -278,6 +278,16 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     fgrid->setColumnStretch(3, 1);
     form->addRow(tr("Components"), m_forceBox);
 
+    // An elastic support: stuck to the faces, or only under them.
+    m_pushes = new QComboBox(this);
+    m_pushes->setObjectName(QStringLiteral("pushes"));
+    m_pushes->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_pushes->setMinimumContentsLength(10);
+    m_pushes->addItems({tr("Pushes and pulls"), tr("Pushes only")});
+    m_pushes->setToolTip(tr("Pushes and pulls: the faces are stuck to it. Pushes only: they may lift off, and the solver finds where"));
+    m_pushes->setCurrentIndex(start.pushesOnly ? 1 : 0);
+    form->addRow(tr("Acts"), m_pushes);
+
     // Where a force acts: over the faces, or through a point off them.
     m_through = new QComboBox(this);
     m_through->setObjectName(QStringLiteral("through"));
@@ -530,6 +540,7 @@ void LoadForm::showKind()
     for (QLabel *l : m_componentUnit)
         l->setText(k == int(Kind::Moment) ? turning : m_context.force);
     form->setRowVisible(m_through, k == int(Kind::Force));
+    form->setRowVisible(m_pushes, k == int(Kind::Elastic));
     form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
@@ -580,8 +591,8 @@ void LoadForm::showKind()
     else if (k == int(Kind::Force) && m_through->currentIndex() == 1)
         note = tr("The faces take the force and the moment it makes about their middle. They stay free to change shape.");
     else if (k == int(Kind::Elastic))
-        note = tr("The pressure under the faces for each %1 they move, across them only: it does not keep them from sliding, and it "
-                  "pulls as it pushes. A rubber pad has about its Young's modulus over its thickness, if it can bulge.")
+        note = tr("The pressure under the faces for each %1 they move, across them only: it does not keep them from sliding. "
+                  "A rubber pad has about its Young's modulus over its thickness, if it can bulge.")
                    .arg(m_context.length);
     else if (k == int(Kind::Symmetry))
         note = tr("No movement across the faces; they must be square to x, y or z.");
@@ -736,6 +747,7 @@ core::LoadChoice LoadForm::choice() const
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
     c.components = {m_component[0]->text().trimmed().toDouble(), m_component[1]->text().trimmed().toDouble(),
                     m_component[2]->text().trimmed().toDouble()};
+    c.pushesOnly = c.kind == Kind::Elastic && m_pushes->currentIndex() == 1;
     c.through = c.kind == Kind::Force && m_through->currentIndex() == 1;
     c.at = {m_at[0]->text().trimmed().toDouble(), m_at[1]->text().trimmed().toDouble(), m_at[2]->text().trimmed().toDouble()};
     return c;

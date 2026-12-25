@@ -11,7 +11,7 @@ at its middle by 1000 N. Half of it is solved: the middle is a plane of symmetry
 | the ends lift | 0.00426 mm | 0.00426 mm |
 
 The bed also pulls the ends down, as the run's notes say: a beam that only lies on it would lift
-off there.
+off there (`"pushes only": true` beside the stiffness).
 
 More in [docs/elastic-supports.md](../../docs/elastic-supports.md). The part is `beam.step`,
 made from `beam.geo` by Gmsh.

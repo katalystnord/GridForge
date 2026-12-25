@@ -712,7 +712,7 @@ Supports, at the start (outside any step) or in a step:
 | `"fixed": true` | no movement in x, y, z | `*BOUNDARY`, dofs 1 to 3 |
 | `"displacement": {"x": 0.01}` | given movement of the named directions; the others free | `*BOUNDARY`, each dof given |
 | `"symmetry": true` | no movement across the face | `*BOUNDARY` on the dof normal to it; version 1 takes faces normal to x, y or z, and refuses others by name |
-| `"elastic": {"stiffness": 11.2}` | the faces rest on something that gives: the pressure (MPa) that moves them by one length (mm), across themselves only, pushing and pulling alike; from the start alone (added 2026-12-25) | a `SPRING1` at each point the faces' loads are summed at, tied to the faces by `*EQUATION` |
+| `"elastic": {"stiffness": 11.2}` | the faces rest on something that gives: the pressure (MPa) that moves them by one length (mm), across themselves only; pushing and pulling alike, or with `"pushes only": true` the faces may lift off (large displacements are then on); from the start alone (added 2026-12-25) | a `SPRING1` at each point the faces' loads are summed at, tied to the faces by `*EQUATION` |
 
 Loads, in a step:
 
@@ -731,7 +731,8 @@ A displacement given in a step is a load in the user's words and a
 
 results.json's `"elastic supports"`, one each: `group`, `stiffness`, and `steps`: for each static
 or thermal stress step, `step`, the `force` it gives the part at its end (N, by `x`, `y`, `z`),
-`largest pressure`, `largest pull` and `share pulled` (of its area, 0 to 1). See
+`largest pressure`, `largest pull`, `share pulled` (of its area, 0 to 1), and for one that only
+pushes `share lifted off`. See
 [docs/elastic-supports.md](../elastic-supports.md).
 
 A moment, and a force through a point, leave the faces free to change shape
