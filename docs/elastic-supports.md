@@ -17,6 +17,14 @@ the same way, as "the pressure required to produce a unit normal deflection of t
 - It **pulls as it pushes**. A part that may lift off needs contact with what is under it.
 - It is there from the start, in every step: ccx has its springs in the model, not in a step.
 
+## What it carries
+
+ccx's reactions are the held faces' alone, so GridForge finds it from how far the faces have
+moved: the force each support gives the part at the end of each step, in the job's log and in
+results.json's `"elastic supports"`. The bed above gives back the 500 N pressed on it. A support
+that pulls more than a hundredth of what it pushes is told of in the run's notes, with the share
+of its faces: 41 % of that bed, towards the beam's ends.
+
 ## How it is written
 
 A spring at each point the faces' loads are summed at, tied to the face's nodes by an equation:
@@ -41,5 +49,4 @@ A bolted joint with springs on one edge (contact, two steps) was solved too, wit
 ## Left out for now
 
 - Springs along the faces, and springs that only push.
-- The force each support carries: the reactions in the results are the held faces' alone.
 - An elastic support in OpenFOAM's solid solver, which refuses it by name.

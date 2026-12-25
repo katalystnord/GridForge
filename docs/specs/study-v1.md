@@ -728,6 +728,11 @@ Loads, in a step:
 A displacement given in a step is a load in the user's words and a
 `*BOUNDARY` in ccx's; the deck follows ccx, the set-up the user.
 
+results.json's `"elastic supports"`, one each: `group`, `stiffness`, and `steps`: for each static
+or thermal stress step, `step`, the `force` it gives the part at its end (N, by `x`, `y`, `z`),
+`largest pressure`, `largest pull` and `share pulled` (of its area, 0 to 1). See
+[docs/elastic-supports.md](../elastic-supports.md).
+
 A moment, and a force through a point, leave the faces free to change shape
 (Abaqus' distributing coupling, Ansys' "deformable"; the other way, a rigid
 face, is not offered). The load is the one a round shaft in torsion and a

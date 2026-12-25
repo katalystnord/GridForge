@@ -564,6 +564,8 @@ endif()
 # nodes (solved alone), a support taken in a step or beside "fixed", and one not
 # edited. The springs' nodes not held again in a replacing step shows in the deck
 # only: ccx solved it all the same.
+# What they carry, the same day: red with a face's side taken the wrong way, the first of a
+# step's times taken, a small pull told, and a frequency step's modes taken for states.
 add_executable(test_elastic_supports test_elastic_supports.cpp)
 target_link_libraries(test_elastic_supports PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_elastic_supports PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")

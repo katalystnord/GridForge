@@ -24,6 +24,7 @@
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
 #include <vtkFieldData.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
@@ -197,6 +198,54 @@ CASE(an_elastic_support_is_shown_and_edited)
     CHECK(gf::core::addItem(dir.path(), "supports", entry, &error) == "support:3");
 }
 
+CASE(what_a_support_carries_is_found_from_how_far_it_moved)
+{
+    // Moved by hand: sunk by 0.15 mm and tipped, by 0.001 of the length along x, so
+    // the bed pushes at one end and pulls over the last quarter of it.
+    QString error, why;
+    const gf::core::Setup setup = gf::core::readSetup(pad()["setup"].toObject(), &error);
+    for (int order : {1, 2}) {
+        gf::core::ResultsSeries mesh = gf::mesh::meshStep(kBed + "/beam.step", gf::mesh::Recipe{10, order}, &error);
+        gf::mesh::addGroupSets(mesh, setup, &error);
+        CHECK(elasticReport(setup, mesh, mesh, &why).isEmpty() && why == "step Whole gives no displacement, which they are found from");
+        gf::core::ResultsSeries results;
+        for (double time : {0.5, 1.0, 2.0}) {
+            gf::core::TimePoint t;
+            t.time = time;
+            t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+            t.grid->DeepCopy(mesh.points.front().grid);
+            vtkNew<vtkDoubleArray> u;
+            u->SetName("DISP");
+            u->SetNumberOfComponents(3);
+            for (vtkIdType p = 0; p < t.grid->GetNumberOfPoints(); ++p)
+                u->InsertNextTuple3(7, 0, time * (-0.15 + 0.001 * t.grid->GetPoint(p)[0]));  // sliding is free
+            t.grid->GetPointData()->AddArray(u);
+            results.points.push_back(t);
+        }
+        const QJsonArray report = elasticReport(setup, mesh, results, &why);
+        CHECK(why.isEmpty() && report.size() == 1 && report[0]["group"] == "Under" && report[0]["steps"].toArray().size() == 2);
+        // 0.05 mm on average, 1.68 MPa at one end and 0.56 the other way at the other.
+        const QJsonValue whole = report[0]["steps"][0], half = report[0]["steps"][1];
+        CHECK(whole["step"] == "Whole" && half["step"] == "Half" && std::abs(whole["force"]["z"].toDouble() - 1120) < 1e-6);
+        CHECK(std::abs(whole["share pulled"].toDouble() - 0.25) < 0.03);
+        CHECK(whole["largest pressure"].toDouble() > 1.5 && whole["largest pressure"].toDouble() < 1.68);
+        CHECK(std::abs(half["largest pull"].toDouble() / whole["largest pull"].toDouble() - 2) < 1e-9);
+        // The modes of a frequency step after the loads are no state of the part.
+        QJsonArray steps = pad()["setup"].toObject()["steps"].toArray();
+        steps[1] = QJsonObject{{"name", "Rings"}, {"kind", "frequency"}, {"preload", true}, {"output", QJsonArray{"displacement"}}};
+        const gf::core::Setup rings = gf::core::readSetup(with(pad(), "steps", steps)["setup"].toObject(), &error);
+        CHECK(error.isEmpty() && rings.steps.size() == 2);
+        results.points[2].name = "mode 1, 2 Hz";
+        const QJsonArray before = elasticReport(rings, mesh, results, &why);
+        CHECK(before[0]["steps"].toArray().size() == 1 && before[0]["steps"][0] == whole);
+        const QStringList notes = elasticNotes(report, setup.units);
+        CHECK(notes.size() == 1 && notes[0].contains("Under pulls on") && notes[0].contains("at the end of step Whole"));
+    }
+    const QJsonArray pushed{QJsonObject{{"group", "Under"}, {"steps", QJsonArray{QJsonObject{{"step", "Whole"}, {"force", QJsonObject{{"x", 1e-9}, {"y", -20}, {"z", 500}}}, {"largest pressure", 1}, {"largest pull", 0.001}}}}}};
+    CHECK(elasticWords(pushed) == QStringList{"elastic support Under: it gives the part (0, -20, 500) N at the end of Whole"});
+    CHECK(elasticNotes(pushed, setup.units).isEmpty());
+}
+
 // Solved by the real ccx.
 
 struct Solved {
@@ -256,6 +305,12 @@ Range over(vtkUnstructuredGrid *g, const std::function<bool(const double *)> &wh
 
 bool near(const Range &r, double by, double share) { return std::abs(r.least / by - 1) < share && std::abs(r.most / by - 1) < share; }
 
+// What the one elastic support gives the part at a step's end, in N.
+double given(const Solved &s, int step, const char *axis)
+{
+    return s.report["elastic supports"][0]["steps"][step]["force"][axis].toDouble();
+}
+
 int solved(const QString &gfStudy, const QString &examples, const QString &out)
 {
     const auto down = [](const double *, const double *d) { return d[2]; };
@@ -272,18 +327,22 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
     std::printf("the middle goes down %g to %g mm, by hand 0.0907; the end up %g to %g, by hand 0.00426\n", -middle.most, -middle.least, end.least, end.most);
     CHECK(near(middle, -0.0907, 0.01) && near(end, 0.00426, 0.01));
 
+    CHECK(std::abs(given(s, 0, "z") - 500) < 0.01);  // half the beam's
+    CHECK(s.report["notes"].toArray().size() == 1 && s.report["notes"][0].toString().contains("Under pulls on"));
+
     // Pressed evenly it sinks by the pressure over the stiffness, and its top by
     // p h / E more; half of that by half the pressure, in a step that replaces the first.
     s = solve(gfStudy, bed, "beam.step", out + "/pad", pad());
     for (int k : {1, 2}) {
         CHECK(near(over(s.at(k), under, down), -5 / 11.2 / k, 1e-5));
+        CHECK(std::abs(given(s, k - 1, "z") - 10000.0 / k) < 0.1);
         CHECK(near(over(s.at(k), above, down), -(5 / 11.2 + 50.0 / 210000) / k, 1e-5));
     }
 
     // On soft springs it bounces whole, at sqrt(k / (rho h)) / 2 pi.
     const QJsonObject soft = with(with(beam, "supports", onSprings("Under", 0.1, supportsOf(beam))), "steps",
                                   QJsonArray{QJsonObject{{"name", "Bounces"}, {"kind", "frequency"}, {"modes", 2}, {"output", QJsonArray{"displacement"}}}});
-    solve(gfStudy, bed, "beam.step", out + "/soft", soft);
+    CHECK(!solve(gfStudy, bed, "beam.step", out + "/soft", soft).report.contains("elastic supports"));
     QFile dat(out + "/soft/steps/solve/runs/1/work/job.dat");
     QString error;
     CHECK(dat.open(QIODevice::ReadOnly));
@@ -303,6 +362,7 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
                                                          {"output", QJsonArray{"displacement", "temperature"}}}});
     s = solve(gfStudy, bed, "beam.step", out + "/warm", warm);
     CHECK(near(over(s.at(1), under, down), -5 / 11.2, 1e-5) && near(over(s.at(1), above, down), -(5 / 11.2 + 50.0 / 210000 - 0.012), 1e-5));
+    CHECK(std::abs(given(s, 0, "z") - 10000) < 0.1);
 
     // Lame's thick tube, 100 MPa inside, its outside against springs all round:
     // the pressure there is the stiffness times how far it is pushed out.
@@ -319,6 +379,10 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
     const Range outside = over(s.at(1), [](const double *x) { return std::hypot(x[0], x[1]) > 40 - 1e-3; }, outward);
     std::printf("the tube's inside moves %g to %g mm, by hand %g; its outside %g to %g, by hand %g\n", in.least, in.most, moved(a), outside.least,
                 outside.most, moved(b));
+    // A quarter of it, 10 mm long: its pressure over the width it shows to x.
+    std::printf("the springs give it %g N along x, by hand %g\n", given(s, 0, "x"), -k * moved(b) * b * 10);
+    for (const char *axis : {"x", "y"})
+        CHECK(std::abs(given(s, 0, axis) / (-k * moved(b) * b * 10) - 1) < 0.001);
     CHECK(near(in, moved(a), 0.001) && near(outside, moved(b), 0.001));
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

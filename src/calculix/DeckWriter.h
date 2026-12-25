@@ -56,7 +56,9 @@
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
 
+#include <QJsonArray>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 #include <vector>
@@ -65,6 +67,16 @@ namespace gf::calculix {
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error, const std::vector<Bolt> &bolts = {});
+
+// What each elastic support gives the part at the end of each step solved by
+// loads (not a buckling's or a frequency's), from how far its faces have moved:
+// ccx's reactions do not have it. results.json's "elastic supports" (study spec
+// 4.6). *why says what is missing where nothing can be told.
+QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,
+                         QString *why);
+// In words for the job's log, and what to be told of: a support that pulls.
+QStringList elasticWords(const QJsonArray &report);
+QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
 
 // The heat a contact pair passes, by the temperatures of its two sides, a node
 // each in the mesh's order: its conductance times what lies between each point

@@ -1600,6 +1600,122 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     return std::max(1.0, std::round(most));  // a start, said shortly
 }
 
+QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,
+                         QString *why)
+{
+    why->clear();
+    QJsonArray out;
+    if (mesh.points.empty() || std::none_of(setup.supports.begin(), setup.supports.end(), [](const auto &s) { return bool(s.elastic); }))
+        return out;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    // The last of each step's time points; a mode is no state of the part.
+    std::vector<std::pair<QString, vtkUnstructuredGrid *>> ends;
+    double end = 0;
+    for (const gf::core::AnalysisStep &step : setup.steps) {
+        if (step.kind != "static" && step.kind != "thermal stress")
+            break;
+        end += step.overTime ? step.overTime->duration : step.increments.period.value_or(1);
+        vtkUnstructuredGrid *last = nullptr;
+        for (const gf::core::TimePoint &t : results.points)
+            if (t.name.isEmpty() && t.time <= end * (1 + 1e-6))
+                last = t.grid;
+        if (last)
+            ends.push_back({step.name, last});
+    }
+    vtkDataArray *ids = grid->GetPointData()->GetArray("node id");
+    const auto sides = gf::core::sideFaces(grid);
+    bool byNodes = false;
+    for (const gf::core::Support &s : setup.supports) {
+        if (!s.elastic)
+            continue;
+        const std::vector<OuterFace> faces = outerFaces(mesh, setup, sides, s.group, &byNodes);
+        QJsonArray steps;
+        for (const auto &[name, at] : ends) {
+            vtkDataArray *moved = at->GetPointData()->GetArray("DISP"), *named = at->GetPointData()->GetArray("node id");
+            if (!moved) {
+                *why = QString("step %1 gives no displacement, which they are found from").arg(name);
+                return {};
+            }
+            std::map<long long, vtkIdType> of;
+            for (vtkIdType p = 0; p < at->GetNumberOfPoints(); ++p)
+                of[named ? static_cast<long long>(named->GetTuple1(p)) : p + 1] = p;
+            double force[3] = {}, area = 0, pulled = 0, push = 0, pull = 0;
+            for (const OuterFace &f : faces) {
+                double middle[3] = {}, inside[3] = {};
+                for (vtkIdType p : f.corners)
+                    for (int d = 0; d < 3; ++d)
+                        middle[d] += grid->GetPoint(p)[d] / double(f.corners.size());
+                vtkCell *cell = grid->GetCell(f.cell);
+                for (int k = 0; k < cell->GetNumberOfPoints(); ++k)
+                    for (int d = 0; d < 3; ++d)
+                        inside[d] += cell->GetPoints()->GetPoint(k)[d] / double(cell->GetNumberOfPoints());
+                for (const GaussPoint &p : pointsOf(grid, f)) {
+                    double out[3], across = 0;  // out of the part, and how far it has moved that way
+                    vtkMath::Subtract(middle, inside, out);
+                    const double sense = vtkMath::Dot(out, p.normal.data()) < 0 ? -1 : 1;
+                    for (const auto &[node, share] : p.shape) {
+                        const auto here = of.find(ids ? static_cast<long long>(ids->GetTuple1(node)) : node + 1);
+                        if (here == of.end())
+                            continue;
+                        double u[3];
+                        moved->GetTuple(here->second, u);
+                        across += sense * share * vtkMath::Dot(u, p.normal.data());
+                    }
+                    const double pressure = *s.elastic * across;
+                    for (int d = 0; d < 3; ++d)
+                        force[d] -= pressure * p.size * sense * p.normal[size_t(d)];
+                    area += p.size;
+                    pulled += pressure < 0 ? p.size : 0;
+                    push = std::max(push, pressure);
+                    pull = std::max(pull, -pressure);
+                }
+            }
+            steps.append(QJsonObject{{"step", name},
+                                     {"force", QJsonObject{{"x", force[0]}, {"y", force[1]}, {"z", force[2]}}},
+                                     {"largest pressure", push},
+                                     {"largest pull", pull},
+                                     {"share pulled", area > 0 ? pulled / area : 0}});
+        }
+        if (!steps.isEmpty())
+            out.append(QJsonObject{{"group", s.group}, {"stiffness", *s.elastic}, {"steps", steps}});
+    }
+    return out;
+}
+
+QStringList elasticWords(const QJsonArray &report)
+{
+    QStringList out;
+    for (const QJsonValue &v : report) {
+        QStringList then;
+        for (const QJsonValue &s : v["steps"].toArray()) {
+            const double f[3] = {s["force"]["x"].toDouble(), s["force"]["y"].toDouble(), s["force"]["z"].toDouble()};
+            const double most = std::max({std::abs(f[0]), std::abs(f[1]), std::abs(f[2])});
+            QStringList parts;  // what is nothing beside the largest left at 0
+            for (double d : f)
+                parts << QString::number(std::abs(d) < 1e-5 * most ? 0 : d, 'g', 5);
+            then << QString("(%1) N at the end of %2").arg(parts.join(", "), s["step"].toString());
+        }
+        out << QString("elastic support %1: it gives the part %2").arg(v["group"].toString(), then.join(", "));
+    }
+    return out;
+}
+
+QStringList elasticNotes(const QJsonArray &report, gf::core::Units units)
+{
+    const QString stress = units == gf::core::Units::MetreNewtonSecond ? "Pa" : "MPa";
+    QStringList out;
+    for (const QJsonValue &v : report)
+        for (const QJsonValue &s : v["steps"].toArray())
+            if (s["largest pull"].toDouble() > 0.01 * s["largest pressure"].toDouble()) {
+                out << QString("elastic support %1 pulls on %2 % of its faces at the end of step %3, by up to %4 %5: right where the part is "
+                               "stuck to what it rests on. A part that would lift off there needs contact instead")
+                           .arg(v["group"].toString()).arg(100 * s["share pulled"].toDouble(), 0, 'f', 0).arg(s["step"].toString())
+                           .arg(s["largest pull"].toDouble(), 0, 'g', 3).arg(stress);
+                break;
+            }
+    return out;
+}
+
 std::vector<ContactHeat> heatAcrossContacts(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                             const std::vector<double> &temperatures)
 {

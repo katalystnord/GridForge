@@ -339,6 +339,11 @@ int main(int argc, char *argv[])
             notes << "what the bolts pull with is not told: job.dat: " + why;
         notes << gf::calculix::boltNotes(setup, bolts, bolted);
     }
+    QString untold;
+    const QJsonArray resting = gf::calculix::elasticReport(setup, solve.mesh, results, &untold);
+    if (!untold.isEmpty())
+        notes << "what the elastic supports carry is not told: " + untold;
+    notes << gf::calculix::elasticNotes(resting, setup.units);
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     results.provenance << gf::core::unitsLine(gf::core::unitsName(setup.units));
@@ -382,6 +387,11 @@ int main(int argc, char *argv[])
     if (!bolted.isEmpty()) {
         report["bolts"] = bolted;
         for (const QString &line : gf::calculix::boltWords(bolted, setup.units))
+            say({{"type", "log"}, {"level", "info"}, {"text", line}});
+    }
+    if (!resting.isEmpty()) {
+        report["elastic supports"] = resting;
+        for (const QString &line : gf::calculix::elasticWords(resting))
             say({{"type", "log"}, {"level", "info"}, {"text", line}});
     }
     // What each face held at a temperature gives the part, or takes.
