@@ -6,6 +6,7 @@
 
 #include "calculix/BoltCut.h"
 #include "calculix/DeckWriter.h"
+#include "calculix/FrequencyResponse.h"
 #include "core/LoadChoice.h"
 #include "core/Setup.h"
 #include "core/SideFaces.h"
@@ -284,7 +285,15 @@ CASE(bolts_are_tightened_once_and_first)
     later = QJsonObject{{"name", "Ring"}, {"kind", "frequency"}, {"output", QJsonArray{"displacement"}}};
     steps[1] = later;
     setup["steps"] = steps;
-    CHECK(refused(setup).contains("a frequency step with tightened bolts is not checked yet"));
+    CHECK(refused(setup).contains("step \"Ring\": bolts are tightened before it"));
+    later["preload"] = true;
+    steps[1] = later;
+    setup["steps"] = steps;
+    CHECK(refused(setup).isEmpty());
+    later["kind"] = "buckle";
+    steps[1] = later;
+    setup["steps"] = steps;
+    CHECK(refused(setup).contains("a buckle step with tightened bolts is not checked yet"));
     CHECK(refused(setupOf(kStud, {}, {{"loads", QJsonArray{bolt, bolt}}})).contains("face 1 is a bolt in \"Shank\" already"));
     for (const QJsonValue &force : {QJsonValue(0), QJsonValue(-5), QJsonValue("much")})
         CHECK(refused(setupOf(kStud, {}, {{"loads", QJsonArray{QJsonObject{{"group", "Shank"}, {"bolt", QJsonObject{{"force", force}}}}}}}))
@@ -468,6 +477,44 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
     std::printf("the joint: tightened to 5000 N, %g N under a pull of 2000 and %g N under one of 8000\n", shut.force(0, 1), open.force(0, 1));
     CHECK(within(shut.force(0, 0), 5000, 1e-6) && within(shut.force(0, 1), 5000, 0.02));
     CHECK(within(open.force(0, 1), 8000, 1e-4));
+
+    // A round bar held at both ends, tightened to 30 kN: it rings as a clamped beam
+    // with shear under that tension, 13.49 % higher than slack (1137.7 Hz; Ritz's
+    // method). The solid's own ends are a little stiffer than a beam's.
+    const QJsonObject steel{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}}};
+    const QJsonObject rings{{"name", "Rings"}, {"kind", "frequency"}, {"modes", 2}, {"output", QJsonArray{"displacement"}}};
+    QJsonObject tight = rings;
+    tight["preload"] = true;
+    const QJsonObject tighten{{"name", "Tighten"}, {"kind", "static"}, {"output", QJsonArray{"displacement"}},
+                              {"loads", QJsonArray{QJsonObject{{"group", "Round"}, {"bolt", QJsonObject{{"force", 30000}}}}}}};
+    double first[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        QJsonObject bar = studyAt(joint);
+        bar["setup"] = QJsonObject{{"units", "mm-N-s"},
+                                   {"groups", QJsonObject{{"Bar", QJsonObject{{"solids", QJsonArray{1}}}}, {"Round", QJsonObject{{"faces", QJsonArray{1}}}},
+                                                          {"Ends", QJsonObject{{"faces", QJsonArray{2, 3}}}}}},
+                                   {"materials", QJsonObject{{"Steel", steel}}},
+                                   {"assign", QJsonObject{{"Bar", "Steel"}}},
+                                   {"supports", QJsonArray{QJsonObject{{"group", "Ends"}, {"fixed", true}}}},
+                                   {"steps", k ? QJsonArray{tighten, tight} : QJsonArray{rings}}};
+        const QJsonArray made = bar["steps"].toArray();
+        QJsonObject part = made[0].toObject(), mesh = made[1].toObject();
+        part["file"] = "round-bar.step";
+        mesh["parameters"] = QJsonObject{{"maxSize", 4}, {"order", 2}};
+        bar["steps"] = QJsonArray{part, mesh, made[2]};
+        const QString to = out + (k ? "/tight" : "/slack");
+        const Solved s = solve(gfStudy, GF_FIXTURES "/step", "round-bar.step", to, bar);
+        QFile dat(to + "/steps/solve/runs/1/work/job.dat");
+        QString error;
+        CHECK(dat.open(QIODevice::ReadOnly));
+        const std::vector<double> f = naturalFrequencies(QString::fromLatin1(dat.readAll()), &error);
+        CHECK(f.size() == 2);
+        first[k] = f.empty() ? 0 : f[0];
+        if (k)  // its force told for the step that tightened it, not for the modes
+            CHECK(s.report["bolts"][0]["steps"].toArray().size() == 1 && within(s.report["bolts"][0]["steps"][0]["force"].toDouble(), 30000, 1e-6));
+    }
+    std::printf("a bar rings at %g Hz slack, by hand 1137.7, and %g tightened: %g times, by hand 1.1349\n", first[0], first[1], first[1] / first[0]);
+    CHECK(within(first[0], 1137.7, 0.01) && within(first[1] / first[0], 1.1349, 0.002));
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

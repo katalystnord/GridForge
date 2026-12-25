@@ -7,6 +7,7 @@
 #include "calculix/DeckWriter.h"
 #include "core/Setup.h"
 #include "core/Study.h"
+#include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
@@ -134,6 +135,76 @@ CASE(a_part_its_loads_have_buckled_is_told)
     CHECK(buckledNotes(head + gone, gf::core::readSetup(blade(false)["setup"].toObject(), &error)).isEmpty());
 }
 
+// Two square bars end to end, pressed together by 0.1 mm, their frequencies after.
+QJsonObject pressedBars(double size)
+{
+    const QJsonObject steel{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}}};
+    QJsonObject groups{{"Bars", QJsonObject{{"solids", QJsonArray{1, 2}}}}};
+    for (const auto &[name, face] : {std::pair{"Root", 1}, {"One", 2}, {"Other", 7}, {"End", 8}})
+        groups[name] = QJsonObject{{"faces", QJsonArray{face}}};
+    const QJsonObject setup{
+        {"units", "mm-N-s"}, {"groups", groups}, {"materials", QJsonObject{{"Steel", steel}}}, {"assign", QJsonObject{{"Bars", "Steel"}}},
+        {"contact", QJsonArray{QJsonObject{{"between", QJsonArray{"One", "Other"}}, {"stiffness", 2.1e7}, {"friction", 0.3}}}},
+        {"supports", QJsonArray{QJsonObject{{"group", "Root"}, {"fixed", true}}}},
+        {"steps", QJsonArray{QJsonObject{{"name", "Pressed"}, {"kind", "static"}, {"output", QJsonArray{"displacement"}},
+                                         {"loads", QJsonArray{QJsonObject{{"group", "End"}, {"displacement", QJsonObject{{"x", -0.1}, {"y", 0}, {"z", 0}}}}}}},
+                             QJsonObject{{"name", "Rings"}, {"kind", "frequency"}, {"modes", 7}, {"preload", true}, {"output", QJsonArray{"displacement"}}}}}};
+    QJsonObject study = studyAt(kBlade);
+    study["setup"] = setup;
+    QJsonArray steps = study["steps"].toArray();
+    QJsonObject part = steps[0].toObject(), mesh = steps[1].toObject();
+    part["file"] = "pressed-bars.step";
+    mesh["parameters"] = QJsonObject{{"maxSize", size}, {"order", 2}, {"apart", true}};
+    study["steps"] = QJsonArray{part, mesh, steps[2]};
+    return study;
+}
+
+CASE(parts_in_contact_ring_as_one_only_with_their_loads)
+{
+    QTemporaryDir dir;
+    QFile file(dir.filePath("study.json"));
+    QJsonObject study = pressedBars(5), setup = study["setup"].toObject();
+    setup["steps"] = QJsonArray{setup["steps"].toArray()[0]};
+    study["setup"] = setup;
+    CHECK(QFile::copy(QString(GF_FIXTURES) + "/step/pressed-bars.step", dir.filePath("pressed-bars.step")) && file.open(QIODevice::WriteOnly)
+          && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    // A step added to it keeps its loads by itself; the blade's, with nothing to
+    // hold together, does not.
+    QString error;
+    CHECK(gf::core::addStep(dir.path(), "Rings", &error, "frequency") && gf::core::readStudy(dir.path(), &error).setup.steps[1].preload);
+    QTemporaryDir other;
+    for (const char *name : {"blade.step", "study.json"})
+        CHECK(QFile::copy(kBlade + "/" + name, other.filePath(name)));
+    QFile::setPermissions(other.filePath("study.json"), QFile::ReadOwner | QFile::WriteOwner);
+    CHECK(gf::core::deleteStep(other.path(), 1, &error) && gf::core::addStep(other.path(), "Rings", &error, "frequency")
+          && !gf::core::readStudy(other.path(), &error).setup.steps[1].preload);
+    // Mortar contact, which ccx 2.23 stops at here.
+    QJsonObject mortar = pressedBars(5)["setup"].toObject();
+    mortar["contact"] = QJsonArray{QJsonObject{{"between", QJsonArray{"One", "Other"}}, {"method", "mortar"}}};
+    const gf::core::Setup read = gf::core::readSetup(mortar, &error);
+    CHECK(error.isEmpty());
+    gf::mesh::Recipe coarse{10, 1};
+    coarse.apart = true;
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(dir.filePath("pressed-bars.step"), coarse, &error);
+    CHECK(gf::mesh::addGroupSets(mesh, read, &error));
+    analysisInp(read, mesh, "mesh.inp", &error);
+    CHECK(error.contains("natural frequencies with mortar contact stop ccx 2.23"));
+}
+
+CASE(frequencies_are_read_where_a_contact_rubs)
+{
+    // ccx 2.23's own lines: with friction no EIGENVALUE is written.
+    const QString head = "\n     E I G E N V A L U E   O U T P U T\n\n MODE NO                     FREQUENCY                   \n\n";
+    QString error;
+    const std::vector<double> f = naturalFrequencies(head + "      1   0.8025275E+04   0.1277262E+04   0.0000000E+00\n"
+                                                            "      2   0.8023877E+04   0.1277040E+04   0.0000000E+00\n", &error);
+    CHECK(error.isEmpty() && f == (std::vector<double>{1277.262, 1277.04}));
+    const gf::core::Setup setup = gf::core::readSetup(blade(true)["setup"].toObject(), &error);
+    CHECK(buckledNotes(head + "      1   0.0000000E+00   0.0000000E+00   0.8700128E+03\n", setup).join(' ').contains("mode 1 has no frequency"));
+    CHECK(buckledNotes(head + "      1   0.8025275E+04   0.1277262E+04   0.0000000E+00\n", setup).isEmpty());
+}
+
 // Solved by the real ccx.
 
 struct Solved {
@@ -176,8 +247,8 @@ std::vector<double> frequencies(const QString &folder)
     QString error;
     CHECK(dat.open(QIODevice::ReadOnly));
     std::vector<double> f = naturalFrequencies(QString::fromLatin1(dat.readAll()), &error);
-    CHECK(error.isEmpty() && f.size() == 6);
-    f.resize(6);
+    CHECK(error.isEmpty() && f.size() >= 6);
+    f.resize(std::max<size_t>(6, f.size()));
     return f;
 }
 
@@ -203,6 +274,13 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
     for (const QJsonValue &n : pressed.report["notes"].toArray())
         notes << n.toString();
     CHECK(frequencies(out + "/pressed")[0] == 0 && notes.join('\n').contains("modes 1, 2 have no frequency"));
+    // beam's with shear pressed by 10500 N (Ritz's method), and the twist's, by
+    // the torsion of a square, sqrt(0.1406 x 6 G / rho) / 2 L.
+    solve(gfStudy, GF_FIXTURES "/step", "pressed-bars.step", out + "/bars", pressedBars(2.5));
+    const std::vector<double> bars = frequencies(out + "/bars");
+    std::printf("pressed bars %g and %g Hz, by hand 1267.1; their twist %g, by hand 7366\n", bars[0], bars[1], bars.back());
+    CHECK(bars.size() == 7 && std::abs(bars[0] / 1267.1 - 1) < 0.01 && std::abs(bars[1] / 1267.1 - 1) < 0.01);
+    CHECK(std::abs(bars.back() / 7366 - 1) < 0.01);
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

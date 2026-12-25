@@ -500,6 +500,8 @@ QJsonArray boltReport(const gf::core::Setup &setup, const std::vector<Bolt> &bol
         QJsonArray steps;
         double end = 0;
         for (const gf::core::AnalysisStep &step : setup.steps) {
+            if (step.kind != "static")
+                break;  // a mode pulls with nothing
             end += step.increments.period.value_or(1);
             const BoltState *last = nullptr;
             for (const BoltState &s : states[b])

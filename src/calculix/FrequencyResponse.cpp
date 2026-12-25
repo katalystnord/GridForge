@@ -99,13 +99,13 @@ std::vector<double> naturalFrequencies(const QString &dat, QString *error)
         return out;
     }
     // MODE NO, EIGENVALUE, then its root in rad and in cycles per time, and
-    // the imaginary part.
+    // the imaginary part. Where a contact rubs, no EIGENVALUE.
     static const QRegularExpression blank("\\s+");
     for (const QString &line : dat.mid(at).split('\n').mid(1)) {
         const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
         bool mode = false, number = false;
-        if (w.size() == 5 && w[0].toInt(&mode) == int(out.size()) + 1 && mode) {
-            const double f = w[3].toDouble(&number);
+        if ((w.size() == 5 || w.size() == 4) && w[0].toInt(&mode) == int(out.size()) + 1 && mode) {
+            const double f = w[w.size() - 2].toDouble(&number);
             if (!number || !std::isfinite(f)) {
                 *error = "mode " + w[0] + " has no frequency that reads as a number: " + line.simplified();
                 return {};
@@ -129,7 +129,8 @@ QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup)
     for (const QString &line : dat.mid(std::max<qsizetype>(0, dat.indexOf("E I G E N V A L U E   O U T P U T"))).split('\n').mid(1)) {
         const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
         bool mode = false;
-        if (w.size() == 5 && w[0].toInt(&mode) == int(gone.size()) + 1 && mode && w[1].toDouble() < 0 && w[4].toDouble() > 0)
+        if ((w.size() == 5 || w.size() == 4) && w[0].toInt(&mode) == int(gone.size()) + 1 && mode && w[w.size() - 2].toDouble() == 0
+            && w.last().toDouble() > 0)
             gone << w[0];
         else if (!gone.isEmpty())
             break;

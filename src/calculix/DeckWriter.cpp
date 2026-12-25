@@ -998,8 +998,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!largeName.isEmpty())
                 fault(QString("step %1: natural frequencies with %2, which %3, are not checked yet; ccx's are linear")
                           .arg(step.name, largeName, largeWhy));
-            if (!setup.contacts.empty())
-                fault(QString("step %1: natural frequencies with contact are not checked yet").arg(step.name));
+            // With the loads before it, what touches at their end stays so; without
+            // them ccx leaves the parts apart, each ringing by itself.
+            if (!setup.contacts.empty() && !step.preload)
+                fault(QString("step %1: natural frequencies with contact need its preload: without the loads before it "
+                              "ccx leaves the parts apart, each ringing by itself").arg(step.name));
+            if (!setup.contacts.empty() && setup.contacts.front().mortar)
+                fault(QString("step %1: natural frequencies with mortar contact stop ccx 2.23; take mortar off the contact").arg(step.name));
             // Every solid's mass counts; ccx stops without it.
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
@@ -1478,7 +1483,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // The force that tightened is taken off as the length is held: what
         // the bolt pulls with is then the joint's to say.
         const bool holds = !bolts.empty() && !first;
-        if (holds)
+        if (holds && step.kind != "frequency")
             for (const Bolt &b : bolts)
                 cloads += QString("%1, 1, 0\n").arg(b.length);
         first = false;
@@ -1546,7 +1551,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY\nELSE\n";
         if (contactOut)
             deck += "*CONTACT FILE\nCDIS, CSTR\n";
-        if (!bolts.empty())
+        if (!bolts.empty() && step.kind != "frequency")
             deck += "*NODE PRINT, NSET=GFBOLTS\nU, RF\n";
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";

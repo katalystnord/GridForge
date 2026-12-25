@@ -582,9 +582,13 @@ endif()
 # NEGATIVE CHECKS, 2026-12-25: red with the preload not written (solved, too), buckled
 # modes not told, told without a preload, and the loads not shown as standing in
 # the step.
+# Parts in contact and bolted, the same day: red with contact let through without its
+# preload (test_deck_writer), mortar let through, no preload set by itself, and the
+# lines of a contact that rubs not read; in test_bolts, bolts let through without the
+# preload, and a bolt's force told for the modes (solved).
 add_executable(test_preloaded_frequencies test_preloaded_frequencies.cpp)
 target_link_libraries(test_preloaded_frequencies PRIVATE gf_mesh gf_calculix)
-target_compile_definitions(test_preloaded_frequencies PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+target_compile_definitions(test_preloaded_frequencies PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples" GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_loaded_parts_frequencies_are_asked_for COMMAND test_preloaded_frequencies)
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_dependencies(test_preloaded_frequencies gf-study gf-calculix)

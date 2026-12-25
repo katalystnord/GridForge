@@ -540,7 +540,7 @@ CASE(a_frequency_step_is_written_as_ccxs_frequency_with_its_modes)
         steel(o, R"({"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}})");
         o["contact"] = QJsonDocument::fromJson(R"([{"between": ["Back", "Pulled"], "stiffness": 1e6}])").array();
     }, &error);
-    CHECK(error == "step Ring: natural frequencies with contact are not checked yet");
+    CHECK(error.startsWith("step Ring: natural frequencies with contact need its preload"));
 }
 
 // Heat, steady (study spec 4.11), as ccx 2.23 reads it: tried by hand on

@@ -696,8 +696,9 @@ step; it takes no increments, no large displacements and no `replace`.
 With `"preload": true` (added 2026-12-25; not on the first step) the stress
 of the loads before it stays in it (ccx's `*STEP, PERTURBATION`), and a spin's pull
 turns with the part; its supports are then all given before it. Every material needs a
-density. A plastic material, a hyperfoam and contact are refused: not
-checked yet. Its results are the modes, each one's time its frequency
+density. A plastic material and a hyperfoam are refused: not checked yet.
+Contact and tightened bolts need its preload, for without it ccx leaves the
+parts apart; mortar contact is refused, for ccx 2.23 stops at it. Its results are the modes, each one's time its frequency
 (the .frd's ICTYPE 2). A mode's size is arbitrary, and so is any stress
 asked of it. A part held nowhere has up to six modes near 0 Hz first, its
 free movements.
@@ -1148,7 +1149,8 @@ furthest at the end.
 each cylinder of the group's faces is a bolt's shank, tightened to the force (N, above 0).
 Faces of one cylinder, as two halves, are one bolt; two along one axis that do not
 overlap are two. The steps after the first hold each bolt at the length it was then drawn in to, a
-step with `replace` too; every step of the set-up is static. The solver's mesh is cut across
+step with `replace` too; every step of the set-up is static, or a frequency step with its
+`preload` (added 2026-12-25). The solver's mesh is cut across
 each shank, halfway along, so its results have more nodes there than the mesh step's.
 
 Refused: a face that is no cylinder, or a hole's; a shank that something is joined to

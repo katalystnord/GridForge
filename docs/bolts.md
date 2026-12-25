@@ -48,7 +48,7 @@ own: the force acts on it in the first step, and it is held in the later ones
   whole bolt's in a quarter model).
 - Refused, with the reason: a face that is flat, a cone or a hole's; a shank joined to something
   halfway along, or with too few elements; a support, a given movement or a contact's dependent
-  side there; bolts in a study with buckling, frequency or heat steps.
+  side there; bolts in a study with buckling or heat steps, or with a frequency step without its preload.
 
 ## Held to answers by hand (`ccx_tightens_bolts_as_by_hand`)
 
@@ -65,4 +65,4 @@ own: the force acts on it in the first step, and it is held in the later ones
 - Tightening one after the other, and to a length or an angle instead of a force.
 - Threads: join the bolt to its nut or hole, or tie them by a contact.
 - Large turning of a bolt: the ties keep the direction it had.
-- Bolts in buckling, natural frequency and thermal stress steps.
+- Bolts in buckling and thermal stress steps.

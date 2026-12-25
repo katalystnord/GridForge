@@ -1110,8 +1110,11 @@ Setup read(const QJsonObject &o)
 
     if (tightensBolts(s))
         for (const AnalysisStep &step : s.steps)
-            if (step.kind != "static")
-                fault("steps", QString("step \"%1\": a %2 step with tightened bolts is not checked yet; static steps are").arg(step.name, step.kind));
+            if (step.kind == "frequency" && !step.preload)
+                fault("steps", QString("step \"%1\": bolts are tightened before it, so its frequencies are of the tightened part: set its "
+                                       "\"preload\"").arg(step.name));
+            else if (step.kind != "static" && step.kind != "frequency")
+                fault("steps", QString("step \"%1\": a %2 step with tightened bolts is not checked yet; static and frequency steps are").arg(step.name, step.kind));
 
     if (o.contains("contact")) {
         if (!o["contact"].isArray())

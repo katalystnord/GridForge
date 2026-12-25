@@ -58,10 +58,27 @@ moving part (Coriolis) is not in it, nor what a standing onlooker would hear.
 Loads beyond what the part carries without buckling leave its lowest modes with no
 frequency. ccx gives them as 0 Hz; the run's notes say what it means.
 
+### Bolted and pressed together (2026-12-25)
+
+Parts in contact, and parts held by tightened bolts, ring as one only with the loads that hold
+them: the step needs its Preload, and one added in the window has it from the start. Without it
+ccx leaves the parts apart, tied contacts too: the pressed bars below rang at 835 Hz, each a bar
+of its own. What touches at the end of the loads stays touching, and what is open stays open,
+however much a mode would change it. Parts without friction slide along each other in the modes.
+
+| | by hand | solved |
+|---|---|---|
+| a round bar held at both ends, tightened to 30 kN: how much higher it rings | 1.1349 times | 1.1346 times |
+| two square bars pressed end to end by 10.5 kN: the first | 1267 Hz | 1274 Hz |
+| the same: its twist | 7366 Hz | 7385 Hz |
+
+One whole bar pressed the same rings at 1273.7 and 7384.8 Hz: the contact takes nothing away. (By
+hand: beams with shear between clamped ends, by Ritz's method, and the torsion of a square.)
+
 ## Left out for now
 
 - A range of frequencies, and the effective mass of each mode.
-- With a preload: supports given in the frequency step itself, tightened bolts.
-- Plastic materials, hyperfoams and contact: refused, not checked yet.
+- With a preload: supports given in the frequency step itself.
+- Plastic materials and hyperfoams: refused, not checked yet. Mortar contact stops ccx 2.23.
 - The legend gives a mode's displacement in mm, as it does for buckling,
   though its size is arbitrary; the caption says so, the legend does not.

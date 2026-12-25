@@ -24,8 +24,10 @@ any mesher.
 | `nearly.step` | two cylinders end to end along x, radius 9 for 22.5 mm and 12 for 17.5, 0.0001 mm between them | two solids that do not touch, to be said |
 | `dome.step` | a cylinder of radius 9.671, 29.706 mm long, with a half ball of the same radius on its end | pi 9.671^2 29.706 + 2/3 pi 9.671^3 = 10622.85 mm3; at 10 mm, quadratic, one folded element could not be mended by itself |
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
+| `round-bar.step` | a cylinder along x, 200 mm long, radius 5 | pi x 25 x 200 mm3 |
+| `pressed-bars.step` | two bars of 10 x 10 x 100 mm end to end along x, two solids | 10000 mm3 each |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `sliver.step`, `nearly.step` and `dome.step` come from the `.geo` files through Gmsh
+`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `sliver.step`, `nearly.step`, `dome.step`, `round-bar.step` and `pressed-bars.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

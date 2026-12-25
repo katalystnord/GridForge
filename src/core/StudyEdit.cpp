@@ -1404,10 +1404,14 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
             QJsonObject setup = root.value("setup").toObject();
             QJsonArray steps = setup.value("steps").toArray();
             QJsonObject step{{"name", named}, {"kind", kind}};
-            if (kind == "frequency")
+            if (kind == "frequency") {
                 // The shapes: a mode's size is arbitrary, and so is its stress.
                 step["output"] = QJsonArray{"displacement"};
-            else if (!steps.isEmpty() && steps.last().toObject().contains("output"))
+                // Parts held together by contact or bolts ring as one only with
+                // the loads that hold them.
+                if (!steps.isEmpty() && (!before.setup.contacts.empty() || tightensBolts(before.setup)))
+                    step["preload"] = true;
+            } else if (!steps.isEmpty() && steps.last().toObject().contains("output"))
                 step["output"] = steps.last().toObject()["output"];
             steps.append(step);
             setup["steps"] = steps;
