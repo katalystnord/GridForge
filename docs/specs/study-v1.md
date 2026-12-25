@@ -644,7 +644,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `name` | for people and for the results |
 | `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `frequency response` (added 2026-12-25): 4.12; `response over time` (added 2026-12-25): 4.13 |
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent. A frequency response's: 4.12; a response over time's: 4.13 |
-| `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
+| `preload` | a buckling or a frequency step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), a buckling step's factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
@@ -690,10 +690,12 @@ A **frequency** step (`"kind": "frequency"`, ccx's `*FREQUENCY`) finds the
 lowest frequencies the part rings at by itself, in Hz, and the shape of
 each mode. What was checked in ccx 2.23 (`fixtures/calculix/column-frequency`):
 the supports hold in it, its own and those before it; a load, in the step
-or before it, leaves every frequency as it was, so the step takes none; a
+or before it, leaves every frequency as it was without a preload, so the step takes none; a
 support that moves a face counts as one that holds it. It is the last
-step; it takes no increments, no large displacements, no `replace` and
-no `preload` (ccx can take one, not offered yet). Every material needs a
+step; it takes no increments, no large displacements and no `replace`.
+With `"preload": true` (added 2026-12-25; not on the first step) the stress
+of the loads before it stays in it (ccx's `*STEP, PERTURBATION`), and a spin's pull
+turns with the part; its supports are then all given before it. Every material needs a
 density. A plastic material, a hyperfoam and contact are refused: not
 checked yet. Its results are the modes, each one's time its frequency
 (the .frd's ICTYPE 2). A mode's size is arbitrary, and so is any stress

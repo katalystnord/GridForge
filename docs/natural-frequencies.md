@@ -31,11 +31,37 @@ ROADMAP, Release 1.0, item 8. Done 2026-12-22.
 The rules rest on what ccx 2.23 did, listed in
 `tests/fixtures/calculix/column-frequency/README.md`.
 
+## A part already loaded (2026-12-25, on the branch for after 1.0)
+
+A part pulled or spun rings higher, one pressed lower. The step's **Preload** set to yes
+(`"preload": true`, as a buckling step has it) keeps the stress of the loads before it:
+ccx's `*STEP, PERTURBATION`. Ansys calls it a
+[prestressed modal analysis](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/ans_str/Hlp_G_STR3_OtherModal.html),
+for "a spinning turbine blade" among others; so does
+[Creo](https://support.ptc.com/help/creo/creo_plus/usascii/simulate/simulate/create_pre_modal_an.html).
+It is off to start with, as for buckling.
+
+A blade 10 x 10 x 200 mm, its root 50 mm from the axis (`examples/spinning-blade`), against
+the beam's equation solved by Ritz's method:
+
+| | by hand | solved |
+|---|---|---|
+| standing still | 208.9 Hz | 209.0 and 209.1 Hz |
+| at 6000 rpm, in the plane it turns in | 222.4 Hz | 222.6 Hz |
+| at 6000 rpm, across it | 243.8 Hz | 244.0 Hz |
+
+The two differ because the pull outward turns with a blade that moves in the plane: their
+squares differ by the turns a second squared, 10000, and solved by 9976. Large displacements
+in the step before change these by a thousandth of a hertz. What the turning does sideways to a
+moving part (Coriolis) is not in it, nor what a standing onlooker would hear.
+
+Loads beyond what the part carries without buckling leave its lowest modes with no
+frequency. ccx gives them as 0 Hz; the run's notes say what it means.
+
 ## Left out for now
 
 - A range of frequencies, and the effective mass of each mode.
-- A preload (a stretched string rings higher). ccx takes one: the column
-  pressed first went from 209.26 to 197.64 Hz.
+- With a preload: supports given in the frequency step itself, tightened bolts.
 - Plastic materials, hyperfoams and contact: refused, not checked yet.
 - The legend gives a mode's displacement in mm, as it does for buckling,
   though its size is arbitrary; the caption says so, the legend does not.

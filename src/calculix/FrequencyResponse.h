@@ -35,6 +35,11 @@ bool addCycle(vtkUnstructuredGrid *grid);
 // and *error saying why, for a file that has none.
 std::vector<double> naturalFrequencies(const QString &dat, QString *error);
 
+// What to say of a loaded part's natural frequencies where the loads before
+// them have buckled it already: ccx gives such a mode 0 Hz, and an imaginary
+// part in its .dat. Empty where none has, or the step has no preload.
+QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup);
+
 // The most any point moves, and the largest von Mises stress, at each frequency:
 // the frequencies first. Empty for results that are no frequency response.
 gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);

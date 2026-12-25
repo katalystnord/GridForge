@@ -1880,10 +1880,28 @@ private slots:
         QVERIFY2(!banner->text().contains("load"), qPrintable(banner->text()));
         props = w.findChild<QWidget *>("properties");
         auto *modes = props->findChild<QLineEdit *>("edit:modes");
-        QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial") && !props->findChild<QComboBox *>("edit:preload"));
+        QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial"));
         modes->setText("6");
         emit modes->textEdited("6");
-        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        // The loads before it, kept or not: not, to start with.
+        auto preloaded = [&](int yes) {
+            tree->setCurrentItem(findItem(tree, "Ring"));
+            props = w.findChild<QWidget *>("properties");
+            auto *preload = props->findChild<QComboBox *>("edit:preload");
+            QVERIFY(preload && preload->currentIndex() == 1 - yes);
+            preload->setCurrentIndex(yes);
+            emit preload->activated(yes);
+            insidePanel(w);
+            if (yes && !screenshot.isEmpty()) {
+                QTest::qWait(200);
+                w.grab().save(screenshot.chopped(4) + "-frequency-preload.png");
+            }
+            clickLaidOut(props->findChild<QPushButton *>("apply"));
+        };
+        preloaded(1);
+        QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes, preloaded by the steps before"));
+        QVERIFY(gf::core::readStudy(study, &error).setup.steps[1].preload);
+        preloaded(0);
         QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes"));
         QVERIFY2(gf::core::deleteStep(study, 0, &error), qPrintable(error));
         QVERIFY(w.openStudy(study));

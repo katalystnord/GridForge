@@ -120,6 +120,28 @@ std::vector<double> naturalFrequencies(const QString &dat, QString *error)
     return out;
 }
 
+QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup)
+{
+    if (setup.steps.empty() || setup.steps.back().kind != "frequency" || !setup.steps.back().preload)
+        return {};
+    QStringList gone;
+    static const QRegularExpression blank("\\s+");
+    for (const QString &line : dat.mid(std::max<qsizetype>(0, dat.indexOf("E I G E N V A L U E   O U T P U T"))).split('\n').mid(1)) {
+        const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
+        bool mode = false;
+        if (w.size() == 5 && w[0].toInt(&mode) == int(gone.size()) + 1 && mode && w[1].toDouble() < 0 && w[4].toDouble() > 0)
+            gone << w[0];
+        else if (!gone.isEmpty())
+            break;
+    }
+    if (gone.isEmpty())
+        return {};
+    return {QString("the loads before step %1 are more than the part carries without buckling: %2 %3 no frequency, told as 0 Hz, "
+                    "and the others are of a part that would not stand so")
+                .arg(setup.steps.back().name, gone.size() == 1 ? QString("mode") : QString("modes"),
+                     gone.join(", ") + (gone.size() == 1 ? " has" : " have"))};
+}
+
 gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
 {
     gf::core::TimeTable table;

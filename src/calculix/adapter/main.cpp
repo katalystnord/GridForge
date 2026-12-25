@@ -330,6 +330,7 @@ int main(int argc, char *argv[])
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
+    notes << gf::calculix::buckledNotes(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup);
     QJsonArray bolted;
     if (!bolts.empty()) {
         QString why;

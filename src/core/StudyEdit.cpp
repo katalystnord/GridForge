@@ -317,6 +317,8 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             }
             if (st.kind == "frequency") {
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
+                if (i > 0)
+                    out.push_back({"preload", "Preload: the loads before it", {}, st.preload ? 1.0 : 0.0, {}, {"no", "yes"}});
                 return out;
             }
             if (st.kind == "buckle") {
@@ -798,7 +800,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     step.remove(name);
                 continue;
             }
-            if ((buckle || frequency) != (name == "modes" || name == "preload") || (frequency && name == "preload"))
+            if ((buckle || frequency) != (name == "modes" || name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
                 if (!value || (*value != 0 && *value != 1))

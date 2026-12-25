@@ -998,10 +998,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         } else if (frequency) {
             // ccx's *FREQUENCY (2.23, checked): the lowest modes; without
             // PERTURBATION no load changes them.
-            deck += QString("** step %1: natural frequencies, the %2; the supports hold, loads are no part of it\n")
+            deck += QString("** step %1: natural frequencies, the %2; the supports hold, %3\n")
                         .arg(step.name, step.modes == 1 ? QString("lowest mode")
-                                                        : QString("%1 lowest modes").arg(step.modes));
-            deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
+                                                        : QString("%1 lowest modes").arg(step.modes),
+                             step.preload ? QString("with the stress the loads before it leave") : QString("loads are no part of it"));
+            deck += QString("*STEP%1\n*FREQUENCY\n%2\n").arg(step.preload ? ", PERTURBATION" : "").arg(step.modes);
         } else if (gf::core::ofModes(step)) {
             // The modes first, with what holds the part; how it swings at each
             // frequency, or over time, after, as a sum of them.

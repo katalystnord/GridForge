@@ -85,7 +85,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         if (kind->currentData().toString() == "frequency") {
             about->setText(tr("Natural frequencies, after the last step and the last of all: the lowest frequencies "
                               "the part rings at by itself, and each mode's shape. The supports hold in it; loads are "
-                              "no part of it. Every material needs a density."));
+                              "no part of it, unless its Preload is set to yes: a part pulled or spun then rings higher, one "
+                              "pressed lower. Every material needs a density."));
             return;
         }
         about->setText(kind->currentData().toString() == "buckle"

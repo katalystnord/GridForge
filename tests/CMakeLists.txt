@@ -558,6 +558,22 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# Natural frequencies of a part already loaded (study spec 4.5).
+# NEGATIVE CHECKS, 2026-12-25: red with the preload not written (solved, too), buckled
+# modes not told, told without a preload, and the loads not shown as standing in
+# the step.
+add_executable(test_preloaded_frequencies test_preloaded_frequencies.cpp)
+target_link_libraries(test_preloaded_frequencies PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_preloaded_frequencies PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME a_loaded_parts_frequencies_are_asked_for COMMAND test_preloaded_frequencies)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_preloaded_frequencies gf-study gf-calculix)
+    add_test(NAME ccx_rings_a_spinning_blade_as_by_hand
+        COMMAND test_preloaded_frequencies --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/blade)
+    set_tests_properties(ccx_rings_a_spinning_blade_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # Solids turning at a steady speed (study spec 4.6).
 # NEGATIVE CHECKS, 2026-12-25: red with the speed not squared (solved, too), an
 # earlier step's axis left spinning beside the new one, two spins let on one solid,

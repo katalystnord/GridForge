@@ -338,8 +338,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.kind == "frequency")
-            detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
-                                   : QString("natural frequencies, %1 modes").arg(st.modes);
+            detail = (st.modes == 1 ? QString("natural frequencies, 1 mode")
+                                    : QString("natural frequencies, %1 modes").arg(st.modes))
+                     + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.response)
             detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping));
         else if (st.kind == kResponseOverTime)
@@ -493,7 +494,7 @@ StepTable stepTable(const Study &study)
         const AnalysisStep &st = setup.steps[i];
         if (st.replace)
             standing.clear();  // ccx's OP=NEW: what came before ends here
-        if ((st.kind == "buckle" && !st.preload) || st.kind == "frequency")
+        if ((st.kind == "buckle" || st.kind == "frequency") && !st.preload)
             // ccx's *BUCKLE takes its own loads only, *FREQUENCY none; the
             // supports hold.
             // Preloaded (PERTURBATION), the loads before it stand in it.

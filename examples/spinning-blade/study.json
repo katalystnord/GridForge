@@ -1,0 +1,32 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Blade": {"solids": [1]},
+   "Root": {"faces": [1]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}}
+  },
+  "assign": {"Blade": "Steel"},
+  "supports": [{"group": "Root", "fixed": true}],
+  "steps": [
+   {
+    "name": "Spun",
+    "kind": "static",
+    "loads": [{"group": "Blade", "spin": {"rpm": 6000, "axis": {"z": 1}, "at": {"x": 0, "y": 0, "z": 0}}}],
+    "output": ["displacement", "stress"]
+   },
+   {"name": "Rings", "kind": "frequency", "modes": 6, "preload": true, "output": ["displacement"]}
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "blade.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 7, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

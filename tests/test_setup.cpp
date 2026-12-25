@@ -637,7 +637,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "preload": true, )") + load + "}]").constData())
           == "steps[0].preload: the loads of the steps before a buckling step; this one is the first");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "preload": true, )") + load + "}]").constData())
-          == "steps[0].preload: only a buckling step takes a preload");
+          == "steps[0].preload: only a buckling or a frequency step takes a preload");
 }
 
 CASE(a_frequency_step_is_read_and_checked)
@@ -665,7 +665,7 @@ CASE(a_frequency_step_is_read_and_checked)
     // set here would be lost without a word.
     CHECK(refused(R"([{"name": "F", "kind": "frequency",
                        "loads": [{"group": "Pulled", "force": {"x": -1}}]}])")
-          == "steps[0].loads: a frequency step takes none; a load does not change the frequencies ccx finds");
+          == "steps[0].loads: a frequency step takes none; with \"preload\" the loads of the steps before it change its frequencies");
     CHECK(refused(R"([{"name": "F", "kind": "frequency", "increments": {"initial": 0.1}}])")
           == "steps[0].increments: a frequency step has none; ccx finds its frequencies in one go");
     CHECK(refused(R"([{"name": "F", "kind": "frequency", "nonlinear geometry": true}])")
@@ -673,7 +673,12 @@ CASE(a_frequency_step_is_read_and_checked)
     CHECK(refused(R"([{"name": "F", "kind": "frequency", "replace": true}])")
           == "steps[0].replace: a frequency step takes no earlier load already");
     CHECK(refused(R"([{"name": "F", "kind": "frequency", "preload": true}])")
-          == "steps[0].preload: only a buckling step takes a preload");
+          == "steps[0].preload: the loads of the steps before a frequency step; this one is the first");
+    const char *pulled = R"([{"name": "P", "kind": "static", "loads": [{"group": "Pulled", "force": {"x": 1}}]}, )";
+    s = read((QByteArray(pulled) + R"({"name": "F", "kind": "frequency", "preload": true}])").constData(), &error);
+    CHECK(error.isEmpty() && s.steps.size() == 2 && s.steps[1].preload);
+    CHECK(refused((QByteArray(pulled) + R"({"name": "F", "kind": "frequency", "preload": true, "supports": [{"group": "Pulled", "fixed": true}]}])").constData())
+          == "steps[1].supports: a preloaded part held anew is not checked yet; give its supports before the loads");
     CHECK(refused(R"([{"name": "F", "kind": "frequency"}, {"name": "After", "kind": "static"}])")
           == "steps[0]: a frequency step is the last step");
 }

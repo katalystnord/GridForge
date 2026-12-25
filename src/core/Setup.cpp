@@ -783,11 +783,14 @@ Setup read(const QJsonObject &o)
             step.modes = *n;
         }
         if (st.contains("preload")) {
-            if (!buckle)
-                fault(where + ".preload", "only a buckling step takes a preload");
+            if (!buckle && !frequency)
+                fault(where + ".preload", "only a buckling or a frequency step takes a preload");
             step.preload = st["preload"].toBool();
             if (step.preload && i == 0)
-                fault(where + ".preload", "the loads of the steps before a buckling step; this one is the first");
+                fault(where + ".preload", QString("the loads of the steps before a %1 step; this one is the first")
+                                              .arg(buckle ? QString("buckling") : step.kind));
+            if (step.preload && frequency && !st["supports"].toArray().isEmpty())
+                fault(where + ".supports", "a preloaded part held anew is not checked yet; give its supports before the loads");
         }
         if (buckle) {
             // ccx's *BUCKLE (checked in 2.23): the factors the step's own
@@ -809,7 +812,7 @@ Setup read(const QJsonObject &o)
             // it was, so one set here would be lost without a word.
             if (!st["loads"].toArray().isEmpty())
                 fault(where + ".loads",
-                      "a frequency step takes none; a load does not change the frequencies ccx finds");
+                      "a frequency step takes none; with \"preload\" the loads of the steps before it change its frequencies");
             if (st.contains("increments"))
                 fault(where + ".increments", "a frequency step has none; ccx finds its frequencies in one go");
             if (st["nonlinear geometry"].toBool())

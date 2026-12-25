@@ -214,7 +214,7 @@ struct AnalysisStep {
                     // frequency response's and a response over time's 20
     std::optional<ResponseRange> response;  // a frequency response's, always
     std::optional<double> damping;  // a response over time's, always: of every mode, a share of critical
-    // "buckle": the loads of the steps before it as a preload (ccx's
+    // "buckle", "frequency": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;
     // "flow": its inlets, outlets and planes of symmetry (groups of
