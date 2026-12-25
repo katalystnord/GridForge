@@ -973,7 +973,7 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
         if (const int code = solvePrepared(QFileInfo(setupFile).absolutePath(), "structural.static", setup, setupJson, mesh,
                                                  job, &results); code != 0)
             return code;
-        if (const QString &kind = setup.steps.back().kind; kind == "frequency" || kind == "buckle") {
+        if (const QString &kind = setup.steps.back().kind; kind == "frequency" || kind == "buckle" || kind == gf::core::kFrequencyResponse) {
             std::fprintf(stderr, "gf-study: a mode's shape has no size of its own to compare; check it as a study, by "
                                  "its modes: gf-study converge STUDY -o DIR\n");
             return 1;
@@ -1271,6 +1271,18 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
                                   ring ? "Hz" : "", times[at].toDouble()});
         if (values.empty())
             *error = results + ": no modes to compare";
+        return values;
+    }
+    // Shaken: the most it reaches over the range, and where it rings.
+    const QJsonObject shaken = report["response"].toObject();
+    if (!shaken.isEmpty()) {
+        error->clear();
+        for (const QJsonValue &v : shaken["peaks"].toArray())
+            values.push_back({v["quantity"].toString(), v["unit"].toString(), v["most"].toDouble()});
+        if (const QJsonArray rings = shaken["natural frequencies"].toArray(); !rings.isEmpty())
+            values.push_back({"natural frequency 1", "Hz", rings[0].toDouble()});
+        if (values.empty())
+            *error = results + ": no displacement or stress to compare";
         return values;
     }
     // Heat over time: its largest along the way, and what it has taken up by

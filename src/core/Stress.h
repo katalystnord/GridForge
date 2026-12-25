@@ -26,6 +26,11 @@ std::array<double, 3> principalValues(const SymmetricTensor &s);
 extern const char *const kVonMisesName;   // "von Mises stress (derived)"
 extern const char *const kPrincipalName;  // "principal stresses (derived)", S1 S2 S3
 
+// Of a part shaken at one frequency (study spec 4.12), what its cycle reaches:
+extern const char *const kCycleVonMisesName;      // "largest von Mises stress in the cycle (derived)"
+extern const char *const kCycleDisplacementName;  // "largest displacement in the cycle (derived)"
+extern const char *const kCycleShapeName;         // "displacement furthest out (derived)": all of it at that moment
+
 // Adds both, as point data, to a grid whose point data `stress` holds six
 // components in the order above (a CalculiX or an OpenFOAM solve's).
 void addDerivedStresses(vtkUnstructuredGrid *grid, vtkDataArray *stress);

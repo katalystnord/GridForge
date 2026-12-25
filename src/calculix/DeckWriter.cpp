@@ -760,6 +760,31 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(step.name, m->name));
             }
         }
+        if (step.response) {
+            if (!largeName.isEmpty())
+                fault(QString("step %1: a frequency response with %2, which %3, cannot be: it is made of the part's modes, which "
+                              "are linear").arg(step.name, largeName, largeWhy));
+            if (!setup.contacts.empty())
+                fault(QString("step %1: a frequency response with contact is not checked yet").arg(step.name));
+            for (const auto &[group, material] : setup.assign) {
+                const gf::core::Material *m = setup.material(material);
+                if (m && !m->values.count("Density"))
+                    fault(QString("step %1: a frequency response needs the mass, but material %2 has no Density")
+                              .arg(step.name, m->name));
+            }
+            if (step.loads.empty())
+                fault(QString("step %1: a frequency response needs a load, the one that shakes the part").arg(step.name));
+            if (setup.supports.empty() && step.supports.empty())
+                fault(QString("step %1: a frequency response of a part held nowhere is not checked yet").arg(step.name));
+            for (const std::vector<gf::core::Support> *some : {&setup.supports, &step.supports})
+                for (const gf::core::Support &held : *some)
+                    if (!held.fixed && !held.symmetry)
+                        for (const std::optional<double> &by : {held.displacement.x, held.displacement.y, held.displacement.z})
+                            if (by.value_or(0) != 0)
+                                fault(QString("step %1: %2 is moved by %3; a frequency response takes supports that hold still. Shake "
+                                              "the part by a gravity load, the acceleration of what it stands on")
+                                          .arg(step.name, held.group).arg(*by));
+        }
         if (step.nonlinearGeometry == false && !foamName.isEmpty())
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
                           "with them on")
@@ -799,6 +824,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         .arg(step.name, step.modes == 1 ? QString("lowest mode")
                                                         : QString("%1 lowest modes").arg(step.modes));
             deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
+        } else if (step.response) {
+            // The modes first, with what holds the part; how it swings at each
+            // frequency after, as a sum of them.
+            deck += QString("** step %1: the %2 lowest modes, for what follows to be made of\n*STEP\n*FREQUENCY, STORAGE=YES\n%2\n")
+                        .arg(step.name).arg(step.modes);
         } else if (gf::core::isHeat(step)) {
             // Uncoupled: the temperatures first, then the stress they
             // cause. The same answers as coupled where the deformation does
@@ -834,6 +864,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const gf::core::Support &s = step.supports[i];
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
+        }
+        if (step.response) {
+            const gf::core::ResponseRange &r = *step.response;
+            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
+            moves.clear();
+            // 3 is ccx's own bias: the points close up towards each natural
+            // frequency, and each is one of them.
+            deck += QString("** step %1: the loads come and go together, from %2 to %3 Hz; damping %4 of critical\n"
+                            "*STEP\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
+                        .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes);
         }
         QString cloads, dloads, films, fluxes, radiations;
         QString cavityCards;
@@ -1040,6 +1080,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
             if (ofHeat && !hot)
                 fault(QString("step %1: output \"%2\" is a heat or a thermal stress step's").arg(step.name, o));
+            if (step.response && o != "displacement" && o != "stress")
+                fault(QString("step %1: output \"%2\"; a frequency response gives displacement and stress").arg(step.name, o));
             if (!ofHeat && heatOnly)
                 fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));

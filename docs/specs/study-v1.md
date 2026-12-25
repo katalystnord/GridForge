@@ -642,8 +642,8 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `dynamic` later |
-| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent |
+| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `frequency response` (added 2026-12-25): 4.12; `dynamic` later |
+| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent. A frequency response's: 4.12 |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
@@ -1058,6 +1058,36 @@ Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
 `column-warming`, `column-warming-stress`, `column-ramped`,
 `column-pulsed`, `column-cooling`, `column-settled`, `column-radiating`,
 `column-dimming`, `column-heat-table` and `column-stress-table`.
+
+### 4.12 Frequency response (added 2026-12-25)
+
+A step of kind `"frequency response"`: how far the part swings, and its stress, when
+its loads come and go as a sine at each frequency of a range (ccx's `*FREQUENCY,
+STORAGE=YES`, then `*STEADY STATE DYNAMICS` with `*MODAL DAMPING`). The only step of its
+set-up.
+
+| field | meaning |
+|---|---|
+| `from`, `to` | the range, Hz, both above 0, `to` the higher |
+| `damping` | of every mode, as a share of critical, above 0 and below 1; needed |
+| `modes` | how many of the lowest modes it is made of; 20 if absent |
+| `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
+| `loads` | `force`, `pressure` or `gravity`, each the most it reaches, all in step with each other. `gravity` is the acceleration of what the part stands on, the movement then told against that |
+| `supports` | hold still; one that moves is refused |
+| `output` | `displacement`, `stress` |
+
+No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
+Refused: contact, plastic materials, hyperfoams, nothing that holds the part.
+
+Each frequency is a time point, its time the frequency in Hz. ccx's two halves of the
+cycle (`DISP`, `DISPI`, `STRESS`, `STRESSI`: at `DISP cos - DISPI sin`) are kept, and
+GridForge adds `largest displacement in the cycle (derived)`, `largest von Mises stress in
+the cycle (derived)` and `displacement furthest out (derived)`, the shape at the moment
+the point that moves most is furthest out. `results/over-frequency.csv`: a row a
+frequency, `frequency Hz`, `largest displacement mm`, `largest von Mises stress MPa` (m and
+Pa in m-N-s). results.json's `"response"`: `from`, `to`, `damping`, `natural frequencies` (Hz,
+all found), `peaks` (`quantity`, `unit`, `most`, and the frequency it is `at`) and `table`.
+A note is made when the modes do not reach one and a half times `to`.
 
 ## 5. Settled with the approval (2026-11-17)
 

@@ -518,6 +518,26 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# A part shaken over a range of frequencies (docs/frequency-response.md).
+# NEGATIVE CHECKS, 2026-12-25: test_frequency_response red with the two halves of
+# a cycle added as if at right angles, the shape drawn at the first half's moment,
+# the supports written in the response's step and not with the modes, a support
+# that is moved let by, a damping of 0 let by, and too few modes not said. The
+# walkthrough's shaken beam red with the last frequency shown first, ccx's halves
+# offered to color by, the plot on a plain scale, Move offered as a load, and the
+# von Mises stress of one half taken for the whole.
+add_executable(test_frequency_response test_frequency_response.cpp)
+target_link_libraries(test_frequency_response PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_frequency_response PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME a_part_is_shaken_over_a_range_of_frequencies COMMAND test_frequency_response)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_frequency_response gf-study gf-calculix)
+    add_test(NAME ccx_shakes_a_beam_as_by_hand
+        COMMAND test_frequency_response --beam $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shaken-beam)
+    set_tests_properties(ccx_shakes_a_beam_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
 target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)

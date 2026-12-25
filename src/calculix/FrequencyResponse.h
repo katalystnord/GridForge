@@ -1,0 +1,46 @@
+#pragma once
+
+// A part shaken by loads that come and go, over a range of frequencies (study
+// spec 4.12). ccx gives each frequency's displacements and stresses as two
+// parts a quarter of a turn apart (DISP and DISPI, STRESS and STRESSI): what
+// moves is R cos(wt) - I sin(wt). Neither alone is what the part goes through:
+// at a resonance the first is next to nothing. What the cycle reaches is
+// worked out here, exactly: the square of a length, and of a von Mises stress,
+// is a sum of squares in the components, so over the cycle it swings about a
+// mean at twice the frequency.
+
+#include "core/ResultsSeries.h"
+#include "core/Setup.h"
+#include "core/TimeTable.h"
+
+#include <QString>
+#include <QStringList>
+
+#include <vector>
+
+class vtkUnstructuredGrid;
+
+namespace gf::calculix {
+
+// The largest of |R cos t - I sin t| over the cycle, from R.R, I.I and R.I.
+double largestInCycle(double rr, double ii, double ri);
+// The t at which it is reached (or half a cycle from it).
+double largestAt(double rr, double ii, double ri);
+
+// Adds what the cycle reaches to a grid with both parts of either: the names
+// core/Stress.h gives them. False if the grid has neither.
+bool addCycle(vtkUnstructuredGrid *grid);
+
+// The natural frequencies ccx lists in its .dat, in Hz, the lowest first. Empty,
+// and *error saying why, for a file that has none.
+std::vector<double> naturalFrequencies(const QString &dat, QString *error);
+
+// The most any point moves, and the largest von Mises stress, at each frequency:
+// the frequencies first. Empty for results that are no frequency response.
+gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);
+
+// What a reader must be told before trusting it: too few modes found for the
+// range asked. Empty when there is nothing to say.
+QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step);
+
+} // namespace gf::calculix

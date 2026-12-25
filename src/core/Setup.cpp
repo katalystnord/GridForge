@@ -658,7 +658,7 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "points"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
@@ -669,9 +669,9 @@ Setup read(const QJsonObject &o)
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
-            && !isHeat(step))
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, flow, heat and thermal "
-                                 "stress are")
+            && step.kind != kFrequencyResponse && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, flow, heat "
+                                 "and thermal stress are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
         // Checked alone only: what a heat step leaves behind for a step
@@ -679,6 +679,38 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (heat || thermal || isHeat(s.steps.front())))
             fault(where, QString("a %1 step is the only step of its set-up")
                              .arg(heat || thermal ? step.kind : s.steps.front().kind));
+        const bool response = step.kind == kFrequencyResponse;
+        if (i > 0 && (response || s.steps.front().kind == kFrequencyResponse))
+            fault(where, "a frequency response step is the only step of its set-up");
+        for (const char *key : {"from", "to", "damping", "points"})
+            if (!response && st.contains(key))
+                fault(where + "." + key, "only a frequency response step has it");
+        if (response) {
+            // ccx's *STEADY STATE DYNAMICS on the part's modes (2.23, checked).
+            auto number = [&](const char *key) {
+                if (!st[key].isDouble() || !std::isfinite(st[key].toDouble()) || st[key].toDouble() <= 0)
+                    fault(where + "." + key, QString(key) == "damping"
+                                                 ? "a share of critical damping above 0 and below 1; without any, the part swings "
+                                                   "without end at its natural frequencies"
+                                                 : "not a frequency above 0, in Hz");
+                return st[key].toDouble();
+            };
+            step.response = ResponseRange{number("from"), number("to"), number("damping")};
+            if (!(step.response->to > step.response->from))
+                fault(where + ".to", QString("%1 Hz is not above the %2 Hz it starts from").arg(step.response->to).arg(step.response->from));
+            if (!(step.response->damping < 1))
+                fault(where + ".damping", QString("%1; it is a share of critical damping, below 1 (2 % is 0.02)").arg(step.response->damping));
+            if (st.contains("points")) {
+                const std::optional<int> n = wholeNumber(st["points"], 3);
+                if (!n || *n > 1000)
+                    fault(where + ".points", "a whole number from 3 to 1000: the frequencies from one natural frequency to the next, both counted");
+                step.response->points = *n;
+            }
+            step.modes = 20;
+            for (const char *key : {"increments", "nonlinear geometry", "replace"})
+                if (st.contains(key))
+                    fault(where + "." + key, "a frequency response step has none; it is linear, about the part at rest");
+        }
         if (st.contains("start temperature")) {
             if (!heat && !thermal)
                 fault(where + ".start temperature", "only a heat or a thermal stress step has one");
@@ -704,13 +736,13 @@ Setup read(const QJsonObject &o)
         if (frequency)
             step.modes = 10;  // as FreeCAD's
         if (st.contains("modes")) {
-            if (!buckle && !frequency)
-                fault(where + ".modes", "only a buckling or a frequency step has modes");
+            if (!buckle && !frequency && !response)
+                fault(where + ".modes", "only a buckling, a frequency or a frequency response step has modes");
             const std::optional<int> n = wholeNumber(st["modes"], 1);
             if (!n)
                 fault(where + ".modes", st["modes"].toVariant().toString()
                                             + QString("; a %1 step finds 1 or more modes, a whole number")
-                                                  .arg(buckle ? "buckling" : "frequency"));
+                                                  .arg(buckle ? QString("buckling") : step.kind));
             step.modes = *n;
         }
         if (st.contains("preload")) {
@@ -814,6 +846,8 @@ Setup read(const QJsonObject &o)
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
             const Group *g = load.group.isEmpty() ? nullptr : s.group(load.group);
+            if (response && !l.contains("force") && !l.contains("pressure") && !l.contains("gravity"))
+                fault(at, "a frequency response takes a force, a pressure or gravity (the acceleration of what the part stands on)");
             if (l.contains("displacement")) {
                 load.displacement = movement(l["displacement"], at + ".displacement");
             } else if (l.contains("force") || l.contains("pressure")) {

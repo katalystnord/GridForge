@@ -1,0 +1,167 @@
+#include "calculix/FrequencyResponse.h"
+
+#include "core/Stress.h"
+
+#include <QRegularExpression>
+
+#include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace gf::calculix {
+
+double largestInCycle(double rr, double ii, double ri)
+{
+    return std::sqrt((rr + ii) / 2 + std::hypot((rr - ii) / 2, ri));
+}
+
+double largestAt(double rr, double ii, double ri)
+{
+    return 0.5 * std::atan2(-2 * ri, rr - ii);
+}
+
+namespace {
+
+// Two stresses' product in the measure von Mises has: of one with itself, its
+// von Mises stress squared. Components xx, yy, zz, xy, yz, zx.
+double misesProduct(const double *a, const double *b)
+{
+    return ((a[0] - a[1]) * (b[0] - b[1]) + (a[1] - a[2]) * (b[1] - b[2]) + (a[2] - a[0]) * (b[2] - b[0])) / 2
+           + 3 * (a[3] * b[3] + a[4] * b[4] + a[5] * b[5]);
+}
+
+double dot(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+} // namespace
+
+bool addCycle(vtkUnstructuredGrid *grid)
+{
+    vtkPointData *pd = grid->GetPointData();
+    bool any = false;
+    vtkDataArray *r = pd->GetArray("DISP"), *i = pd->GetArray("DISPI");
+    if (r && i && r->GetNumberOfComponents() == 3 && i->GetNumberOfComponents() == 3) {
+        const vtkIdType n = r->GetNumberOfTuples();
+        vtkNew<vtkDoubleArray> most, shape;
+        most->SetName(gf::core::kCycleDisplacementName);
+        most->SetNumberOfTuples(n);
+        shape->SetName(gf::core::kCycleShapeName);
+        shape->SetNumberOfComponents(3);
+        shape->SetNumberOfTuples(n);
+        // Drawn as it is when the point that moves most is furthest out.
+        double furthest = -1, when = 0;
+        for (vtkIdType p = 0; p < n; ++p) {
+            double a[3], b[3];
+            r->GetTuple(p, a);
+            i->GetTuple(p, b);
+            const double size = largestInCycle(dot(a, a), dot(b, b), dot(a, b));
+            most->SetValue(p, size);
+            if (size > furthest) {
+                furthest = size;
+                when = largestAt(dot(a, a), dot(b, b), dot(a, b));
+            }
+        }
+        for (vtkIdType p = 0; p < n; ++p)
+            for (int c = 0; c < 3; ++c)
+                shape->SetComponent(p, c, r->GetComponent(p, c) * std::cos(when) - i->GetComponent(p, c) * std::sin(when));
+        pd->AddArray(most);
+        pd->AddArray(shape);
+        any = true;
+    }
+    r = pd->GetArray("STRESS"), i = pd->GetArray("STRESSI");
+    if (r && i && r->GetNumberOfComponents() == 6 && i->GetNumberOfComponents() == 6) {
+        vtkNew<vtkDoubleArray> most;
+        most->SetName(gf::core::kCycleVonMisesName);
+        most->SetNumberOfTuples(r->GetNumberOfTuples());
+        for (vtkIdType p = 0; p < r->GetNumberOfTuples(); ++p) {
+            double a[6], b[6];
+            r->GetTuple(p, a);
+            i->GetTuple(p, b);
+            most->SetValue(p, largestInCycle(misesProduct(a, a), misesProduct(b, b), misesProduct(a, b)));
+        }
+        pd->AddArray(most);
+        any = true;
+    }
+    return any;
+}
+
+std::vector<double> naturalFrequencies(const QString &dat, QString *error)
+{
+    error->clear();
+    std::vector<double> out;
+    const qsizetype at = dat.indexOf("E I G E N V A L U E   O U T P U T");
+    if (at < 0) {
+        *error = "no eigenvalue output in it";
+        return out;
+    }
+    // MODE NO, EIGENVALUE, then its root in rad and in cycles per time, and
+    // the imaginary part.
+    static const QRegularExpression blank("\\s+");
+    for (const QString &line : dat.mid(at).split('\n').mid(1)) {
+        const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
+        bool mode = false, number = false;
+        if (w.size() == 5 && w[0].toInt(&mode) == int(out.size()) + 1 && mode) {
+            const double f = w[3].toDouble(&number);
+            if (!number || !std::isfinite(f)) {
+                *error = "mode " + w[0] + " has no frequency that reads as a number: " + line.simplified();
+                return {};
+            }
+            out.push_back(f);
+        } else if (!out.empty()) {
+            break;
+        }
+    }
+    if (out.empty())
+        *error = "no mode in its eigenvalue output";
+    return out;
+}
+
+gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
+{
+    gf::core::TimeTable table;
+    if (setup.steps.empty() || !setup.steps.back().response || series.points.empty())
+        return table;
+    const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
+    table.heads << "frequency Hz";
+    table.columns.emplace_back();
+    std::vector<const char *> names;
+    vtkPointData *first = series.points.front().grid->GetPointData();
+    for (const auto &[name, head] : {std::pair{gf::core::kCycleDisplacementName, mm ? "largest displacement mm" : "largest displacement m"},
+                                     std::pair{gf::core::kCycleVonMisesName, mm ? "largest von Mises stress MPa" : "largest von Mises stress Pa"}})
+        if (first->GetArray(name)) {
+            names.push_back(name);
+            table.heads << head;
+            table.columns.emplace_back();
+        }
+    if (names.empty())
+        return {};
+    for (const gf::core::TimePoint &t : series.points) {
+        table.columns[0].push_back(t.time);
+        for (size_t c = 0; c < names.size(); ++c) {
+            vtkDataArray *a = t.grid->GetPointData()->GetArray(names[c]);
+            table.columns[c + 1].push_back(a ? a->GetRange(0)[1] : NAN);
+        }
+    }
+    return table;
+}
+
+QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step)
+{
+    QStringList notes;
+    if (!step.response || natural.empty())
+        return notes;
+    // Ansys asks for modes to one and a half times the range.
+    if (natural.back() < 1.5 * step.response->to)
+        notes << QString("the %1 modes found reach %2 Hz, less than one and a half times the %3 Hz asked for: near the "
+                         "end of the range the movement may be told too small; ask for more modes")
+                     .arg(natural.size())
+                     .arg(natural.back(), 0, 'g', 5)
+                     .arg(step.response->to, 0, 'g', 6);
+    return notes;
+}
+
+} // namespace gf::calculix

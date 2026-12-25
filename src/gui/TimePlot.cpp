@@ -38,7 +38,11 @@ TimePlot::TimePlot(QWidget *parent) : QWidget(parent)
     all->addStretch();
     connect(m_quantity, &QComboBox::currentIndexChanged, this, [this] {
         QStringList notes;
-        if (const auto r = gf::core::repeating(m_table, column())) {
+        if (gf::core::byFrequency(m_table)) {
+            if (const int k = gf::core::largestRow(m_table, column()); k >= 0)
+                notes << tr("Largest at %1 Hz: %2.").arg(QString::number(m_table.columns.front()[size_t(k)], 'g', 5),
+                                                         QString::number(m_table.columns[size_t(column())][size_t(k)], 'g', 4));
+        } else if (const auto r = gf::core::repeating(m_table, column())) {
             auto n = [](double x) { return QString::number(x, 'g', 4); };
             notes << tr("Repeats %1 times a second: from %2 to %3, %4 on average (its last %5 periods).")
                          .arg(n(r->frequency), n(r->least), n(r->most), n(r->mean))
@@ -50,7 +54,7 @@ TimePlot::TimePlot(QWidget *parent) : QWidget(parent)
                          .arg(a->periods)
                          .arg(m_table.heads[a->of].section(' ', 0, -2));
         }
-        if (gf::core::spanOf(m_table, column()).cut)
+        if (!gf::core::byFrequency(m_table) && gf::core::spanOf(m_table, column()).cut)
             notes << tr("Its first moments are off this scale.");
         m_note->setText(notes.join('\n'));
         m_note->setVisible(!notes.isEmpty());
@@ -80,13 +84,31 @@ void TimePlot::setShown(int k)
 
 int TimePlot::column() const { return m_quantity->currentIndex() + 1; }
 
+double TimePlot::Frame::across(double time) const { return (time - times.front()) / (times.back() - times.front()); }
+
+double TimePlot::Frame::up(double value) const
+{
+    const double low = values.front(), high = values.back();
+    return log ? std::log10(value / low) / std::log10(high / low) : (value - low) / (high - low);
+}
+
 TimePlot::Frame TimePlot::frame() const
 {
     Frame f;
     if (column() < 1 || m_table.rows() == 0)
         return f;
-    const gf::core::Span span = gf::core::spanOf(m_table, column());
-    f.times = niceTicks(0, m_table.columns.front().back(), 8);
+    const bool frequencies = gf::core::byFrequency(m_table);
+    gf::core::Span span = gf::core::spanOf(m_table, column());
+    f.times = niceTicks(frequencies ? m_table.columns.front().front() : 0, m_table.columns.front().back(), 8);
+    if (frequencies) {
+        span = {1e300, 0, false};
+        for (double v : m_table.columns[size_t(column())])
+            if (v > 0)
+                span.low = std::min(span.low, v), span.high = std::max(span.high, v);
+        f.log = span.high > 0;
+        if (!f.log)
+            span = {};
+    }
     // From 0 unless the quantity stays far from it.
     double low = span.low, high = span.high;
     if (low > 0 && low < 0.5 * high)
@@ -97,7 +119,11 @@ TimePlot::Frame TimePlot::frame() const
         low -= std::abs(low) * 0.05 + 1e-300, high += std::abs(high) * 0.05 + 1e-300;
     const QFontMetrics fm(font());
     const int top = fm.height() / 2 + 6, bottom = fm.height() + 6;
-    f.values = niceTicks(low, high, std::clamp((height() - top - bottom) / (2 * fm.height()), 1, 6));
+    if (f.log)
+        for (int e = int(std::floor(std::log10(span.low) + 1e-9)), last = std::max(e + 1, int(std::ceil(std::log10(span.high) - 1e-9))); e <= last; ++e)
+            f.values.push_back(e < 0 ? 1 / std::pow(10.0, -e) : std::pow(10.0, e));
+    else
+        f.values = niceTicks(low, high, std::clamp((height() - top - bottom) / (2 * fm.height()), 1, 6));
     int wide = 0;
     for (double v : f.values)
         wide = std::max(wide, fm.horizontalAdvance(QString::number(v)));
@@ -111,8 +137,7 @@ QPointF TimePlot::at(double time, double value) const
     const Frame f = frame();
     if (f.values.empty())
         return {};
-    return {f.area.left() + f.area.width() * time / f.times.back(),
-            f.area.bottom() - f.area.height() * (value - f.values.front()) / (f.values.back() - f.values.front())};
+    return {f.area.left() + f.area.width() * f.across(time), f.area.bottom() - f.area.height() * f.up(value)};
 }
 
 void TimePlot::paintEvent(QPaintEvent *)
@@ -123,12 +148,13 @@ void TimePlot::paintEvent(QPaintEvent *)
     const Frame f = frame();
     if (f.values.empty()) {
         p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, tr("What a flow over time gives at every step"));
+        p.drawText(rect(), Qt::AlignCenter, tr("What a solve over time, or over frequencies, gives at each"));
         return;
     }
-    const double low = f.values.front(), high = f.values.back(), end = f.times.back();
+    const double low = f.values.front(), high = f.values.back(), begin = f.times.front(), end = f.times.back();
+    const bool frequencies = gf::core::byFrequency(m_table);
     auto at = [&](double t, double v) {
-        return QPointF(f.area.left() + f.area.width() * t / end, f.area.bottom() - f.area.height() * (v - low) / (high - low));
+        return QPointF(f.area.left() + f.area.width() * f.across(t), f.area.bottom() - f.area.height() * f.up(v));
     };
     const QFontMetrics fm(font());
     const QColor text = palette().color(QPalette::Text);
@@ -138,13 +164,13 @@ void TimePlot::paintEvent(QPaintEvent *)
         p.setPen(QPen(grid, 0.5));
         p.drawLine(at(t, low), at(t, high));
         p.setPen(text);
-        p.drawText(QRectF(at(t, low).x() - 40, f.area.bottom() + 2, 80, fm.height()), Qt::AlignCenter, tr("%1 s").arg(t));
+        p.drawText(QRectF(at(t, low).x() - 40, f.area.bottom() + 2, 80, fm.height()), Qt::AlignCenter, frequencies ? tr("%1 Hz").arg(t) : tr("%1 s").arg(t));
     }
     for (double v : f.values) {
         p.setPen(QPen(grid, 0.5));
-        p.drawLine(at(0, v), at(end, v));
+        p.drawLine(at(begin, v), at(end, v));
         p.setPen(text);
-        p.drawText(QRectF(f.area.left() - 206, at(0, v).y() - fm.height() / 2.0, 200, fm.height()),
+        p.drawText(QRectF(f.area.left() - 206, at(begin, v).y() - fm.height() / 2.0, 200, fm.height()),
                    Qt::AlignRight | Qt::AlignVCenter, QString::number(v));
     }
     const std::vector<double> &times = m_table.columns.front(), &values = m_table.columns[size_t(column())];
@@ -153,7 +179,7 @@ void TimePlot::paintEvent(QPaintEvent *)
     QPainterPath path;
     bool begun = false;
     for (size_t k = 0; k < times.size(); ++k) {
-        if (!std::isfinite(values[k])) {
+        if (!std::isfinite(values[k]) || (f.log && !(values[k] > 0))) {
             begun = false;  // a gap, not a line across it
             continue;
         }
@@ -170,7 +196,7 @@ void TimePlot::paintEvent(QPaintEvent *)
     };
     p.setBrush(ember);
     for (double t : m_kept)
-        if (const double v = valueAt(t); std::isfinite(v))
+        if (const double v = valueAt(t); std::isfinite(v) && (!f.log || v > 0))
             p.drawEllipse(at(t, v), 2.5, 2.5);
     p.restore();
     if (m_shown >= 0 && size_t(m_shown) < m_kept.size()) {
@@ -192,7 +218,7 @@ void TimePlot::mousePressEvent(QMouseEvent *e)
     const Frame f = frame();
     if (e->button() != Qt::LeftButton || f.values.empty() || m_kept.empty())
         return;
-    const double t = (e->position().x() - f.area.left()) / f.area.width() * f.times.back();
+    const double t = f.times.front() + (e->position().x() - f.area.left()) / f.area.width() * (f.times.back() - f.times.front());
     const auto near = std::min_element(m_kept.begin(), m_kept.end(),
                                        [&](double a, double b) { return std::abs(a - t) < std::abs(b - t); });
     emit timeAsked(int(near - m_kept.begin()));

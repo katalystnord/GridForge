@@ -22,7 +22,7 @@ class TimePlot : public QWidget
     Q_OBJECT
 public:
     explicit TimePlot(QWidget *parent = nullptr);
-    // `kept`: the results' time points, s.
+    // `kept`: the results' time points, s; or a shaken part's frequencies, Hz.
     void setTable(const gf::core::TimeTable &table, const std::vector<double> &kept);
     void setShown(int k);  // the time point the view shows
     const gf::core::TimeTable &table() const { return m_table; }
@@ -42,6 +42,9 @@ private:
     struct Frame {
         QRectF area;
         std::vector<double> times, values;  // the ticks
+        bool log = false;  // the values by powers of ten: a resonance is a hundred times what is beside it
+        double across(double time) const;   // 0 to 1
+        double up(double value) const;
     };
     Frame frame() const;
 

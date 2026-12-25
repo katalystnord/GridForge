@@ -25,6 +25,7 @@
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
+#include "calculix/FrequencyResponse.h"
 #include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
 #include "calculix/InpWriter.h"
@@ -310,6 +311,15 @@ int main(int argc, char *argv[])
     const gf::core::TimeTable warming = gf::calculix::heatOverTime(results, setup, solve.mesh);
     if (const QString beyond = gf::calculix::heatBeyondItsBounds(warming, setup); !beyond.isEmpty())
         notes << beyond;
+    // Shaken: its table, and the natural frequencies it is made of.
+    const gf::core::TimeTable shaken = gf::calculix::responseTable(results, setup);
+    std::vector<double> natural;
+    if (setup.steps.back().response) {
+        QString why;
+        natural = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
+        notes << (why.isEmpty() ? gf::calculix::responseNotes(natural, setup.steps.back())
+                                : QStringList("the natural frequencies are not told: job.dat: " + why));
+    }
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     results.provenance << QString("toolkit: gf-calculix (%1 %2, build %3)")
@@ -395,6 +405,34 @@ int main(int argc, char *argv[])
                                         {"extremes", extremes},
                                         {"table", "results/over-time.csv"}};
         report["heat"] = heat;
+    }
+    if (shaken.rows() > 0) {
+        if (!writeText(job.filePath("results/over-frequency.csv"), gf::core::timeTableText(shaken)))
+            return refuse("cannot write " + job.filePath("results/over-frequency.csv"), 1);
+        const gf::core::ResponseRange &r = *setup.steps.back().response;
+        QStringList within;
+        QJsonArray rings;
+        for (double f : natural) {
+            rings.append(f);
+            if (f >= r.from && f <= r.to)
+                within << QString::number(f, 'g', 6);
+        }
+        if (!natural.empty())
+            said << (within.isEmpty() ? QString("no natural frequency from %1 to %2 Hz; the nearest found are listed in results.json")
+                                            .arg(r.from).arg(r.to)
+                                      : QString("natural frequencies from %1 to %2 Hz: %3 Hz").arg(r.from).arg(r.to).arg(within.join(", ")));
+        QJsonArray peaks;
+        for (qsizetype c = 1; c < shaken.heads.size(); ++c) {
+            const int at = gf::core::largestRow(shaken, int(c));
+            if (at < 0)
+                continue;
+            const QString quantity = shaken.heads[c].section(' ', 0, -2), unit = shaken.heads[c].section(' ', -1);
+            const double most = shaken.columns[size_t(c)][size_t(at)], f = shaken.columns[0][size_t(at)];
+            peaks.append(QJsonObject{{"quantity", quantity}, {"unit", unit}, {"most", most}, {"at", f}});
+            said << QString("%1 in a cycle: %2 %3, at %4 Hz").arg(quantity).arg(most, 0, 'g', 6).arg(unit).arg(f, 0, 'g', 6);
+        }
+        report["response"] = QJsonObject{{"from", r.from}, {"to", r.to}, {"damping", r.damping}, {"natural frequencies", rings},
+                                         {"peaks", peaks}, {"table", "results/over-frequency.csv"}};
     }
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);

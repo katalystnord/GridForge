@@ -732,7 +732,9 @@ sign that warns of it.
   varied too, from a Gmsh script or a FreeCAD file, from the window as well
   ([docs/parameter-studies.md](docs/parameter-studies.md)).
 - CalculiX, further: heat and thermal stress over time (2026-12-24, for after
-  1.0; [docs/heat.md](docs/heat.md)).
+  1.0; [docs/heat.md](docs/heat.md)). A part shaken over a range of
+  frequencies (2026-12-25, the same; a beam within 0.5 % of the answer by hand;
+  [docs/frequency-response.md](docs/frequency-response.md)).
 - OpenFOAM, further: flows over time, laminar and turbulent (2026-12-24, for
   after 1.0; [docs/flow-over-time.md](docs/flow-over-time.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and

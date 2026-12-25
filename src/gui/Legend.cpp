@@ -1,5 +1,6 @@
 #include "gui/Legend.h"
 
+#include "core/Stress.h"
 #include "gui/CurvePlot.h"
 
 #include <QRegularExpression>
@@ -26,6 +27,10 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     // GridForge's own (core/Stress), as ResultsFile offers them.
     static const std::map<QString, Known> known{
         {"von Mises stress (derived)", {"von Mises stress", Kind::Stress}},
+        // Shaken (study spec 4.12): the most of each point's cycle.
+        {gf::core::kCycleVonMisesName, {"Largest von Mises stress", Kind::Stress}},
+        {gf::core::kCycleDisplacementName, {"Largest displacement", Kind::Length}},
+        {QString(gf::core::kCycleShapeName) + " (magnitude)", {"Displacement, furthest out", Kind::Length}},
         // A trained model's (core/ReducedModel).
         {"von Mises stress, standard deviation (predicted)", {"How sure: one standard deviation", Kind::Stress}},
         {"DISP (magnitude)", {"Displacement", Kind::Length}},
@@ -103,7 +108,7 @@ QStringList legendNote(const QString &field, const QStringList &provenance)
     // its displacements and forces are the nodes' own. The contact fields
     // are not said either way. The OpenFOAM toolkit carries each cell's
     // value from its centre to the node (its results' note).
-    const bool nodal = field.startsWith("DISP") || field.startsWith("FORC") || field == "NDTEMP" || field == "RFL" || field == "CPRESS" || field == "COPEN";
+    const bool nodal = field.startsWith("DISP") || field.contains("displacement") || field.startsWith("FORC") || field == "NDTEMP" || field == "RFL" || field == "CPRESS" || field == "COPEN";
     note << (cells            ? QStringLiteral("At the nodes, carried from the cell centres")
              : frd && !nodal ? QStringLiteral("At the nodes, extrapolated by the solver")
                              : QStringLiteral("At the nodes"));

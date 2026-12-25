@@ -30,6 +30,9 @@ std::array<double, 3> principalValues(const SymmetricTensor &s)
 
 const char *const kVonMisesName = "von Mises stress (derived)";
 const char *const kPrincipalName = "principal stresses (derived)";
+const char *const kCycleVonMisesName = "largest von Mises stress in the cycle (derived)";
+const char *const kCycleDisplacementName = "largest displacement in the cycle (derived)";
+const char *const kCycleShapeName = "displacement furthest out (derived)";
 
 void addDerivedStresses(vtkUnstructuredGrid *g, vtkDataArray *stress)
 {

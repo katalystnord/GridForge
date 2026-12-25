@@ -1799,6 +1799,7 @@ void MainWindow::updateBanner()
         s.needsSupport = st.kind != "heat";
         s.hasLoad = core::hasHeat(st);
     }
+    s.shaken = !m_study.setup.steps.empty() && m_study.setup.steps.front().response;
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -2931,6 +2932,7 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     if (!m_study.setup.steps.empty()) {
         context.heat = core::isHeat(m_study.setup.steps.front());
         context.mechanical = m_study.setup.steps.front().kind != "heat";
+        context.shaken = m_study.setup.steps.front().response.has_value();
         context.overTime = m_study.setup.steps.front().overTime.has_value();
         for (const core::Load &l : m_study.setup.steps.front().loads)
             if (!l.cavity.isEmpty() && !context.cavities.contains(l.cavity))
@@ -3936,7 +3938,7 @@ void MainWindow::showMaterialForm()
     m_propertyForm->addRow(tr("Poisson's ratio"), nu);
     auto *density = new QLineEdit(m_properties);
     density->setObjectName(QStringLiteral("materialDensity"));
-    density->setPlaceholderText(tr("needed for gravity and flow"));
+    density->setPlaceholderText(tr("needed for gravity, vibration and flow"));
     m_propertyForm->addRow(tr("Density (%1)").arg(metres ? "kg/m^3" : "t/mm^3"), density);
     auto *conductivity = new QLineEdit(m_properties);
     conductivity->setObjectName(QStringLiteral("materialConductivity"));
@@ -4333,8 +4335,10 @@ void MainWindow::onResultsRead()
             for (int k = 0; k < m_results->timeCount(); ++k)
                 kept.push_back(m_results->time(k));
             m_timePlot->setTable(m_results->table(), kept);
-            if (auto *d = findChild<QDockWidget *>("overTimeDock"))
+            if (auto *d = findChild<QDockWidget *>("overTimeDock")) {
                 d->setVisible(m_results->table().rows() > 0);
+                d->setWindowTitle(core::byFrequency(m_results->table()) ? tr("Over Frequency") : tr("Over Time"));
+            }
             drawFrame(done.frame);
             // A mode's size is arbitrary (ccx scales each to its own): drawn
             // so it shows, as Auto would.

@@ -1,7 +1,7 @@
 #pragma once
 
 // What a solve over time gives at every step, as a table (study spec 4.10,
-// results/over-time.csv): a first column of times, in seconds, then a
+// results/over-time.csv; of 4.12 over frequencies): a first column of times, in seconds, then a
 // quantity to a column, its unit last in its head ("flow in mm^3/s").
 // Written as RFC 4180 has it: a head with a comma or a quote in it, from a
 // group's name, in quotes.
@@ -31,6 +31,12 @@ TimeTable readTimeTable(const QString &text, QString *error);
 // semicolon a comma is a decimal one. A first line that is no numbers is a
 // heading. Empty, and *error saying which line, if a line is no pair.
 std::vector<std::array<double, 2>> readPairs(const QString &text, QString *error);
+
+// Whether it goes by frequency and not by time: a part shaken by loads that come
+// and go (study spec 4.12).
+bool byFrequency(const TimeTable &table);
+// The row where a column is largest; -1 for none.
+int largestRow(const TimeTable &table, int column);
 
 // The column to look at first: the first quantity that changes by more than
 // a hundredth of itself once the start is over, else the first; -1 for none.

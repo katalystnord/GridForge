@@ -1,0 +1,35 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Beam": {"solids": [1]},
+   "Root": {"faces": [1]},
+   "Tip": {"faces": [2]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}}
+  },
+  "assign": {"Beam": "Steel"},
+  "supports": [{"group": "Root", "fixed": true}],
+  "steps": [
+   {
+    "name": "Shaken",
+    "kind": "frequency response",
+    "from": 20,
+    "to": 1500,
+    "damping": 0.02,
+    "loads": [{"group": "Tip", "force": {"y": 10}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "beam.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 6, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

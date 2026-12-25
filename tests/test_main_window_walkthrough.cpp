@@ -2111,6 +2111,115 @@ private slots:
         }
     }
 
+    // A beam shaken: the step added and its range set in the window, solved, shown
+    // where it swings most, and its swing drawn against frequency.
+    void a_beam_is_shaken_over_a_range_and_drawn_against_frequency()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/beam-shaken");
+        qputenv("FAKE_CCX_JOB", "shaken");
+        const auto asBefore = qScopeGuard([] { qunsetenv("FAKE_CCX_JOB"); });
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/beam";
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/shaken-beam/beam.step", 20, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Beam", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Root", {1}, &error) && gf::core::addFaceGroup(study, "Tip", {2}, &error));
+        QVERIFY2(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}, {}, &error),
+                 qPrintable(error));
+        QVERIFY(gf::core::assignMaterial(study, "Beam", "Steel", &error));
+        QVERIFY2(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Root"}, {"fixed", true}}, &error).isEmpty(), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *kind = props->findChild<QComboBox *>("stepKind");
+        QVERIFY(kind);
+        kind->setCurrentText("Frequency response");
+        props->findChild<QLineEdit *>("stepName")->setText("Shaken");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-shaken-new.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY(findItem(tree, "Shaken"));
+        QCOMPARE(findItem(tree, "Shaken")->text(1), QString("frequency response, 10 to 1000 Hz, damping 0.02"));
+        tree->setCurrentItem(findItem(tree, "Shaken"));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QLineEdit *>("edit:to"));
+        for (const auto &[field, value] : {std::pair{"edit:from", "20"}, {"edit:to", "1500"}, {"edit:modes", "6"}, {"edit:points", "3"}}) {
+            auto *line = props->findChild<QLineEdit *>(field);
+            QVERIFY(line);
+            line->selectAll();
+            QTest::keyClicks(line, value);
+        }
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-shaken-form.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].response->to, 1500.0);
+        // Its load: a force or a pressure, not a distance it is moved by.
+        QTRY_COMPARE(w.findChild<QLabel *>("nextStep")->text(),
+                     QString("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties."));
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 100, 10, 8));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:force") && props->findChild<QToolButton *>("kind:force")->isVisible());
+        QVERIFY(!props->findChild<QToolButton *>("kind:move")->isVisible());
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-shaken-load.png");
+        }
+        QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty(),
+                 qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        // Where it swings most, not the last frequency; the halves of the
+        // cycle not offered as if the part were ever in one.
+        auto *plot = w.findChild<gf::gui::TimePlot *>("timePlot");
+        QVERIFY(gf::core::byFrequency(plot->table()) && plot->table().rows() == 9);
+        const int peak = gf::core::largestRow(plot->table(), 1);
+        QVERIFY(peak > 0 && size_t(peak) + 1 < plot->table().rows());
+        QCOMPARE(plot->shown(), peak);
+        auto *said = w.findChild<QLabel *>("incrementLabel");
+        QVERIFY2(said->text().contains(QString(" Hz (%1 of 9)").arg(peak + 1)), qPrintable(said->text()));
+        auto *by = w.findChild<QComboBox *>("colourBy");
+        QCOMPARE(by->currentText(), QString("largest von Mises stress in the cycle (derived)"));
+        QVERIFY(by->findText("largest displacement in the cycle (derived)") >= 0 && by->findText("DISP (magnitude)") < 0
+                && by->findText("DISPI (magnitude)") < 0);
+        QCOMPARE(w.findChild<QDockWidget *>("overTimeDock")->windowTitle(), QString("Over Frequency"));
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
+        QVERIFY2(job.contains("natural frequencies from 20 to 1500 Hz: 210.705, 335.752, 1313.37 Hz"), qPrintable(job));
+        // By powers of ten: what is a tenth of the peak is one step of them below.
+        const std::vector<double> &hz = plot->table().columns[0], &mm = plot->table().columns[1];
+        const double top = plot->at(hz[size_t(peak)], mm[size_t(peak)]).y(), tenth = plot->at(hz[0], mm[size_t(peak)] / 10).y(),
+                     hundredth = plot->at(hz[0], mm[size_t(peak)] / 100).y();
+        QVERIFY(tenth > top + 5 && std::abs((hundredth - tenth) - (tenth - top)) < 0.01);
+        // A click on it shows that frequency.
+        QTest::mouseClick(plot, Qt::LeftButton, {}, plot->at(hz[1], mm[1]).toPoint());
+        QTRY_COMPARE(plot->shown(), 1);
+        QTRY_VERIFY(!w.readingResults());
+        if (!screenshot.isEmpty()) {
+            QTest::mouseClick(plot, Qt::LeftButton, {}, plot->at(hz[size_t(peak)], mm[size_t(peak)]).toPoint());
+            QTRY_COMPARE(plot->shown(), peak);
+            w.findChild<QDockWidget *>("overTimeDock")->raise();
+            QTest::qWait(500);
+            w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->Render();
+            w.grab().save(screenshot.chopped(4) + "-shaken-result.png");
+        }
+    }
+
     // Heat's own contact form in the window: a conductance and no stiffness.
     void a_contact_that_passes_heat_is_added_in_the_window()
     {

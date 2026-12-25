@@ -46,6 +46,9 @@ int main()
     check(s, "Hold the part: click the faces it is held by, then choose a support in Properties.");
     s.hasSupport = true;
     check(s, "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
+    s.shaken = true;
+    check(s, "Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties.");
+    s.shaken = false;
     s.hasLoad = true;
     check(s, "Mesh ready. Press Run (F5) to solve with CalculiX.");
     // A flow (study spec 4.10, added 2026-12-13): its fluid, where it comes

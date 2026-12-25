@@ -109,6 +109,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         QWidget *in = rows[std::min(k / 3, 2)];
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
+        b->setVisible(!m_context.shaken || k != 3);
         m_kinds->addButton(b, k);
         in->layout()->addWidget(b);
     }

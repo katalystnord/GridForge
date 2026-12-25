@@ -74,6 +74,7 @@ endforeach()
 add_library(gf_calculix STATIC
     calculix/FrdReader.cpp
     calculix/FrdToVtk.cpp
+    calculix/FrequencyResponse.cpp
     calculix/HeatFlow.cpp
     calculix/InpSets.cpp
     calculix/InpWriter.cpp

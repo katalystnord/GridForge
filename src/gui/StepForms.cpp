@@ -39,6 +39,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Static"), QStringLiteral("static"));
     kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
     kind->addItem(tr("Natural frequencies"), QStringLiteral("frequency"));
+    kind->addItem(tr("Frequency response"), core::kFrequencyResponse);
     kind->addItem(tr("Heat"), QStringLiteral("heat"));
     kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
@@ -63,6 +64,14 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             about->setText(tr("Thermal stress: the temperatures the part settles at, or as they change over time, then the stress its expansion "
                               "causes where it is held. The study's one step; it takes supports and forces too. Every "
                               "material needs a thermal conductivity and expansion."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kFrequencyResponse) {
+            about->setText(tr("Frequency response: how far the part swings, and its stress, when its loads come and go at each "
+                              "frequency of a range. The study's one step. Its loads are the most they reach; gravity is the "
+                              "acceleration of what it stands on, shaken. Every material needs a density. Its damping "
+                              "decides how high a resonance goes: it starts at 2 % of critical, so set your own in its "
+                              "Properties."));
             return;
         }
         if (kind->currentData().toString() == "frequency") {
@@ -92,8 +101,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             return;
         }
         // A flow becomes the study's one step; any other goes after the last.
-        const bool heat = k == "heat" || k == "thermal stress";
-        const QString key = QString("step:%1").arg(k == "flow" || heat ? 0 : m_context.names.size());
+        const bool heat = k == "heat" || k == "thermal stress", response = k == core::kFrequencyResponse;
+        const QString key = QString("step:%1").arg(k == "flow" || heat || response ? 0 : m_context.names.size());
         if (k == "flow")
             emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
                            "to OpenFOAM. Pick the inlet's faces next.")
@@ -101,6 +110,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),
+                        key);
+        else if (response)
+            emit edited(tr("%1 is the study's one step now, from 10 to 1000 Hz at 2 % damping: set your own in its Properties. "
+                           "Pick a face next, and give it the load that shakes it.").arg(named),
                         key);
         else
             emit edited(tr("Step %1 added, after the last").arg(named), key);

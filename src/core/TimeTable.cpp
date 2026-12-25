@@ -120,6 +120,20 @@ std::vector<std::array<double, 2>> readPairs(const QString &text, QString *error
     return out;
 }
 
+bool byFrequency(const TimeTable &table) { return !table.heads.isEmpty() && table.heads.front() == "frequency Hz"; }
+
+int largestRow(const TimeTable &table, int column)
+{
+    int at = -1;
+    if (column < 0 || size_t(column) >= table.columns.size())
+        return at;
+    const std::vector<double> &v = table.columns[size_t(column)];
+    for (size_t k = 0; k < v.size(); ++k)
+        if (std::isfinite(v[k]) && (at < 0 || v[k] > v[size_t(at)]))
+            at = int(k);
+    return at;
+}
+
 int firstChanging(const TimeTable &table)
 {
     if (table.columns.size() < 2 || table.rows() == 0)

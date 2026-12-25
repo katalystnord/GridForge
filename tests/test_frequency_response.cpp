@@ -1,0 +1,418 @@
+// A part shaken over a range of frequencies (study spec 4.12): what the set-up
+// takes and refuses, the deck's cards, what a cycle reaches from ccx's two halves
+// of it, the natural frequencies in the .dat and the study's own edits. With
+// "--beam GF_STUDY EXAMPLES OUT" examples/shaken-beam solved by the real ccx, held
+// to beam theory: its modes summed, their shapes and stresses by hand.
+
+#include "calculix/DeckWriter.h"
+#include "calculix/FrdToVtk.h"
+#include "calculix/FrequencyResponse.h"
+#include "core/MaterialChoice.h"
+#include "core/Setup.h"
+#include "core/Stress.h"
+#include "core/Study.h"
+#include "core/StudyEdit.h"
+#include "core/StudyOutline.h"
+#include "core/TimeTable.h"
+#include "mesh/Groups.h"
+#include "mesh/Mesher.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <functional>
+#include <numbers>
+#include <vector>
+
+using namespace gf::calculix;
+
+namespace {
+
+int failures = 0;
+std::vector<std::pair<const char *, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<const char *, std::function<void()>>> c;
+    return c;
+}
+struct Register {
+    Register(const char *n, std::function<void()> f) { cases().push_back({n, std::move(f)}); }
+};
+#define CASE(name)                                  \
+    void name();                                    \
+    static Register reg_##name(#name, name);        \
+    void name()
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (0)
+
+QJsonObject example()
+{
+    QFile f(QString(GF_EXAMPLES) + "/shaken-beam/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+// The example's set-up with its step changed.
+gf::core::Setup beam(const QJsonObject &changed, QString *error)
+{
+    QJsonObject setup = example()["setup"].toObject();
+    QJsonObject step = setup["steps"].toArray()[0].toObject();
+    for (const QString &key : changed.keys())
+        changed[key].isNull() ? step.remove(key) : void(step[key] = changed[key]);
+    setup["steps"] = QJsonArray{step};
+    return gf::core::readSetup(setup, error);
+}
+
+CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
+{
+    QString error;
+    gf::core::Setup s = beam({}, &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].response);
+    if (s.steps.empty() || !s.steps[0].response)
+        return;
+    CHECK(s.steps[0].response->from == 20 && s.steps[0].response->to == 1500 && s.steps[0].response->damping == 0.02);
+    CHECK(s.steps[0].response->points == 10 && s.steps[0].modes == 20);
+    s = beam({{"points", 30}, {"modes", 6}}, &error);
+    CHECK(error.isEmpty() && s.steps[0].response->points == 30 && s.steps[0].modes == 6);
+    // Its mass counts.
+    CHECK(gf::core::neededValues(s).contains("Density"));
+
+    auto refused = [&](const QJsonObject &changed) {
+        QString why;
+        beam(changed, &why);
+        return why;
+    };
+    CHECK(refused({{"damping", QJsonValue()}}).contains("steps[0].damping: a share of critical damping above 0 and below 1"));
+    CHECK(refused({{"damping", 0}}).contains("without end"));
+    CHECK(refused({{"damping", 2}}).contains("2; it is a share of critical damping, below 1 (2 % is 0.02)"));
+    CHECK(refused({{"from", 0}}).contains("steps[0].from: not a frequency above 0"));
+    CHECK(refused({{"to", 20}}).contains("steps[0].to: 20 Hz is not above the 20 Hz it starts from"));
+    CHECK(refused({{"points", 2}}).contains("3 to 1000"));
+    CHECK(refused({{"increments", QJsonObject{{"initial", 0.1}}}}).contains("has none"));
+    CHECK(refused({{"replace", true}}).contains("has none"));
+    CHECK(refused({{"over time", QJsonObject{{"duration", 1}}}}).contains("over time"));
+    CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})
+              .contains("steps[0].loads[0]: a frequency response takes a force, a pressure or gravity"));
+    CHECK(refused({{"kind", "static"}, {"to", QJsonValue()}, {"damping", QJsonValue()}})
+              .contains("steps[0].from: only a frequency response step has it"));
+    // Alone in its set-up, before or after.
+    QJsonObject setup = example()["setup"].toObject();
+    const QJsonValue shaken = setup["steps"].toArray()[0];
+    const QJsonObject still{{"name", "Still"}, {"kind", "static"}};
+    for (const QJsonArray &steps : {QJsonArray{still, shaken}, QJsonArray{shaken, still}}) {
+        setup["steps"] = steps;
+        gf::core::readSetup(setup, &error);
+        CHECK(error.contains("steps[1]: a frequency response step is the only step of its set-up"));
+    }
+}
+
+CASE(the_deck_finds_the_modes_and_then_sums_them)
+{
+    QString error;
+    gf::core::Setup s = beam({}, &error);
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/shaken-beam/beam.step", gf::mesh::Recipe{8, 2}, &error);
+    gf::mesh::addGroupSets(mesh, s, &error);
+    CHECK(error.isEmpty());
+    QString deck = analysisInp(s, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty());
+    // What holds the part is in the modes, never in what follows: there a
+    // *BOUNDARY would shake it.
+    const QString modes = "*STEP\n*FREQUENCY, STORAGE=YES\n20\n", sum = "*STEP\n*STEADY STATE DYNAMICS\n20, 1500, 10, 3.\n*MODAL DAMPING\n1, 20, 0.02\n*CLOAD\n";
+    CHECK(deck.contains(modes + "*END STEP\n") && deck.contains(sum));
+    CHECK(deck.endsWith("*NODE FILE\nU\n*EL FILE\nS\n*END STEP\n"));
+    s.steps[0].supports = s.supports;
+    s.supports.clear();
+    deck = analysisInp(s, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains(modes + "*BOUNDARY\nRoot, 1, 3, 0\n*END STEP\n") && deck.count("*BOUNDARY") == 1);
+
+    auto refused = [&](auto change) {
+        gf::core::Setup t = beam({}, &error);
+        change(t);
+        CHECK(analysisInp(t, mesh, "mesh.inp", &error).isEmpty());
+        return error;
+    };
+    CHECK(refused([](gf::core::Setup &t) { t.materials[0].values.erase("Density"); })
+          == "step Shaken: a frequency response needs the mass, but material Steel has no Density");
+    CHECK(refused([](gf::core::Setup &t) { t.steps[0].loads.clear(); })
+          == "step Shaken: a frequency response needs a load, the one that shakes the part");
+    CHECK(refused([](gf::core::Setup &t) { t.supports.clear(); })
+          == "step Shaken: a frequency response of a part held nowhere is not checked yet");
+    CHECK(refused([](gf::core::Setup &t) { t.supports[0].fixed = false, t.supports[0].displacement.y = 0.5; })
+              .startsWith("step Shaken: Root is moved by 0.5; a frequency response takes supports that hold still"));
+    CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "reaction"; })
+          == "step Shaken: output \"reaction\"; a frequency response gives displacement and stress");
+    CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("with contact is not checked yet"));
+}
+
+CASE(what_a_cycle_reaches_is_worked_out_from_its_two_halves)
+{
+    // Against the cycle gone round in small steps.
+    const double a[6] = {30, -10, 5, 12, -7, 3}, b[6] = {-4, 25, 9, -20, 6, 14};
+    vtkSmartPointer<vtkUnstructuredGrid> g = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    vtkNew<vtkPoints> points;
+    points->InsertNextPoint(0, 0, 0);
+    points->InsertNextPoint(1, 0, 0);
+    g->SetPoints(points);
+    auto give = [&](const char *name, const std::vector<std::vector<double>> &rows) {
+        vtkNew<vtkDoubleArray> d;
+        d->SetName(name);
+        d->SetNumberOfComponents(int(rows[0].size()));
+        for (const auto &row : rows)
+            d->InsertNextTuple(row.data());
+        g->GetPointData()->AddArray(d);
+    };
+    CHECK(!addCycle(g));
+    give("DISP", {{3, 1, -2}, {0, 0.5, 0}});
+    give("DISPI", {{-1, 4, 2}, {0, 0, 1}});
+    give("STRESS", {std::vector<double>(a, a + 6), std::vector<double>(6, 0)});
+    give("STRESSI", {std::vector<double>(b, b + 6), std::vector<double>(6, 0)});
+    CHECK(addCycle(g));
+    double furthest = 0, worst = 0;
+    std::array<double, 3> other{};
+    for (int k = 0; k < 200000; ++k) {
+        const double t = 2 * std::numbers::pi * k / 200000, c = std::cos(t), s = std::sin(t);
+        const double u = std::hypot(3 * c + s, c - 4 * s, -2 * c - 2 * s);
+        if (u > furthest)
+            furthest = u, other = {0, 0.5 * c, -s};
+        worst = std::max(worst, gf::core::vonMises({a[0] * c - b[0] * s, a[1] * c - b[1] * s, a[2] * c - b[2] * s, a[3] * c - b[3] * s,
+                                                    a[4] * c - b[4] * s, a[5] * c - b[5] * s}));
+    }
+    vtkPointData *pd = g->GetPointData();
+    vtkDataArray *most = pd->GetArray(gf::core::kCycleDisplacementName), *mises = pd->GetArray(gf::core::kCycleVonMisesName),
+                 *shape = pd->GetArray(gf::core::kCycleShapeName);
+    CHECK(most && mises && shape);
+    if (!most || !mises || !shape)
+        return;
+    CHECK(std::abs(most->GetComponent(0, 0) / furthest - 1) < 1e-8 && std::abs(most->GetComponent(1, 0) - 1) < 1e-12);
+    CHECK(std::abs(mises->GetComponent(0, 0) / worst - 1) < 1e-8 && mises->GetComponent(1, 0) == 0);
+    // Drawn at the moment the point that moves most is furthest out; the
+    // others where they then are, not where they are furthest themselves.
+    CHECK(std::abs(std::hypot(shape->GetComponent(0, 0), shape->GetComponent(0, 1), shape->GetComponent(0, 2)) / furthest - 1) < 1e-8);
+    const double way = shape->GetComponent(1, 1) * other[1] < 0 ? -1 : 1;  // half a cycle apart is as good
+    CHECK(std::abs(shape->GetComponent(1, 1) - way * other[1]) < 1e-4 && std::abs(shape->GetComponent(1, 2) - way * other[2]) < 1e-4);
+}
+
+CASE(the_natural_frequencies_are_read_from_the_dat)
+{
+    // As ccx 2.23 writes them.
+    const QString dat = "\n                        S T E P       1\n\n\n     E I G E N V A L U E   O U T P U T\n\n"
+                        " MODE NO    EIGENVALUE                       FREQUENCY   \n"
+                        "                                     REAL PART            IMAGINARY PART\n"
+                        "                           (RAD/TIME)      (CYCLES/TIME     (RAD/TIME)\n\n"
+                        "      1   0.1717364E+07   0.1310482E+04   0.2085698E+03   0.0000000E+00\n"
+                        "      2   0.4372930E+07   0.2091155E+04   0.3328177E+03   0.0000000E+00\n\n"
+                        "     P A R T I C I P A T I O N   F A C T O R S\n\n"
+                        "      3   0.4372930E+07   0.2091155E+04   0.9999999E+03   0.0000000E+00\n";
+    QString error;
+    const std::vector<double> f = naturalFrequencies(dat, &error);
+    CHECK(error.isEmpty() && f == std::vector<double>({208.5698, 332.8177}));
+    CHECK(naturalFrequencies("nothing", &error).empty() && error == "no eigenvalue output in it");
+    CHECK(naturalFrequencies(dat.left(dat.indexOf("      1 ")), &error).empty() && error == "no mode in its eigenvalue output");
+
+    gf::core::AnalysisStep step;
+    step.response = gf::core::ResponseRange{10, 200, 0.02};
+    CHECK(responseNotes({50, 300}, step).isEmpty());
+    step.response->to = 201;
+    CHECK(responseNotes({50, 300}, step).size() == 1
+          && responseNotes({50, 300}, step)[0].contains("the 2 modes found reach 300 Hz, less than one and a half times the 201 Hz"));
+}
+
+CASE(ccxs_two_halves_become_one_result_at_each_frequency)
+{
+    FrdFile frd;
+    frd.nodes = {{1, 0, 0, 0}, {2, 1, 0, 0}};
+    for (double hz : {20.0, 209.31876})
+        for (int half = 0; half < 2; ++half) {
+            FrdDataset d;
+            d.name = half ? "DISPI" : "DISP";
+            d.value = hz;
+            d.analysisType = 1;
+            d.step = hz == 20 ? 1 : 2;
+            d.components = {{"D1", 2, 1, 0, true}, {"D2", 2, 2, 0, true}, {"D3", 2, 3, 0, true}};
+            d.nodeIds = {1, 2};
+            d.values = half ? std::vector<double>{0, 0, 0, 0, 4 * hz, 0} : std::vector<double>{0, 0, 0, 0, 0, 3 * hz};
+            frd.datasets.push_back(d);
+        }
+    QString error;
+    const gf::core::ResultsSeries series = toSeries(frd, "job.frd", &error);
+    CHECK(error.isEmpty() && series.points.size() == 2);
+    if (series.points.size() != 2)
+        return;
+    CHECK(series.points[0].name == "20 Hz" && series.points[1].name == "209.319 Hz");
+    gf::core::Setup s = beam({}, &error);
+    const gf::core::TimeTable table = responseTable(series, s);
+    CHECK(table.heads == QStringList({"frequency Hz", "largest displacement mm"}) && table.rows() == 2);
+    CHECK(gf::core::byFrequency(table) && gf::core::largestRow(table, 1) == 1 && gf::core::largestRow(table, 2) == -1);
+    CHECK(table.rows() == 2 && std::abs(table.columns[1][0] - 80) < 1e-9);
+    CHECK(series.provenance.join('\n').contains("from DISP and DISPI"));
+    s.steps[0].response.reset();
+    CHECK(responseTable(series, s).rows() == 0);
+}
+
+CASE(a_study_is_shaken_and_its_range_and_damping_edited)
+{
+    QTemporaryDir dir;
+    const QString study = dir.path() + "/beam";
+    QString error;
+    CHECK(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/shaken-beam/beam.step", 8, &error));
+    CHECK(gf::core::addFaceGroup(study, "Root", {1}, &error) && gf::core::addFaceGroup(study, "Tip", {2}, &error));
+    // In place of the first step nothing was set in; one with a load is kept.
+    CHECK(gf::core::addStep(study, "Shaken", &error, gf::core::kFrequencyResponse) && error.isEmpty());
+    gf::core::Study s = gf::core::readStudy(study, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1 && s.setup.steps[0].response && s.setup.steps[0].response->damping == 0.02);
+    CHECK(!gf::core::addStep(study, "Still", &error, "static")
+          && error == "a frequency response step is the only step of its study");
+    const std::vector<gf::core::EditableField> fields = gf::core::editableFields(s, "step:0");
+    QStringList names;
+    for (const auto &f : fields)
+        names << f.name;
+    CHECK(names == QStringList({"from", "to", "damping", "modes", "points"}));
+    CHECK(gf::core::editStudy(study, "step:0", {{"from", 20.0}, {"to", 1500.0}, {"damping", 0.05}, {"modes", 8.0}, {"points", std::nullopt}}, &error));
+    CHECK(!gf::core::editStudy(study, "step:0", {{"damping", std::nullopt}}, &error) && error.contains("critical damping"));
+    CHECK(!gf::core::editStudy(study, "step:0", {{"period", 1.0}}, &error) && error == "step:0 has no period to edit");
+    s = gf::core::readStudy(study, &error);
+    CHECK(s.setup.steps[0].response->damping == 0.05 && s.setup.steps[0].modes == 8);
+    bool said = false;
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(s))
+        for (const gf::core::OutlineItem &child : item.children)
+            said = said || child.detail == "frequency response, 20 to 1500 Hz, damping 0.05";
+    CHECK(said);
+    CHECK(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty());
+    CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("only step of its study"));
+}
+
+// The beam by hand, 200 x 10 x 16 mm, 10 N across its end: Euler-Bernoulli's
+// clamped-free modes summed, each swinging as one mass on one spring.
+struct Hand {
+    double most = 0;  // the largest movement along it, mm
+    double root = 0;  // the bending stress at its root, MPa
+};
+constexpr double kLength = 200, kArea = 160, kInertia = 16 * 1000 / 12.0, kYoung = 210000, kDensity = 7.85e-9;
+constexpr double kBeta[] = {1.8751040687, 4.6940911330, 7.8547574382, 10.99554073};
+double naturalByHand(int n)
+{
+    return std::pow(kBeta[n] / kLength, 2) * std::sqrt(kYoung * kInertia / (kDensity * kArea)) / (2 * std::numbers::pi);
+}
+Hand byHand(double hz, double damping)
+{
+    constexpr int along = 100;
+    std::complex<double> u[along + 1] = {}, bend = 0;
+    const double w = 2 * std::numbers::pi * hz;
+    for (int n = 0; n < 4; ++n) {
+        const double b = kBeta[n], own = 2 * std::numbers::pi * naturalByHand(n);
+        const double sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b));
+        auto shape = [&](double x) { return std::cosh(b * x) - std::cos(b * x) - sigma * (std::sinh(b * x) - std::sin(b * x)); };
+        // Its mean square along the beam is 1, its curvature at the root 2 (b/L)^2.
+        const std::complex<double> size = 10 * shape(1) / (kDensity * kArea * kLength * std::complex<double>(own * own - w * w, 2 * damping * own * w));
+        for (int k = 0; k <= along; ++k)
+            u[k] += size * shape(double(k) / along);
+        bend += size * 2.0 * std::pow(b / kLength, 2);
+    }
+    Hand h;
+    for (const auto &each : u)
+        h.most = std::max(h.most, std::abs(each));
+    h.root = kYoung * 5 * std::abs(bend);
+    return h;
+}
+
+int solveBeam(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const QString &name : QDir(examples + "/shaken-beam").entryList(QDir::Files))
+        CHECK(QFile::copy(examples + "/shaken-beam/" + name, out + "/" + name));
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000));
+    const QString said = QString::fromUtf8(p.readAll());
+    std::printf("%s\n", qPrintable(said));
+    CHECK(p.exitCode() == 0);
+    const QString results = out + "/steps/solve/runs/1/results/";
+    QFile report(results + "results.json"), csv(results + "over-frequency.csv");
+    CHECK(report.open(QIODevice::ReadOnly) && csv.open(QIODevice::ReadOnly));
+    const QJsonObject response = QJsonDocument::fromJson(report.readAll()).object()["response"].toObject();
+    QString error;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
+    CHECK(error.isEmpty() && table.columns.size() == 3 && table.rows() > 30);
+    if (table.columns.size() != 3 || table.rows() == 0)
+        return 1;
+    const QJsonArray rings = response["natural frequencies"].toArray();
+    CHECK(rings.size() == 20);
+    std::printf("natural: %g Hz, by hand %g; %g Hz, by hand %g\n", rings[0].toDouble(), naturalByHand(0), rings[2].toDouble(), naturalByHand(1));
+    CHECK(std::abs(rings[0].toDouble() / naturalByHand(0) - 1) < 0.01 && std::abs(rings[2].toDouble() / naturalByHand(1) - 1) < 0.015);
+    // The peak, where only the damping holds it.
+    const QJsonObject most = response["peaks"].toArray()[0].toObject(), stress = response["peaks"].toArray()[1].toObject();
+    const Hand h = byHand(naturalByHand(0), 0.02);
+    std::printf("peak: %g mm at %g Hz, by hand %g; %g MPa, by hand %g\n", most["most"].toDouble(), most["at"].toDouble(), h.most,
+                stress["most"].toDouble(), h.root);
+    CHECK(std::abs(most["at"].toDouble() / rings[0].toDouble() - 1) < 1e-5 && std::abs(most["most"].toDouble() / h.most - 1) < 0.01);
+    CHECK(std::abs(stress["most"].toDouble() / h.root - 1) < 0.04);
+    // And away from it, each frequency taken against its own natural one.
+    int held = 0;
+    for (size_t k = 0; k < table.rows(); ++k) {
+        const double f = table.columns[0][k], by = byHand(f, 0.02).most, off = table.columns[1][k] / by - 1;
+        std::printf("%10.4g Hz %10.4g mm, by hand %10.4g (%+.1f %%)\n", f, table.columns[1][k], by, 100 * off);
+        if (f < 180 || (f > 240 && f < 1000)) {
+            ++held;
+            CHECK(std::abs(off) < 0.03);
+        }
+    }
+    CHECK(held > 15);
+    // Its base shaken at 1 g instead, told against the base: each bit of the beam
+    // pulled by its own mass. A mode's mean along the beam is 2 sigma / beta.
+    QJsonObject study = example(), setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+    step["loads"] = QJsonArray{QJsonObject{{"gravity", QJsonObject{{"y", 9810}}}}};
+    step["to"] = 300;
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    QFile file(out + "/study.json");
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    QFile second(out + "/steps/solve/runs/2/results/results.json");
+    CHECK(second.open(QIODevice::ReadOnly));
+    const double swung = QJsonDocument::fromJson(second.readAll()).object()["response"].toObject()["peaks"].toArray()[0].toObject()["most"].toDouble();
+    const double b = kBeta[0], sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b)), own = 2 * std::numbers::pi * naturalByHand(0);
+    const double shaken = 9810 * 2 * (2 * sigma / b) / (own * own * 2 * 0.02);
+    std::printf("its base shaken at 1 g: %g mm, by hand %g\n", swung, shaken);
+    CHECK(std::abs(swung / shaken - 1) < 0.01);
+    return failures == 0 ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    if (argc == 5 && QString(argv[1]) == "--beam")
+        return solveBeam(argv[2], argv[3], argv[4]);
+    for (auto &[name, run] : cases()) {
+        const int before = failures;
+        run();
+        std::printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

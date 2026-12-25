@@ -1,0 +1,35 @@
+** written by GridForge 1.0.0 (build v0.1.0-214-g4f5f386606a5-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: YoungsModulus 210000 (entered in the study), PoissonRatio 0.3 (entered in the study), Density 7.85e-09 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*ELASTIC
+210000, 0.3
+*DENSITY
+7.85e-09
+*SOLID SECTION, ELSET=Beam, MATERIAL=Steel
+*BOUNDARY
+Root, 1, 3, 0
+** step Shaken
+** step Shaken: the 6 lowest modes, for what follows to be made of
+*STEP
+*FREQUENCY, STORAGE=YES
+6
+*END STEP
+** step Shaken: the loads come and go together, from 20 to 1500 Hz; damping 0.02 of critical
+*STEP
+*STEADY STATE DYNAMICS
+20, 1500, 3, 3.
+*MODAL DAMPING
+1, 6, 0.02
+*CLOAD
+53, 2, 1.6666666666666667
+54, 2, 1.6666666666666667
+55, 2, 1.6666666666666667
+56, 2, 1.6666666666666667
+102, 2, 3.3333333333333335
+*NODE FILE
+U
+*EL FILE
+S
+*END STEP

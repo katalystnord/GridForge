@@ -1,0 +1,74 @@
+# A part shaken over a range of frequencies
+
+2026-12-25, on the branch for after 1.0. The step is `frequency response` (study spec
+4.12), the example `examples/shaken-beam`.
+
+## How others do it (looked at 2026-12-25)
+
+- **Ansys**, [Harmonic Response](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_harmonic_analysis_type.html):
+  by mode superposition unless told otherwise, the points clustered near each natural
+  frequency, a damping ratio needed there; no movement imposed in that way of solving.
+  [Its theory guide](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_str/Hlp_G_STR4_MODESUPER.html)
+  wants modes to about one and a half times the range.
+- **Abaqus**, [mode-based steady-state dynamics](https://ceae-server.colorado.edu/v2016/books/usb/pt03ch06s03at13.html):
+  the modes first, then the response as a sum of them, its points biased towards
+  the natural frequencies.
+- **CalculiX**, [*STEADY STATE DYNAMICS](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node319.html):
+  the same, after a `*FREQUENCY, STORAGE=YES`; from, to, points per interval and a bias.
+
+## What GridForge does
+
+- Add Step offers **Frequency response**. It is the study's one step: from, to, the
+  damping, how many modes (20) and how many points from one natural frequency to the
+  next, both counted (10). It starts at 10 to 1000 Hz and 2 % of critical, and says so:
+  the damping alone decides how high a resonance goes, twice the damping being half
+  the height.
+- Its loads are a force, a pressure or gravity, each the most it reaches, all coming
+  and going together. Gravity is a shaken base: the acceleration of what the part
+  stands on. The movement is then told against the base.
+- Refused by name: no damping, no load, nothing that holds the part, a support that
+  is moved, a material without a density, plastic materials and hyperfoams, contact.
+- The results are one time point per frequency, named "209.319 Hz". The first shown is
+  the one the part moves most at.
+
+### What a cycle reaches
+
+ccx gives two halves of each cycle, a quarter apart: DISP and DISPI, STRESS and STRESSI.
+The part is at `DISP cos - DISPI sin`. DISP alone is misleading: at a resonance the
+movement is a quarter of a cycle behind the load, and DISP is next to nothing. So
+GridForge works out, at each node:
+
+- the largest displacement in the cycle, and the largest von Mises stress in it, both
+  exactly: their squares swing about a mean at twice the frequency;
+- the shape at the moment the point that moves most is furthest out, which is what
+  the window draws and Deform enlarges.
+
+The two halves stay in the file for ParaView; the window does not offer them.
+
+`results/over-frequency.csv` has both against the frequency. The window draws it by
+powers of ten, in the dock Over Frequency; a click shows that frequency.
+
+## Held to the answer by hand
+
+A steel beam 200 x 10 x 16 mm, fixed at one end, 10 N across the other, 20 to 1500 Hz,
+damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first four modes:
+
+| | by hand | solved |
+|---|---|---|
+| first bending | 208.9 Hz | 209.3 Hz |
+| the swing there | 2.311 mm | 2.302 mm |
+| the stress at the root there | 213.3 MPa | 216.8 MPa |
+| second bending | 1309 Hz | 1297 Hz |
+| below 180 Hz, and from 240 to 1000 Hz | | within 1.5 % |
+| its base shaken at 1 g, the swing there | 0.2230 mm | 0.2219 mm |
+
+The second bending is lower as solved because a beam 10 mm thick also shears.
+
+## Left out for now
+
+- Loads out of step with each other, or larger at one frequency than at another.
+- A damping per mode, or by the mass and the stiffness (Rayleigh's).
+- Stress near a resonance counts on the modes found; far from all of them a stiff
+  part's own static share is missing with too few. The Job log warns when they do not
+  reach one and a half times the range.
+- Contact, a preload, reactions, and a part held nowhere: refused, not checked yet.

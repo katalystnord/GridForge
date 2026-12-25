@@ -1,4 +1,5 @@
 #include "gui/ResultsFile.h"
+#include "core/Stress.h"
 #include "core/ReducedModel.h"
 #include "core/Hdf5.h"
 #include "core/Temperature.h"
@@ -118,6 +119,8 @@ bool ResultsFile::open(const QString &path, QString *error)
         if (over.isEmpty())
             over = listed.value("heat").toObject().value("over time").toObject();
         m_overTime = !over.isEmpty();
+        if (over.isEmpty())
+            over = listed.value("response").toObject();
         m_table = {};
         // Beside the results, whatever folder the run has been moved to.
         QFile table(QFileInfo(path).absoluteDir().filePath(QFileInfo(over.value("table").toString()).fileName()));
@@ -156,7 +159,9 @@ bool ResultsFile::open(const QString &path, QString *error)
     m_velocity = false;
     vtkPointData *pd = g->GetPointData();
     // The displacements, by the names toolkits give them (CalculiX: DISP).
-    for (const char *name : {"DISP", "U", "displacement"})
+    // Shaken, at the moment it is furthest out: DISP alone is half of it.
+    const bool shaken = pd->GetArray(core::kCycleShapeName) != nullptr;
+    for (const char *name : {core::kCycleShapeName, "DISP", "U", "displacement"})
         if (vtkDataArray *d = pd->GetArray(name); d && d->GetNumberOfComponents() == 3 && m_displacement.isEmpty())
             m_displacement = name;
     if (vtkDataArray *v = pd->GetArray("velocity"))
@@ -164,6 +169,10 @@ bool ResultsFile::open(const QString &path, QString *error)
     for (int a = 0; a < pd->GetNumberOfArrays(); ++a) {
         vtkDataArray *d = pd->GetArray(a);
         if (!d || QString(d->GetName()) == "node id")
+            continue;
+        // The two halves of a cycle: neither is a state of the part, and
+        // ParaView has them.
+        if (const QString half = d->GetName(); shaken && (half == "DISP" || half == "DISPI" || half == "ERROR" || half == "ERRORI"))
             continue;
         if (d->GetNumberOfComponents() == 1)
             m_fields << d->GetName();
@@ -180,7 +189,7 @@ QString ResultsFile::preferredField() const
 {
     if (m_fields.contains(m_show))
         return m_show;
-    for (const char *f : {"PE", "von Mises stress (derived)", "speed", "NDTEMP"})
+    for (const char *f : {"PE", core::kVonMisesName, core::kCycleVonMisesName, core::kCycleDisplacementName, "speed", "NDTEMP"})
         if (m_fields.contains(f))
             return f;
     return m_fields.value(0);
@@ -269,6 +278,9 @@ int ResultsFile::firstShown() const
         frequencies.insert(frequencies.begin(), time(--modesFrom));
     if (!frequencies.empty())
         return modesFrom + firstModeShown(frequencies);
+    // Shaken: where it moves most.
+    if (core::byFrequency(m_table) && m_table.rows() == size_t(timeCount()))
+        return std::max(0, core::largestRow(m_table, 1));
     // Buckling: the first mode, the one that matters, rather than the last.
     for (int k = 0; k < timeCount(); ++k)
         if (name(k).startsWith("buckling mode 1,"))

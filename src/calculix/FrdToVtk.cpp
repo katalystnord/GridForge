@@ -1,4 +1,5 @@
 #include "calculix/FrdToVtk.h"
+#include "calculix/FrequencyResponse.h"
 
 #include "core/ApplicationInfo.h"
 #include "core/Stress.h"
@@ -215,6 +216,10 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
 
     // One time point per output increment, in the order the file holds them.
     bool derived = false, contactParts = false;
+    // At one frequency of a frequency response ccx gives two parts, the second
+    // named with an I: neither is a state of the part (FrequencyResponse.h).
+    const bool cyclic = std::any_of(frd.datasets.begin(), frd.datasets.end(),
+                                    [](const FrdDataset &d) { return d.name == "DISPI" || d.name == "STRESSI"; });
     int modes = 0;
     for (const FrdDataset &d : frd.datasets) {
         if (series.points.empty() || series.points.back().grid->GetFieldData()
@@ -244,17 +249,30 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
             // study's unit systems.
             if (d.analysisType == 2)
                 t.name = QString("mode %1, %2 Hz").arg(++modes).arg(d.value, 0, 'g', 7);
+            if (cyclic && d.analysisType != 2)
+                t.name = QString("%1 Hz").arg(d.value, 0, 'g', 6);
             series.points.push_back(t);
         }
         vtkUnstructuredGrid *g = series.points.back().grid;
         auto a = pointArray(d, mesh->GetNumberOfPoints(), index);
         g->GetPointData()->AddArray(a);
-        if (d.name == "STRESS" && a->GetNumberOfComponents() == 6) {
+        if (d.name == "STRESS" && a->GetNumberOfComponents() == 6 && !cyclic) {
             gf::core::addDerivedStresses(g, a);
             derived = true;
         }
         if (d.name == "CONTACT")
             contactParts = addContactParts(g, a) || contactParts;
+    }
+    if (cyclic) {
+        for (const TimePoint &t : series.points)
+            addCycle(t.grid);
+        vtkPointData *pd = series.points.back().grid->GetPointData();
+        if (pd->GetArray(gf::core::kCycleDisplacementName))
+            series.provenance << QString("derived by GridForge: %1, %2, from DISP and DISPI, a quarter of a cycle apart")
+                                     .arg(gf::core::kCycleDisplacementName, gf::core::kCycleShapeName);
+        if (pd->GetArray(gf::core::kCycleVonMisesName))
+            series.provenance << QString("derived by GridForge: %1, from STRESS and STRESSI, a quarter of a cycle apart")
+                                     .arg(gf::core::kCycleVonMisesName);
     }
     if (derived)
         series.provenance << QString("derived by GridForge: %1, %2, from STRESS")

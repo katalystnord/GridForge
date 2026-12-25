@@ -166,6 +166,15 @@ inline const QString kTransientFlow = QStringLiteral("fluid.incompressible.trans
 
 inline const QString kOmegaSst = QStringLiteral("k-omega SST");
 
+// Loads that come and go as a sine, all together, at every frequency of a range
+// (study spec 4.12): how far the part then swings.
+inline const QString kFrequencyResponse = QStringLiteral("frequency response");
+struct ResponseRange {
+    double from = 0, to = 0;  // Hz
+    double damping = 0;       // of every mode, as a share of critical
+    int points = 10;          // frequencies from one natural frequency to the next, both counted
+};
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
@@ -174,7 +183,8 @@ struct AnalysisStep {
                    // incompressible flow, steady or over time, of the fluid
                    // that fills the solids (study spec 4.10); "heat": the
                    // temperatures, steady or over time; "thermal stress": those and the
-                   // stress their expansion causes (study spec 4.11)
+                   // stress their expansion causes (study spec 4.11);
+                   // "frequency response": kFrequencyResponse
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -183,7 +193,9 @@ struct AnalysisStep {
     QStringList raw;     // keyword lines given by hand
     bool replace = false;
     int modes = 1;  // "buckle", "frequency": how many factors or frequencies
-                    // (and mode shapes); a frequency step's 10 if not said
+                    // (and mode shapes); a frequency step's 10 if not said, a
+                    // frequency response's 20
+    std::optional<ResponseRange> response;  // a frequency response's, always
     // "buckle": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;

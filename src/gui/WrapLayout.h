@@ -60,6 +60,8 @@ private:
     {
         int x = rect.x(), y = rect.y(), line = 0;
         for (const auto &i : m_items) {
+            if (i->isEmpty())
+                continue;  // hidden
             const QSize s = i->sizeHint();
             if (x > rect.x() && x + s.width() > rect.x() + rect.width()) {
                 x = rect.x();

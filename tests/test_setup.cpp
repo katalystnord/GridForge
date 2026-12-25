@@ -456,7 +456,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, flow, heat and thermal stress are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -614,7 +614,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "modes": 3e9, )") + load + "}]").constData())
           == "steps[0].modes: 3000000000; a buckling step finds 1 or more modes, a whole number");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "modes": 2, )") + load + "}]").constData())
-          == "steps[0].modes: only a buckling or a frequency step has modes");
+          == "steps[0].modes: only a buckling, a frequency or a frequency response step has modes");
     // Without a load yet: read (added, then loaded), refused by the deck.
     CHECK(refused(R"([{"name": "B", "kind": "buckle"}])").isEmpty());
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "increments": {"initial": 0.1}, )") + load + "}]").constData())
@@ -628,7 +628,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, flow, heat and thermal stress are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, flow, heat and thermal stress are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];

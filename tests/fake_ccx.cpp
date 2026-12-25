@@ -212,6 +212,8 @@ int main(int argc, char *argv[])
     }
     writeAll(job + ".sta", sta);
     writeAll(job + ".cvg", readAll(from / (fixture + ".cvg")));
+    if (std::filesystem::exists(from / (fixture + ".dat")))
+        writeAll(job + ".dat", readAll(from / (fixture + ".dat")));
     const std::string frd = readAll(from / (fixture + ".frd"));
     writeAll(job + ".frd", set("FAKE_CCX_DIFFER") ? differ(frd) : frd);
 #ifndef _WIN32

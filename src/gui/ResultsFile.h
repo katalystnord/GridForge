@@ -134,7 +134,7 @@ public:
     // What it gave at every step (results.json's "table"); empty if none.
     const core::TimeTable &table() const { return m_table; }
     // The time point to show first: the last, or a buckling's or a
-    // frequency step's first mode.
+    // frequency step's first mode, or where a shaken part moves most.
     int firstShown() const;
 
 private:

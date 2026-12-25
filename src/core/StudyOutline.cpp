@@ -302,6 +302,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == "frequency")
             detail = st.modes == 1 ? QString("natural frequencies, 1 mode")
                                    : QString("natural frequencies, %1 modes").arg(st.modes);
+        else if (st.response)
+            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping));
         else if (isHeat(st))
             detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));

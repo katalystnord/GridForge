@@ -282,6 +282,16 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"iterations", "Iterations at most", {}, double(st.iterations), "2000"});
                 return out;
             }
+            if (st.response) {
+                const QJsonObject given = study.setupJson["steps"].toArray().at(i).toObject();
+                out.push_back({"from", "From", "Hz", st.response->from, {}});
+                out.push_back({"to", "To", "Hz", st.response->to, {}});
+                out.push_back({"damping", "Damping, of critical", {}, st.response->damping, {}});
+                out.push_back({"modes", "Modes", {}, given.contains("modes") ? std::optional<double>(st.modes) : std::nullopt, "20"});
+                out.push_back({"points", "Points, mode to mode", {},
+                               given.contains("points") ? std::optional<double>(st.response->points) : std::nullopt, "10"});
+                return out;
+            }
             if (st.kind == "frequency") {
                 out.push_back({"modes", "Modes", {}, double(st.modes), {}});
                 return out;
@@ -741,6 +751,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     step[name] = toKelvin(*value);
                 else
                     step.remove(name);  // room temperature
+                continue;
+            }
+            if (kind == kFrequencyResponse) {
+                static const QStringList its{"from", "to", "damping", "modes", "points"};
+                if (!its.contains(name))
+                    return fail(QString("%1 has no %2 to edit").arg(key, name));
+                if (value)
+                    step[name] = *value;
+                else
+                    step.remove(name);
                 continue;
             }
             if ((buckle || frequency) != (name == "modes" || name == "preload") || (frequency && name == "preload"))
@@ -1264,24 +1284,24 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     };
     if (named.isEmpty())
         return refuse("a step needs a name");
-    const bool heat = kind == "heat" || kind == "thermal stress";
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat)
-        return refuse(QString("a step is static, buckle, frequency, flow, heat or thermal stress, not %1").arg(kind));
+    const bool heat = kind == "heat" || kind == "thermal stress", response = kind == kFrequencyResponse;
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat && !response)
+        return refuse(QString("a step is static, buckle, frequency, frequency response, flow, heat or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("a flow is the only step of its study");
-    if (!before.setup.steps.empty() && isHeat(before.setup.steps.front()))
+    if (!before.setup.steps.empty() && (isHeat(before.setup.steps.front()) || before.setup.steps.front().response))
         return refuse(QString("a %1 step is the only step of its study").arg(before.setup.steps.front().kind));
-    // Heat is its study's one step: it takes the place of a first step
+    // Heat, or a frequency response, is its study's one step: it takes the place of a first step
     // nothing was set in, and never drops a load.
-    if (heat) {
+    if (heat || response) {
         for (const AnalysisStep &st : before.setup.steps)
             if (!st.loads.empty() || !st.supports.empty())
                 return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
                                       "lost; take them out first, or start another study")
-                                  .arg(kind == "heat" ? QString("heat") : kind, st.name));
+                                  .arg(response ? "a frequency response" : kind, st.name));
         return rewriteStudy(
             folder,
             [&](const QJsonObject &study, QString *) {
@@ -1290,7 +1310,15 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
                 QJsonArray output{"temperature", "heat flux", "heat flow"};
                 if (kind == "thermal stress")
                     output = QJsonArray{"displacement", "reaction", "stress", "temperature", "heat flux", "heat flow"};
-                setup["steps"] = QJsonArray{QJsonObject{{"name", named}, {"kind", kind}, {"output", output}}};
+                QJsonObject step{{"name", named}, {"kind", kind}, {"output", output}};
+                if (response) {
+                    // To be made one's own in its Properties, as the window says.
+                    step["output"] = QJsonArray{"displacement", "stress"};
+                    step["from"] = 10;
+                    step["to"] = 1000;
+                    step["damping"] = 0.02;
+                }
+                setup["steps"] = QJsonArray{step};
                 root["setup"] = setup;
                 return root;
             },
