@@ -4363,9 +4363,10 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // A flow's slice: where it lies and the arrows' scale.
     const QString sliced = sliceWords(frame, m_study.setup.units);
     const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
+                            + (frame.held ? QString() : "\n" + tr("No %1 here: its step was not asked for it").arg(title.name))
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
-    m_resultsView.draw(frame, titleText, legendLabels(range[0], range[1]), caption,
+    m_resultsView.draw(frame, titleText, frame.held ? legendLabels(range[0], range[1]) : std::vector<double>{}, caption,
                        !predicted.isEmpty());
     showLayer(m_layouts->currentIndex());
     updateActions();

@@ -7,6 +7,7 @@
 //   test_main_window_walkthrough --part 1/3   every third case from the first, for
 //                                             the suite, which runs the parts at once
 
+#include "calculix/FrdToVtk.h"
 #include "core/Convergence.h"
 #include "core/ProcessTree.h"
 #include "core/Study.h"
@@ -97,6 +98,8 @@
 #include <vtkScalarBarActor.h>
 #include <vtkScalarsToColors.h>
 #include <vtkTextActor.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <cmath>
 #include <array>
@@ -2763,6 +2766,38 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 2)"), 60000);
         QCOMPARE(plot->series()[0].values.size(), size_t(100));
         qunsetenv("FAKE_CCX_JOB");
+    }
+
+    void a_step_not_asked_for_a_field_is_drawn_gray_and_says_so()
+    {
+        QTemporaryDir dir;
+        const QString folder = QDir(dir.path()).filePath("steps/solve/runs/1/results"), bar = QString(GF_FIXTURES) + "/calculix/bar-increments/bar";
+        QDir().mkpath(folder);
+        QString error;
+        gf::core::ResultsSeries s = gf::calculix::toSeries(gf::calculix::readFrd(bar + ".frd"), "bar.frd", &error);
+        s.points.back().grid->GetPointData()->RemoveArray("von Mises stress (derived)");
+        QVERIFY2(gf::core::writeVtkHdf(s, folder + "/results.vtkhdf", &error), qPrintable(error));
+        QFile report(folder + "/results.json");
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.write(R"({"solver": "hand", "trust": "solved"})");
+        report.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(w.showResults(folder + "/results.vtkhdf"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        vtkRenderer *r = w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto caption = [&] {
+            auto *c = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
+            return c ? QString(c->GetInput()) : QString();
+        };
+        auto *colorBy = w.findChild<QComboBox *>("colourBy");
+        colorBy->setCurrentText("von Mises stress (derived)");
+        QTRY_VERIFY_WITH_TIMEOUT(caption().contains("its step was not asked for it"), 30000);
+        QVERIFY2(caption().contains("No von Mises stress here"), qPrintable(caption()));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot);
+        colorBy->setCurrentText("DISP (magnitude)");
+        QTRY_VERIFY_WITH_TIMEOUT(!caption().contains("not asked for"), 30000);
     }
 
     // A flow's quick look (docs/flow-quick-look.md): a slice through the
