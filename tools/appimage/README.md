@@ -6,7 +6,7 @@ the one it was built on, ccx included (David, 2026-11-18).
     tools/appimage/make-appimage.sh            # into dist/
     tools/appimage/smoke-test.sh dist/GridForge-<version>-x86_64.AppImage
 
-`make-appimage.sh` builds Netgen (`tools/build-netgen.sh`) and ccx 2.23
+`make-appimage.sh` builds Netgen (`tools/build-netgen.sh`) and ccx 2.24
 (`tools/build-ccx.sh`, from its released source at a pinned SHA-256),
 then GridForge in Release, and packs them with linuxdeploy and its Qt
 plugin (pinned as TenSense's). Inside:
@@ -30,10 +30,12 @@ PATH), and carries ccx's licence and GridForge's NOTICE.
 
 Beside the AppImage on the release page, also:
 
-- `ccx_2.23.src.tar.bz2` and `spooles.2.2.tgz`, exactly as
+- `ccx_2.24.src.tar.bz2` and `spooles.2.2.tgz`, exactly as
   `tools/build-ccx.sh` fetched them (`build-ccx/downloads/`; their SHA-256
   are in the script): the source of the ccx it carries, which ccx's
   licence (GPL-2.0, section 3(a)) asks to accompany it;
+- `ccx_2.24-gridforge-repairs.tar.gz`, `tools/ccx-patches/`: what is
+  changed in it (section 2(a) asks that it is said);
 - `tools/build-ccx.sh` itself, which says how that source was built.
 
 First built 2026-11-18: 110 MB, GridForge 0.0.1, on Ubuntu 26.04; its

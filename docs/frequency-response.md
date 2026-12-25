@@ -30,7 +30,7 @@
   and going together unless one is set to lag. Gravity is a shaken base: the acceleration of what the part
   stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
 - Refused by name: no damping, no load, nothing that holds the part, a support that
-  is moved, a material without a density, plastic materials and hyperfoams, contact.
+  is moved, a material without a density, plastic materials and hyperfoams, mortar contact.
 - The results are one time point per frequency, named "209.319 Hz". The first shown is
   the one the part moves most at.
 
@@ -87,6 +87,32 @@ analysis. The beam above, pulled along by 20 kN (125 MPa), against its equation 
 
 The first two are solved with a weight across the beam as well, 50 g: none of it is left in the swing.
 
+### Bolted, or in contact
+
+What presses the parts together goes in a static step before, as for [natural
+frequencies](natural-frequencies.md). The faces that touch at its end are taken to stay so and the
+others to stay apart, whatever the swing: right for one too small to part them, and the Job log
+says so. A bolt keeps the length it was tightened to.
+
+This needs the ccx that GridForge ships. As released, 2.23 and 2.24 alike, it reads the modes'
+shapes back from the wrong place when there is contact, and gives wrong answers without a word
+([the finding](upstream/ccx-contact-modes.md), [the repair](../tools/ccx-patches/README.md)).
+GridForge asks a ccx which it is, and refuses this with one that lacks the repair.
+
+`examples/bolted-joint`, tightened, then 20 N on its edge, far below its first natural frequency of
+20 kHz (`ccx_shakes_a_bolted_joint_as_a_steady_pull_moves_it`):
+
+| | the most it moves |
+|---|---|
+| between a steady 20 N and a steady 40 N | 0.0000436 mm |
+| shaken at 5 Hz, made of 30 modes | 0.0000408 mm |
+| shaken at 5 Hz, made of 100 modes | 0.0000417 mm |
+| put on and left to settle, [over time](response-over-time.md), 30 modes | 0.0000408 mm |
+| shaken at 5 Hz by ccx 2.24 as released | 0.0000030 mm |
+
+A sum of some of the modes is always a little short. The steady answer is taken between two pulls
+because the parts settle by some 0.000004 mm in the step after the tightening, whatever its load.
+
 ### What a cycle reaches
 
 ccx gives two halves of each cycle, a quarter apart: DISP and DISPI, STRESS and STRESSI.
@@ -130,11 +156,5 @@ The second bending is lower as solved because a beam 10 mm thick also shears.
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
-- Contact and bolts, loaded or not: refused, for CalculiX 2.23 adds the modes up wrong there
-  (it reads their shapes back from the wrong place: [the finding, and a
-  repair](upstream/ccx-contact-modes.md)). The
-  bolted joint of `examples/bolted-joint`, tightened and then shaken far below its first natural
-  frequency, must move by what a small steady pull of 20 N does, 0.0000269 mm at its edge: it moved a 55th
-  of that, or a million times that with the bolts held as in a static step. The modes themselves
-  are right: added up by hand they come to 0.0000260 mm with 30 of them, 0.0000264 with 100.
+- A part shaken by its supports. (With contact it would need more of ccx's file than is in it.)
 - Reactions, and a part held nowhere: refused, not checked yet.

@@ -68,6 +68,13 @@ class vtkUnstructuredGrid;
 
 namespace gf::calculix {
 
+// The step that only a ccx with GridForge's repairs solves right, by its name;
+// empty where any does. Shaken by their modes, parts in contact or bolted come out
+// wrong of the released ccx, 2.24 too, without a word (tools/ccx-patches). A ccx
+// says that it carries them when asked its version (kRepaired).
+QString needsRepairs(const gf::core::Setup &setup);
+inline constexpr const char *kRepaired = "with GridForge's repairs";
+
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error, const std::vector<Bolt> &bolts = {});
 

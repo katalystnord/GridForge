@@ -189,10 +189,13 @@ The Microsoft Visual C++ runtime, from Visual Studio, redistributed under
 CalculiX, carried beside the CalculiX toolkit's adapter and run as a
 separate program (never linked into GridForge)
 
-CalculiX CrunchiX (ccx) 2.23, http://www.calculix.de/
-  Copyright (C) 1998-2025 Guido Dhondt
+CalculiX CrunchiX (ccx) 2.24, http://www.calculix.de/
+  Copyright (C) 1998-2026 Guido Dhondt
   GPL-2.0-only (licenses/GPL-2.0-only.txt; also share/doc/ccx/gpl-2.0.txt)
-  Its source, ccx_2.23.src.tar.bz2 from http://www.dhondt.de/, is
+  Changed by Katalyst Nord for GridForge: its source,
+  ccx_2.24.src.tar.bz2 from http://www.dhondt.de/, is built with the
+  small repairs in share/doc/ccx/repairs (tools/ccx-patches), each
+  saying what it changes and why, under the same license. Both are
   offered on each release page beside the packages
   (tools/appimage/README.md).
   Windows: ccx.exe

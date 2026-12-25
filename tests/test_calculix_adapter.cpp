@@ -755,6 +755,32 @@ CASE(ctrl_c_cancels_a_solve_from_the_command_line)
 #endif
 }
 
+// The stand-in answers as the released ccx does, which gets this wrong.
+CASE(shaking_parts_in_contact_is_refused_with_a_ccx_that_gets_it_wrong)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "box-setup", [](QJsonObject &setup) {
+        setup["materials"] = QJsonObject{
+            {"Steel", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}}}}};
+        QJsonArray steps = setup["steps"].toArray();
+        QJsonObject still = steps[0].toObject(), shaken = still;
+        still["loads"] = shaken["loads"] = QJsonArray{QJsonObject{{"group", "Pulled"}, {"force", QJsonObject{{"x", 10}}}}};
+        still["output"] = shaken["output"] = QJsonArray{"displacement"};
+        for (const char *key : {"supports", "raw", "increments", "nonlinear geometry"})
+            shaken.remove(key);
+        shaken["name"] = "Shaken", shaken["kind"] = "frequency response", shaken["preload"] = true;
+        shaken["from"] = 5, shaken["to"] = 500, shaken["damping"] = 0.02;
+        setup["steps"] = QJsonArray{still, shaken};
+        setup["contact"] = QJsonArray{QJsonObject{{"between", QJsonArray{"Side", "Pulled"}}, {"stiffness", 1e6}}};
+    }));
+    const Run r = run(dir.path(), GF_FAKE_CCX);
+    CHECK(r.exitCode == 2 && !r.lines.empty());
+    const QString said = r.lines.empty() ? QString() : QString::fromUtf8(QJsonDocument(r.lines.back()).toJson());
+    if (!said.contains("needs the CalculiX that GridForge ships"))
+        std::printf("%s\n", qPrintable(said));
+    CHECK(said.contains("step Shaken: shaking parts in contact, or bolted, needs the CalculiX that GridForge ships") && said.contains("This is Version 2.23"));
+}
+
 CASE(no_ccx_is_said_before_anything_runs)
 {
     QTemporaryDir dir;

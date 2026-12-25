@@ -1,6 +1,7 @@
 #!/bin/sh
 # build-ccx.sh -- build and install the ccx that GridForge ships (CalculiX
-# 2.23), from its released source, into build-ccx/install/bin/ccx.
+# 2.24), from its released source and GridForge's repairs to it
+# (tools/ccx-patches), into build-ccx/install/bin/ccx.
 #
 # David, 2026-11-18: the AppImage bundles ccx, so every user solves with the
 # version the tests and examples were solved with. ccx (GPL-2.0-only) stays
@@ -8,8 +9,8 @@
 # the release page beside the AppImage (tools/appimage/README.md).
 #
 # Sources, pinned by SHA-256 as fetched from the official sites on
-# 2026-11-18 (neither site publishes checksums):
-#   ccx 2.23     http://www.dhondt.de/ccx_2.23.src.tar.bz2
+# 2026-11-18, ccx 2.24 on 2026-12-25 (neither site publishes checksums):
+#   ccx 2.24     http://www.dhondt.de/ccx_2.24.src.tar.bz2
 #   SPOOLES 2.2  https://www.netlib.org/linalg/spooles/spooles.2.2.tgz
 #                (public domain; ccx's sparse solver, built here as ccx's
 #                makefile expects it, beside the CalculiX folder)
@@ -30,16 +31,18 @@ obj="$build/obj"
 prefix="$build/install"
 stamp="$prefix/.gridforge-ccx"
 
-# Each from its upstream, else from Debian's archive, whose copies are the
-# same bytes (checked 2026-12-11: GitHub's runner could not reach netlib
+# Each from its upstream, else SPOOLES from Debian's archive (it has no ccx
+# 2.24 yet) and ccx from its site's other door; Debian's copy is the same
+# bytes (checked 2026-12-11: GitHub's runner could not reach netlib
 # that day). Either way the file must match its pin.
-ccx_url=http://www.dhondt.de/ccx_2.23.src.tar.bz2
-ccx_also=https://deb.debian.org/debian/pool/main/c/calculix-ccx/calculix-ccx_2.23.orig.tar.bz2
-ccx_sha=9c88385c10fb04f5dc6c4e98027a51bebdd8aee3920e05190d6c1dd08357d6e7
+ccx_url=http://www.dhondt.de/ccx_2.24.src.tar.bz2
+ccx_also=https://www.dhondt.de/ccx_2.24.src.tar.bz2
+ccx_sha=aacf7a861a3612f742171dfbe6e3dbecf4b1b59ddd1188f3a45fd51b25639005
 spooles_url=https://www.netlib.org/linalg/spooles/spooles.2.2.tgz
 spooles_also=https://deb.debian.org/debian/pool/main/s/spooles/spooles_2.2.orig.tar.gz
 spooles_sha=a84559a0e987a1e423055ef4fdf3035d55b65bbe4bf915efaa1a35bef7f8c5dd
-want="ccx 2.23 $ccx_sha, SPOOLES 2.2 $spooles_sha"
+repairs=$(cat "$here"/tools/ccx-patches/*.patch | sha256sum | cut -d" " -f1)
+want="ccx 2.24 $ccx_sha, repairs $repairs, SPOOLES 2.2 $spooles_sha"
 
 if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then
     exit 0
@@ -62,16 +65,16 @@ fetch() {  # url other-url sha file
         exit 1
     }
 }
-fetch "$ccx_url" "$ccx_also" "$ccx_sha" ccx_2.23.src.tar.bz2
+fetch "$ccx_url" "$ccx_also" "$ccx_sha" ccx_2.24.src.tar.bz2
 fetch "$spooles_url" "$spooles_also" "$spooles_sha" spooles.2.2.tgz
 
-echo "=== Building ccx 2.23 for GridForge ==="
+echo "=== Building ccx 2.24 for GridForge ==="
 rm -rf "$obj"
 mkdir -p "$obj/SPOOLES.2.2"
-tar xjf "$downloads/ccx_2.23.src.tar.bz2" -C "$obj"
+tar xjf "$downloads/ccx_2.24.src.tar.bz2" -C "$obj"
 tar xzf "$downloads/spooles.2.2.tgz" -C "$obj/SPOOLES.2.2"
 
-"$here/tools/ccx-make.sh" "$obj/SPOOLES.2.2" "$obj/CalculiX/ccx_2.23/src" "$prefix/bin/ccx"
+"$here/tools/ccx-make.sh" "$obj/SPOOLES.2.2" "$obj/CalculiX/ccx_2.24/src" "$prefix/bin/ccx"
 
 # Windows (MSYS2): the DLLs ccx.exe takes from MSYS2, beside it, where
 # Windows looks first; the installer ships them so (CMakeLists.txt).
@@ -86,16 +89,18 @@ if [ -f "$prefix/bin/ccx.exe" ]; then
 fi
 
 mkdir -p "$prefix/share/doc/ccx"
-for f in "$obj"/CalculiX/ccx_2.23/src/gpl-2.0.txt "$obj"/CalculiX/ccx_2.23/src/LOGBOOK "$obj"/CalculiX/ccx_2.23/src/README.INSTALL; do
+for f in "$obj"/CalculiX/ccx_2.24/src/gpl-2.0.txt "$obj"/CalculiX/ccx_2.24/src/LOGBOOK "$obj"/CalculiX/ccx_2.24/src/README.INSTALL; do
     [ -f "$f" ] && cp "$f" "$prefix/share/doc/ccx/"
 done
 [ -f "$prefix/share/doc/ccx/gpl-2.0.txt" ] || {
     echo "build-ccx.sh: ccx's licence (gpl-2.0.txt) was not found to ship with it" >&2
     exit 1
 }
-"$prefix/bin/ccx" -v 2>&1 | grep -q "Version 2.23" || {
-    echo "build-ccx.sh: the ccx built does not say Version 2.23" >&2
+"$prefix/bin/ccx" -v 2>&1 | grep -q "Version 2.24" || {
+    echo "build-ccx.sh: the ccx built does not say Version 2.24" >&2
     exit 1
 }
 printf '%s\n' "$want" >"$stamp"
-echo "ccx 2.23 in $prefix/bin/ccx"
+mkdir -p "$prefix/share/doc/ccx/repairs"
+cp "$here"/tools/ccx-patches/* "$prefix/share/doc/ccx/repairs/"
+echo "ccx 2.24 in $prefix/bin/ccx"

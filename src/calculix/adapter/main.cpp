@@ -136,6 +136,17 @@ int main(int argc, char *argv[])
                                                           : QStandardPaths::findExecutable("ccx");
     if (ccx.isEmpty())
         return refuse("ccx not found: " + named, 2);
+    if (const QString step = gf::calculix::needsRepairs(setup); !step.isEmpty()) {
+        QProcess asked;
+        asked.setProcessChannelMode(QProcess::MergedChannels);
+        gf::core::endsWithThisProcess(asked);
+        asked.start(ccx, {"-v"});
+        asked.waitForFinished(10000);
+        const QString says = QString::fromUtf8(asked.readAll()).simplified();
+        if (!says.contains(gf::calculix::kRepaired))
+            return refuse(QString("step %1: shaking parts in contact, or bolted, needs the CalculiX that GridForge ships, with its repairs: the "
+                                  "released one gives wrong answers there without a word. %2 says \"%3\"").arg(step, ccx, says), 2);
+    }
     for (const char *old : {"job.sta", "job.cvg", "job.frd", "job.dat"})
         QFile::remove(work.filePath(old));
     // What the faces of cavities see of each other, first: ccx writes it, it is
@@ -296,7 +307,7 @@ int main(int argc, char *argv[])
         return stoppedAfterCcx("its results not yet read");
 
     const QString log = QString::fromUtf8(readAll(work.filePath("ccx.log")));
-    const QRegularExpressionMatch version = QRegularExpression("CalculiX Version [0-9.]+").match(log);
+    const QRegularExpressionMatch version = QRegularExpression("CalculiX Version [0-9.]+(, with GridForge's repairs)?").match(log);
     const qsizetype at = log.indexOf("*ERROR");
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || at >= 0) {
         QString last;  // with no *ERROR, the log's last words say most
@@ -360,6 +371,9 @@ int main(int argc, char *argv[])
         natural = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
         if (!why.isEmpty())
             notes << "the natural frequencies are not told: job.dat: " + why;
+        if (!setup.contacts.empty())
+            notes << "the faces that touch at the end of the loads before the shaking are taken to stay so, and the others to stay apart: "
+                     "right for a swing too small to part them";
         if (aboutLoaded)
             notes << "the loads before the shaking change how it swings; what is told is the swing alone, and the movement and stress "
                      "they give the part come on top of it";

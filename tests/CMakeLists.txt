@@ -621,7 +621,7 @@ endif()
 
 # A loaded part shaken (study spec 4.12, 4.13).
 # NEGATIVE CHECKS, 2026-12-25: red with the modes taken of the part without its loads,
-# bolts and contact let through, the loads' own step and the modes left among the
+# contact let through without a static step before it, the loads' own step and the modes left among the
 # results, a static step added after the shaking, and (walkthrough) the form left as
 # the first step's when another is chosen.
 add_executable(test_shaken_loaded test_shaken_loaded.cpp)
@@ -632,6 +632,12 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_dependencies(test_shaken_loaded gf-study gf-calculix)
     add_test(NAME ccx_shakes_a_pulled_beam_as_by_hand
         COMMAND test_shaken_loaded --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-beam)
+    # NEGATIVE CHECKS, 2026-12-25: red with the released ccx 2.24 (refused; let through, 3.0e-06 mm
+    # for 4.36e-05), and with the bolts held in the shaking as in a static step.
+    add_test(NAME ccx_shakes_a_bolted_joint_as_a_steady_pull_moves_it
+        COMMAND test_shaken_loaded --joint $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shaken-joint)
+    set_tests_properties(ccx_shakes_a_bolted_joint_as_a_steady_pull_moves_it PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 6 TIMEOUT 600)
     set_tests_properties(ccx_shakes_a_pulled_beam_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 8 TIMEOUT 600)
 endif()

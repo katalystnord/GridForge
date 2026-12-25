@@ -261,7 +261,7 @@ jobs:
   # Windows's ccx (docs/windows-installer.md, step 1; David chose A on
   # 2026-12-20): our recipe, tools/build-ccx.sh and tools/ccx-make.sh, run
   # in MSYS2's UCRT64 shell with its gcc, gfortran, ARPACK, LAPACK and
-  # BLAS; the same unpatched 2.23 source as Linux. Then, with only its own
+  # BLAS; the same 2.24 source and repairs as Linux. Then, with only its own
   # DLLs beside it and nothing of MSYS2 on PATH, as the installer will
   # ship it, it solves every committed fixture deck to the results
   # committed from ccx 2.23 (tools/ccx-check-fixtures.py).
@@ -278,7 +278,7 @@ jobs:
           msystem: UCRT64
           update: false
           install: >-
-            make perl bzip2 tar curl
+            make perl bzip2 tar curl patch
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-gcc-fortran
             mingw-w64-ucrt-x86_64-arpack

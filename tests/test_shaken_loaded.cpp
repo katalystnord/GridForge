@@ -1,7 +1,7 @@
 // A loaded part shaken (study spec 4.12, 4.13): a frequency response or a response over
 // time after static steps, about the part as their loads leave it. With "--solved
 // GF_STUDY EXAMPLES OUT", a pulled beam shaken and shocked by the real ccx, held to the
-// beam's equation.
+// beam's equation; with "--joint", a bolted joint, held to a steady pull.
 
 #include "calculix/FrequencyResponse.h"
 #include "calculix/DeckWriter.h"
@@ -22,6 +22,13 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryDir>
+
+#include <vtkDataArray.h>
+#include <vtkHDFReader.h>
+#include <vtkPartitionedDataSetCollection.h>
+#include <vtkPointData.h>
+#include <vtkSmartPointer.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
 #include <array>
@@ -113,13 +120,22 @@ CASE(both_of_its_steps_are_about_the_loaded_part)
         s.steps[1].preload = false;
         s.steps.erase(s.steps.begin());
         CHECK(!analysisInp(s, mesh, "mesh.inp", &error).contains("PERTURBATION") && error.isEmpty());
-        // Alone or loaded: bolts and contact come out wrong.
+        CHECK(needsRepairs(s).isEmpty());
+        // Parts in contact: what presses them together first, and a ccx that does it right.
         gf::core::Contact c;
         c.dependent = "Tip";
         c.independent = "Root";
         c.stiffness = 1e6;
         s.contacts.push_back(c);
-        CHECK(analysisInp(s, mesh, "mesh.inp", &error).isEmpty() && error.contains("with contact or bolts cannot be trusted"));
+        CHECK(analysisInp(s, mesh, "mesh.inp", &error).isEmpty() && error.contains("of parts in contact needs a static step before it"));
+        CHECK(needsRepairs(s) == s.steps.back().name);
+        s = gf::core::readSetup(loaded(name, {pulled(20000)})["setup"].toObject(), &error);
+        s.contacts.push_back(c);
+        CHECK(analysisInp(s, mesh, "mesh.inp", &error).contains("*CONTACT PAIR") && error.isEmpty());
+        s.contacts[0].mortar = true;
+        CHECK(analysisInp(s, mesh, "mesh.inp", &error).isEmpty() && error.contains("with mortar contact cannot be"));
+        s.steps.pop_back();
+        CHECK(needsRepairs(s).isEmpty());
     }
 }
 
@@ -178,14 +194,16 @@ CASE(a_study_gets_loads_before_its_shaking_or_shaking_after_its_loads)
     CHECK(error.isEmpty() && s.setup.steps.size() == 2 && s.setup.steps[0].name == "Pull" && s.setup.steps[1].preload);
     CHECK(!addStep(study, "Pull", &error, "static") && error == "there is a step named Pull already");
     CHECK(!addStep(study, "Rings", &error, "frequency") && error == "a frequency response step is the last step of its study");
-    // Not with parts that touch.
+    // With parts that touch too.
     CHECK(addItem(study, "step:0", pulled(20000), &error) == "load:0:0");
     Contact c;
     c.dependent = "Tip";
     c.independent = "Root";
     c.stiffness = 1e6;
     CHECK(addContact(study, c, &error));
-    CHECK(!addStep(study, "More", &error, "static") && error.contains("CalculiX 2.23 adds its modes up wrong there"));
+    CHECK(addStep(study, "More", &error, "static"));
+    s = readStudy(study, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 3 && s.setup.steps[1].name == "More" && s.setup.steps[2].preload);
 }
 
 CASE(a_load_taken_to_another_step_leaves_its_tables_behind)
@@ -356,6 +374,92 @@ int solvePulled(const QString &gfStudy, const QString &examples, const QString &
     return failures == 0 ? 0 : 1;
 }
 
+// Two plates and a bolt, held by contact alone, tightened; then 20 N, shaking them far
+// below their first natural frequency (20 kHz) and put on and left to settle, both of
+// which must move them as a steady 20 N does. That is taken between two steady pulls:
+// the parts settle by some 4e-6 mm in the step after the tightening, whatever its load.
+// The released ccx moves them a 55th of it, without a word (tools/ccx-patches).
+int solveJoint(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    const QJsonObject joint = example("bolted-joint");
+    const QJsonObject tighten = joint["setup"].toObject()["steps"].toArray()[0].toObject();
+    auto pull = [](const char *name, double by) {
+        return QJsonObject{{"name", name}, {"kind", "static"}, {"output", QJsonArray{"displacement"}},
+                           {"loads", QJsonArray{QJsonObject{{"group", "Upper edge"}, {"force", QJsonObject{{"z", by}}}}}}};
+    };
+    QJsonObject shaken = pull("Shaken", 20), settling = shaken;
+    for (QJsonObject *s : {&shaken, &settling})
+        (*s)["preload"] = true, (*s)["modes"] = 30;
+    shaken["kind"] = "frequency response", shaken["from"] = 5, shaken["to"] = 500, shaken["damping"] = 0.02;
+    settling["kind"] = "response over time", settling["damping"] = 0.3;
+    settling["over time"] = QJsonObject{{"duration", 0.002}, {"time step", 5e-6}, {"keep every", 0.0001}};
+    const std::vector<std::pair<QString, QJsonArray>> studies{
+        {"steady", {tighten, pull("Pull", 20), pull("Pull more", 40)}}, {"shaken", {tighten, shaken}}, {"settling", {tighten, settling}}};
+    std::vector<QProcess> runs(studies.size());
+    for (size_t k = 0; k < studies.size(); ++k) {
+        const QString folder = out + "/" + studies[k].first;
+        QDir(folder).removeRecursively();
+        QDir().mkpath(folder);
+        QJsonObject study = joint, setup = study["setup"].toObject(), materials = setup["materials"].toObject();
+        materials["Steel"] = QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}}};
+        setup["materials"] = materials;
+        setup["steps"] = studies[k].second;
+        study["setup"] = setup;
+        QFile file(folder + "/study.json");
+        CHECK(QFile::copy(examples + "/bolted-joint/joint.step", folder + "/joint.step") && file.open(QIODevice::WriteOnly)
+              && file.write(QJsonDocument(study).toJson()) > 0);
+        file.close();
+        runs[k].setProcessChannelMode(QProcess::MergedChannels);
+        runs[k].start(gfStudy, {"run", folder});
+    }
+    double moved[3] = {};
+    for (size_t k = 0; k < studies.size(); ++k) {
+        const bool ended = runs[k].waitForFinished(500000) && runs[k].exitCode() == 0;
+        const QString results = out + "/" + studies[k].first + "/steps/solve/runs/1/results/";
+        CHECK(ended);
+        if (!ended) {
+            std::printf("%s\n", runs[k].readAll().constData());
+            return 1;
+        }
+        QFile json(results + "results.json");
+        CHECK(json.open(QIODevice::ReadOnly));
+        const QJsonObject report = QJsonDocument::fromJson(json.readAll()).object();
+        CHECK(report["solver"].toString().endsWith("with GridForge's repairs"));
+        CHECK(report["bolts"][0]["steps"].toArray().size() == (k == 0 ? 3 : 1));
+        if (k == 0) {
+            auto reader = vtkSmartPointer<vtkHDFReader>::New();
+            reader->SetFileName((results + "results.vtkhdf").toUtf8().constData());
+            reader->UpdateInformation();
+            std::vector<std::array<double, 3>> at[2];
+            for (int s = 0; s < 2; ++s) {
+                reader->UpdateTimeStep(2 + s);
+                auto *parts = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+                auto *grid = parts ? vtkUnstructuredGrid::SafeDownCast(parts->GetPartition(0, 0)) : nullptr;
+                vtkDataArray *u = grid ? grid->GetPointData()->GetArray("DISP") : nullptr;
+                CHECK(u);
+                for (vtkIdType p = 0; u && p < u->GetNumberOfTuples(); ++p)
+                    at[s].push_back({u->GetComponent(p, 0), u->GetComponent(p, 1), u->GetComponent(p, 2)});
+            }
+            for (size_t p = 0; p < std::min(at[0].size(), at[1].size()); ++p)
+                moved[0] = std::max(moved[0], std::hypot(at[1][p][0] - at[0][p][0], at[1][p][1] - at[0][p][1], at[1][p][2] - at[0][p][2]));
+            continue;
+        }
+        QFile csv(results + (k == 1 ? "over-frequency.csv" : "over-time.csv"));
+        QString error;
+        CHECK(csv.open(QIODevice::ReadOnly));
+        const gf::core::TimeTable t = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
+        CHECK(error.isEmpty() && t.rows() > 5);
+        if (t.rows())
+            moved[k] = k == 1 ? t.columns[1].front() : t.columns[1].back();
+        CHECK(report["notes"].toVariant().toStringList().join(' ').contains("taken to stay so"));
+    }
+    std::printf("a bolted joint under 20 N: steady %g mm, shaken slowly %g, settled %g\n", moved[0], moved[1], moved[2]);
+    // 30 modes lack a little of it, never more: 6 % here, 4 with 100.
+    CHECK(moved[1] < moved[0] && moved[1] > 0.92 * moved[0]);
+    CHECK(std::abs(moved[2] / moved[1] - 1) < 1e-3);
+    return failures == 0 ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -363,6 +467,8 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solvePulled(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--joint")
+        return solveJoint(argv[2], argv[3], argv[4]);
     for (auto &[name, run] : cases()) {
         const int before = failures;
         run();

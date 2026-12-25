@@ -38,7 +38,7 @@ git -C "$ng" archive --format=tar --prefix=netgen/ "$commit" | tar x -C "$build/
 git -C "$ng" describe --tags --match 'v[0-9]*' --long >"$build/netgen-tmp/netgen/version.txt"
 printf '%s\n' "$commit" >"$build/netgen-tmp/netgen/COMMIT"
 tar cJf "$build/gridforge_$version.orig-netgen.tar.xz" -C "$build/netgen-tmp" netgen
-cp "$here/build-ccx/downloads/ccx_2.23.src.tar.bz2" "$build/gridforge_$version.orig-ccx.tar.bz2"
+cp "$here/build-ccx/downloads/ccx_2.24.src.tar.bz2" "$build/gridforge_$version.orig-ccx.tar.bz2"
 cp "$here/build-ccx/downloads/spooles.2.2.tgz" "$build/gridforge_$version.orig-spooles.tar.gz"
 
 # The tree dpkg-buildpackage builds: GridForge, each component in the folder

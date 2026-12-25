@@ -1,0 +1,15 @@
+# GridForge's repairs to CalculiX
+
+GridForge ships CalculiX 2.24 with these small repairs, put in by `tools/ccx-make.sh`
+before it is built. `ccx -v` answers "This is Version 2.24, with GridForge's repairs", so every
+run says which ccx solved it. The patches are under CalculiX's own licence, GPL-2.0-only, and each changed place
+says who changed it and when. The released source and these files go out together.
+
+| patch | what was wrong | what it does |
+|---|---|---|
+| `contact-modes.patch` | parts in contact, or bolted, shaken by their modes gave wrong answers without a word: the frequency step wrote its matrices with the contact springs in them, and the shaking step read the mode shapes from the wrong place | `arpack.c` writes the matrices without the springs' entries, as the steps that read them expect ([the finding](../../docs/upstream/ccx-contact-modes.md)) |
+| `wave-speed.patch` | an impact with a Johnson-Cook metal ran for minutes at the start of every step once the metal had yielded: the search for the fastest direction followed the rounding between directions that are all alike | `anisomaxwavspd.f` counts a direction as faster only by more than a billionth |
+| `says-so.patch` | | `ccx -v`, and the first line of every run, say that this ccx carries repairs |
+
+A ccx without them runs too (`GF_CCX`); GridForge then refuses what it would get wrong.
+When CalculiX has a repair of its own, ours goes.

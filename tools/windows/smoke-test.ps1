@@ -59,8 +59,8 @@ try {
     $text = Get-Content -Raw $log
     if ($code -ne 0) { Write-Host $text; Fail "the box was not solved (exit $code)" }
     if (-not ($text -match "ccx started: .*toolkits[/\\]calculix[/\\]ccx")) { Write-Host $text; Fail "not solved by the ccx it carries" }
-    if (-not ($text -match "solved by CalculiX Version 2\.23")) { Write-Host $text; Fail "not CalculiX 2.23" }
-    Write-Host "ok: the box solved by the ccx it carries (CalculiX 2.23)"
+    if (-not ($text -match "solved by CalculiX Version 2\.24")) { Write-Host $text; Fail "not CalculiX 2.24" }
+    Write-Host "ok: the box solved by the ccx it carries (CalculiX 2.24)"
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

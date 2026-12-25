@@ -296,7 +296,7 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
               .startsWith("step Shaken: Root is moved by 0.5; a frequency response takes supports that hold still"));
     CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "reaction"; })
           == "step Shaken: output \"reaction\"; a frequency response gives displacement and stress");
-    CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("with contact or bolts cannot be trusted"));
+    CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("of parts in contact needs a static step before it"));
 }
 
 CASE(what_a_cycle_reaches_is_worked_out_from_its_two_halves)

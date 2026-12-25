@@ -32,5 +32,5 @@ env -u GF_CCX PATH=/usr/bin:/bin "$root/usr/bin/gf-study" solve \
     "$here/tests/fixtures/calculix/box-setup/tension.json" "$here/tests/fixtures/step/box.step" \
     --size 5 --order 2 -o "$work/job" >"$work/solve.log" 2>&1 || { cat "$work/solve.log"; fail "the box was not solved"; }
 grep -q "ccx started: $kit/ccx" "$work/solve.log" || { cat "$work/solve.log"; fail "not solved by the ccx it carries"; }
-grep -q "solved by CalculiX Version 2.23" "$work/solve.log" || { cat "$work/solve.log"; fail "not CalculiX 2.23"; }
-echo "ok: the box solved by the ccx it carries (CalculiX 2.23)"
+grep -q "solved by CalculiX Version 2.24" "$work/solve.log" || { cat "$work/solve.log"; fail "not CalculiX 2.24"; }
+echo "ok: the box solved by the ccx it carries (CalculiX 2.24)"

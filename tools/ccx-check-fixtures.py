@@ -5,6 +5,9 @@
 #
 #   python3 tools/ccx-check-fixtures.py CCX [TOLERANCE]
 #
+# (The version line is passed over: ours is newer, 2.24 since 2026-12-25, and
+# every fixture came out alike to 8e-5.)
+#
 # Every value of every results block is compared against the largest value
 # of its block: |ours - committed| <= TOLERANCE x that largest value
 # (default 1e-4; the .frd prints six digits). A block whose committed
@@ -46,7 +49,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "tests", "fixtures", "calculix")
-VARYING = ("    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
+VARYING = ("    1UVERSION", "    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
 ZERO = 1e-9
 REPEATED = 1e-3  # eigenvalues this close, relatively, are one repeated value
 # Results blocks (counted from 1) that are one mode of a pair whose partner

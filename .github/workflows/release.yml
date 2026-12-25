@@ -63,7 +63,9 @@ jobs:
         run: tools/deb/make-deb.sh dist/deb
 
       - name: ccx's source, for the release page
-        run: cp build-ccx/downloads/ccx_2.23.src.tar.bz2 build-ccx/downloads/spooles.2.2.tgz dist/
+        run: |
+          cp build-ccx/downloads/ccx_2.24.src.tar.bz2 build-ccx/downloads/spooles.2.2.tgz dist/
+          tar czf dist/ccx_2.24-gridforge-repairs.tar.gz -C tools ccx-patches
 
       - uses: actions/upload-artifact@v4
         with:

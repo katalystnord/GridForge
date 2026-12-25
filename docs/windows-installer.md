@@ -17,9 +17,10 @@ same day: "It is better with .exe").**
   by tools/build-netgen.sh, on every push to main. Green since
   2026-12-14.
 - Nothing packs it yet: release.yml makes the AppImage and the .deb only.
-- On Linux, GridForge ships its own ccx: CalculiX 2.23 built from the
+- On Linux, GridForge ships its own ccx: CalculiX 2.24 (2.23 in 1.0) built from the
   released source (pinned by SHA-256) with SPOOLES 2.2 and the system's
-  ARPACK, LAPACK and BLAS, by one recipe (tools/ccx-make.sh), unpatched
+  ARPACK, LAPACK and BLAS, by one recipe (tools/ccx-make.sh), unpatched in
+  1.0 and with the repairs in tools/ccx-patches since,
   and single-threaded, checked against FreeCAD's ccx 2.23 on the bent
   dogbone to the last digit printed.
 
@@ -27,7 +28,7 @@ same day: "It is better with .exe").**
 
 | | What | Where it stands in the field |
 |---|---|---|
-| A | **Our recipe, built on Windows**: tools/ccx-make.sh under MSYS2's MinGW gcc and gfortran, with MSYS2's ARPACK and OpenBLAS; the same unpatched 2.23 source as Linux, its MinGW runtime DLLs beside ccx.exe | Not checked which programs build ccx this way; MSYS2 itself packages ccx 2.23 this way (mingw-w64-calculix-ccx, ucrt64 and clang64) |
+| A | **Our recipe, built on Windows**: tools/ccx-make.sh under MSYS2's MinGW gcc and gfortran, with MSYS2's ARPACK and OpenBLAS; the same source as Linux, its MinGW runtime DLLs beside ccx.exe | Not checked which programs build ccx this way; MSYS2 itself packages ccx 2.23 this way (mingw-w64-calculix-ccx, ucrt64 and clang64) |
 | B | **conda-forge's ccx 2.23** (calculix 2.23, win-64 build 8, 2026-09-28) from the environment the Windows build already uses | What FreeCAD does: its Windows bundle copies ccx.exe out of its conda-forge environment (package/bundle/windows/create_bundle.sh) |
 
 What differs. A is the program the tests and examples were solved with
@@ -37,7 +38,8 @@ and osx-arm64 builds), but it is not the same program: conda-forge
 builds ccx threaded (Makefile_MT) and with its own patches (18 in the
 current 2.24 recipe: crash and fuzzing fixes, and two its notes say
 "change results for valid models", in fluid networks). conda-forge has
-had 2.24 since 2026-11-23; GridForge pins 2.23 everywhere for now.
+had 2.24 since 2026-11-23; GridForge moved to it everywhere on 2026-12-25
+(David), after 1.0.
 
 Recommendation: **A**, so every platform solves with the same ccx, the
 one the suite checks (tenets 9 and 10); B would be the right way if

@@ -1109,7 +1109,9 @@ as their loads leave it, its results the swing alone.
 | `output` | `displacement`, `stress` |
 
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
-Refused: contact, bolts, plastic materials, hyperfoams, nothing that holds the part.
+Contact and bolts need the static step before it, stay as it leaves them, and need a ccx with
+GridForge's repairs (`ccx -v` says so); the adapter refuses another. Refused: mortar contact, plastic
+materials, hyperfoams, nothing that holds the part.
 
 Each frequency is a time point, its time the frequency in Hz. ccx's two halves of the
 cycle (`DISP`, `DISPI`, `STRESS`, `STRESSI`: at `DISP cos - DISPI sin`) are kept, and
@@ -1127,8 +1129,8 @@ A step of kind `"response over time"`: how the part swings from rest, and its st
 its loads come and go as their tables say (ccx's `*FREQUENCY, STORAGE=YES`, then `*MODAL
 DYNAMIC` with `*MODAL DAMPING`). The last step of its
 set-up; static steps may come before it, and it then has `"preload": true` and is about the part
-as their loads leave it, its results the swing alone. Linear: small movements, no
-contact.
+as their loads leave it, its results the swing alone. Linear: small movements, and
+contact as it was.
 
 | field | meaning |
 |---|---|
@@ -1147,7 +1149,9 @@ acts at once and stays. A table that turns and is back within one time step is r
 In any other kind of step a load's `over time` is refused.
 
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
-Refused: contact, bolts, plastic materials, hyperfoams, nothing that holds the part.
+Contact and bolts need the static step before it, stay as it leaves them, and need a ccx with
+GridForge's repairs (`ccx -v` says so); the adapter refuses another. Refused: mortar contact, plastic
+materials, hyperfoams, nothing that holds the part.
 
 Where loads with different tables meet at a node or on a face, the deck has one table of
 their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displacement mm`,
@@ -1163,8 +1167,8 @@ furthest at the end.
 each cylinder of the group's faces is a bolt's shank, tightened to the force (N, above 0).
 Faces of one cylinder, as two halves, are one bolt; two along one axis that do not
 overlap are two. The steps after the first hold each bolt at the length it was then drawn in to, a
-step with `replace` too; every step of the set-up is static, or a frequency step with its
-`preload` (added 2026-12-25). The solver's mesh is cut across
+step with `replace` too; every step of the set-up is static, or a frequency step, a
+frequency response or a response over time with its `preload` (added 2026-12-25). The solver's mesh is cut across
 each shank, halfway along, so its results have more nodes there than the mesh step's.
 
 Refused: a face that is no cylinder, or a hole's; a shank that something is joined to

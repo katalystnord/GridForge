@@ -1208,10 +1208,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!largeName.isEmpty())
                 fault(QString("step %1: %4 with %2, which %3, cannot be: it is made of the part's modes, which "
                               "are linear").arg(step.name, largeName, largeWhy, what));
-            // Checked, 2.23: a bolted joint's modes come out right, but shaken slowly it moves a
-            // 55th of what a steady load moves it, or a million times that with its bolts held.
-            if (!setup.contacts.empty() || gf::core::tightensBolts(setup))
-                fault(QString("step %1: %2 with contact or bolts cannot be trusted: CalculiX 2.23 adds the modes up wrong there")
+            // As for the modes alone; which ccx does it right: needsRepairs.
+            if (!setup.contacts.empty() && !step.preload)
+                fault(QString("step %1: %2 of parts in contact needs a static step before it, which presses them together: without one "
+                              "ccx leaves them apart, each swinging by itself").arg(step.name, what));
+            if (!setup.contacts.empty() && setup.contacts.front().mortar)
+                fault(QString("step %1: %2 with mortar contact cannot be: ccx finds no modes with it; take mortar off the contact")
                           .arg(step.name, what));
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
@@ -1336,9 +1338,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement,
                               QString("step %1, supports[%2]").arg(step.name).arg(i));
         }
+        // Bolts keep the length they were tightened to, in the modes as in what is made of them.
+        const QString tight = bolts.empty() ? QString() : QString("** every bolt held at the length it was tightened to\n*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n");
         if (step.response) {
             const gf::core::ResponseRange &r = *step.response;
-            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
+            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + tight + "*END STEP\n";
             moves.clear();
             // 3 is ccx's own bias: the points close up towards each natural
             // frequency, and each is one of them.
@@ -1355,7 +1359,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (swings && !impact) {
             const gf::core::OverTime &t = *step.overTime;
             const gf::core::FittedSteps fitted = gf::core::fittedSteps(t);
-            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
+            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + tight + "*END STEP\n";
             moves.clear();
             deck += QString("** step %1: from %5 over %2 s, in steps of %3 s, the loads straight from one to the next; %4\n"
                             "*STEP%6, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
@@ -1821,7 +1825,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         first = false;
         if (step.replace || !moves.isEmpty())
             deck += "*BOUNDARY" + op + "\n" + moves;
-        if (holds)
+        if (holds && gf::core::ofModes(step))
+            // No more by the shaking: held as before, ccx takes the length itself for a swing.
+            deck += "*BOUNDARY\nGFBOLTS, 1, 1, 0\n";
+        else if (holds)
             deck += QString("** step %1: every bolt held at the length it was tightened to\n*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n").arg(step.name);
         if (step.replace || !cloads.isEmpty())
             deck += "*CLOAD" + op + "\n" + cloads;
@@ -1902,7 +1909,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     deck += QString("*CONTACT PRINT, SLAVE=%1, MASTER=%2, FREQUENCY=1000000000\nCF\n").arg(inpName(c.dependent), inpName(c.independent));
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY, FREQUENCY=1000000000\nELKE\n";
         }
-        if (!bolts.empty() && step.kind != "frequency")
+        if (!bolts.empty() && step.kind != "frequency" && !gf::core::ofModes(step))
             deck += "*NODE PRINT, NSET=GFBOLTS\nU, RF\n";
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
@@ -1917,6 +1924,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 }
 
 } // namespace
+
+QString needsRepairs(const gf::core::Setup &setup)
+{
+    for (const gf::core::AnalysisStep &step : setup.steps)
+        if (gf::core::ofModes(step) && (!setup.contacts.empty() || gf::core::tightensBolts(setup)))
+            return step.name;
+    return {};
+}
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
                     QString *error, const std::vector<Bolt> &bolts)

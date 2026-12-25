@@ -21,14 +21,14 @@ what it was checked against, is in
 From the [release page](https://github.com/katalystnord/GridForge/releases).
 
 **Windows:** `GridForge-1.0.0-Windows-x86_64.exe`, an installer with
-CalculiX's ccx 2.23 inside (or the .zip, which needs no installing). It is
+CalculiX's ccx 2.24 inside (or the .zip, which needs no installing). It is
 not signed: where Windows says it "protected your PC", choose More info,
 then Run anyway
 ([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
 
-**Linux:** the AppImage (one file, ccx 2.23 inside, for distributions at
+**Linux:** the AppImage (one file, ccx 2.24 inside, for distributions at
 least as new as Ubuntu 26.04), or the .deb packages for Ubuntu 26.04
-(`gridforge`, `gridforge-calculix` with ccx 2.23, and `gridforge-gmsh`,
+(`gridforge`, `gridforge-calculix` with ccx 2.24, and `gridforge-gmsh`,
 the Gmsh toolkit, with Gmsh from the archive):
 
     chmod +x GridForge-1.0.0-x86_64.AppImage && ./GridForge-1.0.0-x86_64.AppImage
@@ -126,7 +126,7 @@ LGPL-2.1-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 CalculiX, Gmsh and OpenFOAM are separate programs under their own
 licenses (GPL); GridForge runs them and reads and writes their files,
 and does not include their code. The AppImage carries a ccx (CalculiX
-2.23, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
+2.24, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
 it solves out of the box, as the Windows installer does; its source is
 offered on each release page beside them. NOTICE lists it, and the libraries it brings
 (SPOOLES, ARPACK, LAPACK, BLAS and the GCC runtime).

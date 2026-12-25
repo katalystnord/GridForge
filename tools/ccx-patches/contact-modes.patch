@@ -1,0 +1,98 @@
+--- a/arpack.c
++++ b/arpack.c
+@@ -93,6 +93,7 @@
+     *islavnode=NULL,*imastnode=NULL,*nslavnode=NULL,*nmastnode=NULL,
+     *imastop=NULL,*iponoels=NULL,*inoels=NULL,*ipe=NULL,*ime=NULL,
+     mpcfree,memmpc_,icascade,maxlenmpc,iit=-1,*irow=NULL,nherm=1,
++    *jqkept=NULL,*irowkept=NULL,nzskept=0,neqkept=0,nzsout=0,i,
+     icfd=0,*inomat=NULL,*ipkon=NULL,*kon=NULL,*ielmat=NULL,*ielorien=NULL,
+     *islavact=NULL,maxprevcontel,nslavs_prev_step,icutb=0,
+     iflagact=0,*islavsurfold=NULL,ialeatoric=0,kscale=1,network=0,
+@@ -112,6 +113,7 @@
+     *doubleglob=NULL,*cg=NULL,*straight=NULL,*clearini=NULL,
+     *xmastnor=NULL,*areaslav=NULL,*xnoels=NULL,theta=0.,
+     *di=NULL,sigmai=0,*workev=NULL,*ener=NULL,*xstate=NULL,*dc=NULL,
++    *auout=NULL,*aubout=NULL,
+     *au=NULL,*ad=NULL,*b=NULL,*aub=NULL,*adb=NULL,*pslavsurf=NULL,
+     *pmastsurf=NULL,*cdn=NULL,*energyini=NULL,*energy=NULL,
+     *cdnr=NULL,*cdni=NULL,*eme=NULL,alea=0.1,*smscale=NULL,*auw=NULL,
+@@ -355,6 +357,18 @@
+ 	  
+       /* determining the structure of the stiffness/mass matrix */
+ 	  
++      /* changed by Katalyst Nord for GridForge, 2026-12-25: the structure of
++	 the matrices without the contact springs is kept, for the .eig file */
++
++      if(irowkept==NULL){
++	nzskept=nzs[2];
++	NNEW(jqkept,ITG,neq[1]+1);
++	NNEW(irowkept,ITG,nzskept+1);
++	memcpy(jqkept,jq,sizeof(ITG)*(neq[1]+1));
++	memcpy(irowkept,irow,sizeof(ITG)*nzskept);
++	neqkept=neq[1];
++      }
++
+       remastructar(ipompc,&coefmpc,&nodempc,nmpc,
+ 		   &mpcfree,nodeboun,ndirboun,nboun,ikmpc,ilmpc,ikboun,ilboun,
+ 		   labmpc,nk,&memmpc_,&icascade,&maxlenmpc,
+@@ -983,13 +997,37 @@
+       exit(0);
+     }
+ 
++    /* changed by Katalyst Nord for GridForge, 2026-12-25: with contact the
++       matrices have entries for the contact springs, which the steps that
++       read this file (*MODAL DYNAMIC, *STEADY STATE DYNAMICS) do not have:
++       they read fewer numbers, and took the rest of the matrices, and the
++       eigenvectors, from the wrong place. The matrices are written in the
++       structure without the springs; the mass has no entries on them */
++
++    auout=au;aubout=aub;nzsout=nzs[2];
++    if((irowkept!=NULL)&&(neqkept==neq[1])){
++      nzsout=nzskept;
++      NNEW(auout,double,nzsout+1);
++      NNEW(aubout,double,nzsout+1);
++      for(i=0;i<neq[1];i++){
++	for(j=jqkept[i]-1;j<jqkept[i+1]-1;j++){
++	  for(k=jq[i]-1;k<jq[i+1]-1;k++){
++	    if(irow[k]==irowkept[j]){
++	      auout[j]=au[k];aubout[j]=aub[k];
++	      break;
++	    }
++	  }
++	}
++      }
++    }
++
+     /* storing the stiffness matrix */
+ 
+     if(fwrite(ad,sizeof(double),neq[1],f1)!=neq[1]){
+       printf(" *ERROR saving the diagonal of the stiffness matrix to the eigenvalue file...");
+       exit(0);
+     }
+-    if(fwrite(au,sizeof(double),nzs[2],f1)!=nzs[2]){
++    if(fwrite(auout,sizeof(double),nzsout,f1)!=nzsout){
+       printf(" *ERROR saving the off-diagonal terms of the stiffness matrix to the eigenvalue file...");
+       exit(0);
+     }
+@@ -1000,10 +1038,11 @@
+       printf(" *ERROR saving the diagonal of the mass matrix to the eigenvalue file...");
+       exit(0);
+     }
+-    if(fwrite(aub,sizeof(double),nzs[2],f1)!=nzs[2]){
++    if(fwrite(aubout,sizeof(double),nzsout,f1)!=nzsout){
+       printf(" *ERROR saving the off-diagonal terms of the mass matrix to the eigenvalue file...");
+       exit(0);
+     }
++    if(auout!=au){SFREE(auout);SFREE(aubout);}
+   }
+ 
+   if(igreen==0){
+@@ -1314,6 +1353,8 @@
+     *nmethod=13;
+   }
+ 
++  if(irowkept!=NULL){SFREE(jqkept);SFREE(irowkept);}
++
+   *irowp=irow;*enerp=ener;*xstatep=xstate;*ipkonp=ipkon;*lakonp=lakon;
+   *konp=kon;*ielmatp=ielmat;*ielorienp=ielorien;
+ 

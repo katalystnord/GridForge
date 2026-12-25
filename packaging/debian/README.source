@@ -11,7 +11,7 @@ Component tarballs (dpkg-source 3.0 (quilt), several upstream tarballs):
                                       commit (netgen/COMMIT), with its
                                       version.txt, as Netgen reads it
                                       without git
-  gridforge_<v>.orig-ccx.tar.bz2      ccx_2.23.src.tar.bz2, unchanged
+  gridforge_<v>.orig-ccx.tar.bz2      ccx_2.24.src.tar.bz2, unchanged
   gridforge_<v>.orig-spooles.tar.gz   spooles.2.2.tgz, unchanged
 
 The ccx and SPOOLES tarballs are pinned by SHA-256 in tools/build-ccx.sh.
@@ -31,9 +31,9 @@ not yet have them in the versions GridForge is tested with:
   should depend on libnglib-dev/libnglib and drop the netgen component and
   /usr/lib/gridforge/libnglib.so, libngcore.so.
 
-* ccx. GridForge ships CalculiX 2.23, the version its tests and examples
+* ccx. GridForge ships CalculiX 2.24, the version its tests and examples
   were solved with; Ubuntu 26.04 has 2.21. When Debian's calculix-ccx is
-  2.23 or newer (or GridForge accepts the archive's version, saying which
+  2.24 or newer (or GridForge accepts the archive's version, saying which
   ccx solved each run as it already does), gridforge-calculix should
   depend on calculix-ccx and drop the ccx and spooles components.
 

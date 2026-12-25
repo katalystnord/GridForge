@@ -68,8 +68,8 @@ The same 15 g held still would move the end 0.132 mm.
 
 - A start that is not at rest: a speed at impact, a load let go. (Loads that stand before and
   during it are its preload: see [a part already loaded](frequency-response.md#a-part-already-loaded).)
-- Contact and bolts, which CalculiX 2.23 adds up wrong here (see [frequency
-  response](frequency-response.md#left-out-for-now)), so nothing hits anything; plastic materials; large movements: those want
-  `*DYNAMIC`.
+- Parts that come together or part while they swing: contact and bolts stay as the loads before it
+  leave them ([bolted, or in contact](frequency-response.md#bolted-or-in-contact)). What hits is an
+  [impact](impact.md). Plastic materials and large movements want one too.
 - A part held nowhere, supports that move, reactions: refused, not checked yet.
 - A damping by the mass and the stiffness.

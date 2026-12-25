@@ -26,10 +26,11 @@ Comment: GridForge's fork, https://github.com/katalystnord/netgen, at the commit
  in netgen/COMMIT; upstream https://github.com/NGSolve/netgen.
 
 Files: ccx/*
-Copyright: 1998-2025 Guido Dhondt
+Copyright: 1998-2026 Guido Dhondt
 License: GPL-2
-Comment: CalculiX CrunchiX 2.23, ccx_2.23.src.tar.bz2 from http://www.dhondt.de/,
- unchanged. Built and shipped as a separate program in gridforge-calculix.
+Comment: CalculiX CrunchiX 2.24, ccx_2.24.src.tar.bz2 from http://www.dhondt.de/,
+ built with the repairs in tools/ccx-patches (each says what it changes) and
+ shipped as a separate program in gridforge-calculix.
 
 Files: spooles/*
 Copyright: Cleve Ashcraft, Roger Grimes, Jim Pierce and others

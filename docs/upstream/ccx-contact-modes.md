@@ -5,8 +5,8 @@
 
 **Why it matters to GridForge:** a bolted part, or parts in contact, cannot
 be shaken (study spec 4.12 and 4.13): ccx gives wrong answers and no
-message. GridForge refuses them. With the patch beside this file
-(`ccx-contact-modes.patch`, against 2.23) the answers are right.
+message. GridForge ships ccx with the repair (`tools/ccx-patches/`), and
+refuses them with a ccx that lacks it.
 
 ---
 
@@ -21,8 +21,7 @@ eigenvectors, is then read from the wrong place. The eigenvalues come
 before them and are right, so the run looks sound and ends without an
 error.
 
-**Version.** 2.23, Linux x86_64. The master branch of 2026-12-22 reads the
-file in the same way (seen in the source, not run).
+**Version.** 2.23 and 2.24, Linux x86_64, both run.
 
 **Seen.** A bolted joint (`*STATIC` with a tightened bolt, then `*STEP,
 PERTURBATION` with `*FREQUENCY, STORAGE=YES`, then the modal step), counts
@@ -47,8 +46,12 @@ movement of that edge along the load:
 2.602e-5 with the patch, 2.602e-5 by hand (there the bolt's length is held,
 which changes the modes a little).
 
-**A repair.** The eigenvectors are the last thing in the file when the
-problem is Hermitian, so they can be found from its end. Writing the two
-`nzs` into the file and reading them back would be the cleaner way: the
-matrices themselves are still read short with the patch, and
-`steadystate.c` uses the mass matrix for prescribed motions (`opmain`).
+**A repair.** `arpack.c` can write the matrices in the structure without
+the contact springs (as before `remastructar`), which is what the steps
+that read them have; the mass matrix has no entries on the springs
+anyway. Then nothing in `steadystate.c` or `dyna.c` need change. This is
+`tools/ccx-patches/contact-modes.patch`, against 2.24. Finding the
+eigenvectors from the file's end instead is not enough in 2.24, whose
+`*MODAL DYNAMIC` also uses the mass matrix for its starting shape.
+What is not repaired: a support that is itself shaken, whose static part
+needs the contact's stiffness, which the file cannot hold.

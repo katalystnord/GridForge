@@ -8,7 +8,7 @@ binary packages for Ubuntu 26.04 and newer (packaging/debian):
 | package | holds |
 |---|---|
 | `gridforge` | the window and `gf-study`; GridForge's Netgen, privately in `/usr/lib/gridforge` |
-| `gridforge-calculix` | the CalculiX toolkit: its manifest, adapter and ccx 2.23 in `/usr/lib/gridforge/toolkits/calculix` |
+| `gridforge-calculix` | the CalculiX toolkit: its manifest, adapter and ccx 2.24 in `/usr/lib/gridforge/toolkits/calculix` |
 | `gridforge-gmsh` | the Gmsh toolkit: its manifest and adapter in `/usr/lib/gridforge/toolkits/gmsh`; Gmsh itself from the archive (`gmsh`, 4.14.0 in 26.04) |
 | `gridforge-openfoam` | the OpenFOAM® toolkit: its manifest and adapter (`gf-openfoam`) in `/usr/lib/gridforge/toolkits/openfoam`, solving by OpenFOAM®'s solid solver; OpenFOAM itself from the OpenFOAM Foundation's packages (`openfoam14`), not the archive |
 

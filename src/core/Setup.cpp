@@ -1270,8 +1270,9 @@ Setup read(const QJsonObject &o)
             if (step.kind == "frequency" && !step.preload)
                 fault("steps", QString("step \"%1\": bolts are tightened before it, so its frequencies are of the tightened part: set its "
                                        "\"preload\"").arg(step.name));
-            else if (step.kind != "static" && step.kind != "frequency")
-                fault("steps", QString("step \"%1\": a %2 step with tightened bolts is not checked yet; static and frequency steps are").arg(step.name, step.kind));
+            else if (step.kind != "static" && step.kind != "frequency" && !ofModes(step))
+                fault("steps", QString("step \"%1\": a %2 step with tightened bolts is not checked yet; static and frequency steps are, and what "
+                                       "shakes the part").arg(step.name, step.kind));
 
     if (o.contains("contact")) {
         if (!o["contact"].isArray())

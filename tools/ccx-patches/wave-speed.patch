@@ -1,0 +1,33 @@
+--- a/anisomaxwavspd.f
++++ b/anisomaxwavspd.f
+@@ -68,6 +68,12 @@
+ !       
+       call anisotropic(stiff,c)
+ !
++!     changed by Katalyst Nord for GridForge, 2026-12-25: a direction
++!     counts as slower only by more than 1.d-9 of the speed. In a material
++!     that is alike in every direction (a Johnson-Cook metal) all are the
++!     same but for rounding, and the search below followed the rounding,
++!     in an element after yielding for minutes
++!
+       d1=1.d0
+ !
+       xi(0,0)=0.d0
+@@ -100,7 +106,7 @@
+ !     
+ !                 checking for smallest initial distance
+ !     
+-                  if(a.lt.distmin) then
++                  if(a.lt.distmin*(1.d0-1.d-9)) then
+                      distmin=a
+                      imin=i
+                      jmin=j
+@@ -147,7 +153,7 @@
+ !
+ !                       check for new minimum
+ !
+-                        if(a.lt.distmin) then
++                        if(a.lt.distmin*(1.d0-1.d-9)) then
+                            distmin=a
+                            imin=i
+                            jmin=j

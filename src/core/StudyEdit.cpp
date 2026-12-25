@@ -1427,9 +1427,6 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     const auto set = std::find_if(before.setup.steps.begin(), before.setup.steps.end(),
                                   [](const AnalysisStep &st) { return !st.loads.empty() || !st.supports.empty(); });
     const bool loaded = set != before.setup.steps.end();
-    if ((under || (response && loaded)) && (!before.setup.contacts.empty() || tightensBolts(before.setup)))
-        return refuse(QString("a %1 of a loaded part with contact or bolts is not to be had: CalculiX 2.23 adds its modes up wrong there")
-                          .arg(under ? before.setup.steps.back().kind : kind));
     if ((heat || impact) && loaded)
         return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
                               "lost; take them out first, or start another study").arg(kind, set->name));

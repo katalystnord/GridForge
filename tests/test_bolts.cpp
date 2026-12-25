@@ -209,6 +209,35 @@ CASE(the_deck_ties_each_pair_to_the_bolts_length)
     CHECK(one.contains("*CLOAD\n" + length + ", 1, 10000\n") && !one.contains("FIXED"));
     CHECK(two.contains("*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n") && two.contains("\n" + length + ", 1, 0\n"));
     CHECK(deck.count("*NODE PRINT, NSET=GFBOLTS\nU, RF\n") == 2);
+    // Shaken: its length kept in the modes, and no more put on it by what is made of them.
+    for (const bool swings : {false, true}) {
+        QJsonObject shaking = setupOf(kStud);
+        QJsonArray both = shaking["steps"].toArray();
+        QJsonObject last = both[1].toObject();
+        last["kind"] = swings ? "response over time" : "frequency response";
+        last["preload"] = true, last["damping"] = 0.02, last["output"] = QJsonArray{"displacement"};
+        if (swings)
+            last["over time"] = QJsonObject{{"duration", 0.001}, {"time step", 1e-5}};
+        else
+            last["from"] = 5, last["to"] = 500;
+        both[1] = last;
+        shaking["steps"] = both;
+        QJsonObject materials = shaking["materials"].toObject();
+        for (const QString &m : materials.keys()) {
+            QJsonObject material = materials[m].toObject(), values = material["values"].toObject();
+            values["Density"] = 7.85e-9;
+            material["values"] = values;
+            materials[m] = material;
+        }
+        shaking["materials"] = materials;
+        const gf::core::Setup kept = c.setup;
+        c.setup = gf::core::readSetup(shaking, &c.error);
+        CHECK(c.error.isEmpty() && needsRepairs(c.setup) == c.setup.steps[1].name);
+        const QString made = c.deck(), modes = made.section("*FREQUENCY", 1).section("*END STEP", 0, 0), sum = made.section(swings ? "*MODAL DYNAMIC" : "*STEADY STATE DYNAMICS", 1);
+        CHECK(modes.contains("*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n"));
+        CHECK(sum.contains("*BOUNDARY\nGFBOLTS, 1, 1, 0\n") && !sum.contains("FIXED") && made.count("*NODE PRINT, NSET=GFBOLTS") == 1);
+        c.setup = kept;
+    }
     // A step that drops what came before holds the bolt all the same.
     QJsonObject setup = setupOf(kStud);
     QJsonArray steps = setup["steps"].toArray();

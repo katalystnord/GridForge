@@ -6,7 +6,7 @@
 # scripts build them (README.source):
 #   netgen/   our Netgen fork at the pinned commit (tools/build-netgen.sh's
 #             options), installed privately into /usr/lib/gridforge
-#   ccx/, spooles/   ccx 2.23 and SPOOLES 2.2 (tools/ccx-make.sh)
+#   ccx/, spooles/   ccx 2.24 and SPOOLES 2.2 (tools/ccx-make.sh)
 
 # Hardened as Debian wants; no link-time optimisation, so Netgen and GridForge
 # are compiled as GridForge's own builds and tests compile them.
@@ -32,9 +32,10 @@ override_dh_auto_configure:
 	rm -rf $(CCX) && mkdir -p $(CCX)
 	cp -a spooles $(CCX)/SPOOLES.2.2
 	cp -a ccx $(CCX)/CalculiX
-	tools/ccx-make.sh $(CCX)/SPOOLES.2.2 $(CCX)/CalculiX/ccx_2.23/src $(CCX)/install/bin/ccx
+	tools/ccx-make.sh $(CCX)/SPOOLES.2.2 $(CCX)/CalculiX/ccx_2.24/src $(CCX)/install/bin/ccx
 	mkdir -p $(CCX)/install/share/doc/ccx
-	cp $(CCX)/CalculiX/ccx_2.23/src/gpl-2.0.txt $(CCX)/CalculiX/ccx_2.23/src/LOGBOOK $(CCX)/install/share/doc/ccx/
+	mkdir -p $(CCX)/install/share/doc/ccx/repairs && cp tools/ccx-patches/* $(CCX)/install/share/doc/ccx/repairs/
+	cp $(CCX)/CalculiX/ccx_2.24/src/gpl-2.0.txt $(CCX)/CalculiX/ccx_2.24/src/LOGBOOK $(CCX)/install/share/doc/ccx/
 	dh_auto_configure -- \
 	    -DCMAKE_BUILD_TYPE=Release \
 	    -DGF_NETGEN_PREFIX=$(NG)/install \

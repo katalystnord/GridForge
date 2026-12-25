@@ -4,7 +4,7 @@
 #
 # Usage: tools/appimage/make-appimage.sh [output-dir]
 #
-# Netgen (tools/build-netgen.sh) and ccx 2.23 (tools/build-ccx.sh) are
+# Netgen (tools/build-netgen.sh) and ccx 2.24 (tools/build-ccx.sh) are
 # built first. ccx goes beside the CalculiX toolkit's adapter, which finds
 # it there (David, 2026-11-18: the AppImage bundles ccx); its source is
 # offered on the release page beside the AppImage (README.md here).
