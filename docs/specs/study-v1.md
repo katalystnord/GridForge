@@ -1190,7 +1190,8 @@ step of its set-up.
 
 It needs something moving or a load, and a contact pair (4.9), whose `stiffness` may be left
 out: it is then Young's modulus of the softer side over the side of an element on the
-dependent faces, said in the deck. Friction is taken; tied and mortar contact, elastic
+dependent faces, said in the deck. Friction is taken. A tied pair is written as `*TIE`, joined node by node
+within a tenth of an element's side, and needs neither `stiffness` nor `stick slope`. Mortar contact, elastic
 supports, supports that move, bolts and hyperfoams are refused: not
 checked. A plastic material dents for good, by its curve as measured; a metal's yielding later
 when it is struck fast is in Johnson-Cook's law (4.3) alone. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`

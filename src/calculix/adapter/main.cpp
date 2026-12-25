@@ -372,6 +372,9 @@ int main(int argc, char *argv[])
                : gf::core::TimeTable();
     QJsonObject hit = gf::calculix::impactReport(struck, results, setup, solve.mesh);
     notes << gf::calculix::impactNotes(hit, struck, setup);
+    if (impact)
+        if (const QString loose = gf::calculix::looseNodes(readAll(work.filePath("ccx.log"))); !loose.isEmpty())
+            notes << loose;
     notes << gf::calculix::buckledNotes(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup);
     QJsonArray bolted;
     if (!bolts.empty()) {

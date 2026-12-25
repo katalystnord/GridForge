@@ -6,6 +6,7 @@
 
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <vtkDataArray.h>
 #include <vtkPointData.h>
@@ -89,7 +90,8 @@ gf::core::TimeTable impactTable(const gf::core::ResultsSeries &results, const gf
     const bool moves = first->GetArray("DISP"), strained = first->GetArray(gf::core::kVonMisesName), dents = first->GetArray("PE");
     table.heads << "time s";
     for (const gf::core::Contact &c : setup.contacts)
-        table.heads << QString("force between %1 and %2 N").arg(c.dependent, c.independent);
+        if (!c.tied)  // joined node by node: ccx tells no force
+            table.heads << QString("force between %1 and %2 N").arg(c.dependent, c.independent);
     for (const auto &[group, material] : setup.assign)
         table.heads << QString("speed of %1 %2").arg(group, mm ? "mm/s" : "m/s");
     if (moves)
@@ -109,7 +111,8 @@ gf::core::TimeTable impactTable(const gf::core::ResultsSeries &results, const gf
         size_t c = 0;
         table.columns[c++].push_back(t.time);
         for (size_t k = 0; k < setup.contacts.size(); ++k)
-            table.columns[c++].push_back(row ? row->forces[k] : NAN);
+            if (!setup.contacts[k].tied)
+                table.columns[c++].push_back(row ? row->forces[k] : NAN);
         for (const auto &[group, material] : setup.assign)
             table.columns[c++].push_back(length(meanVelocity(mesh, t.grid, group)));
         vtkPointData *pd = t.grid->GetPointData();
@@ -141,6 +144,8 @@ QJsonObject impactReport(const gf::core::TimeTable &table, const gf::core::Resul
     QJsonArray pairs, parts, peaks;
     size_t column = 1;
     for (const gf::core::Contact &c : setup.contacts) {
+        if (c.tied)
+            continue;
         const std::vector<double> &f = table.columns[column++];
         // Pressed at the times kept; what the spring of a contact keeps when two
         // faces only just meet is no touch.
@@ -243,6 +248,20 @@ QStringList impactNotes(const QJsonObject &report, const gf::core::TimeTable &ta
             notes << QString("the parts have %1 % more energy than they began with, which nothing gave them: do not trust this run; "
                              "a finer mesh or a softer contact may do").arg(100 * over, 0, 'f', 0);
     return notes;
+}
+
+QString looseNodes(const QByteArray &log)
+{
+    // "no tied MPC generated for node 12", or "DOF 1 of node 12 is not active", over some lines
+    static const QRegularExpression loose("WARNING in gentiedmpc:(?:\\s+no tied MPC\\s+generated for node|\\s+DOF\\s+\\d+\\s+of node)\\s+(\\d+)");
+    QSet<QString> nodes;
+    for (auto it = loose.globalMatch(QString::fromLatin1(log)); it.hasNext();)
+        nodes.insert(it.next().captured(1));
+    if (nodes.isEmpty())
+        return {};
+    return QString("%1 %2 of the tied faces %3 not joined to the other side: too far from it, past its edge or held already. Look whether the "
+                   "parts are joined where they should be")
+        .arg(nodes.size()).arg(nodes.size() == 1 ? "node" : "nodes", nodes.size() == 1 ? "is" : "are");
 }
 
 double impactFraction(const QByteArray &log, const gf::core::OverTime &over)

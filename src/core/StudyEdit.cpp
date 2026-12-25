@@ -384,6 +384,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back(conducts);
                 return out;
             }
+            if (c.tied && study.setup.steps.front().kind == kImpact) {
+                out.push_back({"tied", "Tied", {}, 1.0, {}, {"no", "yes"}});  // joined node by node: nothing else counts
+                return out;
+            }
             out.push_back({"stiffness", "Stiffness", perLength, c.stiffness > 0 ? std::optional<double>(c.stiffness) : std::nullopt,
                            c.stiffness > 0 ? QString() : study.setup.steps.front().kind == kImpact ? QString("as the parts are") : QString("none: a heat step needs none")});
             out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});

@@ -119,10 +119,21 @@ The two bars again, with their straight hardening given by the law and C 0, are 
 by yielding is not followed, so that part is left out, and very large dents are told too small.
 A slow step refuses the law: it takes the measured curve.
 
+### Parts joined to each other
+
+A tied contact joins two parts in an impact too, a head on its handle. ccx takes no tied
+contact pair in explicit steps ("only linear pressure-overclosure is allowed"), so the deck
+writes `*TIE`: each node of the dependent face joined to the face it lies on, or within a tenth
+of an element's side. It needs no stiffness or stick slope. Nodes ccx could not join are counted
+in the notes. Checked by the two bars glued end to end, one at 1000 mm/s: by hand the speed
+goes over to the other bar in 2 L / c, 38.7 us, and back in as long again
+(`ccx_passes_a_blow_through_glued_bars_as_by_hand`). Give every part of a joined body its velocity.
+
 ## What it does not do yet
 
 - How a metal warms, and softens, as it yields.
-- Tied and mortar contact, bolts and elastic supports in an impact.
+- Mortar contact, bolts and elastic supports in an impact.
+- The force through tied faces: ccx tells none.
 - Long events: a part that falls is to be started just before it lands, at the speed it has
   then.
 - The force is told at the times kept only; what is between them is not seen.

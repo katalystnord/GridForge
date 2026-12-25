@@ -111,7 +111,7 @@ CASE(what_is_not_checked_with_an_impact_is_refused)
     mortar["method"] = "mortar";
     tied["tied"] = true, tied["stick slope"] = 1000;
     CHECK(whyNot(with({}, {{"contact", one(mortar)}})).contains("mortar contact in an impact step is not checked"));
-    CHECK(whyNot(with({}, {{"contact", one(tied)}})).contains("tied contact in an impact step is not checked"));
+    CHECK(whyNot(with({}, {{"contact", one(tied)}})).isEmpty());
     CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"displacement", QJsonObject{{"x", 1}}}})}})).contains("hold still"));
     CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"elastic", QJsonObject{{"stiffness", 10}}}})}})).contains("elastic support in an impact"));
     QJsonObject setup = with({});
@@ -241,6 +241,18 @@ CASE(its_law_is_typed_in_properties_and_taken_off_again)
     CHECK(s.materials[0].values.at("Density") == 7.8e-9 && s.materials[0].strike);
     CHECK(gf::core::editStudy(dir.path(), "material:Steel", {{"jc A", {}}, {"jc B", {}}, {"jc n", {}}, {"jc C", {}}}, &error));
     CHECK(fields() == "blank blank blank blank blank" && !gf::core::readStudy(dir.path(), &error).setup.materials[0].strike);
+}
+
+CASE(tied_parts_are_joined_node_by_node)
+{
+    const QJsonObject tied{{"between", QJsonArray{"Hammer face", "Rod face"}}, {"tied", true}};
+    const QString deck = deckOf(with({{"output", QJsonArray{"displacement", "contact"}}}, {{"contact", one(tied)}}));
+    CHECK(deck.contains("*TIE, NAME=Contact1, POSITION TOLERANCE=") && deck.contains("\nHammer_face, Rod_face\n"));
+    CHECK(!deck.contains("*CONTACT") && !deck.contains("*SURFACE BEHAVIOR"));
+    CHECK(gf::calculix::looseNodes("all is well").isEmpty());
+    CHECK(gf::calculix::looseNodes(" *WARNING in gentiedmpc: no tied MPC\n          generated for node          12\n"
+                                   " *WARNING in gentiedmpc:\n          DOF            1  of node            7  is not active;\n"
+                                   " *WARNING in gentiedmpc:\n          DOF            2  of node            7  is not active;\n").startsWith("2 nodes"));
 }
 
 CASE(the_softer_side_sets_how_stiff_the_contact_is)
@@ -417,6 +429,45 @@ int dented(const QString &gfStudy, const QString &examples, const QString &out, 
     return failures;
 }
 
+// The bars glued end to end, one of them moving: by hand the speed goes over to
+// the other in 2 L / c, and back in as long again.
+int glued(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/colliding-bars/bars.step", out + "/bars.step"));
+    QJsonObject study = bars();
+    study["setup"] = with({{"over time", QJsonObject{{"duration", 8e-5}, {"keep every", 4e-6}}}},
+                          {{"contact", one({{"between", QJsonArray{"Hammer face", "Rod face"}}, {"tied", true}})}});
+    QFile f(out + "/study.json");
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    f.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(500000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    QFile csv(out + "/steps/solve/runs/1/results/over-time.csv");
+    if (!csv.open(QIODevice::ReadOnly)) {
+        std::printf("%s\n", said.constData());
+        return 1;
+    }
+    QString why;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &why);
+    const qsizetype rod = table.heads.indexOf("speed of Rod mm/s"), strain = table.heads.indexOf("energy in strain mJ");
+    CHECK(rod == 2 && strain > 0 && table.rows() == 20);  // no force told
+    double off = 0, energy = 0;
+    const double over = 200 / std::sqrt(210000 / 7.85e-9);
+    for (size_t k = 0; rod > 0 && strain > 0 && k < table.rows(); ++k) {
+        const double at = table.columns[0][k] / over, hand = 1000 * std::abs(at < 1 ? at : 2 - at);
+        off = std::max(off, std::abs(table.columns[size_t(rod)][k] - hand));
+        energy = std::max(energy, std::abs((table.columns[size_t(strain)][k] + table.columns.back()[k]) / 39.25 - 1));
+    }
+    std::printf("  the glued bar's speed at most %.0f of 1000 off the one by hand, the energy %.1f %%\n", off, 100 * energy);
+    CHECK(off < 40 && energy < 0.03 && !said.contains("not joined"));
+    return failures;
+}
+
 int solved(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -463,6 +514,8 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]) == "--glued")
+        return glued(argv[2], argv[3], argv[4]) ? 1 : 0;
     if (argc == 5 && QString(argv[1]).startsWith("--dented"))
         return dented(argv[2], argv[3], argv[4], QString(argv[1]) == "--dented-by-law") ? 1 : 0;
     for (const auto &[name, run] : cases()) {

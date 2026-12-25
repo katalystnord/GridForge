@@ -2616,9 +2616,24 @@ private slots:
         QCOMPARE(props->findChild<QLineEdit *>("contactStiffness")->text(), QString());
         QCOMPARE(props->findChild<QLineEdit *>("contactStiffness")->placeholderText(), QString("as stiff as the parts are"));
         insidePanel(w);
+        // Glued, they are joined node by node: nothing more is asked.
+        props->findChild<QCheckBox *>("contactTied")->setChecked(true);
+        QVERIFY(!props->findChild<QLineEdit *>("contactStiffness")->isVisible() && !props->findChild<QLineEdit *>("contactStickSlope")->isVisible());
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-glued.png");
+        }
         clickLaidOut(props->findChild<QPushButton *>("applyContact"));
         QTRY_COMPARE(setup().contacts.size(), size_t(1));
         QCOMPARE(setup().contacts[0].stiffness, 0.0);
+        QVERIFY(setup().contacts[0].tied);
+        // Free to part again, from its own row.
+        auto *held = props->findChild<QComboBox *>("edit:tied");
+        QVERIFY(held && !props->findChild<QLineEdit *>("edit:stiffness"));
+        held->setCurrentIndex(0);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_VERIFY(!setup().contacts[0].tied);
+        QTRY_VERIFY(props->findChild<QLineEdit *>("edit:stiffness"));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
         QTRY_VERIFY(next().startsWith("Mesh ready. Press Run"));
     }

@@ -1325,7 +1325,8 @@ Setup read(const QJsonObject &o)
             }
             if (contact.tied && c.contains("friction"))
                 fault(where + ".friction", "tied faces do not slide; a friction coefficient means nothing to them");
-            if (contact.tied && !c.contains("stick slope"))
+            // An impact's are joined node by node (ccx's *TIE): no stiffness, no slope.
+            if (contact.tied && !c.contains("stick slope") && s.steps.front().kind != kImpact)
                 fault(where + ".stick slope", "none; tied faces need it (ccx stops without it), the shear stress per "
                                               "length of slip");
             if (c.contains("friction")) {
@@ -1353,9 +1354,8 @@ Setup read(const QJsonObject &o)
     }
     if (s.steps.front().kind == kImpact) {
         for (size_t i = 0; i < s.contacts.size(); ++i)
-            if (s.contacts[i].mortar || s.contacts[i].tied)
-                fault(QString("contact[%1]").arg(i), QString("%1 contact in an impact step is not checked yet; face to face, free to part, is")
-                                                         .arg(s.contacts[i].mortar ? "mortar" : "tied"));
+            if (s.contacts[i].mortar)
+                fault(QString("contact[%1]").arg(i), "mortar contact in an impact step is not checked yet; face to face, free to part or tied, is");
         for (size_t i = 0; i < s.supports.size(); ++i) {
             const Support &held = s.supports[i];
             if (held.elastic)

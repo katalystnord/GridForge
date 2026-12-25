@@ -42,6 +42,9 @@ QStringList impactWords(const QJsonObject &report, gf::core::Units units);
 QStringList impactNotes(const QJsonObject &report, const gf::core::TimeTable &table, const gf::core::Setup &setup);
 
 // How far ccx.log says an impact has got, 0 to 1: its steps are of one length.
+// Nodes of tied faces that ccx.log says it joined to nothing; empty when none.
+QString looseNodes(const QByteArray &log);
+
 double impactFraction(const QByteArray &log, const gf::core::OverTime &over);
 
 } // namespace gf::calculix

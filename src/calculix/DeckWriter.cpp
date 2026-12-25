@@ -938,6 +938,24 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         for (size_t i = 0; i < setup.contacts.size(); ++i) {
             gf::core::Contact c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
+            if (impact && c.tied) {
+                // ccx takes no tied contact pair in explicit steps (its
+                // calcstabletimeinccont.f); its *TIE joins node by node.
+                double area = 0;
+                const std::vector<OuterFace> faces = outerFaces(mesh, setup, sides, c.dependent, &byNodes);
+                for (const OuterFace &f : faces)
+                    area += f.area;
+                if (faces.empty() || !(area > 0))
+                    fault(QString("contact %1: group \"%2\" has no face on the outside of the mesh to be tied").arg(pair).arg(c.dependent));
+                const double near = std::sqrt(area / double(faces.size()) * 4 / std::sqrt(3.0)) / 10;
+                deck += QString("** contact %1: %2 (dependent) against %3 (independent), tied: each node of %2 joined to the face of %3 it "
+                                "lies on, or within %4 of, a tenth of an element's side\n")
+                            .arg(pair).arg(c.dependent, c.independent, QString::number(near, 'g', 3));
+                deck += surface(c.dependent, pair) + surface(c.independent, pair);
+                deck += QString("*TIE, NAME=Contact%1, POSITION TOLERANCE=%2\n%3, %4\n")
+                            .arg(pair).arg(QString::number(near, 'g', 3), inpName(c.dependent), inpName(c.independent));
+                continue;
+            }
             if (impact && !(c.stiffness > 0)) {
                 // The softer side's own, over one element: ten times it overshoots
                 // the force by a fifth, a tenth gives way 2 % (docs/impact.md).
@@ -1852,12 +1870,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // must be specified in the first step"): one asked for does it.
         if (settled && !resumed && !heatOnly)
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY\nELSE\n";
-        if (contactOut)
+        const bool parts = std::any_of(setup.contacts.begin(), setup.contacts.end(), [](const auto &c) { return !c.tied; });
+        if (contactOut && (parts || !impact))
             deck += "*CONTACT FILE" + (impact ? when : QString()) + "\nCDIS, CSTR\n";
         if (impact) {
             // Each pair once: how hard it presses, and how much the parts move.
             for (const gf::core::Contact &c : setup.contacts)
-                deck += QString("*CONTACT PRINT, SLAVE=%1, MASTER=%2, FREQUENCY=1000000000\nCF\n").arg(inpName(c.dependent), inpName(c.independent));
+                if (!c.tied)
+                    deck += QString("*CONTACT PRINT, SLAVE=%1, MASTER=%2, FREQUENCY=1000000000\nCF\n").arg(inpName(c.dependent), inpName(c.independent));
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY, FREQUENCY=1000000000\nELKE\n";
         }
         if (!bolts.empty() && step.kind != "frequency")

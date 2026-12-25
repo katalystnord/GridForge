@@ -89,8 +89,11 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     });
     connect(tied, &QCheckBox::toggled, this, [=](bool on) {
         setRowVisible(friction, !on);
-        setRowVisible(stick, on);
-        if (on && stick->text().isEmpty())
+        // An impact's are joined node by node: neither is asked for.
+        setRowVisible(stick, on && !m_context.impact);
+        if (m_context.impact)
+            setRowVisible(stiffness, !on);
+        if (on && !m_context.impact && stick->text().isEmpty())
             stick->setText(stiffness->text());
     });
     auto *conductance = new QLineEdit(this);
@@ -131,7 +134,9 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
             return;
         }
         c.tied = tied->isChecked();
-        if (c.tied) {
+        if (c.tied && m_context.impact) {
+            c.stiffness = 0;
+        } else if (c.tied) {
             c.stickSlope = stick->text().trimmed().toDouble(&ok);
             if (!ok) {
                 emit problem(tr("Cannot add the contact: tied faces need a stick slope, a number"));
