@@ -2207,8 +2207,8 @@ private slots:
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
         props = w.findChild<QWidget *>("properties");
         QCOMPARE(propertyValue(props, "Picked"), QString("face 6"));
-        // Looked up at each try: the form may be made again meanwhile (red once
-        // on Windows, 2026-12-24, at no font size here).
+        // Red on Windows until rows were measured at their own width
+        // (gui/MeasuredForm.h): the third line of buttons in a row two high.
         QPointer<QToolButton> radiation;
         const bool laidOut = QTest::qWaitFor([&] {
             radiation = w.findChild<QWidget *>("properties")->findChild<QToolButton *>("kind:radiation");
