@@ -181,6 +181,13 @@ CASE(a_deck_is_not_written_without_what_an_impact_needs)
     QJsonObject light{{"Steel", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}}}}};
     deckOf(with({}, {{"materials", light}}), &why);
     CHECK(why.contains("no Density"));
+    // A material that yields is taken, and where it has is told; a foam is not.
+    QJsonObject steel = with({})["materials"].toObject()["Steel"].toObject();
+    steel["plastic"] = "inputs/steel-plastic.inp";
+    CHECK(deckOf(with({}, {{"materials", QJsonObject{{"Steel", steel}}}})).count("*EL FILE, FREQUENCY=1000000000\nS, PEEQ\n") == 50);
+    const QJsonObject foam{{"values", QJsonObject{{"Density", 1e-10}}}, {"hyperfoam", QJsonArray{QJsonObject{{"mu", 1}, {"alpha", 2}, {"nu", 0.1}}}}};
+    deckOf(with({}, {{"materials", QJsonObject{{"Steel", foam}}}}), &why);
+    CHECK(why.contains("a hyperfoam, is not checked yet"));
 }
 
 CASE(the_softer_side_sets_how_stiff_the_contact_is)
@@ -257,6 +264,11 @@ CASE(what_not_to_trust_is_said)
     CHECK(said({{"times touching", 0}}, 100).contains("they never met"));
     CHECK(said({{"times touching", 20}, {"to", 1e-4}}, 100).contains("still press on each other"));
     CHECK(said({{"times touching", 3}, {"to", 5e-5}}, 100).contains("at only 3 of the times"));
+    table.heads << "largest plastic strain %";
+    table.columns.push_back({0, 0, 0});
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).isEmpty());
+    table.columns[1][2] = 0.3;
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).contains("a curve measured slowly"));
 }
 
 CASE(the_window_makes_an_impact_a_step_at_a_time)
@@ -295,6 +307,56 @@ CASE(the_window_makes_an_impact_a_step_at_a_time)
     };
     look(gf::core::studyOutline(now));
     CHECK(told && stiff);
+}
+
+// Two bars that yield: each takes half the speed, elastic up to the yield stress
+// and the rest as a slower wave.
+int dented(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out + "/inputs");
+    CHECK(QFile::copy(examples + "/colliding-bars/bars.step", out + "/bars.step"));
+    const double e = 210000, et = 21000, yields = 250, density = 7.85e-9, speed = 20000;
+    QJsonObject study = bars(), setup = with({{"over time", QJsonObject{{"duration", 3.6e-5}, {"keep every", 2e-6}}},
+                                              {"moving", one({{"group", "Hammer"}, {"velocity", QJsonObject{{"x", speed}}}})}});
+    QJsonObject materials = setup["materials"].toObject(), steel = materials["Steel"].toObject();
+    steel["plastic"] = "inputs/steel-plastic.inp";
+    materials["Steel"] = steel;
+    setup["materials"] = materials;
+    study["setup"] = setup;
+    QFile f(out + "/study.json"), curve(out + "/inputs/steel-plastic.inp");
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    CHECK(curve.open(QIODevice::WriteOnly) && curve.write(QString("*PLASTIC\n%1, 0\n%2, 1\n").arg(yields).arg(yields + e * et / (e - et)).toUtf8()) > 0);
+    f.close(), curve.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(500000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    QFile report(out + "/steps/solve/runs/1/results/results.json"), csv(out + "/steps/solve/runs/1/results/over-time.csv");
+    CHECK(report.open(QIODevice::ReadOnly) && csv.open(QIODevice::ReadOnly));
+    if (!csv.isOpen()) {
+        std::printf("%s\n", said.constData());
+        return 1;
+    }
+    QString why;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &why);
+    const double c = std::sqrt(e / density), slow = std::sqrt(et / density), elastic = yields / (density * c);
+    const double force = (yields + density * slow * (speed / 2 - elastic)) * 100;
+    double sum = 0;
+    int rows = 0;
+    for (size_t k = 0; k < table.rows(); ++k)
+        if (table.columns[0][k] > 5e-6 && table.columns[0][k] < 3.5e-5)
+            sum += table.columns[1][k], ++rows;
+    const qsizetype dent = table.heads.indexOf("largest plastic strain %");
+    std::printf("  %.0f N by hand, %.0f solved; plastic strain %.3f %%\n", force, sum / rows, dent > 0 ? table.columns[size_t(dent)].back() : -1);
+    CHECK(rows > 10 && std::abs(sum / rows / force - 1) < 0.03);
+    // Behind the slow wave, by hand: what the stress above yield leaves for good.
+    const double strain = 100 * density * slow * (speed / 2 - elastic) * (e - et) / (e * et);
+    CHECK(dent > 0 && table.columns[size_t(dent)].back() > 0.8 * strain);
+    CHECK(QJsonDocument::fromJson(report.readAll()).object()["impact"].toObject()["energy"].toObject()["dents"].toBool());
+    CHECK(said.contains("the rest went into denting it"));
+    return failures;
 }
 
 int solved(const QString &gfStudy, const QString &examples, const QString &out)
@@ -343,6 +405,8 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]) == "--dented")
+        return dented(argv[2], argv[3], argv[4]) ? 1 : 0;
     for (const auto &[name, run] : cases()) {
         const int before = failures;
         run();

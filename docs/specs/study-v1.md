@@ -1185,18 +1185,19 @@ step of its set-up.
 It needs something moving or a load, and a contact pair (4.9), whose `stiffness` may be left
 out: it is then Young's modulus of the softer side over the side of an element on the
 dependent faces, said in the deck. Friction is taken; tied and mortar contact, elastic
-supports, supports that move, bolts, plastic materials and hyperfoams are refused: not
-checked. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
+supports, supports that move, bolts and hyperfoams are refused: not
+checked. A plastic material dents for good, by its curve as measured: a metal's yielding later
+when it is struck fast is not in it. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
 or `supports` of its own.
 
 The deck has one ccx step to each time kept: ccx 2.23 passes over `*TIME POINTS` in explicit
 steps. `results/over-time.csv`, a row a time kept: `time s`, `force between A and B N` for
 each pair, `speed of G mm/s` for each group given a material (of all of it, by its volume),
-`largest displacement mm`, `largest von Mises stress MPa`, `energy in strain mJ`, `energy in
-motion mJ` (m, Pa and J in m-N-s). results.json's `"impact"`: `contacts` (`between`, `most`
+`largest displacement mm`, `largest plastic strain %` (with a plastic material), `largest von
+Mises stress MPa`, `energy in strain mJ` (what would spring back), `energy in motion mJ` (m, Pa and J in m-N-s). results.json's `"impact"`: `contacts` (`between`, `most`
 and `most at`, `from` and `to` the times kept at which they press, `times touching`, `impulse`), `parts` (`group`,
 `velocity at the end`), `peaks`, `table`, and without loads `energy` (`at the start`, `most`,
-`at the end`). See [docs/impact.md](../impact.md).
+`at the end`, and `dents`: true where some went into plastic strain). See [docs/impact.md](../impact.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

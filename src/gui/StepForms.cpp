@@ -88,7 +88,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         if (kind->currentData().toString() == core::kImpact) {
             about->setText(tr("Impact: parts that hit each other, each at the speed it has as it starts: how hard, for how long, the "
                               "stress on the way and how they go on after. The study's one step. The faces that meet are a "
-                              "contact pair; every material needs a density, and springs back: nothing dents for good. "
+                              "contact pair; every material needs a density, and dents for good where it has a plastic curve. "
                               "It is for short events, thousandths of a second: the time to solve grows with how long it is followed."));
             return;
         }

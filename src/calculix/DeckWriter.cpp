@@ -814,9 +814,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (setup.contacts.empty())
             fault(QString("step %1: nothing can be hit: give the faces that meet as a contact pair, or the parts go through each other")
                       .arg(setup.steps.front().name));
-        // Checked for materials that spring back; each weighs.
-        if (!largeName.isEmpty())
-            fault(QString("step %1: an impact with %2, which %3, is not checked yet").arg(setup.steps.front().name, largeName, largeWhy));
+        // Checked for materials that spring back and those that yield; each weighs.
+        if (!foamName.isEmpty())
+            fault(QString("step %1: an impact with %2, a hyperfoam, is not checked yet").arg(setup.steps.front().name, foamName));
         for (const auto &[group, material] : setup.assign)
             if (const gf::core::Material *m = setup.material(material); m && !m->values.count("Density"))
                 fault(QString("step %1: an impact needs the mass, but material %2 has no Density").arg(setup.steps.front().name, m->name));
@@ -1825,6 +1825,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // What GridForge tells of an impact needs how fast its nodes go.
         if (impact && !node.contains("V"))
             node << "V";
+        if (impact && !largeName.isEmpty() && !element.contains("PEEQ"))
+            element << "PEEQ";  // where it dents for good
         const qsizetype outputsFrom = deck.size();
         const QString when = impact          ? QString(", FREQUENCY=1000000000")
                              : swings        ? QString(", FREQUENCY=%1").arg(gf::core::fittedSteps(*step.overTime).perKept)

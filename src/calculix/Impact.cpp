@@ -86,7 +86,7 @@ gf::core::TimeTable impactTable(const gf::core::ResultsSeries &results, const gf
         return table;
     const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
     vtkPointData *first = results.points.front().grid->GetPointData();
-    const bool moves = first->GetArray("DISP"), strained = first->GetArray(gf::core::kVonMisesName);
+    const bool moves = first->GetArray("DISP"), strained = first->GetArray(gf::core::kVonMisesName), dents = first->GetArray("PE");
     table.heads << "time s";
     for (const gf::core::Contact &c : setup.contacts)
         table.heads << QString("force between %1 and %2 N").arg(c.dependent, c.independent);
@@ -94,6 +94,8 @@ gf::core::TimeTable impactTable(const gf::core::ResultsSeries &results, const gf
         table.heads << QString("speed of %1 %2").arg(group, mm ? "mm/s" : "m/s");
     if (moves)
         table.heads << (mm ? "largest displacement mm" : "largest displacement m");
+    if (dents)
+        table.heads << "largest plastic strain %";
     if (strained)
         table.heads << (mm ? "largest von Mises stress MPa" : "largest von Mises stress Pa") << (mm ? "energy in strain mJ" : "energy in strain J");
     table.heads << (mm ? "energy in motion mJ" : "energy in motion J");
@@ -114,6 +116,10 @@ gf::core::TimeTable impactTable(const gf::core::ResultsSeries &results, const gf
         if (moves) {
             vtkDataArray *d = pd->GetArray("DISP");
             table.columns[c++].push_back(d ? d->GetRange(-1)[1] : NAN);
+        }
+        if (dents) {
+            vtkDataArray *p = pd->GetArray("PE");
+            table.columns[c++].push_back(p ? 100 * std::max(0.0, p->GetRange(0)[1]) : NAN);  // ccx extrapolates it below 0
         }
         if (strained) {
             vtkDataArray *s = pd->GetArray(gf::core::kVonMisesName);
@@ -175,7 +181,11 @@ QJsonObject impactReport(const gf::core::TimeTable &table, const gf::core::Resul
         for (size_t k = 0; k < times.size(); ++k)
             if (const double all = table.columns[size_t(strain)][k] + table.columns.back()[k]; std::isfinite(all))
                 most = std::max(most, all), last = all;
-        out["energy"] = QJsonObject{{"at the start", begun}, {"most", most}, {"at the end", last}};
+        QJsonObject energy{{"at the start", begun}, {"most", most}, {"at the end", last}};
+        if (const int dent = gf::core::largestRow(table, int(table.heads.indexOf("largest plastic strain %")));
+            dent >= 0 && table.columns[size_t(table.heads.indexOf("largest plastic strain %"))][size_t(dent)] > 0)
+            energy["dents"] = true;
+        out["energy"] = energy;
     }
     return out;
 }
@@ -198,8 +208,9 @@ QStringList impactWords(const QJsonObject &report, gf::core::Units units)
         out << QString("%1: %2 %3, at %4 s (of the times kept)").arg(v.toObject()["quantity"].toString()).arg(v.toObject()["most"].toDouble(), 0, 'g', 6)
                    .arg(v.toObject()["unit"].toString()).arg(v.toObject()["at"].toDouble(), 0, 'g', 6);
     if (const QJsonObject e = report["energy"].toObject(); !e.isEmpty())
-        out << QString("energy: %1 %2 at the start, %3 at the end, in motion and strain")
-                   .arg(e["at the start"].toDouble(), 0, 'g', 4).arg(mm ? "mJ" : "J").arg(e["at the end"].toDouble(), 0, 'g', 4);
+        out << QString("energy: %1 %2 at the start, %3 at the end, in motion and strain%4")
+                   .arg(e["at the start"].toDouble(), 0, 'g', 4).arg(mm ? "mJ" : "J").arg(e["at the end"].toDouble(), 0, 'g', 4)
+                   .arg(e["dents"].toBool() ? QString("; the rest went into denting it, and any friction") : QString());
     return out;
 }
 
@@ -219,6 +230,10 @@ QStringList impactNotes(const QJsonObject &report, const gf::core::TimeTable &ta
         else if (c["times touching"].toInt() < 10)
             notes << QString("%1 touch at only %2 of the times kept, so the most they press may fall between two; keep more").arg(pair).arg(c["times touching"].toInt());
     }
+    if (const qsizetype dent = table.heads.indexOf("largest plastic strain %"); dent > 0)
+        if (const std::vector<double> &p = table.columns[size_t(dent)]; *std::max_element(p.begin(), p.end()) > 0)
+            notes << "where a part has dented, it went by a curve measured slowly; many metals yield later when struck fast, so its dents may "
+                     "be told too large and the forces too small";
     if (const QJsonObject e = report["energy"].toObject(); !e.isEmpty())
         if (const double over = e["most"].toDouble() / e["at the start"].toDouble() - 1; over > 0.05)
             notes << QString("the parts have %1 % more energy than they began with, which nothing gave them: do not trust this run; "

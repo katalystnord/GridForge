@@ -41,7 +41,8 @@ solve grows with how long it is followed.
 - **It weighs the energy.** Nothing but a load adds any, so motion and strain together are at
   most what the moving parts began with; more than 5 % over is said, and not to be trusted.
   ccx's own energy in strain is wrong in explicit steps (243 mJ left in two beams that 126 mJ
-  went into), so GridForge works it out from the stress.
+  went into), so GridForge works it out from the stress. What is missing at the end, where a
+  part has dented, went into that and into friction, and is said so.
 - It says when the parts never met, still press at the end, or touched at fewer than ten of
   the times kept.
 
@@ -73,9 +74,27 @@ The same bars, by hand and solved, once (2026-12-25):
 | falling at 1e8 mm/s2 for 50 us | 5000 mm/s | 5000 mm/s |
 | pushed by a force that grows to 100 N in that time | 31.8 mm/s | 31.7 mm/s |
 
+### Where they dent for good
+
+The same bars of a steel that yields at 250 MPa and hardens by a tenth of its stiffness, at
+20 m/s (`ccx_dents_two_bars_as_by_hand`). Each takes half of it: up to 6.2 m/s it springs
+back, and the rest runs on as a slower wave, at sqrt(tangent stiffness / density) = 1636 m/s:
+
+| | by hand | solved |
+|---|---|---|
+| the force while the waves run out | 29930 N | 29920 N |
+
+A bar of 200 mm into a held block at 10 and at 20 m/s, tried in ccx by itself the same day, came
+within 1 % in the mean.
+
+The curve is used as it was measured, slowly. Many metals, mild steel above all, yield later
+when struck fast; ccx has the Johnson-Cook law for that (`*RATE DEPENDENT`), GridForge does not write
+it yet. For such a metal the dents are then told too large and the forces too small, and
+the results say so.
+
 ## What it does not do yet
 
-- Parts that dent for good: plastic materials are refused, not checked.
+- How metals harden when struck fast.
 - Tied and mortar contact, bolts and elastic supports in an impact.
 - Long events: a part that falls is to be started just before it lands, at the speed it has
   then.
