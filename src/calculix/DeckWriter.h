@@ -29,7 +29,9 @@
 // degree of freedom 11, films as *FILM, radiation as *RADIATE (in a cavity with
 // *VIEWFACTOR, READ: ViewFactors.h), fluxes and sources as *DFLUX.
 // Refused by name: no face held at a temperature and no film; a material
-// without conductivity (or expansion, for the stress); contact.
+// without conductivity (or expansion, for the stress); a contact pair without a
+// conductance (*GAP CONDUCTANCE), and in a thermal stress step one not tied. In
+// a heat step every pair is written tied (docs/heat.md).
 //
 // Materials' values from their cards are filled first
 // (gf::core::fillFromCards); the comments say where each value came from.
@@ -57,6 +59,20 @@ namespace gf::calculix {
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error);
+
+// The heat a contact pair passes, by the temperatures of its two sides, a node
+// each in the mesh's order: its conductance times what lies between each point
+// of the dependent faces and the nearest of the others, where that is straight
+// across. ccx's own results do not say it.
+struct ContactHeat {
+    QString dependent, independent;
+    double flow = 0;        // from the dependent to the independent
+    double difference = 0;  // K, dependent less independent, on average
+    double opposite = 0;    // how much of the dependent faces has the others across
+    double widest = 0;      // the widest gap between them there
+};
+std::vector<ContactHeat> heatAcrossContacts(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
+                                            const std::vector<double> &temperatures);
 
 // The one temperature, K, at which a part would take in as much heat as it
 // gives off under the step's loads: where the search for a steady state with

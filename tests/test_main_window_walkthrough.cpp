@@ -29,6 +29,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDirIterator>
 #include <QDockWidget>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
@@ -445,6 +446,16 @@ static void clickLaidOut(QPushButton *button)
 class MainWindowWalkthrough : public QObject
 {
     Q_OBJECT
+private:
+    // Nothing in the Properties past their right edge.
+    static void insidePanel(MainWindow &w)
+    {
+        auto *props = w.findChild<QWidget *>("properties");
+        QTest::qWait(50);
+        const int needs = props->minimumSizeHint().width(), has = props->parentWidget()->width();
+        QVERIFY2(needs <= has, qPrintable(QString("needs %1 in a panel %2 wide").arg(needs).arg(has)));
+    }
+
 private slots:
     void the_window_has_layout_a()
     {
@@ -1586,6 +1597,7 @@ private slots:
         QCOMPARE(dependent->currentText(), QString("Left contact"));
         QCOMPARE(independent->currentText(), QString("Right contact"));
         stiffness->setText("210000");
+        insidePanel(w);
         if (!screenshot.isEmpty()) {
             QTest::qWait(200);
             w.grab().save(screenshot.chopped(4) + "-contact.png");
@@ -2097,6 +2109,73 @@ private slots:
             w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->Render();
             w.grab().save(screenshot.chopped(4) + "-warming-result.png");
         }
+    }
+
+    // Heat's own contact form in the window: a conductance and no stiffness.
+    void a_contact_that_passes_heat_is_added_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/rod";
+        QVERIFY(QDir().mkpath(study));
+        for (const char *f : {"study.json", "rod.step"})
+            QVERIFY(QFile::copy(QString(GF_EXAMPLES) + "/rod-in-sleeve/" + f, study + "/" + f));
+        QString error;
+        QVERIFY2(gf::core::removeContact(study, 0, &error), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("addContact")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *conductance = props->findChild<QLineEdit *>("contactConductance");
+        QVERIFY(conductance);
+        QTRY_VERIFY(conductance->isVisible());
+        QVERIFY(!props->findChild<QLineEdit *>("contactStiffness")->isVisible());
+        auto choose = [&](const char *box, const QString &group) { props->findChild<QComboBox *>(box)->setCurrentText(group); };
+        insidePanel(w);
+        choose("contactDependent", "Rod outside");
+        choose("contactIndependent", "Sleeve inside");
+        conductance->setText("3");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-heatcontact.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyContact"));
+        const gf::core::Study s = gf::core::readStudy(study, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(s.setup.contacts.size(), size_t(1));
+        QCOMPARE(s.setup.contacts[0].conductance, std::optional<double>(3.0));
+    }
+
+    // Every item's Properties as wide as the panel or less, in a part's study, a
+    // flow's and a plastic one with a file's long name in its curve's notes.
+    void nothing_in_the_properties_is_past_the_panels_edge()
+    {
+        int looked = 0;
+        QStringList found;
+        for (const char *from : {"tube-heat", "pipe-flow", "dogbone-plastic"}) {
+            QTemporaryDir dir;
+            const QString study = dir.path() + "/" + from;
+            QDirIterator files(QString(GF_EXAMPLES) + "/" + from, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QString one = files.next(), to = study + one.mid(QString(GF_EXAMPLES).size() + 1 + int(strlen(from)));
+                QVERIFY(QDir().mkpath(QFileInfo(to).path()) && QFile::copy(one, to));
+            }
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openStudy(study));
+            QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+            auto *props = w.findChild<QWidget *>("properties");
+            for (QTreeWidgetItemIterator it(w.findChild<QTreeWidget *>("studyTree")); *it; ++it, ++looked) {
+                (*it)->treeWidget()->setCurrentItem(*it);
+                QTest::qWait(30);
+                const int needs = props->minimumSizeHint().width(), has = props->parentWidget()->width();
+                if (needs > has)
+                    found << QString("%1, %2: needs %3 in a panel %4 wide").arg(from, (*it)->text(0)).arg(needs).arg(has);
+            }
+        }
+        QVERIFY(looked > 40);
+        QVERIFY2(found.isEmpty(), qPrintable(found.join("\n")));
     }
 
     // Every item's Properties in a narrow panel with its scroll bar: no wrapped

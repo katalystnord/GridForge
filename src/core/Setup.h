@@ -218,6 +218,9 @@ struct Contact {
     // Mortar (ccx's TYPE=MORTAR) rather than face-to-face penalty: hard,
     // none going into the other, when no stiffness is given (0 here).
     bool mortar = false;
+    // Heat across it: per area and per degree between its two sides (mW/(mm^2 K)
+    // or W/(m^2 K)). A heat or a thermal stress step needs it.
+    std::optional<double> conductance = std::nullopt;
 };
 
 // Whether the step is one of heat's, or a load one of theirs.
@@ -230,6 +233,8 @@ double valueAt(const std::vector<std::array<double, 2>> &table, double kelvin);
 // The Stefan-Boltzmann constant in a study's units, per area and K^4: exact in
 // the SI, 5.670374419e-8 W/(m2 K4).
 double stefanBoltzmann(Units units);
+// "mW/(mm^2 K)" or "W/(m^2 K)": a film's coefficient, a contact's conductance.
+QString conductanceUnit(Units units);
 // Whether something sets the step's temperature: a face held at one, a film or
 // radiation. A flux or a source alone sets no level.
 bool setsTemperature(const AnalysisStep &step);

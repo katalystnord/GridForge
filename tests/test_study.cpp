@@ -1203,8 +1203,9 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     QStringList names;
     for (const EditableField &f : fields)
         names << f.name;
-    CHECK(names == QStringList({"stiffness", "friction", "stick slope", "tied"}));
-    if (fields.size() == 4) {
+    CHECK(names == QStringList({"stiffness", "friction", "stick slope", "tied", "conductance"}));
+    if (fields.size() == 5) {
+        CHECK(fields[4].unit == "mW/(mm^2 K)" && !fields[4].value && fields[4].hint == "none: a heat step needs it");
         CHECK(fields[0].label == "Stiffness" && fields[0].unit == "MPa/mm" && fields[0].value == 210000.0);
         CHECK(fields[1].label == "Friction coefficient" && !fields[1].value && fields[1].hint == "frictionless");
         CHECK(fields[2].label == "Stick slope" && fields[2].unit == "MPa/mm" && fields[2].hint == "ccx's own");
@@ -1228,7 +1229,7 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
     CHECK(s.setup.contacts[0].tied && s.setup.contacts[0].stickSlope == 1e5);
     CHECK(lines(studyOutline(s)).contains("  Tip against Fixed grip | face to face, tied, 100000 MPa/mm"));
     const auto tiedFields = editableFields(s, "contact:0");
-    CHECK(tiedFields.size() == 4 && tiedFields[3].name == "tied" && tiedFields[3].label == "Tied"
+    CHECK(tiedFields.size() == 5 && tiedFields[3].name == "tied" && tiedFields[3].label == "Tied"
           && tiedFields[3].choices == QStringList({"no", "yes"}) && tiedFields[3].value == 1.0);
     CHECK(!editStudy(folder, "contact:0", {{"tied", 2.0}}, &error) && error == "tied is one of 0 (no), 1 (yes)");
     CHECK(editStudy(folder, "contact:0", {{"tied", 0.0}, {"friction", 0.2}}, &error) && error.isEmpty());
@@ -1253,7 +1254,7 @@ CASE(a_contact_pair_is_added_edited_followed_by_its_groups_and_removed)
         CHECK(ms.setup.contacts.size() == 1 && ms.setup.contacts[0].mortar && ms.setup.contacts[0].stiffness == 0);
         CHECK(lines(studyOutline(ms)).contains("  Tip against Fixed grip | mortar, hard"));
         const auto mf = editableFields(ms, "contact:0");
-        CHECK(mf.size() == 1 && mf[0].name == "stiffness" && !mf[0].value && mf[0].hint == "hard");
+        CHECK(mf.size() == 2 && mf[1].name == "conductance" && mf[0].name == "stiffness" && !mf[0].value && mf[0].hint == "hard");
         CHECK(editStudy(f2, "contact:0", {{"stiffness", 2e5}}, &error) && error.isEmpty());
         CHECK(lines(studyOutline(readStudy(f2, &error))).contains("  Tip against Fixed grip | mortar, 200000 MPa/mm"));
         CHECK(!editStudy(f2, "contact:0", {{"friction", 0.2}}, &error) && error == "contact:0 has no friction to edit");

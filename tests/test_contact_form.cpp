@@ -168,6 +168,35 @@ CASE(mortar_contact_is_hard_without_a_stiffness)
     CHECK(heard.key == "contact:0");
 }
 
+// A heat step: how well heat passes is asked, and nothing of how the faces
+// hold each other where heat is all there is; for thermal stress, tied.
+CASE(a_heat_step_asks_a_conductance)
+{
+    BoxStudy box;
+    ContactForm::Context c = context(box);
+    c.hot = c.heatAlone = true;
+    ContactForm form(c);
+    Heard heard;
+    heard.listen(form);
+    auto *conductance = field<QLineEdit>(form, "contactConductance");
+    CHECK(rowShown(form, conductance) && conductance->placeholderText() == "needed for heat");
+    for (const char *name : {"contactStiffness", "contactFriction", "contactStickSlope"})
+        CHECK(!rowShown(form, field<QLineEdit>(form, name)));
+    CHECK(!rowShown(form, field<QComboBox>(form, "contactMethod")) && field<QCheckBox>(form, "contactTied")->isHidden());
+    field<QPushButton>(form, "applyContact")->click();
+    CHECK(heard.problem == "Cannot add the contact: a heat step needs its conductance");
+    conductance->setText("-3");
+    field<QPushButton>(form, "applyContact")->click();
+    CHECK(heard.problem == "Cannot add the contact: the conductance is a number above 0");
+    c.heatAlone = false;
+    ContactForm stress(c);
+    CHECK(field<QCheckBox>(stress, "contactTied")->isChecked() && rowShown(stress, field<QLineEdit>(stress, "contactStickSlope")));
+    field<QLineEdit>(stress, "contactConductance")->setText("3");
+    field<QPushButton>(stress, "applyContact")->click();
+    const QJsonObject pair = firstContact(box);
+    CHECK(pair["conductance"].toDouble() == 3 && pair["tied"].toBool() && pair["stiffness"].toDouble() == 10500000);
+}
+
 CASE(a_study_with_mortar_contact_offers_mortar_first)
 {
     BoxStudy box;

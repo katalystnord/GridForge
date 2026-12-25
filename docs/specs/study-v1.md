@@ -801,6 +801,7 @@ TYPE=SURFACE TO SURFACE`).
 | `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction or tied; absent: ccx's own (Young's modulus over 2) |
 | `method` | `face to face` (absent: ccx's face-to-face penalty contact, `TYPE=SURFACE TO SURFACE`) or `mortar` (`TYPE=MORTAR`): with no `stiffness`, hard, none going into the other (no `*SURFACE BEHAVIOR`, as the manual has it); with one, linear as face to face. Mortar takes no `friction` (not checked yet) and is not `tied` (ccx ties face to face only). Every pair of a set-up has the same method: ccx takes one kind of contact in a deck (added 2026-11-27) |
 | `tied` | true: the faces held together, pulled as well as pushed (ccx's `PRESSURE-OVERCLOSURE=TIED`, face to face only): needs `stick slope`, takes no `friction`; absent: false (added 2026-11-27) |
+| `conductance` | (added 2026-12-25) the heat passed per area and per degree between the faces (mW/(mm^2 K) in mm-N-s, W/(m^2 K) in m-N-s), above 0: ccx's `*GAP CONDUCTANCE`. Every pair of a set-up with a heat or a thermal stress step needs it (4.11); no other step uses it. With only a heat step `stiffness` may be left out |
 
 Tied, ccx 2.23 stops without a stick slope ("a stick slope using the
 *FRICTION card is mandatory") and refuses a friction coefficient of 0
@@ -1037,9 +1038,17 @@ What each group gives or takes in its cavity is in results.json's `"cavities"`, 
 held at a temperature; a held face that is in a cavity counts what it radiates there.
 
 Refused by name: no temperature, film or radiation in a steady step (a closed cavity sets no level either; ccx
-2.23 climbs to 6e11 degrees and stops); contact, a plastic material or a
+2.23 climbs to 6e11 degrees and stops); a contact pair without a conductance; a plastic material or a
 hyperfoam, large displacements, not checked yet; a cavity closed in one group and
 open in another; more than 15000 element faces in cavities.
+
+**Across a contact** (added 2026-12-25): a pair (4.9) passes heat by its
+`conductance`. A heat step writes every pair tied, whatever else it says, as
+ccx passes none where faces free to part are not into each other; a thermal
+stress step refuses a pair that is not tied. results.json's `"contacts"`: `from`
+and `to`, `heat` between them, the mean `difference K`, `across` (how much of the
+dependent faces has the others across from it, 0 to 1) and the `widest gap`.
+A heat step takes no `contact` output.
 
 A steady heat step with radiation and nothing held starts its search at the
 one temperature at which the part would balance, not at `"start temperature"`,

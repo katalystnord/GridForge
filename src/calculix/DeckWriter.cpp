@@ -13,6 +13,12 @@
 #include <set>
 
 #include <vtkCell.h>
+#include <vtkGenericCell.h>
+#include <vtkMath.h>
+#include <vtkNew.h>
+#include <vtkStaticCellLocator.h>
+#include <vtkTriangle.h>
+#include <vtkUnstructuredGrid.h>
 #include <vtkCellData.h>
 #include <vtkCellType.h>
 #include <vtkDataArray.h>
@@ -531,8 +537,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
 
     if (hot) {
-        if (!setup.contacts.empty())
-            fault(QString("step %1: heat across contact is not checked yet").arg(hot->name));
+        for (const gf::core::Contact &c : setup.contacts) {
+            if (!c.conductance)
+                fault(QString("step %1: how well does heat pass between %2 and %3? Their contact needs a conductance; without one ccx "
+                              "passes none").arg(hot->name, c.dependent, c.independent));
+            // ccx passes heat only where untied faces are into each other: none
+            // across a gap of 0.0001 mm, a quarter too little on a round fit.
+            if (!heatOnly && !c.tied)
+                fault(QString("step %1: %2 and %3 are not tied; ccx loses heat between faces free to part. Tie them, or solve a "
+                              "heat step for the temperatures alone").arg(hot->name, c.dependent, c.independent));
+        }
         if (!heatOnly && !largeName.isEmpty())
             fault(QString("step %1: thermal stress with %2, which %3, is not checked yet")
                       .arg(hot->name, largeName, largeWhy));
@@ -614,6 +628,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const gf::core::Contact &c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
             const QString interaction = QString("Contact%1").arg(pair);
+            const QString conducts = hot ? "*GAP CONDUCTANCE\n" + inpNumber(*c.conductance) + "\n" : QString();
+            if (heatOnly) {
+                // Nothing moves, and only tied faces pass heat across what
+                // little is between two meshes; the stiffness tells it nothing.
+                deck += QString("** contact %1: %2 (dependent) against %3 (independent), for heat alone: %4 per area and degree; "
+                                "tied, so that it passes wherever they are across from each other (the stiffness means nothing here)\n")
+                            .arg(pair)
+                            .arg(c.dependent, c.independent, inpNumber(*c.conductance));
+                deck += surface(c.dependent, pair) + surface(c.independent, pair);
+                deck += QString("*SURFACE INTERACTION, NAME=%1\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TIED\n1\n*FRICTION\n1, 1\n%2"
+                                "*CONTACT PAIR, INTERACTION=%1, TYPE=SURFACE TO SURFACE\n%3, %4\n")
+                            .arg(interaction, conducts, inpName(c.dependent), inpName(c.independent));
+                continue;
+            }
             if (c.mortar) {
                 // Mortar: hard with no surface behavior (the manual's
                 // *SURFACE BEHAVIOR), linear with a stiffness.
@@ -658,6 +686,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             else if (c.friction)
                 deck += "*FRICTION\n" + inpNumber(*c.friction)
                         + (c.stickSlope ? ", " + inpNumber(*c.stickSlope) : QString()) + "\n";
+            deck += conducts;
             deck += QString("*CONTACT PAIR, INTERACTION=%1, TYPE=SURFACE TO SURFACE\n%2, %3\n")
                         .arg(interaction, inpName(c.dependent), inpName(c.independent));
         }
@@ -998,6 +1027,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     fault(QString("step %1: output \"contact\" asks for contact results, and the set-up has no "
                                   "contact")
                               .arg(step.name));
+                if (heatOnly)
+                    fault(QString("step %1: output \"contact\" is the gap and the pressure; a heat step moves nothing").arg(step.name));
                 contactOut = true;
                 continue;
             }
@@ -1078,6 +1109,88 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     return std::max(1.0, std::round(most));  // a start, said shortly
 }
 
+std::vector<ContactHeat> heatAcrossContacts(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
+                                            const std::vector<double> &temperatures)
+{
+    std::vector<ContactHeat> out;
+    if (mesh.points.empty())
+        return out;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    const auto sides = gf::core::sideFaces(grid);
+    bool byNodes = false;
+    for (const gf::core::Contact &c : setup.contacts) {
+        if (!c.conductance)
+            continue;
+        // The independent side's faces, curved as they are.
+        vtkNew<vtkUnstructuredGrid> others;
+        others->SetPoints(grid->GetPoints());
+        others->Allocate();
+        for (const OuterFace &f : outerFaces(mesh, setup, sides, c.independent, &byNodes)) {
+            std::vector<vtkIdType> nodes = f.corners;
+            nodes.insert(nodes.end(), f.middles.begin(), f.middles.end());
+            others->InsertNextCell(nodes.size() == 3   ? VTK_TRIANGLE
+                                   : nodes.size() == 6 ? VTK_QUADRATIC_TRIANGLE
+                                   : nodes.size() == 4 ? VTK_QUAD
+                                                       : VTK_QUADRATIC_QUAD,
+                                   vtkIdType(nodes.size()), nodes.data());
+        }
+        ContactHeat h{c.dependent, c.independent};
+        if (others->GetNumberOfCells() == 0)
+            continue;
+        vtkNew<vtkStaticCellLocator> near;
+        near->SetDataSet(others);
+        near->BuildLocator();
+        vtkNew<vtkGenericCell> cell;
+        double area = 0, across = 0;
+        for (const OuterFace &f : outerFaces(mesh, setup, sides, c.dependent, &byNodes)) {
+            double a[3], b[3], d[3], n[3];
+            grid->GetPoint(f.corners[0], a);
+            grid->GetPoint(f.corners[1], b);
+            grid->GetPoint(f.corners[2], d);
+            vtkTriangle::ComputeNormal(a, b, d, n);
+            for (const GaussPoint &p : pointsOf(grid, f)) {
+                area += p.size;
+                double x[3] = {0, 0, 0}, here = 0;
+                for (const auto &[node, w] : p.shape) {
+                    double at[3];
+                    grid->GetPoint(node, at);
+                    for (int k = 0; k < 3; ++k)
+                        x[k] += w * at[k];
+                    here += w * temperatures[size_t(node)];
+                }
+                double closest[3], apart2 = 0;
+                vtkIdType id = -1;
+                int part = 0;
+                near->FindClosestPoint(x, closest, cell, id, part, apart2);
+                if (id < 0)
+                    continue;
+                // Straight across (within 25 degrees, for faces that are curved),
+                // or as good as touching.
+                // Measured here: VTK's is to a flat piece of a curved face.
+                const double apart = std::sqrt(vtkMath::Distance2BetweenPoints(x, closest));
+                const double along = std::abs((closest[0] - x[0]) * n[0] + (closest[1] - x[1]) * n[1] + (closest[2] - x[2]) * n[2]);
+                if (apart > 0.01 * std::sqrt(f.area) && along < 0.9 * apart)
+                    continue;
+                others->GetCell(id, cell);
+                std::vector<double> w(size_t(cell->GetNumberOfPoints()));
+                double local[3], again[3], d2 = 0;
+                cell->EvaluatePosition(closest, again, part, local, d2, w.data());
+                double there = 0;
+                for (vtkIdType k = 0; k < cell->GetNumberOfPoints(); ++k)
+                    there += w[size_t(k)] * temperatures[size_t(cell->GetPointId(k))];
+                across += p.size;
+                h.difference += p.size * (here - there);
+                h.widest = std::max(h.widest, apart);
+            }
+        }
+        h.flow = *c.conductance * h.difference;
+        h.difference = across > 0 ? h.difference / across : 0;
+        h.opposite = area > 0 ? across / area : 0;
+        out.push_back(h);
+    }
+    return out;
+}
+
 std::vector<CavityFace> cavityFaces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
 {
     std::vector<CavityFace> out;
@@ -1156,6 +1269,11 @@ std::vector<double> balancedSolids(const gf::core::Setup &setup, const gf::core:
         for (vtkIdType k = 1; k < n; ++k)
             up[top(size_t(pts[k]))] = top(size_t(pts[0]));
     }
+    // Two that pass heat across a contact are one, for a start.
+    for (const gf::core::Contact &c : setup.contacts)
+        if (const auto *one = find(mesh, c.dependent, true), *other = find(mesh, c.independent, true);
+            one && other && !one->members.empty() && !other->members.empty())
+            up[top(size_t(one->members.front()))] = top(size_t(other->members.front()));
     std::map<size_t, size_t> number;
     std::vector<size_t> solid(nodes);
     for (size_t p = 0; p < nodes; ++p)

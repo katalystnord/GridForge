@@ -275,12 +275,15 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         OutlineItem contact{"Contact", {}, "contacts", "contacts", {}};
         for (size_t i = 0; i < setup.contacts.size(); ++i) {
             const Contact &c = setup.contacts[i];
-            const QString detail = c.mortar ? (c.stiffness > 0 ? QString("mortar, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
+            QString detail = c.mortar ? (c.stiffness > 0 ? QString("mortar, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
                                                                 : QString("mortar, hard"))
+                                   : !(c.stiffness > 0) ? QString("for heat alone")
                                    : c.tied ? QString("face to face, tied, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
                                           : QString("face to face, %1 %2/%3, %4")
                                                 .arg(number(c.stiffness), u.stress, u.length,
                                                      c.friction ? "friction " + number(*c.friction) : QString("frictionless"));
+            if (c.conductance)
+                detail += QString(", passes %1 %2").arg(number(*c.conductance), conductanceUnit(setup.units));
             contact.children.push_back(
                 {c.dependent + " against " + c.independent, detail, "contact", QString("contact:%1").arg(i), {}});
         }

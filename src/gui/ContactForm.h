@@ -26,6 +26,11 @@ public:
         // ccx's own rule for its penalty, 50 times the first Young's
         // modulus given in the study; empty if none is.
         QString proposedStiffness;
+        // The study has a heat step (then every pair needs a conductance), and
+        // whether that is all it has: how the faces hold each other means
+        // nothing then. A thermal stress step takes tied faces only.
+        bool hot = false, heatAlone = false;
+        QString conductanceUnit = "mW/(mm^2 K)";
     };
 
     explicit ContactForm(const Context &context, QWidget *parent = nullptr);

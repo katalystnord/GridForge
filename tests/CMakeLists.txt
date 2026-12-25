@@ -126,6 +126,7 @@ add_test(NAME an_installer_is_opened_only_if_it_is_the_one_checked COMMAND test_
 # an_si_studys_mesh_sizes_reach_the_mesher_in_millimetres red.
 add_executable(test_setup test_setup.cpp)
 target_link_libraries(test_setup PRIVATE gf_core)
+target_compile_definitions(test_setup PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
 # NEGATIVE CHECK, 2026-12-13, a mesh step's "around": its check and its
 # metres-to-millimetres written first, red (5 checks); green with them.
 add_test(NAME the_setup_is_read_and_checked COMMAND test_setup)
@@ -493,6 +494,27 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_test(NAME ccx_passes_a_balls_heat_on_to_the_sphere_around_it
         COMMAND test_view_factors --ball $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/ball-in-sphere)
     set_tests_properties(ccx_passes_a_balls_heat_on_to_the_sphere_around_it PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
+# Heat across a contact (docs/heat.md).
+# NEGATIVE CHECKS, 2026-12-25: test_contact_heat red with no *GAP CONDUCTANCE
+# written (the rod by ccx too: no heat), with the distance to the other face
+# taken to a flat piece of it (0.6 % of the heat lost), with a pair in a heat
+# step written as it is for the forces, with an untied pair let by in a thermal
+# stress step, with "contact" asked of a heat step, and with faces beside each
+# other taken to be across; test_setup with a stiffness asked of a heat step.
+# The walkthrough's contact forms, and nothing_in_the_properties_is_past_the_
+# panels_edge, red with the forms as they were: 497 and 385 wide in 266.
+add_executable(test_contact_heat test_contact_heat.cpp)
+target_link_libraries(test_contact_heat PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_contact_heat PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME heat_crosses_a_contact_by_its_conductance COMMAND test_contact_heat)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_contact_heat gf-study gf-calculix)
+    add_test(NAME ccx_passes_a_rods_heat_through_its_sleeve_as_by_hand
+        COMMAND test_contact_heat --sleeve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/rod-in-sleeve)
+    set_tests_properties(ccx_passes_a_rods_heat_through_its_sleeve_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 

@@ -6,6 +6,7 @@
 // ccx's RFL is what flows on into the part from a node, whoever gave it.
 // (A ball held all over, 2000 mW made in it: RFL alone says 1558 mW out.)
 
+#include "calculix/DeckWriter.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
 #include "core/TimeTable.h"
@@ -41,6 +42,14 @@ struct CavityHeat {
 };
 std::vector<CavityHeat> heatFromCavities(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
                                          const gf::core::ResultsSeries &mesh, int point = -1);
+// What each contact pair passes at one time point, the last if none is named;
+// empty when the step is not one of heat's, or gives no temperatures.
+std::vector<ContactHeat> heatAcrossContacts(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                            const gf::core::ResultsSeries &mesh, int point = -1);
+// "Rod to Sleeve: 2000 mW across, 1.2 K between them; 98 % of Rod is across from
+// Sleeve, at most 0.02 mm apart".
+QString contactHeatWords(const ContactHeat &heat, gf::core::Units units);
+
 // "Ball, in cavity A: 2000 mW to the others".
 QString cavityHeatWords(const CavityHeat &heat, gf::core::Units units);
 

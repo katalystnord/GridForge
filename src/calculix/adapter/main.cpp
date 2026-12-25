@@ -353,15 +353,20 @@ int main(int argc, char *argv[])
         gf::calculix::heatThroughHeld(results, setup, solve.mesh);
     QStringList said;
     const std::vector<gf::calculix::CavityHeat> passed = gf::calculix::heatFromCavities(results, setup, solve.mesh);
-    if (!held.empty() || !passed.empty() || warming.rows() > 0) {
+    const std::vector<gf::calculix::ContactHeat> crossed = gf::calculix::heatAcrossContacts(results, setup, solve.mesh);
+    if (!held.empty() || !passed.empty() || !crossed.empty() || warming.rows() > 0) {
         QJsonArray faces;
         for (const gf::calculix::HeldHeat &h : held)
             faces.append(QJsonObject{{"group", h.group}, {"temperature", h.temperature}, {"heat in", h.flow}});
         QJsonArray among;
         for (const gf::calculix::CavityHeat &h : passed)
             among.append(QJsonObject{{"group", h.group}, {"cavity", h.cavity}, {"heat in", h.flow}});
+        QJsonArray contacts;
+        for (const gf::calculix::ContactHeat &h : crossed)
+            contacts.append(QJsonObject{{"from", h.dependent}, {"to", h.independent}, {"heat", h.flow}, {"difference K", h.difference},
+                                        {"across", h.opposite}, {"widest gap", h.widest}});
         report["heat"] = QJsonObject{
-            {"held", faces}, {"cavities", among}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
+            {"held", faces}, {"cavities", among}, {"contacts", contacts}, {"unit", setup.units == gf::core::Units::MetreNewtonSecond ? "W" : "mW"}};
     }
     if (warming.rows() > 0) {
         if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(warming)))
@@ -407,6 +412,10 @@ int main(int argc, char *argv[])
         say({{"type", "log"}, {"level", "info"},
              {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
                           + gf::calculix::cavityHeatWords(h, setup.units)}});
+    for (const gf::calculix::ContactHeat &h : crossed)
+        say({{"type", "log"}, {"level", h.opposite > 0 ? "info" : "warning"},
+             {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
+                          + gf::calculix::contactHeatWords(h, setup.units)}});
     for (const QString &s : said)
         say({{"type", "log"}, {"level", "info"}, {"text", s}});
     for (const QString &note : notes)

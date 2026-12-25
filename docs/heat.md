@@ -178,6 +178,51 @@ around. A steady heat step therefore starts each solid where its heat in and out
 would balance were it all at one temperature, with every cavity taken as one
 common middle its faces look into.
 
+## Heat across a contact (2026-12-25, on the branch for after 1.0)
+
+A contact pair may be given a conductance: the heat that passes per area and per
+degree between its two sides. Abaqus and ccx have it as
+[*GAP CONDUCTANCE](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node209.html);
+[Ansys](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/wb_sim/ds_Contact_Advanced.html)
+as Thermal Conductance, by itself a high one, near perfect. ccx without one passes
+no heat at all and says nothing, so here a heat step refuses a pair that has none.
+
+Tried on ccx 2.23. Two bars end to end, 10 x 10 x 20 mm each, 50 mW/(mm K), 400 and
+300 K at their far ends, 1 mW/(mm^2 K) between them: 5555.6 mW by hand. And a rod
+in a sleeve, one round face on the other: 51513 mW by hand.
+
+| | faces free to part | tied |
+|---|---|---|
+| bars, touching | 5555.6 | 5555.6 |
+| bars 0.0001 mm apart | 0 | 5555.4 |
+| bars 5 mm apart | not tried | 5555.3 |
+| rod in sleeve, two meshes on the round | 39812 | 51507 |
+| bars, heat and stress solved together (*COUPLED) | 4284 | 5555.6 |
+| mortar | ccx stops: "NOT supported yet" | |
+
+ccx passes heat only where a contact spring is, and faces free to part have one only
+where they are into each other: two meshes of one round face are not, everywhere.
+So:
+
+- A heat step moves nothing, and writes every pair tied, whatever it is meant to be
+  for the forces. Its stiffness changes nothing (tried from 1 to 1e7).
+- A thermal stress step takes tied pairs only and refuses the others, by name. The
+  temperatures alone can still be had by a heat step.
+
+Tied faces pass heat however far they are apart, so the Job log says how far that
+is, with how much of the one is across from the other. What crosses is worked out
+from the temperatures on both sides, as ccx's own nodal heat is zero there (it counts
+the contact as part of the body).
+
+examples/rod-in-sleeve: 113609 mW by hand, 113587 in at the bore, 113643 across.
+
+How large it is depends on the finish and the pressure.
+[SolidWorks' table](https://help.solidworks.com/2012/english/SolidWorks/cworks/Thermal_Contact_Resistance.htm)
+gives, in W/(m^2 K), for metal pressed together in air by 1 to 10 atmospheres: stainless steel
+2000 to 3700, aluminum 2200 to 12000, copper 10000 to 25000. A thousandth of that
+in mW/(mm^2 K). Not yet: a conductance that changes with the pressure or the
+temperature, which ccx has.
+
 ## Values that change with temperature (2026-12-24, on the branch for after 1.0)
 
 PrePoMax has taken them for every property it supports

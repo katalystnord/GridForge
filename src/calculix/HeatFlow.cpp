@@ -25,6 +25,7 @@ struct AtNodes {
     gf::core::AnalysisStep step;
     vtkDataArray *rfl = nullptr;
     std::vector<double> given;
+    std::vector<double> kelvins;  // the mesh's nodes; empty when not told
 };
 
 std::optional<AtNodes> heatAt(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
@@ -36,8 +37,6 @@ std::optional<AtNodes> heatAt(const gf::core::ResultsSeries &series, const gf::c
     AtNodes out;
     out.step = gf::core::loadsAt(setup.steps.front(), at.time);
     out.rfl = at.grid->GetPointData()->GetArray("RFL");
-    if (!out.rfl)
-        return std::nullopt;
     // The results' nodes are the mesh's by their numbers in the deck.
     vtkPointData *found = at.grid->GetPointData();
     vtkDataArray *ids = found->GetArray("node id"), *temperature = found->GetArray("NDTEMP");
@@ -46,9 +45,9 @@ std::optional<AtNodes> heatAt(const gf::core::ResultsSeries &series, const gf::c
     std::map<long long, vtkIdType> byId;
     for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
         byId[meshIds ? static_cast<long long>(meshIds->GetTuple1(p)) : p + 1] = p;
-    std::vector<vtkIdType> onMesh(size_t(out.rfl->GetNumberOfTuples()), -1);
+    std::vector<vtkIdType> onMesh(size_t(at.grid->GetNumberOfPoints()), -1);
     std::vector<double> kelvins(size_t(grid->GetNumberOfPoints()), 0);
-    for (vtkIdType p = 0; p < out.rfl->GetNumberOfTuples(); ++p)
+    for (vtkIdType p = 0; p < at.grid->GetNumberOfPoints(); ++p)
         if (const auto one = byId.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); one != byId.end()) {
             onMesh[size_t(p)] = one->second;
             if (temperature)
@@ -64,6 +63,8 @@ std::optional<AtNodes> heatAt(const gf::core::ResultsSeries &series, const gf::c
     for (size_t p = 0; p < onMesh.size(); ++p)
         if (onMesh[p] >= 0)
             out.given[p] = given[size_t(onMesh[p])];
+    if (temperature)
+        out.kelvins = std::move(kelvins);
     return out;
 }
 
@@ -83,7 +84,7 @@ std::vector<HeldHeat> heatThroughHeld(const gf::core::ResultsSeries &series, con
 {
     std::vector<HeldHeat> out;
     const std::optional<AtNodes> at = heatAt(series, setup, mesh, point);
-    if (!at)
+    if (!at || !at->rfl)
         return out;
     std::set<vtkIdType> counted, inCavity;
     for (const gf::core::Load &l : at->step.loads)
@@ -114,7 +115,7 @@ std::vector<CavityHeat> heatFromCavities(const gf::core::ResultsSeries &series, 
                                            [](const gf::core::Load &l) { return l.cavity.isEmpty(); }))
         return out;
     const std::optional<AtNodes> at = heatAt(series, setup, mesh, point);
-    if (!at)
+    if (!at || !at->rfl)
         return out;
     std::set<vtkIdType> held, counted;
     for (const gf::core::Load &l : at->step.loads)
@@ -131,6 +132,30 @@ std::vector<CavityHeat> heatFromCavities(const gf::core::ResultsSeries &series, 
         out.push_back(h);
     }
     return out;
+}
+
+std::vector<ContactHeat> heatAcrossContacts(const gf::core::ResultsSeries &series, const gf::core::Setup &setup,
+                                            const gf::core::ResultsSeries &mesh, int point)
+{
+    if (setup.contacts.empty())
+        return {};
+    const std::optional<AtNodes> at = heatAt(series, setup, mesh, point);
+    return at && !at->kelvins.empty() ? heatAcrossContacts(setup, mesh, at->kelvins) : std::vector<ContactHeat>{};
+}
+
+QString contactHeatWords(const ContactHeat &heat, gf::core::Units units)
+{
+    const bool metres = units == gf::core::Units::MetreNewtonSecond;
+    if (!(heat.opposite > 0))
+        return QString("%1 to %2: no heat passes, as no part of them is across from the other").arg(heat.dependent, heat.independent);
+    const bool back = heat.flow < 0;
+    return QString("%1 to %2: %3 %4 across their contact, %5 K between them; %6 % of %7 is across from %8, at most %9 apart")
+        .arg(back ? heat.independent : heat.dependent, back ? heat.dependent : heat.independent)
+        .arg(std::abs(heat.flow), 0, 'g', 6)
+        .arg(metres ? "W" : "mW")
+        .arg(std::abs(heat.difference), 0, 'g', 4)
+        .arg(100 * heat.opposite, 0, 'g', 3)
+        .arg(heat.dependent, heat.independent, QString::number(heat.widest, 'g', 2) + (metres ? " m" : " mm"));
 }
 
 QString cavityHeatWords(const CavityHeat &heat, gf::core::Units units)
@@ -189,6 +214,8 @@ gf::core::TimeTable heatOverTime(const gf::core::ResultsSeries &series, const gf
         }
         for (const HeldHeat &h : heatThroughHeld(series, setup, mesh, int(k)))
             put(QString("heat in at %1 %2").arg(h.group, metres ? "W" : "mW"), h.flow);
+        for (const ContactHeat &h : heatAcrossContacts(series, setup, mesh, int(k)))
+            put(QString("heat from %1 to %2 %3").arg(h.dependent, h.independent, metres ? "W" : "mW"), h.flow);
         if (vtkDataArray *u = pd->GetArray("DISP"))
             put(QString("largest displacement ") + (metres ? "m" : "mm"), u->GetRange(-1)[1]);
         if (vtkDataArray *m = pd->GetArray(gf::core::kVonMisesName))

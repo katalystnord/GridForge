@@ -4,6 +4,7 @@
 
 #include "core/Setup.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -855,6 +856,36 @@ CASE(what_a_step_cannot_take_is_refused_not_dropped)
         readSetup(x, &e);
         CHECK(e == QString("materials.%1.values.%2: -1; it is above 0").arg(name, key));
     }
+}
+
+CASE(a_contact_passes_heat_by_its_conductance)
+{
+    QFile f(QString(GF_EXAMPLES) + "/rod-in-sleeve/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject sound = QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject();
+    QString error;
+    const Setup s = readSetup(sound, &error);
+    // A heat step moves nothing: no stiffness asked.
+    CHECK(error.isEmpty() && s.contacts.size() == 1 && s.contacts[0].conductance == 3.0 && s.contacts[0].stiffness == 0);
+    CHECK(conductanceUnit(s.units) == "mW/(mm^2 K)" && conductanceUnit(Units::MetreNewtonSecond) == "W/(m^2 K)");
+    auto with = [&](const QString &key, const QJsonValue &value, const QString &kind = "heat") {
+        QJsonObject o = sound;
+        QJsonArray pairs = o["contact"].toArray(), steps = o["steps"].toArray();
+        QJsonObject pair = pairs[0].toObject(), step = steps[0].toObject();
+        if (!key.isEmpty())
+            pair[key] = value;
+        step["kind"] = kind;
+        pairs[0] = pair;
+        steps[0] = step;
+        o["contact"] = pairs;
+        o["steps"] = steps;
+        QString e;
+        readSetup(o, &e);
+        return e;
+    };
+    CHECK(with("conductance", 0) == "contact[0].conductance: 0; the heat passed per area and per degree between the faces, above 0");
+    CHECK(with("conductance", "good").startsWith("contact[0].conductance: good; "));
+    CHECK(with("", {}, "thermal stress") == "contact[0].stiffness: none; the contact pressure per length of overclosure, above 0");
 }
 
 CASE(a_contact_pair_is_read_and_checked)

@@ -18,6 +18,7 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
 {
     auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     // Two groups of faces; ccx's contact between them.
     auto *dependent = new QComboBox(this);
     dependent->setObjectName(QStringLiteral("contactDependent"));
@@ -25,6 +26,11 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     auto *independent = new QComboBox(this);
     independent->setObjectName(QStringLiteral("contactIndependent"));
     independent->addItems(context.faceGroups);
+    // As wide as the panel, not as the longest name or choice.
+    for (QComboBox *box : {dependent, independent}) {
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(10);
+    }
     if (context.faceGroups.size() > 1)
         independent->setCurrentIndex(1);
     form->addRow(tr("Faces"), dependent);
@@ -47,7 +53,8 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     form->addRow(tr("Friction coefficient"), friction);
     // Tied: held together in tension too, and sideways by a stick slope
     // (ccx needs one for tied faces; friction means nothing to them).
-    auto *tied = new QCheckBox(tr("Tied: held together, pulled as well as pushed"), this);
+    auto *tied = new QCheckBox(tr("Tied: held together"), this);
+    tied->setToolTip(tr("The faces hold when pulled as well as pushed, and do not slide"));
     tied->setObjectName(QStringLiteral("contactTied"));
     form->addRow(QString(), tied);
     auto *stick = new QLineEdit(this);
@@ -80,8 +87,23 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
         if (on && stick->text().isEmpty())
             stick->setText(stiffness->text());
     });
+    auto *conductance = new QLineEdit(this);
+    conductance->setObjectName(QStringLiteral("contactConductance"));
+    conductance->setPlaceholderText(context.hot ? tr("needed for heat") : tr("none"));
+    conductance->setToolTip(tr("The heat that passes per area and per degree between the faces. Pressed together in air, "
+                               "in mW/(mm^2 K): stainless steel 2 to 4, aluminum 2 to 12, copper 10 to 25; in W/(m^2 K) a thousand times that. "
+                               "A very high one is as good as one piece."));
+    form->addRow(tr("Conductance (%1)").arg(context.conductanceUnit), conductance);
     if (context.mortarFirst)
         method->setCurrentIndex(1);
+    if (context.hot && !context.heatAlone)
+        tied->setChecked(true);
+    if (context.heatAlone) {
+        stiffness->clear();
+        for (QWidget *field : {static_cast<QWidget *>(method), static_cast<QWidget *>(stiffness), static_cast<QWidget *>(friction),
+                               static_cast<QWidget *>(tied), static_cast<QWidget *>(stick)})
+            setRowVisible(field, false);
+    }
     auto *about = new QLabel(tr("The mesh keeps solids that touch apart, a face each, so each side "
                                 "has its own surface: mesh again, and pick each side's faces for its group."),
                              this);
@@ -90,14 +112,15 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     auto *apply = new QPushButton(icon("pqApply"), tr("Add contact"), this);
     apply->setObjectName(QStringLiteral("applyContact"));
     form->addRow(apply);
-    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, method, stiffness, friction, tied, stick] {
+    connect(apply, &QPushButton::clicked, this, [this, dependent, independent, method, stiffness, friction, tied, stick, conductance] {
         bool ok = false;
         core::Contact c;
         c.dependent = dependent->currentText();
         c.independent = independent->currentText();
         c.mortar = method->currentData().toString() == "mortar";
-        c.stiffness = c.mortar && stiffness->text().trimmed().isEmpty() ? 0 : stiffness->text().trimmed().toDouble(&ok);
-        if (!ok && !(c.mortar && stiffness->text().trimmed().isEmpty())) {
+        const bool none = (c.mortar || m_context.heatAlone) && stiffness->text().trimmed().isEmpty();
+        c.stiffness = none ? 0 : stiffness->text().trimmed().toDouble(&ok);
+        if (!ok && !none) {
             emit problem(tr("Cannot add the contact: the stiffness is a number"));
             return;
         }
@@ -112,6 +135,15 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
             c.friction = friction->text().trimmed().toDouble(&ok);
             if (!ok) {
                 emit problem(tr("Cannot add the contact: the friction coefficient is a number, or blank"));
+                return;
+            }
+        }
+        if (const QString text = conductance->text().trimmed(); !text.isEmpty() || m_context.hot) {
+            c.conductance = text.toDouble(&ok);
+            if (!ok || !(*c.conductance > 0)) {
+                emit problem(tr("Cannot add the contact: %1").arg(text.isEmpty()
+                                                                       ? tr("a heat step needs its conductance")
+                                                                       : tr("the conductance is a number above 0")));
                 return;
             }
         }

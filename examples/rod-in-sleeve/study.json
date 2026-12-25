@@ -1,0 +1,40 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Rod": {"solids": [1]},
+   "Sleeve": {"solids": [2]},
+   "Rod outside": {"faces": [1]},
+   "Bore": {"faces": [4]},
+   "Sleeve outside": {"faces": [5]},
+   "Sleeve inside": {"faces": [8]}
+  },
+  "materials": {
+   "Steel": {"values": {"ThermalConductivity": 50}}
+  },
+  "assign": {"Rod": "Steel", "Sleeve": "Steel"},
+  "contact": [
+   {"between": ["Rod outside", "Sleeve inside"], "conductance": 3}
+  ],
+  "steps": [
+   {
+    "name": "Hot bore",
+    "kind": "heat",
+    "loads": [
+     {"group": "Bore", "temperature": 400},
+     {"group": "Sleeve outside", "temperature": 300}
+    ],
+    "output": ["temperature", "heat flux", "heat flow"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "rod.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 2.5, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

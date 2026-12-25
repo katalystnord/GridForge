@@ -408,6 +408,8 @@ directions, coloured by kind, the selected one in ember.
   box-mortar: -220.5 MPa, the blocks meeting exactly), Method in Add
   Contact. Not yet: node-to-surface contact, friction with mortar, a
   contact that changes in a later step.
+  Heat across a contact (2026-12-25, after 1.0): a conductance on the pair,
+  held to a rod in a sleeve by hand (docs/heat.md).
 
 ## Phase 5: Measured against predicted (M)
 

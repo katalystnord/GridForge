@@ -982,7 +982,9 @@ Setup read(const QJsonObject &o)
                                              .arg(contact.mortar ? "mortar" : "face to face",
                                                   s.contacts.front().mortar ? "mortar" : "face to face"));
             const QString perOverclosure = "the contact pressure per length of overclosure, above 0";
-            if (!c.contains("stiffness") && !contact.mortar)
+            // A heat step moves nothing: what holds the faces apart means nothing to it.
+            const bool moves = std::any_of(s.steps.begin(), s.steps.end(), [](const AnalysisStep &st) { return st.kind != "heat"; });
+            if (!c.contains("stiffness") && !contact.mortar && moves)
                 fault(where + ".stiffness", "none; " + perOverclosure);
             if (c.contains("stiffness") && (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0)))
                 fault(where + ".stiffness", c["stiffness"].toVariant().toString() + "; " + perOverclosure);
@@ -1014,6 +1016,12 @@ Setup read(const QJsonObject &o)
                     fault(where + ".stick slope",
                           c["stick slope"].toVariant().toString() + "; a stress per length of slip, above 0");
                 contact.stickSlope = c["stick slope"].toDouble();
+            }
+            if (c.contains("conductance")) {
+                if (!c["conductance"].isDouble() || !(c["conductance"].toDouble() > 0))
+                    fault(where + ".conductance", c["conductance"].toVariant().toString()
+                                                      + "; the heat passed per area and per degree between the faces, above 0");
+                contact.conductance = c["conductance"].toDouble();
             }
             s.contacts.push_back(contact);
         }
@@ -1078,6 +1086,11 @@ bool setsTemperature(const AnalysisStep &step)
         // A closed cavity passes heat on between its faces and sets no level.
         return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film || (l.kind == Load::Kind::Radiation && !l.closed);
     });
+}
+
+QString conductanceUnit(Units units)
+{
+    return units == Units::MetreNewtonSecond ? "W/(m^2 K)" : "mW/(mm^2 K)";
 }
 
 bool hasHeat(const AnalysisStep &step)

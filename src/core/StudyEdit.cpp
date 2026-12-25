@@ -322,16 +322,21 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         if (i >= 0 && i < int(study.setup.contacts.size())) {
             const Contact &c = study.setup.contacts[i];
             const QString perLength = u.stress + "/" + u.length;
+            const EditableField conducts{"conductance", "Conductance", conductanceUnit(study.setup.units), c.conductance,
+                                         "none: a heat step needs it"};
             if (c.mortar) {
                 // Mortar: hard without a stiffness; nothing else of a pair's.
                 out.push_back({"stiffness", "Stiffness", perLength,
                                c.stiffness > 0 ? std::optional<double>(c.stiffness) : std::nullopt, "hard"});
+                out.push_back(conducts);
                 return out;
             }
-            out.push_back({"stiffness", "Stiffness", perLength, c.stiffness, {}});
+            out.push_back({"stiffness", "Stiffness", perLength, c.stiffness > 0 ? std::optional<double>(c.stiffness) : std::nullopt,
+                           c.stiffness > 0 ? QString() : QString("none: a heat step needs none")});
             out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});
             out.push_back({"stick slope", "Stick slope", perLength, c.stickSlope, "ccx's own"});
             out.push_back({"tied", "Tied", {}, c.tied ? 1.0 : 0.0, {}, {"no", "yes"}});
+            out.push_back(conducts);
         }
     } else if (p.value(0) == "material") {
         if (const Material *m = study.setup.material(key.section(':', 1))) {
@@ -799,7 +804,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         }
         const bool mortar = pair.value("method").toString() == "mortar";
         for (const auto &[name, value] : numbers) {
-            if (name != "stiffness" && (mortar || (name != "friction" && name != "stick slope")))
+            if (name != "stiffness" && name != "conductance" && (mortar || (name != "friction" && name != "stick slope")))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (value)
                 pair[name] = *value;
@@ -1420,15 +1425,18 @@ bool addContact(const QString &folder, const Contact &contact, QString *error)
                 pair["stick slope"] = *contact.stickSlope;
             if (contact.tied)
                 pair["tied"] = true;
+            if (contact.conductance)
+                pair["conductance"] = *contact.conductance;
             QJsonArray pairs = setup.value("contact").toArray();
             pairs.append(pair);
             setup["contact"] = pairs;
-            // Each step asks for the contact results (the gap, the pressure).
+            // Each step asks for the contact results (the gap, the pressure); a
+            // heat step moves nothing and has none.
             QJsonArray steps = setup.value("steps").toArray();
             for (int i = 0; i < steps.size(); ++i) {
                 QJsonObject step = steps[i].toObject();
                 QJsonArray output = step.value("output").toArray();
-                if (!output.contains("contact")) {
+                if (step.value("kind").toString() != "heat" && !output.contains("contact")) {
                     output.append("contact");
                     step["output"] = output;
                     steps[i] = step;
