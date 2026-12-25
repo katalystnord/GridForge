@@ -1,0 +1,40 @@
+--- a/src/dyna.c	2026-12-25 12:18:50.288186799 +0100
++++ b/src/dyna.c	2026-12-25 12:18:50.299108939 +0100
+@@ -437,6 +437,16 @@
+       exit(0);
+     }
+       
++    /* the eigenvectors are the last in the file: with contact in the
++       frequency step the matrices before them were written longer than they
++       are read here (nzs counts the contact springs' entries there) */
++
++#ifdef _WIN32
++    _fseeki64(f1,-(long long)sizeof(double)*neq[1]*nev,SEEK_END);
++#else
++    fseeko(f1,-(off_t)sizeof(double)*neq[1]*nev,SEEK_END);
++#endif
++
+     NNEW(z,double,neq[1]*nev);
+       
+     if(fread(z,sizeof(double),neq[1]*nev,f1)!=neq[1]*nev){
+--- a/src/steadystate.c	2026-12-25 12:18:50.286941484 +0100
++++ b/src/steadystate.c	2026-12-25 12:18:50.298940888 +0100
+@@ -418,6 +418,18 @@
+       exit(0);
+     }
+       
++    /* the eigenvectors are the last in the file: with contact in the
++       frequency step the matrices before them were written longer than they
++       are read here (nzs counts the contact springs' entries there) */
++
++    if(nherm==1){
++#ifdef _WIN32
++    _fseeki64(f1,-(long long)sizeof(double)*neq[1]*nev,SEEK_END);
++#else
++    fseeko(f1,-(off_t)sizeof(double)*neq[1]*nev,SEEK_END);
++#endif
++    }
++
+     /* reading the eigenvectors */
+ 
+     if(nherm==1){

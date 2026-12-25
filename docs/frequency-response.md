@@ -130,7 +130,9 @@ The second bending is lower as solved because a beam 10 mm thick also shears.
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
-- Contact and bolts, loaded or not: refused, for CalculiX 2.23 adds the modes up wrong there. The
+- Contact and bolts, loaded or not: refused, for CalculiX 2.23 adds the modes up wrong there
+  (it reads their shapes back from the wrong place: [the finding, and a
+  repair](upstream/ccx-contact-modes.md)). The
   bolted joint of `examples/bolted-joint`, tightened and then shaken far below its first natural
   frequency, must move by what a small steady pull of 20 N does, 0.0000269 mm at its edge: it moved a 55th
   of that, or a million times that with the bolts held as in a static step. The modes themselves
