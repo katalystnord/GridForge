@@ -692,6 +692,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     const gf::core::AnalysisStep *hot =
         !setup.steps.empty() && gf::core::isHeat(setup.steps.front()) ? &setup.steps.front() : nullptr;
     const bool heatOnly = hot && hot->kind == "heat";
+    // ccx tells its Johnson-Cook materials apart by the first 9 letters of their
+    // names alone, and gives the first that fits without a word (2.23 and 2.24,
+    // solidsections.f; its issue 364): each gets a number before its name.
+    auto materialName = [&](const QString &name) {
+        for (size_t k = 0; impact && k < setup.materials.size(); ++k)
+            if (setup.materials[k].name == name && setup.materials[k].strike)
+                return QString("JC%1_%2").arg(k + 1).arg(inpName(name)).left(60);
+        return inpName(name);
+    };
     for (const gf::core::Material &m : setup.materials) {
         bool used = false;
         for (const auto &[group, material] : setup.assign)
@@ -736,7 +745,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
-        materials += QString("*MATERIAL, NAME=%1\n").arg(inpName(m.name));
+        materials += QString("*MATERIAL, NAME=%1\n").arg(materialName(m.name));
         // A value's data lines: one, or with temperatures one to each, last on
         // the line, which ccx takes straight between and holds beyond.
         auto lines = [&](const QString &key, const QString &beside = {}) {
@@ -836,7 +845,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
-        deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
+        deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), materialName(material));
 
     if (hot) {
         for (const gf::core::Contact &c : setup.contacts) {
@@ -1021,8 +1030,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         + "; the friction coefficient (1) means nothing when tied, but ccx's *FRICTION needs one";
             else if (c.friction)
                 said += ", friction " + inpNumber(*c.friction);
-            if (c.stickSlope && !c.tied)
-                said += ", stick slope " + inpNumber(*c.stickSlope);
+            // None given: ccx 2.23 takes half the first material's first elastic
+            // constant; 2.24 takes none, and the faces slide freely without a word
+            // (its issue 359). Written out, both hold alike.
+            std::optional<double> slope = c.stickSlope;
+            if (c.friction && !slope && !setup.materials.empty()) {
+                const gf::core::Material &first = setup.materials.front();
+                if (!first.hyperfoam.empty())
+                    slope = first.hyperfoam.front().mu / 2;
+                else if (const auto e = first.values.find("YoungsModulus"); e != first.values.end())
+                    slope = e->second / 2;
+            }
+            if (slope && !c.tied)
+                said += ", stick slope " + inpNumber(*slope)
+                        + (c.stickSlope ? QString() : QString(" (none given: half the first material's stiffness)"));
             deck += said + "\n" + surface(c.dependent, pair) + surface(c.independent, pair);
             deck += QString("*SURFACE INTERACTION, NAME=%1\n*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=%2\n%3\n")
                         .arg(interaction, c.tied ? QString("TIED") : QString("LINEAR"), inpNumber(c.stiffness));
@@ -1034,7 +1055,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 deck += "*FRICTION\n1, " + inpNumber(*c.stickSlope) + "\n";
             else if (c.friction)
                 deck += "*FRICTION\n" + inpNumber(*c.friction)
-                        + (c.stickSlope ? ", " + inpNumber(*c.stickSlope) : QString()) + "\n";
+                        + (slope ? ", " + inpNumber(*slope) : QString()) + "\n";
             deck += conducts;
             deck += QString("*CONTACT PAIR, INTERACTION=%1, TYPE=SURFACE TO SURFACE\n%2, %3\n")
                         .arg(interaction, inpName(c.dependent), inpName(c.independent));

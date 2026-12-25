@@ -196,6 +196,22 @@ QJsonObject struck(const QJsonObject &law)
     return QJsonObject{{"materials", QJsonObject{{"Steel", steel}}}};
 }
 
+CASE(two_struck_metals_of_like_names_stay_two)
+{
+    QJsonObject steel = with({})["materials"].toObject()["Steel"].toObject();
+    steel["johnson cook"] = QJsonObject{{"A", 200}, {"B", 300}, {"n", 0.5}, {"C", 0.01}};
+    QJsonObject harder = steel;
+    harder["johnson cook"] = QJsonObject{{"A", 800}, {"B", 300}, {"n", 0.5}, {"C", 0.01}};
+    const QString deck = deckOf(with({}, {{"materials", QJsonObject{{"Structural steel A", steel}, {"Structural steel B", harder}}},
+                                          {"assign", QJsonObject{{"Hammer", "Structural steel A"}, {"Rod", "Structural steel B"}}}}));
+    QStringList names;
+    for (const QString &line : deck.split('\n'))
+        if (line.startsWith("*MATERIAL, NAME="))
+            names << line.mid(16);
+    CHECK(names.size() == 2 && names.value(0).left(9) != names.value(1).left(9));
+    CHECK(deck.contains("ELSET=Hammer, MATERIAL=" + names.value(0) + "\n") && deck.contains("ELSET=Rod, MATERIAL=" + names.value(1) + "\n"));
+}
+
 CASE(a_metal_struck_fast_yields_by_johnson_and_cooks_law)
 {
     const QJsonObject law{{"A", 792}, {"B", 510}, {"n", 0.26}, {"C", 0.014}};

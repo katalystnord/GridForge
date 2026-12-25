@@ -1215,6 +1215,10 @@ CASE(a_contact_pair_is_written_face_to_face_between_the_groups_surfaces)
     CHECK(deck.split('\n').contains("** contact 1: Left face (dependent) against Right face (independent), "
                                     "face to face: pressure 1e+06 per length of overclosure, friction 0.2, "
                                     "stick slope 1000"));
+    // Friction with no stick slope: ccx 2.23's own written out, 2.24 has none.
+    const Setup slides = setup(twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 5e5, "friction": 0.2})"));
+    const QStringList sb = body(analysisInp(slides, m, "mesh.inp", &error));
+    CHECK(error.isEmpty() && sb.value(sb.indexOf("*FRICTION") + 1) == QString("0.2, %1").arg(slides.materials.front().values.at("YoungsModulus") / 2));
     // Frictionless: no *FRICTION card.
     const Setup plain = setup(twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 5e5})"));
     const QStringList pb = body(analysisInp(plain, m, "mesh.inp", &error));

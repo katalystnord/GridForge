@@ -119,6 +119,10 @@ The two bars again, with their straight hardening given by the law and C 0, are 
 by yielding is not followed, so that part is left out, and very large dents are told too small.
 A slow step refuses the law: it takes the measured curve.
 
+In the deck such a material is named with a number first (`JC1_Steel`): ccx tells them apart by
+their first 9 letters alone, and would give "Structural steel B" the values of "Structural steel A"
+without a word (its [issue 364](https://github.com/Dhondtguido/CalculiX/issues/364)).
+
 ### Parts joined to each other
 
 A tied contact joins two parts in an impact too, a head on its handle. ccx takes no tied
@@ -143,6 +147,9 @@ mm to the hand calculation (`ccx_lands_a_bar_on_a_springy_floor_as_by_hand`).
 - Mortar contact and bolts in an impact.
 - The force in an elastic support during an impact.
 - The force through tied faces: ccx tells none.
+- Tied faces that go round a sharp edge: ccx may join nodes that lie past the edge (its
+  [issue 360](https://github.com/Dhondtguido/CalculiX/issues/360)). Give one flat or smoothly
+  curved face to a pair.
 - Long events: a part that falls is to be started just before it lands, at the speed it has
   then.
 - The force is told at the times kept only; what is between them is not seen.

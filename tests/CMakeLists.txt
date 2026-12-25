@@ -647,6 +647,8 @@ endif()
 # value of it kept alone. Tied: the *TIE left out, and the loose nodes not read.
 # On springs: refused where nothing else is hit, springs that pull too, what they
 # hold left unsaid, and the window still asking for a contact pair.
+# Two struck metals named alike: the names written as given. (test_deck_writer: the
+# stick slope left to ccx.)
 add_executable(test_impact test_impact.cpp)
 target_link_libraries(test_impact PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_impact PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
