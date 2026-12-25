@@ -249,8 +249,10 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
         break;
     }
     }
-    const bool shared = !c.shares.empty() 
-                        && (c.kind == LoadChoice::Kind::Force || c.kind == LoadChoice::Kind::Moment || c.kind == LoadChoice::Kind::Pressure);
+    const bool pushes = c.kind == LoadChoice::Kind::Force || c.kind == LoadChoice::Kind::Moment || c.kind == LoadChoice::Kind::Pressure;
+    const bool shared = !c.shares.empty() && pushes;
+    if (pushes && c.lag != 0)
+        e["lags by"] = c.lag;
     if (shared)
         e["over time"] = written(0, c.shares, false);
     if (c.repeats && (shared || !c.magnitudes.empty() || !c.arounds.empty()))
@@ -265,6 +267,7 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
     LoadChoice c;
     c.group = e["group"].toString();
     c.repeats = e["repeats"].toBool();
+    c.lag = e["lags by"].toDouble();
     read(e["over time"], &c.shares, false);
     const std::optional<Direction> direction = parseDirection(e["direction"].toString());
     if (direction)

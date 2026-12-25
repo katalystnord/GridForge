@@ -1096,7 +1096,7 @@ set-up.
 | `damping` | of every mode, as a share of critical, above 0 and below 1; needed |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
-| `loads` | `force`, `pressure` or `gravity`, each the most it reaches, all in step with each other. `gravity` is the acceleration of what the part stands on, the movement then told against that |
+| `loads` | `force`, `pressure` or `gravity`, each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `gravity` is the acceleration of what the part stands on, the movement then told against that |
 | `supports` | hold still; one that moves is refused |
 | `output` | `displacement`, `stress` |
 

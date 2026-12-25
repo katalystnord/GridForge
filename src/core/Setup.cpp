@@ -923,6 +923,13 @@ Setup read(const QJsonObject &o)
                 fault(at, "a frequency response takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
             if (swings && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
                 fault(at, "a response over time takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
+            if (l.contains("lags by")) {
+                if (!response)
+                    fault(at + ".lags by", QString("a %1 step's load has none; a frequency response's has").arg(step.kind));
+                if (!l["lags by"].isDouble() || !std::isfinite(l["lags by"].toDouble()))
+                    fault(at + ".lags by", "a number of degrees: a quarter of the cycle is 90");
+                load.lag = l["lags by"].toDouble();
+            }
             if (l.contains("over time")) {
                 if (!swings)
                     fault(at + ".over time", QString("a %1 step's load has none; a response over time's has").arg(step.kind));

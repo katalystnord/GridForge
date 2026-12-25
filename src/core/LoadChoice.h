@@ -69,6 +69,7 @@ struct LoadChoice {
     // Force, Moment, Pressure, in a response over time (study spec 4.13): the share of it
     // against time in s; empty: all of it, at once. It may repeat too.
     std::vector<std::array<double, 2>> shares;
+    double lag = 0;          // Force, Moment, Pressure, in a frequency response: degrees behind the others
     bool othersHeld = false; // Move in a direction: the other directions held, else free
     AxisState axes[3];       // Axes, and Move given by components
     Vec3 components;         // Force, Moment given by components

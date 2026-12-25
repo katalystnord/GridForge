@@ -52,6 +52,7 @@ public:
         bool heat = false, mechanical = true;
         bool shaken = false;  // a frequency response: nothing is moved by a given distance
         bool overTime = false;  // the step's: heat's values may change
+        bool lags = false;      // a frequency response: a load may come behind the others
         bool shares = false;    // a response over time: a force and a pressure may come and go
         QStringList cavities;   // the step's, by name, to radiate in
         QString power = "mW";
@@ -136,6 +137,8 @@ private:
     QWidget *m_alongRow = nullptr;
     QLineEdit *m_along = nullptr;    // and its stiffness along the faces; empty: they slide freely
     QLabel *m_alongUnit = nullptr;
+    QWidget *m_lagRow = nullptr;
+    QLineEdit *m_lag = nullptr;      // a shaking load: degrees behind the others; empty: none
     QComboBox *m_through = nullptr;  // a force: evenly over the faces, or through a point
     QWidget *m_atBox = nullptr;
     QLineEdit *m_at[3] = {};

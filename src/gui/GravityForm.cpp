@@ -14,7 +14,7 @@
 
 namespace gf::gui {
 
-GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, QWidget *parent)
+GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, bool lags, QWidget *parent)
     : QWidget(parent), m_entry(entry)
 {
     auto *form = new MeasuredForm(this);
@@ -36,6 +36,16 @@ GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool sha
                             this);
     note->setWordWrap(true);
     form->addRow(note);
+    if (lags) {
+        m_lag = new QLineEdit(this);
+        m_lag->setObjectName(QStringLiteral("lag"));
+        m_lag->setPlaceholderText(tr("0, in step"));
+        m_lag->setToolTip(tr("How far it comes behind a load that lags by nothing: a quarter of the cycle is 90 degrees"));
+        if (const double lag = entry["lags by"].toDouble(); lag != 0)
+            m_lag->setText(QString::number(lag, 'g', 12));
+        connect(m_lag, &QLineEdit::returnPressed, this, &GravityForm::apply, Qt::QueuedConnection);
+        form->addRow(tr("Lags by (degrees)"), m_lag);
+    }
     if (shares) {
         m_varies = new QComboBox(this);
         m_varies->setObjectName(QStringLiteral("loadVaries"));
@@ -97,6 +107,18 @@ void GravityForm::apply()
     }
     QJsonObject entry = m_entry;
     entry["gravity"] = gravity;
+    if (m_lag) {
+        bool number = false;
+        const QString text = m_lag->text().trimmed();
+        const double lag = text.toDouble(&number);
+        if (!text.isEmpty() && !number) {
+            emit refused(tr("how far it lags is not a number"));
+            return;
+        }
+        entry.remove("lags by");
+        if (lag != 0)
+            entry["lags by"] = lag;
+    }
     entry.remove("over time");
     entry.remove("repeats");
     if (m_varies && m_varies->currentIndex() == 1) {

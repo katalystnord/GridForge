@@ -526,6 +526,8 @@ endif()
 # walkthrough's shaken beam red with the last frequency shown first, ccx's halves
 # offered to color by, the plot on a plain scale, Move offered as a load, and the
 # von Mises stress of one half taken for the whole.
+# Loads out of step, the same day: red with one leading for lagging, its second half
+# on the first card, a lag taken in a static step, and one lost by the form.
 # The modes in a range, the same day: red with the end of the search not said and with
 # none kept where none lies in it; test_calculix_adapter with the results or the report
 # not picked; test_setup with the range's ends the wrong way round let by; test_study

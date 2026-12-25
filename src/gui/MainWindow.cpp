@@ -2955,6 +2955,7 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
         context.heat = core::isHeat(m_study.setup.steps.front());
         context.mechanical = m_study.setup.steps.front().kind != "heat";
         context.shaken = core::ofModes(m_study.setup.steps.front());
+        context.lags = m_study.setup.steps.front().kind == core::kFrequencyResponse;
         context.shares = m_study.setup.steps.front().kind == core::kResponseOverTime;
         context.overTime = m_study.setup.steps.front().overTime.has_value();
         for (const core::Load &l : m_study.setup.steps.front().loads)
@@ -3032,7 +3033,8 @@ void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
 {
     const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
     auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
-                                 step.kind == core::kResponseOverTime, m_properties);
+                                 step.kind == core::kResponseOverTime,
+                                 step.kind == core::kFrequencyResponse, m_properties);
     m_propertyForm->addRow(form);
     wireBodyLoad(form, key);
 }

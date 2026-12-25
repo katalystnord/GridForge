@@ -302,6 +302,22 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     alongRow->addWidget(m_alongUnit, 1);
     form->addRow(tr("Along"), m_alongRow);
 
+    // A shaking load's place in the cycle.
+    m_lagRow = new QWidget(this);
+    auto *lagRow = new QHBoxLayout(m_lagRow);
+    lagRow->setContentsMargins(0, 0, 0, 0);
+    m_lag = new QLineEdit(m_lagRow);
+    m_lag->setObjectName(QStringLiteral("lag"));
+    m_lag->setMaximumWidth(110);
+    m_lag->setPlaceholderText(tr("0, in step"));
+    m_lag->setToolTip(tr("How far it comes behind a load that lags by nothing: a quarter of the cycle is 90 degrees. Two forces square to each other, "
+                         "one 90 behind, are one that goes round"));
+    if (start.lag != 0)
+        m_lag->setText(QString::number(start.lag, 'g', 12));
+    lagRow->addWidget(m_lag);
+    lagRow->addWidget(new QLabel(tr("degrees"), m_lagRow), 1);
+    form->addRow(tr("Lags by"), m_lagRow);
+
     // Where a force acts: over the faces, or through a point off them.
     m_through = new QComboBox(this);
     m_through->setObjectName(QStringLiteral("through"));
@@ -557,6 +573,7 @@ void LoadForm::showKind()
     form->setRowVisible(m_pushes, k == int(Kind::Elastic));
     form->setRowVisible(m_alongRow, k == int(Kind::Elastic) && m_pushes->currentIndex() == 0);
     m_alongUnit->setText(tr("%1/%2").arg(m_context.stress, m_context.length));
+    form->setRowVisible(m_lagRow, m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)));
     form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
@@ -764,6 +781,7 @@ core::LoadChoice LoadForm::choice() const
     c.components = {m_component[0]->text().trimmed().toDouble(), m_component[1]->text().trimmed().toDouble(),
                     m_component[2]->text().trimmed().toDouble()};
     c.pushesOnly = c.kind == Kind::Elastic && m_pushes->currentIndex() == 1;
+    c.lag = m_context.lags ? m_lag->text().trimmed().toDouble() : 0;
     c.along = c.kind == Kind::Elastic && !c.pushesOnly ? m_along->text().trimmed().toDouble() : 0;
     c.through = c.kind == Kind::Force && m_through->currentIndex() == 1;
     c.at = {m_at[0]->text().trimmed().toDouble(), m_at[1]->text().trimmed().toDouble(), m_at[2]->text().trimmed().toDouble()};
@@ -822,6 +840,8 @@ QString LoadForm::problem() const
         if (directed && m_size->text().toDouble() < 0)
             return tr("the size is below 0; Flip turns the direction round");
     }
+    if (m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)) && !number(m_lag, true))
+        return tr("how far it lags is not a number");
     if (k == int(Kind::Elastic) && m_pushes->currentIndex() == 0 && !number(m_along, true))
         return tr("the stiffness along the faces is not a number");
     if (k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents))

@@ -1187,9 +1187,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             moves.clear();
             // 3 is ccx's own bias: the points close up towards each natural
             // frequency, and each is one of them.
-            deck += QString("** step %1: the loads come and go together, from %2 to %3 Hz; damping %4 of critical\n"
+            const bool together = std::all_of(step.loads.begin(), step.loads.end(), [&](const auto &l) { return l.lag == step.loads.front().lag; });
+            deck += QString("** step %1: the loads come and go %7, from %2 to %3 Hz; damping %4 of critical\n"
                             "*STEP\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
-                        .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes);
+                        .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes)
+                        .arg(together ? "together" : "each by its own lag");
         }
         if (swings) {
             const gf::core::OverTime &t = *step.overTime;
@@ -1216,7 +1218,39 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         auto elementId = [&](vtkIdType c) {
             return elementIds ? static_cast<long long>(elementIds->GetTuple1(c)) : c + 1;
         };
-        for (size_t number = 1; const gf::core::Load &given : step.loads) {
+        // A lagging load is its cosine now and, under LOAD CASE=2, less its sine a
+        // quarter of a cycle on: ccx (2.23, checked) swings by F cos - F2 sin.
+        std::vector<gf::core::Load> now, later;
+        for (const gf::core::Load &l : step.loads) {
+            if (l.lag == 0) {
+                now.push_back(l);
+                continue;
+            }
+            const double angle = std::remainder(l.lag, 360) * std::numbers::pi / 180;
+            deck += QString("** step %1: the %2 on %3 lags by %4 degrees\n")
+                        .arg(step.name, l.kind == gf::core::Load::Kind::Pressure  ? QString("pressure")
+                                        : l.kind == gf::core::Load::Kind::Force   ? QString("force")
+                                        : l.kind == gf::core::Load::Kind::Moment  ? QString("moment")
+                                                                                  : QString("shaking"),
+                             l.group.isEmpty() ? QString("every solid") : l.group, inpNumber(l.lag));
+            for (auto &[half, share] : {std::pair{&now, std::cos(angle)}, {&later, -std::sin(angle)}}) {
+                if (std::abs(share) < 1e-12)
+                    continue;
+                half->push_back(l);
+                half->back().pressure *= share;
+                for (std::optional<double> *d : {&half->back().vector.x, &half->back().vector.y, &half->back().vector.z})
+                    if (*d)
+                        **d *= share;
+            }
+        }
+        const size_t firstLater = now.size();
+        now.insert(now.end(), later.begin(), later.end());
+        QString cloadsNow, dloadsNow;
+        for (size_t number = 1; const gf::core::Load &given : now) {
+            if (number == firstLater + 1) {
+                std::swap(cloads, cloadsNow);
+                std::swap(dloads, dloadsNow);
+            }
             using Kind = gf::core::Load::Kind;
             gf::core::Load l = given;
             const bool byT = !l.temperatures.points.empty(), byH = !l.heats.points.empty();
@@ -1436,6 +1470,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
         }
+        QString cloadsLater, dloadsLater;
+        if (firstLater < now.size()) {
+            cloadsLater = std::exchange(cloads, cloadsNow);
+            dloadsLater = std::exchange(dloads, dloadsNow);
+        }
         if (swings) {
             QString tables;
             QStringList said;  // cards with a table, in the order they are first used
@@ -1551,6 +1590,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
+        if (!cloadsLater.isEmpty())
+            deck += "*CLOAD, LOAD CASE=2\n" + cloadsLater;
+        if (!dloadsLater.isEmpty())
+            deck += "*DLOAD, LOAD CASE=2\n" + dloadsLater;
         if (!cavityNames.isEmpty())
             deck += "** what the faces of cavities see of each other: written by ccx (this deck with WRITE ONLY for READ), then\n"
                     "** fitted by GridForge so that what one face gives another is what that one takes\n"

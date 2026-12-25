@@ -2601,6 +2601,34 @@ private slots:
                  qPrintable(error));
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        // A quarter of a cycle behind.
+        QTRY_VERIFY(findItem(tree, "Force: Tip"));
+        tree->setCurrentItem(findItem(tree, "Force: Tip"));
+        QTest::qWait(100);
+        props = w.findChild<QWidget *>("properties");
+        auto *lag = props->findChild<QLineEdit *>("lag");
+        QVERIFY(lag && lag->isVisible() && lag->text().isEmpty());
+        QTest::keyClicks(lag, "90");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(lag))
+                    area->ensureWidgetVisible(lag, 0, 80);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-shaken-lag.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads[0].lag, 90.0);
+        // The shaking of what it stands on, its own form's.
+        tree->setCurrentItem(findItem(tree, "Shaken"));
+        QTRY_VERIFY(w.findChild<QPushButton *>("addGravity"));
+        clickLaidOut(w.findChild<QPushButton *>("addGravity"));
+        QTRY_VERIFY(w.findChild<QLineEdit *>("component:z") && w.findChild<QLineEdit *>("lag"));
+        QTest::qWait(100);
+        QTest::keyClicks(w.findChild<QLineEdit *>("lag"), "-45");
+        insidePanel(w);
+        clickLaidOut(w.findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].loads.back().lag, -45.0);
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);

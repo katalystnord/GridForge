@@ -8,6 +8,7 @@
 #include "calculix/FrdToVtk.h"
 #include "calculix/FrequencyResponse.h"
 #include "core/MaterialChoice.h"
+#include "core/LoadChoice.h"
 #include "core/Setup.h"
 #include "core/Stress.h"
 #include "core/Study.h"
@@ -115,6 +116,14 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
               .contains("steps[0].loads[0]: a frequency response takes a force, a moment, a pressure or gravity"));
     CHECK(refused({{"kind", "static"}, {"to", QJsonValue()}, {"damping", QJsonValue()}})
               .contains("steps[0].from: only a frequency or a frequency response step has it"));
+    // A load behind the others.
+    const auto lagging = [](const QJsonValue &by) {
+        return QJsonArray{QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}, {"lags by", by}}};
+    };
+    CHECK(beam({{"loads", lagging(90)}}, &error).steps[0].loads[0].lag == 90 && error.isEmpty());
+    CHECK(refused({{"loads", lagging("90")}}).contains("steps[0].loads[0].lags by: a number of degrees"));
+    CHECK(refused({{"kind", "static"}, {"from", QJsonValue()}, {"to", QJsonValue()}, {"damping", QJsonValue()}, {"loads", lagging(90)}})
+              .contains("steps[0].loads[0].lags by: a static step's load has none"));
     // Alone in its set-up, before or after.
     QJsonObject setup = example()["setup"].toObject();
     const QJsonValue shaken = setup["steps"].toArray()[0];
@@ -144,6 +153,35 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
     s.supports.clear();
     deck = analysisInp(s, mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && deck.contains(modes + "*BOUNDARY\nRoot, 1, 3, 0\n*END STEP\n") && deck.count("*BOUNDARY") == 1);
+
+    // Loads out of step: 60 degrees behind is half of it now and, a quarter of a
+    // cycle on, less 0.866 of it; one that lags by nothing is on no second card.
+    const auto sizeOf = [](const QString &text, const char *card) {
+        double sum = 0;
+        const qsizetype at = text.indexOf(card);
+        if (at < 0)
+            return 0.0;
+        for (const QString &line : text.mid(at).split('\n').mid(1)) {
+            if (line.startsWith('*'))
+                break;
+            sum += line.section(", ", 2, 2).toDouble();
+        }
+        return sum;
+    };
+    gf::core::Setup t = beam({}, &error);
+    CHECK(!analysisInp(t, mesh, "mesh.inp", &error).contains("LOAD CASE"));
+    t.steps[0].loads[0].lag = 60;
+    gf::core::Load shaken;
+    shaken.kind = gf::core::Load::Kind::Gravity;
+    shaken.vector.y = 9810;
+    t.steps[0].loads.push_back(shaken);
+    deck = analysisInp(t, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("** step Shaken: the force on Tip lags by 60 degrees\n") && deck.contains("come and go each by its own lag"));
+    CHECK(std::abs(sizeOf(deck, "*CLOAD\n") - 5) < 1e-9 && std::abs(sizeOf(deck, "*CLOAD, LOAD CASE=2\n") + 10 * std::sqrt(0.75)) < 1e-9);
+    CHECK(deck.contains("*DLOAD\nEALL, GRAV, 9810, 0, 1, 0\n") && !deck.contains("*DLOAD, LOAD CASE=2"));
+    t.steps[0].loads[1].lag = 90;  // all of it a quarter of a cycle on
+    deck = analysisInp(t, mesh, "mesh.inp", &error);
+    CHECK(deck.contains("*DLOAD, LOAD CASE=2\nEALL, GRAV, 9810, 0, -1, 0\n") && !deck.contains("*DLOAD\n"));
 
     auto refused = [&](auto change) {
         gf::core::Setup t = beam({}, &error);
@@ -343,7 +381,16 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
         for (const gf::core::OutlineItem &child : item.children)
             said = said || child.detail == "frequency response, 20 to 1500 Hz, damping 0.05";
     CHECK(said);
-    CHECK(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty());
+    const QJsonObject behind{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}, {"lags by", 90}};
+    CHECK(!gf::core::addItem(study, "step:0", behind, &error).isEmpty());
+    const gf::core::LoadChoice choice = gf::core::choiceOf(behind);
+    CHECK(choice.lag == 90 && gf::core::entryOf(choice, &error) == behind);
+    said = false;
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(gf::core::readStudy(study, &error)))
+        for (const gf::core::OutlineItem &child : item.children)
+            for (const gf::core::OutlineItem &load : child.children)
+                said = said || (load.detail.contains("10") && load.detail.endsWith(" N, 90 degrees behind"));
+    CHECK(said);
     CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("only step of its study"));
 }
 
@@ -444,6 +491,21 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     const double shaken = 9810 * 2 * (2 * sigma / b) / (own * own * 2 * 0.02);
     std::printf("its base shaken at 1 g: %g mm, by hand %g\n", swung, shaken);
     CHECK(std::abs(swung / shaken - 1) < 0.01);
+    // Both, 1 N at its end and the shaking a quarter of a cycle behind: neither
+    // helps nor hinders the other, so their swings add as the sides of a square do.
+    step["loads"] = QJsonArray{QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 1}}}},
+                               QJsonObject{{"gravity", QJsonObject{{"y", 9810}}}, {"lags by", 90}}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    QFile third(out + "/steps/solve/runs/3/results/results.json");
+    CHECK(third.open(QIODevice::ReadOnly));
+    const double both = QJsonDocument::fromJson(third.readAll()).object()["response"].toObject()["peaks"].toArray()[0].toObject()["most"].toDouble();
+    std::printf("pushed too, a quarter of a cycle apart: %g mm, by hand %g (in step %g)\n", both, std::hypot(shaken, h.most / 10), shaken + h.most / 10);
+    CHECK(std::abs(both / std::hypot(shaken, h.most / 10) - 1) < 0.01);
     return failures == 0 ? 0 : 1;
 }
 

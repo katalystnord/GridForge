@@ -23,13 +23,21 @@
   next, both counted (10). It starts at 10 to 1000 Hz and 2 % of critical, and says so:
   the damping alone decides how high a resonance goes, twice the damping being half
   the height.
-- Its loads are a force, a pressure or gravity, each the most it reaches, all coming
-  and going together. Gravity is a shaken base: the acceleration of what the part
+- Its loads are a force, a pressure or gravity, each the most it reaches, coming
+  and going together unless one is set to lag. Gravity is a shaken base: the acceleration of what the part
   stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
 - Refused by name: no damping, no load, nothing that holds the part, a support that
   is moved, a material without a density, plastic materials and hyperfoams, contact.
 - The results are one time point per frequency, named "209.319 Hz". The first shown is
   the one the part moves most at.
+
+### Loads out of step
+
+**Lags by** (`"lags by"`, degrees) sets how far a load comes behind one that lags by nothing: a
+quarter of the cycle is 90. A force along y and one along z, 90 behind, are one force that goes
+round, as an unbalance does. MAPDL asks for
+[the real and the imaginary part](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_str/Hlp_G_STR4_5.html)
+of such a load, worked out by hand; so does ccx (`LOAD CASE=2`), and GridForge works them out.
 
 ### What a cycle reaches
 
@@ -61,12 +69,13 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | second bending | 1309 Hz | 1297 Hz |
 | below 180 Hz, and from 240 to 1000 Hz | | within 1.5 % |
 | its base shaken at 1 g, the swing there | 0.2230 mm | 0.2219 mm |
+| that a quarter of a cycle behind 1 N at its end | 0.3211 mm | 0.3195 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
 ## Left out for now
 
-- Loads out of step with each other, or larger at one frequency than at another.
+- Loads larger at one frequency than at another, as an unbalance is that grows with the speed.
 - A damping per mode, or by the mass and the stiffness (Rayleigh's).
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not

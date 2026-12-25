@@ -20,8 +20,9 @@ class GravityForm : public QWidget
     Q_OBJECT
 public:
     // `shaken`: it is what the part stands on that is accelerated. `shares`: its
-    // step is a response over time, where it may come and go.
-    GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, QWidget *parent = nullptr);
+    // step is a response over time, where it may come and go. `lags`: a frequency
+    // response, where it may come behind the other loads.
+    GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, bool lags, QWidget *parent = nullptr);
 
 signals:
     void applied(const QJsonObject &entry);
@@ -32,6 +33,7 @@ private:
     void apply();
     QJsonObject m_entry;
     QLineEdit *m_component[3] = {};
+    QLineEdit *m_lag = nullptr;     // null where nothing is in step with it
     QComboBox *m_varies = nullptr;  // null where it does not change
     ShareView *m_table = nullptr;
     QCheckBox *m_repeats = nullptr;

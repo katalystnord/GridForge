@@ -131,6 +131,9 @@ struct Load {
     // Over time (study spec 4.11): the values themselves against time, K and as
     // `heat` is, in place of `temperature` and `heat`, which are then the first.
     ShareOverTime temperatures, heats;
+    // In a frequency response (study spec 4.12): how far it comes behind a load
+    // that lags by nothing, in degrees of the cycle.
+    double lag = 0;
     // In a response over time (study spec 4.13): how much of the force, the
     // pressure or the gravity acts at each time. Empty: all of it, at once.
     ShareOverTime share;
