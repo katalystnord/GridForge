@@ -23,7 +23,7 @@
   next, both counted (10). It starts at 10 to 1000 Hz and 2 % of critical, and says so:
   the damping alone decides how high a resonance goes, twice the damping being half
   the height.
-- Its loads are a force, a pressure or gravity, each the most it reaches, coming
+- Its loads are a force, a moment, a pressure, an unbalance or gravity, each the most it reaches, coming
   and going together unless one is set to lag. Gravity is a shaken base: the acceleration of what the part
   stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
 - Refused by name: no damping, no load, nothing that holds the part, a support that
@@ -38,6 +38,22 @@ quarter of the cycle is 90. A force along y and one along z, 90 behind, are one 
 round, as an unbalance does. MAPDL asks for
 [the real and the imaginary part](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_str/Hlp_G_STR4_5.html)
 of such a load, worked out by hand; so does ccx (`LOAD CASE=2`), and GridForge works them out.
+
+### An unbalance
+
+A mass off the axis it goes round pulls with its mass times how far off it is times the square of
+the speed: **Unbalance** on the faces that hold it, in g mm, about an axis, by the right hand
+(`"unbalance": {"x": 5}`). GridForge makes it two forces square to the axis, the second a quarter
+of a cycle behind, both by a table of the frequency (ccx's `AMPLITUDE`, straight between rows a
+hundredth apart: within 3 in 100000). The frequency is then the speed: 50 Hz, 3000 turns a minute.
+
+It starts at the direction after the axis' own in the round x, y, z, x: about x at y, about y at z,
+about z at x. **Lags by** turns it from there, for two unbalances at different places round a shaft.
+
+Ansys has a [Rotating Force](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_rotating_force.html)
+that can be worked out from an unbalanced mass in the same way. Left out here: the part's own turning,
+which stiffens it and, by its gyroscopic pull, splits its natural frequencies. So this is for what
+holds a rotor (a bracket, a housing, a frame), or a shaft whose own turning matters little.
 
 ### What a cycle reaches
 
@@ -70,12 +86,13 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | below 180 Hz, and from 240 to 1000 Hz | | within 1.5 % |
 | its base shaken at 1 g, the swing there | 0.2230 mm | 0.2219 mm |
 | that a quarter of a cycle behind 1 N at its end | 0.3211 mm | 0.3195 mm |
+| 5 g mm going round at its end, the swing at the first natural frequency | 1.990 mm | 1.992 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
 ## Left out for now
 
-- Loads larger at one frequency than at another, as an unbalance is that grows with the speed.
+- Loads by a table of the frequency of one's own.
 - A damping per mode, or by the mass and the stiffness (Rayleigh's).
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not

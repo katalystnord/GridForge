@@ -20,7 +20,7 @@ findings come before new work.
 - CLAUDE.md with tenets (settled by David, 2026-11-17).
 - Written specs, reviewed by David before code: toolkits (v1, drafted
   2026-11-14, approved 2026-12-24), the study file (v1) and
-  the results hand-off (v1: what a VTKHDF/.pvd from us holds; drafted 2026-12-25,
+  the results hand-off (v1: what a VTKHDF/.pvd from us holds; approved 2026-12-25,
   docs/specs/results-v1.md).
 - The name: GridForge (David, 2026-11-15); trademark check done
   2026-11-16, clear in the EU, Sweden and WIPO.
@@ -792,6 +792,6 @@ studies.
 
 | When | Need |
 |---|---|
-| Phase 0 | Tenets settled 2026-11-17. Approve the three specs (toolkits approved 2026-12-24; study file approved 2026-11-17: the study as a graph of steps, and its set-up; results hand-off drafted 2026-12-25, to approve: docs/specs/results-v1.md). Lives at github.com/katalystnord/GridForge, public (2026-11-17). |
+| Phase 0 | Tenets settled 2026-11-17. Approve the three specs (toolkits approved 2026-12-24; study file approved 2026-11-17: the study as a graph of steps, and its set-up; results hand-off approved 2026-12-25: docs/specs/results-v1.md). Lives at github.com/katalystnord/GridForge, public (2026-11-17). |
 | Phase 1 | Whether the test suite may use FreeCAD's Flatpak ccx (as TenSense's FreeCAD test does) or a system ccx (`calculix-ccx` 2.21 in Ubuntu; needs installing). |
 | Phase 3 | Decided 2026-11-18 (David): the AppImage bundles ccx 2.23, built from its released source (`tools/build-ccx.sh`), its source on the release page; Gmsh no longer applies (Netgen is linked). Built: `tools/appimage/`. |

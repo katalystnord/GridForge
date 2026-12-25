@@ -175,7 +175,7 @@ third_party/netgen    our Netgen fork (submodule, gridforge-dev), built by
                       tools/build-netgen.sh into build-netgen/install
 tests/      one executable per subject; fixtures/ committed data
 docs/survey/  the 2026-11-14 survey and its research notes
-docs/specs/   file contracts: study file, toolkits, groups, results hand-off (draft)
+docs/specs/   file contracts: study file, toolkits, groups, results hand-off
 tools/      run-tests.sh, sanitize.sh, check-no-em-dashes.sh, git-hooks/
 ```
 

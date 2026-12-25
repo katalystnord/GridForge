@@ -1,11 +1,11 @@
 # The results hand-off, version 1
 
-**Status: DRAFT, for David to approve** (written 2026-12-25 from what GridForge
-writes; nothing here is a plan). The third of the three contracts, beside
+**Status: version 1, approved by David, 2026-12-25** (written that day from what
+GridForge writes; nothing here is a plan). The third of the three contracts, beside
 [study-v1.md](study-v1.md) and [toolkits-v1.md](toolkits-v1.md).
 
 What ParaView, a script or another program may rely on in a results folder that a
-GridForge solve, derive or prediction leaves. Once approved, the names keep their meaning
+GridForge solve, derive or prediction leaves. The names keep their meaning
 through every 1.x: names may be added, none taken away.
 
 ```

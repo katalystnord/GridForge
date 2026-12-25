@@ -179,6 +179,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                     for (int d = 0; d < 3; ++d)
                         out.push_back({QString("at:%1").arg(QChar('x' + d)), QString("Through %1").arg(QChar('x' + d)), u.length, (*l.at)[size_t(d)], {}});
                 break;
+            case Load::Kind::Unbalance:
+                xyz(l.vector, "g mm", "none");
+                break;
             case Load::Kind::Moment:
                 xyz(l.vector, u.force + " " + u.length, "none");
                 break;
@@ -952,7 +955,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             load[what] = film;
         } else {
             const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force"
-                                 : load.contains("moment") ? "moment" : "gravity";
+                                 : load.contains("moment") ? "moment" : load.contains("unbalance") ? "unbalance" : "gravity";
             const QJsonObject was = load[kind].toObject();
             // The point a force acts through, by names of its own.
             Edit own;
@@ -1881,7 +1884,7 @@ void eachUse(QJsonObject &setup, const QString &group,
                 if (o.value("group").toString() != group)
                     continue;
                 QString what = list;
-                for (const char *kind : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt"})
+                for (const char *kind : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance"})
                     if (QString(list) == "loads" && o.contains(kind))
                         what = kind;
                 use(QString("step %1's %2").arg(name, what), o);
@@ -2145,10 +2148,10 @@ QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = 
     const bool support = entry.contains("fixed") || entry.contains("symmetry") || entry.contains("elastic");
     if (step >= 0)
         return support ? "supports" : "loads";
-    for (const char *kind : {"force", "moment", "pressure", "gravity", "spin", "bolt"})
+    for (const char *kind : {"force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance"})
         if (entry.contains(kind)) {
             if (error)
-                *error = QString("a %1 is given in a step, not among the supports").arg(kind);
+                *error = QString(QString(kind) == "unbalance" ? "an %1 is given in a step, not among the supports" : "a %1 is given in a step, not among the supports").arg(kind);
             return {};
         }
     return "supports";

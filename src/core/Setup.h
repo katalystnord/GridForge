@@ -104,12 +104,15 @@ struct Load {
     // a face and what is around it, or the other faces of its cavity.
     // Bolt: a shank tightened to a force (study spec 4.14). Moment: a turning
     // of the faces about their middle (4.6). Spin: solids turning at a steady
-    // speed about an axis (4.6).
-    enum class Kind { Displacement, Force, Moment, Pressure, Gravity, Spin, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
+    // speed about an axis (4.6). Unbalance: a mass off the axis it goes round, its
+    // pull going round with it and growing with the square of the speed (4.12).
+    enum class Kind { Displacement, Force, Moment, Pressure, Gravity, Spin, Bolt, Unbalance, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity and a spin, empty: every solid
     Movement displacement;  // Displacement
     Movement vector;        // Force: the total, N; Moment: N times the length;
+                            // Unbalance: along the axis, by the right hand, the mass
+                            // times how far off it is, g mm in either unit system;
                             // Gravity: the acceleration
     // Force: the point it acts through, by which it also turns the faces;
     // none: evenly over them. Spin: a point on the axis; `vector` is along it.
@@ -137,7 +140,7 @@ struct Load {
     // In a response over time (study spec 4.13): how much of the force, the
     // pressure or the gravity acts at each time. Empty: all of it, at once.
     ShareOverTime share;
-    std::optional<Direction> direction;  // Displacement, Force, Moment: how it was given, if not by components
+    std::optional<Direction> direction;  // Displacement, Force, Moment, Unbalance: how it was given, if not by components
 };
 
 // A step's increments (ccx's *STATIC data line): the first, the step's

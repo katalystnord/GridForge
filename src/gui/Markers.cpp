@@ -111,10 +111,11 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             }
             break;
         }
+        case core::LoadChoice::Kind::Unbalance:
         case core::LoadChoice::Kind::Moment:
         case core::LoadChoice::Kind::Force: {
-            const bool turns = c.kind == core::LoadChoice::Kind::Moment;
-            const QJsonObject f = entry[turns ? "moment" : "force"].toObject();
+            const bool turns = c.kind != core::LoadChoice::Kind::Force;
+            const QJsonObject f = entry[c.kind == core::LoadChoice::Kind::Unbalance ? "unbalance" : turns ? "moment" : "force"].toObject();
             Vec v{f["x"].toDouble(), f["y"].toDouble(), f["z"].toDouble()};
             const double size = std::sqrt(dot(v, v));
             if (size == 0)

@@ -125,8 +125,8 @@ Movement movement(const QJsonValue &v, const QString &where)
 Direction direction(const Load &load, const QJsonValue &v, const QString &where)
 {
     if (load.kind != Load::Kind::Displacement && load.kind != Load::Kind::Force
-        && load.kind != Load::Kind::Moment)
-        fault(where, "a direction is for a displacement, a force or a moment");
+        && load.kind != Load::Kind::Moment && load.kind != Load::Kind::Unbalance)
+        fault(where, "a direction is for a displacement, a force, a moment or an unbalance");
     const std::optional<Direction> d = parseDirection(v.toString());
     if (!d)
         fault(where + ".direction",
@@ -136,7 +136,7 @@ Direction direction(const Load &load, const QJsonValue &v, const QString &where)
     if (d->from == Direction::From::Axis) {
         const bool displacement = load.kind == Load::Kind::Displacement;
         const Movement &m = displacement ? load.displacement : load.vector;
-        const QString what = displacement ? "displacement" : load.kind == Load::Kind::Moment ? "moment" : "force";
+        const QString what = displacement ? "displacement" : load.kind == Load::Kind::Moment ? "moment" : load.kind == Load::Kind::Unbalance ? "unbalance" : "force";
         const std::optional<double> parts[3] = {m.x, m.y, m.z};
         const QString says = directionText(*d);
         for (int i = 0; i < 3; ++i)
@@ -905,10 +905,10 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "temperature", "heat flux", "film",
+            for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance", "temperature", "heat flux", "film",
                                     "heat source", "radiation"})
                 kinds += l.contains(key) ? 1 : 0;
-            const QString all = "displacement, force, moment, pressure, gravity, spin, bolt, temperature, heat flux, film, heat source or radiation";
+            const QString all = "displacement, force, moment, pressure, gravity, spin, bolt, unbalance, temperature, heat flux, film, heat source or radiation";
             if (kinds == 0)
                 fault(at, "says none of " + all);
             if (kinds > 1)
@@ -919,8 +919,10 @@ Setup read(const QJsonObject &o)
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
             const Group *g = load.group.isEmpty() ? nullptr : s.group(load.group);
-            if (response && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
-                fault(at, "a frequency response takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
+            if (l.contains("unbalance") && !response)
+                fault(at, QString("an unbalance is a frequency response's: a %1 step has no frequency for it to go round at").arg(step.kind));
+            if (response && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity") && !l.contains("unbalance"))
+                fault(at, "a frequency response takes a force, a moment, a pressure, an unbalance or gravity (the acceleration of what the part stands on)");
             if (swings && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
                 fault(at, "a response over time takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
             if (l.contains("lags by")) {
@@ -945,6 +947,13 @@ Setup read(const QJsonObject &o)
                 load.vector = movement(l["moment"], at + ".moment");
                 if (load.vector.x.value_or(0) == 0 && load.vector.y.value_or(0) == 0 && load.vector.z.value_or(0) == 0)
                     fault(at + ".moment", "0: nothing is turned");
+            } else if (l.contains("unbalance")) {
+                if (g->faces.empty())
+                    fault(at, QString("an unbalance pulls at faces; group \"%1\" has none").arg(load.group));
+                load.kind = Load::Kind::Unbalance;
+                load.vector = movement(l["unbalance"], at + ".unbalance");
+                if (load.vector.x.value_or(0) == 0 && load.vector.y.value_or(0) == 0 && load.vector.z.value_or(0) == 0)
+                    fault(at + ".unbalance", "0: nothing is off the axis");
             } else if (l.contains("force") || l.contains("pressure")) {
                 const bool force = l.contains("force");
                 if (g->faces.empty())

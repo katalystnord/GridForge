@@ -129,7 +129,7 @@ QString spinText(const Load &l)
 // "500 N mm about +z"
 QString momentText(const Load &l, const UnitNames &u)
 {
-    QString text = directed(l.vector, l.direction, u.force + " " + u.length, false);
+    QString text = directed(l.vector, l.direction, l.kind == Load::Kind::Unbalance ? QString("g mm") : u.force + " " + u.length, false);
     text.replace(" along ", " about ");
     if (!l.direction)
         text += ", about each";
@@ -409,6 +409,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             case Load::Kind::Force:
                 item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share) + lagWords(l), "load", key, {}});
                 break;
+            case Load::Kind::Unbalance:
+                item.children.push_back({"Unbalance: " + l.group, momentText(l, u) + lagWords(l), "load", key, {}});
+                break;
             case Load::Kind::Moment:
                 item.children.push_back({"Moment: " + l.group, momentText(l, u) + shareWords(l.share) + lagWords(l), "load", key, {}});
                 break;
@@ -539,6 +542,10 @@ StepTable stepTable(const Study &study)
             case Load::Kind::Force:
                 title = "Force: " + l.group;
                 text = directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share) + lagWords(l);
+                break;
+            case Load::Kind::Unbalance:
+                title = "Unbalance: " + l.group;
+                text = momentText(l, u) + lagWords(l);
                 break;
             case Load::Kind::Moment:
                 title = "Moment: " + l.group;

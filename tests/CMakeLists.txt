@@ -526,6 +526,8 @@ endif()
 # walkthrough's shaken beam red with the last frequency shown first, ccx's halves
 # offered to color by, the plot on a plain scale, Move offered as a load, and the
 # von Mises stress of one half taken for the whole.
+# An unbalance, the same day: red going round the wrong way, to and fro, by the speed
+# and not its square, given to a static step, and taken for a moment by the form.
 # Loads out of step, the same day: red with one leading for lagging, its second half
 # on the first card, a lag taken in a static step, and one lost by the form.
 # The modes in a range, the same day: red with the end of the search not said and with
@@ -2024,16 +2026,24 @@ if(GF_XVFB_RUN)
     # material red.
     # "Give it" doing nothing: a_card_picked_and_overridden_reaches_the_
     # deck red (the box's solid section kept Steel).
-    add_test(NAME the_window_is_walked_through
+    # In three parts at once (2026-12-25: in one it ran past its 300 s on a busy
+    # computer). Each looks for a free X server from its own number on, so that two do
+    # not take the same one.
+    foreach(part 1 2 3)
+        math(EXPR gf_server "100 + 50 * ${part}")
+        add_test(NAME the_window_is_walked_through_${part}
+                 COMMAND ${GF_XVFB_RUN} -a -n ${gf_server} -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough> --part ${part}/3)
+    endforeach()
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran
 # "sleep 60" (pgrep found it, exit code 0), twice; green beside the same
 # loop once the stand-in waits 60.<the test's process id> seconds and only
 # that is looked for. A leftover wait of that form is still found.
-             COMMAND ${GF_XVFB_RUN} -a -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough>)
 else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
-    add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
+    foreach(part 1 2 3)
+        add_test(NAME the_window_is_walked_through_${part} COMMAND test_main_window_walkthrough --part ${part}/3)
+    endforeach()
 endif()
 # NEGATIVE CHECK, 2026-12-24, the study's own solver from the window:
 # run_solves_with_a_studys_own_solver_and_derives_from_it red while Run
@@ -2231,13 +2241,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(gf_walkthrough_timeout 300)
     endif()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)
 else()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 300)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 300)
 endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_

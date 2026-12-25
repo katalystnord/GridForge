@@ -4,6 +4,8 @@
 // X server, never the desktop (TenSense's ensureHeadless, below).
 //
 //   test_main_window_walkthrough [--screenshot FILE]   also saves the window
+//   test_main_window_walkthrough --part 1/3   every third case from the first, for
+//                                             the suite, which runs the parts at once
 
 #include "core/Convergence.h"
 #include "core/ProcessTree.h"
@@ -29,6 +31,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QMetaMethod>
 #include <QDirIterator>
 #include <QDockWidget>
 #include <QSpinBox>
@@ -2597,6 +2600,28 @@ private slots:
             QTest::qWait(300);
             w.grab().save(screenshot.chopped(4) + "-shaken-load.png");
         }
+        // An unbalance on the picked faces, about x; undone again.
+        QVERIFY(props->findChild<QToolButton *>("kind:unbalance")->isVisible());
+        props->findChild<QToolButton *>("kind:unbalance")->click();
+        props->findChild<QToolButton *>("dir:x")->click();
+        auto *size = props->findChild<QLineEdit *>("magnitude");
+        QTRY_VERIFY(size->isVisible());
+        size->selectAll();
+        QTest::keyClicks(size, "5");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(size))
+                    area->ensureWidgetVisible(size, 0, 150);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-shaken-unbalance.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        auto shakes = [&] { return gf::core::readStudy(study, &error).setup.steps[0].loads; };
+        QTRY_COMPARE(shakes().size(), size_t(1));
+        QVERIFY(shakes()[0].kind == gf::core::Load::Kind::Unbalance && shakes()[0].vector.x.value_or(0) == 5);
+        QTRY_VERIFY(findItem(tree, "Unbalance: " + shakes()[0].group));
+        QVERIFY2(gf::core::removeItem(study, "load:0:0", &error), qPrintable(error));
         QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty(),
                  qPrintable(error));
         QVERIFY(w.openStudy(study));
@@ -6355,13 +6380,37 @@ int main(int argc, char *argv[])
     ensureHeadless(argv);
     gf::core::endChildrenWithThisProcess();  // nothing it started outlives it (Windows)
     std::vector<char *> rest;
+    std::vector<QByteArray> cases;
     for (int i = 0; i < argc; ++i) {
         if (QByteArray(argv[i]) == "--screenshot" && i + 1 < argc) {
             screenshot = QString::fromLocal8Bit(argv[++i]);
             continue;
         }
+        if (QByteArray(argv[i]) == "--part" && i + 1 < argc) {
+            const QList<QByteArray> of = QByteArray(argv[++i]).split('/');
+            const int part = of[0].toInt(), parts = of.size() == 2 ? of[1].toInt() : 0;
+            if (part < 1 || part > parts) {
+                std::printf("--part %s: not one of so many, as 1/3\n", argv[i]);
+                return 2;
+            }
+            // As QTest finds them: the private slots without arguments, its own four left out.
+            const QMetaObject &all = MainWindowWalkthrough::staticMetaObject;
+            int k = 0;
+            for (int m = all.methodOffset(); m < all.methodCount(); ++m) {
+                const QMetaMethod method = all.method(m);
+                const QByteArray name = method.name();
+                if (method.methodType() != QMetaMethod::Slot || method.access() != QMetaMethod::Private || method.parameterCount() != 0
+                    || name.endsWith("_data") || name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup")
+                    continue;
+                if (k++ % parts == part - 1)
+                    cases.push_back(name);
+            }
+            continue;
+        }
         rest.push_back(argv[i]);
     }
+    for (QByteArray &name : cases)
+        rest.push_back(name.data());
     int n = static_cast<int>(rest.size());
     QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
     QApplication app(n, rest.data());

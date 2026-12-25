@@ -113,7 +113,7 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"replace", true}}).contains("has none"));
     CHECK(refused({{"over time", QJsonObject{{"duration", 1}}}}).contains("over time"));
     CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})
-              .contains("steps[0].loads[0]: a frequency response takes a force, a moment, a pressure or gravity"));
+              .contains("steps[0].loads[0]: a frequency response takes a force, a moment, a pressure, an unbalance or gravity"));
     CHECK(refused({{"kind", "static"}, {"to", QJsonValue()}, {"damping", QJsonValue()}})
               .contains("steps[0].from: only a frequency or a frequency response step has it"));
     // A load behind the others.
@@ -124,6 +124,14 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"loads", lagging("90")}}).contains("steps[0].loads[0].lags by: a number of degrees"));
     CHECK(refused({{"kind", "static"}, {"from", QJsonValue()}, {"to", QJsonValue()}, {"damping", QJsonValue()}, {"loads", lagging(90)}})
               .contains("steps[0].loads[0].lags by: a static step's load has none"));
+    // An unbalance: about an axis, on faces, in this step alone.
+    const auto off = [](const char *group, const QJsonObject &by) { return QJsonArray{QJsonObject{{"group", group}, {"unbalance", by}}}; };
+    s = beam({{"loads", off("Tip", {{"x", 5}})}}, &error);
+    CHECK(error.isEmpty() && s.steps[0].loads[0].kind == gf::core::Load::Kind::Unbalance && s.steps[0].loads[0].vector.x == 5.0);
+    CHECK(refused({{"loads", off("Tip", {{"x", 0}})}}).contains("steps[0].loads[0].unbalance: 0: nothing is off the axis"));
+    CHECK(refused({{"loads", off("Beam", {{"x", 5}})}}).contains("an unbalance pulls at faces; group \"Beam\" has none"));
+    CHECK(refused({{"kind", "static"}, {"from", QJsonValue()}, {"to", QJsonValue()}, {"damping", QJsonValue()}, {"loads", off("Tip", {{"x", 5}})}})
+              .contains("steps[0].loads[0]: an unbalance is a frequency response's"));
     // Alone in its set-up, before or after.
     QJsonObject setup = example()["setup"].toObject();
     const QJsonValue shaken = setup["steps"].toArray()[0];
@@ -182,6 +190,42 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
     t.steps[0].loads[1].lag = 90;  // all of it a quarter of a cycle on
     deck = analysisInp(t, mesh, "mesh.inp", &error);
     CHECK(deck.contains("*DLOAD, LOAD CASE=2\nEALL, GRAV, 9810, 0, -1, 0\n") && !deck.contains("*DLOAD\n"));
+
+    // 5 g mm about x: 5 along y now, and along z a quarter of a cycle behind, each
+    // times 1e-6 of the square of the speed. The other way about, z comes first.
+    const auto along = [](const QString &text, const char *card, int axis) {
+        double sum = 0;
+        for (const QString &line : text.mid(text.indexOf(card)).split('\n').mid(1)) {
+            if (line.startsWith('*'))
+                break;
+            sum += line.section(", ", 1, 1).toInt() == axis ? line.section(", ", 2, 2).toDouble() : 0;
+        }
+        return sum;
+    };
+    for (double way : {1.0, -1.0}) {
+        gf::core::Setup u = beam({}, &error);
+        gf::core::Load &l = u.steps[0].loads[0];
+        l.kind = gf::core::Load::Kind::Unbalance;
+        l.vector = {};
+        l.vector.x = 5 * way;
+        deck = analysisInp(u, mesh, "mesh.inp", &error);
+        const char *now = "*CLOAD, AMPLITUDE=UNBALANCE\n", *later = "*CLOAD, AMPLITUDE=UNBALANCE, LOAD CASE=2\n";
+        CHECK(error.isEmpty() && deck.contains(now) && deck.contains(later) && !deck.contains("*CLOAD\n"));
+        CHECK(std::abs(along(deck, now, 2) - 5) < 1e-9 && along(deck, now, 3) == 0);
+        CHECK(along(deck, later, 2) == 0 && std::abs(along(deck, later, 3) + 5 * way) < 1e-9);
+        const QStringList rows = deck.mid(deck.indexOf("*AMPLITUDE, NAME=UNBALANCE\n")).split('\n').mid(1);
+        double before = 0;
+        int count = 0;
+        for (; !rows[count].startsWith('*'); ++count) {
+            const double hz = rows[count].section(", ", 0, 0).toDouble(), n = rows[count].section(", ", 1, 1).toDouble();
+            CHECK(std::abs(n / (1e-6 * std::pow(2 * std::numbers::pi * hz, 2)) - 1) < 1e-9 && (count == 0 ? hz == 20 : hz < before * 1.0101));
+            before = hz;
+        }
+        CHECK(count > 400 && before == 1500);
+        // Its own lag: a half cycle behind starts at the other side.
+        l.lag = 180;
+        CHECK(std::abs(along(analysisInp(u, mesh, "mesh.inp", &error), now, 2) + 5) < 1e-9);
+    }
 
     auto refused = [&](auto change) {
         gf::core::Setup t = beam({}, &error);
@@ -385,6 +429,18 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
     CHECK(!gf::core::addItem(study, "step:0", behind, &error).isEmpty());
     const gf::core::LoadChoice choice = gf::core::choiceOf(behind);
     CHECK(choice.lag == 90 && gf::core::entryOf(choice, &error) == behind);
+    const QJsonObject off{{"group", "Tip"}, {"unbalance", QJsonObject{{"x", -5}}}, {"direction", "-x"}, {"lags by", 30}};
+    const gf::core::LoadChoice round = gf::core::choiceOf(off);
+    CHECK(round.kind == gf::core::LoadChoice::Kind::Unbalance && round.magnitude == 5 && gf::core::entryOf(round, &error) == off);
+    CHECK(gf::core::addItem(study, "supports", off, &error).isEmpty() && error == "an unbalance is given in a step, not among the supports");
+    CHECK(gf::core::addItem(study, "step:0", off, &error) == "load:0:1" && gf::core::editStudy(study, "load:0:1", {{"x", -7.0}}, &error));
+    CHECK(gf::core::readStudy(study, &error).setup.steps[0].loads[1].vector.x == -7.0);
+    said = false;
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(gf::core::readStudy(study, &error)))
+        for (const gf::core::OutlineItem &child : item.children)
+            for (const gf::core::OutlineItem &load : child.children)
+                said = said || (load.title == "Unbalance: Tip" && load.detail == "7 g mm about -x, 30 degrees behind");
+    CHECK(said);
     said = false;
     for (const gf::core::OutlineItem &item : gf::core::studyOutline(gf::core::readStudy(study, &error)))
         for (const gf::core::OutlineItem &child : item.children)
@@ -506,6 +562,27 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     const double both = QJsonDocument::fromJson(third.readAll()).object()["response"].toObject()["peaks"].toArray()[0].toObject()["most"].toDouble();
     std::printf("pushed too, a quarter of a cycle apart: %g mm, by hand %g (in step %g)\n", both, std::hypot(shaken, h.most / 10), shaken + h.most / 10);
     CHECK(std::abs(both / std::hypot(shaken, h.most / 10) - 1) < 0.01);
+    // 5 g mm going round at its end: at each frequency the push along y that its pull
+    // then is, for across its thin way the beam gives far more than the other.
+    step["loads"] = QJsonArray{QJsonObject{{"group", "Tip"}, {"unbalance", QJsonObject{{"x", 5}}}}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    QFile fourth(out + "/steps/solve/runs/4/results/over-frequency.csv");
+    CHECK(fourth.open(QIODevice::ReadOnly));
+    const gf::core::TimeTable round = gf::core::readTimeTable(QString::fromUtf8(fourth.readAll()), &error);
+    const auto pull = [](double hz) { return 5e-6 * std::pow(2 * std::numbers::pi * hz, 2); };
+    const int top = gf::core::largestRow(round, 1);
+    CHECK(error.isEmpty() && top > 0);
+    if (top > 0) {
+        const double slow = byHand(round.columns[0][0], 0.02).most / 10 * pull(round.columns[0][0]), fast = h.most / 10 * pull(naturalByHand(0));
+        std::printf("unbalanced: %g mm at %g Hz, by hand %g; %g mm at %g Hz, by hand %g\n", round.columns[1][0], round.columns[0][0], slow,
+                    round.columns[1][size_t(top)], round.columns[0][size_t(top)], fast);
+        CHECK(std::abs(round.columns[1][0] / slow - 1) < 0.015 && std::abs(round.columns[1][size_t(top)] / fast - 1) < 0.01);
+    }
     return failures == 0 ? 0 : 1;
 }
 

@@ -39,6 +39,7 @@ struct LoadChoice {
         Force,     // a total force, spread over the faces by area
         Moment,    // a turning of the faces about their middle
         Pressure,  // normal to the faces, positive inward
+        Unbalance, // a mass going round off its axis, held by the faces (4.12)
         Bolt,      // the faces' shanks tightened to a force each (study spec 4.14)
         // Heat's (study spec 4.11), temperatures in degrees Celsius here
         // and in kelvin in the entry.
@@ -50,10 +51,10 @@ struct LoadChoice {
     };
     Kind kind = Kind::Fixed;
     QString group;
-    Direction direction;     // Move, Force, Moment (about it, by the right hand)
+    Direction direction;     // Move, Force, Moment, Unbalance (about it, by the right hand)
     Vec3 unit;               // Move, Force, Moment along a Normal or an Edge: the outward normal
                              // or the edge's own way, as measured on the geometry
-    double magnitude = 0;    // Elastic: a stress per length; Move: a length; Force, Bolt: N; Moment: N times the length; Pressure: a stress;
+    double magnitude = 0;    // Elastic: a stress per length; Move: a length; Force, Bolt: N; Moment: N times the length; Pressure: a stress; Unbalance: g mm;
                              // Temperature: degrees C; HeatFlux; Film: the coefficient;
                              // Radiation: the emissivity
     bool pushesOnly = false; // Elastic: the faces may lift off
@@ -69,10 +70,10 @@ struct LoadChoice {
     // Force, Moment, Pressure, in a response over time (study spec 4.13): the share of it
     // against time in s; empty: all of it, at once. It may repeat too.
     std::vector<std::array<double, 2>> shares;
-    double lag = 0;          // Force, Moment, Pressure, in a frequency response: degrees behind the others
+    double lag = 0;          // Force, Moment, Pressure, Unbalance, in a frequency response: degrees behind the others
     bool othersHeld = false; // Move in a direction: the other directions held, else free
     AxisState axes[3];       // Axes, and Move given by components
-    Vec3 components;         // Force, Moment given by components
+    Vec3 components;         // Force, Moment, Unbalance given by components
     // Force: through this point, else evenly over the faces.
     bool through = false;
     Vec3 at;

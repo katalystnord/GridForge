@@ -88,18 +88,19 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[14] = {"fixed",    "axes",        "symmetry", "elastic", "move", "force", "moment",
-                                       "pressure", "bolt", "temperature", "heatflux", "film", "heatsource", "radiation"};
-    const QString kindTexts[14] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Elastic"), tr("Move"), tr("Force"), tr("Moment"), tr("Pressure"), tr("Bolt"),
+    const char *const kindNames[15] = {"fixed",    "axes",        "symmetry", "elastic", "move", "force", "moment",
+                                       "pressure", "unbalance", "bolt", "temperature", "heatflux", "film", "heatsource", "radiation"};
+    const QString kindTexts[15] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Elastic"), tr("Move"), tr("Force"), tr("Moment"), tr("Pressure"), tr("Unbalance"), tr("Bolt"),
                                   tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source"),
                                   tr("Radiation")};
-    const QString kindTips[14] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const QString kindTips[15] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
                                  tr("Resting on something that gives: a rubber pad, soil"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
                                  tr("The faces turned about their middle, as by a torque or a bending moment"),
                                  tr("Normal to the faces; positive pushes into them"),
+                                 tr("A mass off the axis the part goes round: its pull goes round too, and grows with the square of the speed"),
                                  tr("Bolts tightened to a force: the faces are their shanks' round ones"),
                                  tr("The faces held at a temperature"), tr("Heat into the faces, per area"),
                                  tr("Air or a liquid moving past the faces, at a temperature of its own"),
@@ -108,11 +109,11 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
     for (QWidget *r : rows)
         new WrapLayout(r);
-    for (int k = 0; k < 14; ++k) {
+    for (int k = 0; k < 15; ++k) {
         QWidget *in = rows[!isLoad(k) ? 0 : k <= int(Kind::Bolt) ? 1 : 2];
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
-        b->setVisible(!m_context.shaken || (k != int(Kind::Move) && k != int(Kind::Bolt)));
+        b->setVisible(k == int(Kind::Unbalance) ? m_context.lags : !m_context.shaken || (k != int(Kind::Move) && k != int(Kind::Bolt)));
         m_kinds->addButton(b, k);
         in->layout()->addWidget(b);
     }
@@ -392,7 +393,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_reversed = false;
     }
     m_directions->button(m_lastDirection)->setChecked(true);
-    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Moment || start.kind == Kind::Pressure || start.kind == Kind::Bolt || start.kind == Kind::Elastic
+    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Moment || start.kind == Kind::Unbalance || start.kind == Kind::Pressure || start.kind == Kind::Bolt || start.kind == Kind::Elastic
         || isHeat(int(start.kind)))
         m_size->setText(QString::number(start.magnitude, 'g', 12));
     m_others->setCurrentIndex(start.othersHeld ? 1 : 0);
@@ -546,7 +547,7 @@ void LoadForm::showKind()
     auto *form = static_cast<QFormLayout *>(layout());
     const int k = m_kinds->checkedId();
     const bool chosen = k >= 0;
-    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment);
+    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance);
     const bool byComponents = directed && m_lastDirection == Components;
     const QString turning = m_context.force + " " + m_context.length;
     form->setRowVisible(m_place, chosen);
@@ -566,14 +567,14 @@ void LoadForm::showKind()
                          : k == int(Kind::Elastic) ? tr("Stiffness") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
-    form->setRowVisible(m_forceBox, (k == int(Kind::Force) || k == int(Kind::Moment)) && byComponents);
+    form->setRowVisible(m_forceBox, (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance)) && byComponents);
     for (QLabel *l : m_componentUnit)
-        l->setText(k == int(Kind::Moment) ? turning : m_context.force);
+        l->setText(k == int(Kind::Moment) ? turning : k == int(Kind::Unbalance) ? tr("g mm") : m_context.force);
     form->setRowVisible(m_through, k == int(Kind::Force));
     form->setRowVisible(m_pushes, k == int(Kind::Elastic));
     form->setRowVisible(m_alongRow, k == int(Kind::Elastic) && m_pushes->currentIndex() == 0);
     m_alongUnit->setText(tr("%1/%2").arg(m_context.stress, m_context.length));
-    form->setRowVisible(m_lagRow, m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)));
+    form->setRowVisible(m_lagRow, m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance) || k == int(Kind::Pressure)));
     form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
@@ -589,6 +590,8 @@ void LoadForm::showKind()
         m_unit->setText((m_through->currentIndex() == 1 ? tr("%1 in all") : tr("%1, total, spread over the faces by area")).arg(m_context.force));
     else if (k == int(Kind::Moment))
         m_unit->setText(tr("%1 in all").arg(turning));
+    else if (k == int(Kind::Unbalance))
+        m_unit->setText(tr("g mm"));
     else if (k == int(Kind::Pressure))
         m_unit->setText(tr("%1, positive pushes into the faces").arg(m_context.stress));
     else if (k == int(Kind::Bolt))
@@ -619,6 +622,9 @@ void LoadForm::showKind()
     else if (k == int(Kind::Bolt))
         note = tr("Tightened in the first step. The steps after it hold each bolt at the length it then has, and its force follows "
                   "their loads. The shank stands free halfway along; the head and the thread are held by contact or joined.");
+    else if (k == int(Kind::Unbalance))
+        note = tr("The mass off the axis times how far off it is. The direction is the axis, turning by the right hand. The faces hold it: at 3000 turns a "
+                  "minute, 50 Hz, 1000 g mm pull with 99 N.");
     else if (k == int(Kind::Moment))
         note = tr("Turns the faces about their middle, by the right hand about the direction. They stay free to change shape.");
     else if (k == int(Kind::Force) && m_through->currentIndex() == 1)
@@ -801,7 +807,7 @@ QString LoadForm::problem() const
         t.toDouble(&ok);
         return ok;
     };
-    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment);
+    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance);
     if (directed && m_lastDirection == Normal) {
         QString why;
         if (!m_context.normal || !m_context.normal(&why))
@@ -840,7 +846,7 @@ QString LoadForm::problem() const
         if (directed && m_size->text().toDouble() < 0)
             return tr("the size is below 0; Flip turns the direction round");
     }
-    if (m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)) && !number(m_lag, true))
+    if (m_context.lags && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance) || k == int(Kind::Pressure)) && !number(m_lag, true))
         return tr("how far it lags is not a number");
     if (k == int(Kind::Elastic) && m_pushes->currentIndex() == 0 && !number(m_along, true))
         return tr("the stiffness along the faces is not a number");
@@ -848,10 +854,10 @@ QString LoadForm::problem() const
         for (int i = 0; i < 3; ++i)
             if (m_axisState[i]->currentIndex() == 2 && !number(m_axisValue[i], false))
                 return tr("the value for %1 is not a number").arg(QChar('x' + i));
-    if ((k == int(Kind::Force) || k == int(Kind::Moment)) && byComponents)
+    if ((k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance)) && byComponents)
         for (int i = 0; i < 3; ++i)
             if (!number(m_component[i], true))
-                return (k == int(Kind::Force) ? tr("the force's %1 is not a number") : tr("the moment's %1 is not a number")).arg(QChar('x' + i));
+                return (k == int(Kind::Force) ? tr("the force's %1 is not a number") : k == int(Kind::Unbalance) ? tr("the unbalance's %1 is not a number") : tr("the moment's %1 is not a number")).arg(QChar('x' + i));
     if (k == int(Kind::Force) && m_through->currentIndex() == 1)
         for (int i = 0; i < 3; ++i)
             if (!number(m_at[i], true))
