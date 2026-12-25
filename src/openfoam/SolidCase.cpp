@@ -228,6 +228,9 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
     for (const Load &l : step.loads) {
         if (l.kind == Load::Kind::Gravity)
             return refuse(QString("%1 here takes no gravity (step \"%2\")").arg(solver, step.name));
+        if (l.kind == Load::Kind::Moment || l.at)
+            return refuse(QString("%1 here takes no %2 (step \"%3\")")
+                              .arg(solver, l.at ? "force through a point" : "moment", step.name));
         if (l.kind == Load::Kind::Bolt)
             return refuse(QString("%1 here tightens no bolts (step \"%2\")").arg(solver, step.name));
         QString why;

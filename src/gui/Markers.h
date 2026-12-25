@@ -21,12 +21,14 @@
 namespace gf::gui {
 
 struct Marker {
-    enum class Shape { Arrow, Cone };
+    enum class Shape { Arrow, Cone, Turn, Line };
     Shape shape = Shape::Arrow;
-    QString role;                    // "support", "move", "force", "pressure"
+    QString role;                    // "support", "move", "force", "moment", "pressure"
     QString key;                     // the item it shows ("load:0:1")
     std::array<double, 3> at{};      // on the faces: their centre
-    std::array<double, 3> direction{};  // unit; a cone points along it, its tip at `at`
+    std::array<double, 3> direction{};  // unit; a cone points along it, its tip at `at`;
+                                        // a turn goes about it, by the right hand
+    std::array<double, 3> to{};      // a line's other end
     bool outward = true;             // an arrow drawn out of the faces from `at`; else its tip at `at`
 };
 

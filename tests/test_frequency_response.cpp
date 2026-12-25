@@ -112,7 +112,7 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"replace", true}}).contains("has none"));
     CHECK(refused({{"over time", QJsonObject{{"duration", 1}}}}).contains("over time"));
     CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})
-              .contains("steps[0].loads[0]: a frequency response takes a force, a pressure or gravity"));
+              .contains("steps[0].loads[0]: a frequency response takes a force, a moment, a pressure or gravity"));
     CHECK(refused({{"kind", "static"}, {"to", QJsonValue()}, {"damping", QJsonValue()}})
               .contains("steps[0].from: only a frequency response step has it"));
     // Alone in its set-up, before or after.

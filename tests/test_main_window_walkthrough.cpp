@@ -2238,6 +2238,79 @@ private slots:
         picture("solved");
     }
 
+    void a_shafts_end_is_turned_then_pulled_through_a_point()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/shaft", from = QString(GF_EXAMPLES) + "/turned-shaft/";
+        QString error;
+        QVERIFY(QDir().mkpath(study) && QFile::copy(from + "study.json", study + "/study.json") && QFile::copy(from + "shaft.step", study + "/shaft.step"));
+        QFile::setPermissions(study + "/study.json", QFile::ReadOwner | QFile::WriteOwner);
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 8.0}}, &error), qPrintable(error));
+        for (const char *key : {"load:0:0", "load:1:0"})
+            QVERIFY2(gf::core::removeItem(study, key, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto picture = [&](const char *name) {
+            insidePanel(w);
+            if (screenshot.isEmpty())
+                return;
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-turn-" + name + ".png");
+        };
+        auto loads = [&](int step) { return gf::core::readStudy(study, &error).setup.steps[size_t(step)].loads; };
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 100, 3, 4));
+        auto *props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:moment") && props->findChild<QToolButton *>("kind:moment")->isVisible());
+        props->findChild<QToolButton *>("kind:moment")->click();
+        QTRY_VERIFY(props->findChild<QLineEdit *>("magnitude")->isVisible());
+        QVERIFY(!props->findChild<QComboBox *>("through")->isVisible());  // a force's alone
+        props->findChild<QToolButton *>("dir:x")->click();
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "100000");
+        picture("moment");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(loads(0).size(), size_t(1));
+        QVERIFY(loads(0)[0].kind == gf::core::Load::Kind::Moment && loads(0)[0].vector.x == 100000);
+        const QString title = "Moment: " + loads(0)[0].group;
+        QTRY_VERIFY(findItem(tree, title));
+        QCOMPARE(findItem(tree, title)->text(1), QString("100000 N mm about +x"));
+        picture("turned");
+        tree->setCurrentItem(findItem(tree, title));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:moment") && props->findChild<QToolButton *>("kind:moment")->isChecked());
+        // Made a force instead, through a point off the end.
+        props->findChild<QToolButton *>("kind:force")->click();
+        auto *through = props->findChild<QComboBox *>("through");
+        QTRY_VERIFY(through->isVisible());
+        QVERIFY(!props->findChild<QLineEdit *>("at:x")->isVisible());
+        through->setCurrentIndex(1);
+        emit through->activated(1);
+        QTRY_VERIFY(props->findChild<QLineEdit *>("at:x")->isVisible());
+        props->findChild<QToolButton *>("dir:z")->click();
+        for (const auto &[field, value] : {std::pair{"magnitude", "500"}, {"at:x", "130"}, {"at:y", "nowhere"}}) {
+            auto *line = props->findChild<QLineEdit *>(field);
+            line->selectAll();
+            QTest::keyClicks(line, value);
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTest::qWait(100);
+        QVERIFY(loads(0)[0].kind == gf::core::Load::Kind::Moment);  // refused: no number
+        auto *y = props->findChild<QLineEdit *>("at:y");
+        y->selectAll();
+        QTest::keyClicks(y, "80");
+        picture("force");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY(loads(0)[0].kind == gf::core::Load::Kind::Force);
+        QCOMPARE(loads(0)[0].at.value_or(std::array<double, 3>{}), (std::array<double, 3>{130, 80, 0}));
+        QTRY_VERIFY(findItem(tree, "Force: " + loads(0)[0].group));
+        QCOMPARE(findItem(tree, "Force: " + loads(0)[0].group)->text(1), QString("500 N along +z, through x 130, y 80, z 0"));
+        w.findChild<QAction *>("resetCamera")->trigger();
+        picture("through");
+    }
+
     void a_pin_is_tightened_and_its_force_told()
     {
         stand_in_ccx(false);

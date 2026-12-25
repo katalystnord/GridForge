@@ -443,7 +443,7 @@ CASE(supports_and_step_details_are_read)
     CHECK(!s.steps.empty() && s.steps[0].supports.size() == 1 && s.steps[0].supports[0].group == "Bottom");
 }
 
-#define HEAT_AND_FORCE "displacement, force, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation"
+#define HEAT_AND_FORCE "displacement, force, moment, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation"
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith("units", "\"in-lbf-s\"") == "units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");
@@ -1052,7 +1052,7 @@ CASE(a_loads_direction_is_read_and_checked_against_its_numbers)
     CHECK(errorWith(at + ".direction", "\"-x\"") == at + ": says -x, but its displacement's x is 0.01");
     CHECK(errorWith(at + ".direction", "\"+y\"") == at + ": says +y, but its displacement has x 0.01");
     CHECK(errorWith(at, R"({"group": "Pulled", "pressure": 5, "direction": "+x"})")
-          == at + ": a direction is for a displacement or a force");
+          == at + ": a direction is for a displacement, a force or a moment");
 }
 
 int main()

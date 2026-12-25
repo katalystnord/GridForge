@@ -126,7 +126,7 @@ CASE(loads_with_tables_of_their_own_are_read)
     CHECK(refused({{"increments", QJsonObject{{"initial", 0.1}}}}).contains("a response over time has none"));
     CHECK(refused({{"over time", QJsonObject{{"duration", 0.03}, {"time step", 0.0001}, {"starts from", "rest"}}}}).contains("starts from"));
     CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})
-              .contains("steps[0].loads[0]: a response over time takes a force, a pressure or gravity"));
+              .contains("steps[0].loads[0]: a response over time takes a force, a moment, a pressure or gravity"));
     CHECK(refused({{"loads", QJsonArray{push(1, table({{0, 0}, {0.01, 0}}))}}}).contains("0 all the time: nothing would act"));
     CHECK(refused({{"loads", QJsonArray{push(1, table({{0.01, 0}, {0.02, 1}}))}}}).contains("the first time is to be 0"));
     // Up and down again between two steps: ccx would never see it.

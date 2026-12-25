@@ -36,6 +36,7 @@ struct LoadChoice {
         Symmetry,  // a support: no movement across the face
         Move,      // a step's given movement
         Force,     // a total force, spread over the faces by area
+        Moment,    // a turning of the faces about their middle
         Pressure,  // normal to the faces, positive inward
         Bolt,      // the faces' shanks tightened to a force each (study spec 4.14)
         // Heat's (study spec 4.11), temperatures in degrees Celsius here
@@ -48,10 +49,10 @@ struct LoadChoice {
     };
     Kind kind = Kind::Fixed;
     QString group;
-    Direction direction;     // Move, Force
-    Vec3 unit;               // Move, Force along a Normal or an Edge: the outward normal
+    Direction direction;     // Move, Force, Moment (about it, by the right hand)
+    Vec3 unit;               // Move, Force, Moment along a Normal or an Edge: the outward normal
                              // or the edge's own way, as measured on the geometry
-    double magnitude = 0;    // Move: a length; Force, Bolt: N; Pressure: a stress;
+    double magnitude = 0;    // Move: a length; Force, Bolt: N; Moment: N times the length; Pressure: a stress;
                              // Temperature: degrees C; HeatFlux; Film: the coefficient;
                              // Radiation: the emissivity
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
@@ -62,12 +63,15 @@ struct LoadChoice {
     // empty: the one value. Both may repeat.
     std::vector<std::array<double, 2>> magnitudes, arounds;
     bool repeats = false;
-    // Force, Pressure, in a response over time (study spec 4.13): the share of it
+    // Force, Moment, Pressure, in a response over time (study spec 4.13): the share of it
     // against time in s; empty: all of it, at once. It may repeat too.
     std::vector<std::array<double, 2>> shares;
     bool othersHeld = false; // Move in a direction: the other directions held, else free
     AxisState axes[3];       // Axes, and Move given by components
-    Vec3 components;         // Force given by components
+    Vec3 components;         // Force, Moment given by components
+    // Force: through this point, else evenly over the faces.
+    bool through = false;
+    Vec3 at;
 };
 
 // The entry study.json holds for the choice. Empty, with *error saying why,

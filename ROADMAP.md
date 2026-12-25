@@ -738,7 +738,8 @@ sign that warns of it.
   [docs/frequency-response.md](docs/frequency-response.md)). A part knocked or given a
   shock, followed over time (the same day; within 1 % of the answer by hand;
   [docs/response-over-time.md](docs/response-over-time.md)). Bolts tightened to a force
-  (the same day; [docs/bolts.md](docs/bolts.md)).
+  (the same day; [docs/bolts.md](docs/bolts.md)). Moments, and
+  forces through a point off the faces (the same day; study spec 4.6).
 - OpenFOAM, further: flows over time, laminar and turbulent (2026-12-24, for
   after 1.0; [docs/flow-over-time.md](docs/flow-over-time.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and

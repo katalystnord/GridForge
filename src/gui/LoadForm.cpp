@@ -88,15 +88,16 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[12] = {"fixed",    "axes",        "symmetry", "move", "force",
+    const char *const kindNames[13] = {"fixed",    "axes",        "symmetry", "move", "force", "moment",
                                        "pressure", "bolt", "temperature", "heatflux", "film", "heatsource", "radiation"};
-    const QString kindTexts[12] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Pressure"), tr("Bolt"),
+    const QString kindTexts[13] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Moment"), tr("Pressure"), tr("Bolt"),
                                   tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source"),
                                   tr("Radiation")};
-    const QString kindTips[12] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const QString kindTips[13] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
+                                 tr("The faces turned about their middle, as by a torque or a bending moment"),
                                  tr("Normal to the faces; positive pushes into them"),
                                  tr("Bolts tightened to a force: the faces are their shanks' round ones"),
                                  tr("The faces held at a temperature"), tr("Heat into the faces, per area"),
@@ -106,7 +107,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
     for (QWidget *r : rows)
         new WrapLayout(r);
-    for (int k = 0; k < 12; ++k) {
+    for (int k = 0; k < 13; ++k) {
         QWidget *in = rows[k < 3 ? 0 : k <= int(Kind::Bolt) ? 1 : 2];
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
@@ -270,10 +271,39 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_component[i]->setPlaceholderText("0");
         m_component[i]->setMaximumWidth(110);
         fgrid->addWidget(m_component[i], i, 1);
-        fgrid->addWidget(new QLabel(m_context.force, m_forceBox), i, 2);
+        m_componentUnit[i] = new QLabel(m_context.force, m_forceBox);
+        fgrid->addWidget(m_componentUnit[i], i, 2);
     }
     fgrid->setColumnStretch(3, 1);
     form->addRow(tr("Components"), m_forceBox);
+
+    // Where a force acts: over the faces, or through a point off them.
+    m_through = new QComboBox(this);
+    m_through->setObjectName(QStringLiteral("through"));
+    m_through->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_through->setMinimumContentsLength(10);
+    m_through->addItems({tr("Evenly over the faces"), tr("Through a point")});
+    m_through->setToolTip(tr("Through a point off the faces the force also turns them, as a load at the end of a lever does"));
+    m_through->setCurrentIndex(start.through ? 1 : 0);
+    form->addRow(tr("Acts"), m_through);
+    m_atBox = new QWidget(this);
+    auto *points = new QGridLayout(m_atBox);
+    points->setContentsMargins(0, 0, 0, 0);
+    const double through[3] = {start.at.x, start.at.y, start.at.z};
+    for (int i = 0; i < 3; ++i) {
+        const QString axis(QChar('x' + i));
+        points->addWidget(new QLabel(axis, m_atBox), i, 0);
+        m_at[i] = new QLineEdit(m_atBox);
+        m_at[i]->setObjectName("at:" + axis);
+        m_at[i]->setPlaceholderText("0");
+        m_at[i]->setMaximumWidth(110);
+        if (start.through)
+            m_at[i]->setText(QString::number(through[i], 'g', 12));
+        points->addWidget(m_at[i], i, 1);
+        points->addWidget(new QLabel(m_context.length, m_atBox), i, 2);
+    }
+    points->setColumnStretch(3, 1);
+    form->addRow(tr("Point"), m_atBox);
 
     m_note = new QLabel(this);
     m_note->setWordWrap(true);
@@ -321,7 +351,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_reversed = false;
     }
     m_directions->button(m_lastDirection)->setChecked(true);
-    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Pressure || start.kind == Kind::Bolt
+    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Moment || start.kind == Kind::Pressure || start.kind == Kind::Bolt
         || isHeat(int(start.kind)))
         m_size->setText(QString::number(start.magnitude, 'g', 12));
     m_others->setCurrentIndex(start.othersHeld ? 1 : 0);
@@ -409,7 +439,7 @@ bool LoadForm::byTable(bool around) const
 bool LoadForm::byShares() const
 {
     const int k = m_kinds->checkedId();
-    return m_context.shares && (k == int(Kind::Force) || k == int(Kind::Pressure)) && m_varies->currentIndex() == 1;
+    return m_context.shares && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure)) && m_varies->currentIndex() == 1;
 }
 
 // The table's rows for what it now gives: the start's, or from what stands
@@ -417,7 +447,7 @@ bool LoadForm::byShares() const
 void LoadForm::showTable()
 {
     const int k = m_kinds->checkedId();
-    if (m_context.shares && (k == int(Kind::Force) || k == int(Kind::Pressure))) {
+    if (m_context.shares && (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Pressure))) {
         m_varies->setItemText(0, tr("All of it, at once and for good"));
         auto *form = static_cast<QFormLayout *>(layout());
         form->setRowVisible(m_varies, true);
@@ -475,8 +505,9 @@ void LoadForm::showKind()
     auto *form = static_cast<QFormLayout *>(layout());
     const int k = m_kinds->checkedId();
     const bool chosen = k >= 0;
-    const bool directed = k == int(Kind::Move) || k == int(Kind::Force);
+    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment);
     const bool byComponents = directed && m_lastDirection == Components;
+    const QString turning = m_context.force + " " + m_context.length;
     form->setRowVisible(m_place, chosen);
     form->setRowVisible(m_directionRow, directed);
     form->setRowVisible(m_directionText, directed);
@@ -493,13 +524,19 @@ void LoadForm::showKind()
                          : k == int(Kind::Bolt) ? tr("Tightened to") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
-    form->setRowVisible(m_forceBox, k == int(Kind::Force) && byComponents);
+    form->setRowVisible(m_forceBox, (k == int(Kind::Force) || k == int(Kind::Moment)) && byComponents);
+    for (QLabel *l : m_componentUnit)
+        l->setText(k == int(Kind::Moment) ? turning : m_context.force);
+    form->setRowVisible(m_through, k == int(Kind::Force));
+    form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
     if (k == int(Kind::Move))
         m_unit->setText(m_context.length);
     else if (k == int(Kind::Force))
-        m_unit->setText(tr("%1, total, spread over the faces by area").arg(m_context.force));
+        m_unit->setText((m_through->currentIndex() == 1 ? tr("%1 in all") : tr("%1, total, spread over the faces by area")).arg(m_context.force));
+    else if (k == int(Kind::Moment))
+        m_unit->setText(tr("%1 in all").arg(turning));
     else if (k == int(Kind::Pressure))
         m_unit->setText(tr("%1, positive pushes into the faces").arg(m_context.stress));
     else if (k == int(Kind::Bolt))
@@ -530,6 +567,10 @@ void LoadForm::showKind()
     else if (k == int(Kind::Bolt))
         note = tr("Tightened in the first step. The steps after it hold each bolt at the length it then has, and its force follows "
                   "their loads. The shank stands free halfway along; the head and the thread are held by contact or joined.");
+    else if (k == int(Kind::Moment))
+        note = tr("Turns the faces about their middle, by the right hand about the direction. They stay free to change shape.");
+    else if (k == int(Kind::Force) && m_through->currentIndex() == 1)
+        note = tr("The faces take the force and the moment it makes about their middle. They stay free to change shape.");
     else if (k == int(Kind::Symmetry))
         note = tr("No movement across the faces; they must be square to x, y or z.");
     m_note->setText(note);
@@ -683,6 +724,8 @@ core::LoadChoice LoadForm::choice() const
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
     c.components = {m_component[0]->text().trimmed().toDouble(), m_component[1]->text().trimmed().toDouble(),
                     m_component[2]->text().trimmed().toDouble()};
+    c.through = c.kind == Kind::Force && m_through->currentIndex() == 1;
+    c.at = {m_at[0]->text().trimmed().toDouble(), m_at[1]->text().trimmed().toDouble(), m_at[2]->text().trimmed().toDouble()};
     return c;
 }
 
@@ -699,7 +742,7 @@ QString LoadForm::problem() const
         t.toDouble(&ok);
         return ok;
     };
-    const bool directed = k == int(Kind::Move) || k == int(Kind::Force);
+    const bool directed = k == int(Kind::Move) || k == int(Kind::Force) || k == int(Kind::Moment);
     if (directed && m_lastDirection == Normal) {
         QString why;
         if (!m_context.normal || !m_context.normal(&why))
@@ -741,10 +784,14 @@ QString LoadForm::problem() const
         for (int i = 0; i < 3; ++i)
             if (m_axisState[i]->currentIndex() == 2 && !number(m_axisValue[i], false))
                 return tr("the value for %1 is not a number").arg(QChar('x' + i));
-    if (k == int(Kind::Force) && byComponents)
+    if ((k == int(Kind::Force) || k == int(Kind::Moment)) && byComponents)
         for (int i = 0; i < 3; ++i)
             if (!number(m_component[i], true))
-                return tr("the force's %1 is not a number").arg(QChar('x' + i));
+                return (k == int(Kind::Force) ? tr("the force's %1 is not a number") : tr("the moment's %1 is not a number")).arg(QChar('x' + i));
+    if (k == int(Kind::Force) && m_through->currentIndex() == 1)
+        for (int i = 0; i < 3; ++i)
+            if (!number(m_at[i], true))
+                return tr("the point's %1 is not a number").arg(QChar('x' + i));
     return {};
 }
 

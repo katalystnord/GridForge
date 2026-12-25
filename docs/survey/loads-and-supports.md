@@ -123,7 +123,8 @@ the others stay free. Simple to explain, but full fixing takes three items.
    cases as on/off tables (SolidWorks, Onshape, Inspire, COMSOL).
 8. **Moving a load to a point with its moment** (ANSYS Remote Force, COMSOL
    Resultant) is how analysts push a grip sideways without loading one face
-   unevenly. Not in GridForge's study spec yet.
+   unevenly. In GridForge since 2026-12-25
+   (study spec 4.6).
 
 ---
 

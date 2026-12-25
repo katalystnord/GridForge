@@ -715,12 +715,22 @@ Loads, in a step:
 | load | means | ccx |
 |---|---|---|
 | `"force": {"x": 1000}` | a total force on the group, spread over its faces by area | `*CLOAD` at the nodes, each node's share from the faces' element areas (with quadratic elements' midside weights), summing exactly to the total |
+| `"force": {"z": -500}, "at": {"x": 130, "y": 80, "z": 0}` | the force acting through a point, on the faces or off them: they take the force and the moment it makes about their middle (added 2026-12-25). Directions not given are 0 | the same, with the moment's share added |
+| `"moment": {"x": 100000}` | a moment (N mm in mm-N-s, N m in m-N-s) turning the faces about the middle of their area, by the right hand (added 2026-12-25) | `*CLOAD`: a load on the faces that grows with the distance from the axis, a x (r - c), each node's share by its shape functions |
 | `"pressure": 5` | normal pressure on the group's faces, positive inward | `*DLOAD`, `Pn` on the element faces of a `*SURFACE` made from the group |
 | `"gravity": {"z": -9810}` | an acceleration on solids (mm/s2 in mm-N-s) | `*DLOAD`, `GRAV`; needs density |
 | `"bolt": {"force": 10000}` | each round shank of the faces tightened to a force (N), in the first step (4.14, added 2026-12-25) | `*EQUATION` across a cut of the mesh, `*CLOAD`, then `*BOUNDARY, FIXED` |
 
 A displacement given in a step is a load in the user's words and a
 `*BOUNDARY` in ccx's; the deck follows ccx, the set-up the user.
+
+A moment, and a force through a point, leave the faces free to change shape
+(Abaqus' distributing coupling, Ansys' "deformable"; the other way, a rigid
+face, is not offered). The load is the one a round shaft in torsion and a
+section in bending have inside them, so it does not disturb the part near
+the faces. Its nodes' forces keep their directions: with large displacements
+they do not turn with the faces. A step's new force on a group replaces the
+group's force, a new moment its moment; each stands without the other.
 
 **Where a direction came from** (added 2026-11-18, David). A displacement
 or a force may say how the user gave its direction in the window, so the

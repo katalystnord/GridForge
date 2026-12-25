@@ -96,12 +96,17 @@ struct Load {
     // spec 4.11): a face held at a temperature, heat into a face, a film of
     // moving fluid on a face, heat made inside the solids, radiation between
     // a face and what is around it, or the other faces of its cavity.
-    // Bolt: a shank tightened to a force (study spec 4.14).
-    enum class Kind { Displacement, Force, Pressure, Gravity, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
+    // Bolt: a shank tightened to a force (study spec 4.14). Moment: a turning
+    // of the faces about their middle (4.6).
+    enum class Kind { Displacement, Force, Moment, Pressure, Gravity, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity, empty: every solid
     Movement displacement;  // Displacement
-    Movement vector;        // Force: the total, N; Gravity: the acceleration
+    Movement vector;        // Force: the total, N; Moment: N times the length;
+                            // Gravity: the acceleration
+    // Force: the point it acts through, by which it also turns the faces;
+    // none: evenly over them.
+    std::optional<std::array<double, 3>> at;
     double pressure = 0;    // Pressure: normal, positive inward
     double force = 0;       // Bolt: what each shank of the group is tightened to, N
     double temperature = 0; // Temperature: the face's; Film: the fluid's, K;
@@ -121,7 +126,7 @@ struct Load {
     // In a response over time (study spec 4.13): how much of the force, the
     // pressure or the gravity acts at each time. Empty: all of it, at once.
     ShareOverTime share;
-    std::optional<Direction> direction;  // Displacement, Force: how it was given, if not by components
+    std::optional<Direction> direction;  // Displacement, Force, Moment: how it was given, if not by components
 };
 
 // A step's increments (ccx's *STATIC data line): the first, the step's

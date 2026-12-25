@@ -201,7 +201,8 @@ double volumeOf(const gf::core::ResultsSeries &mesh, const QString &group)
 // the line: 1 on a 3-node triangle and 3 on a 6-node one, as ccx has them;
 // 3 x 3 on a quadrilateral of 4 or 8 (corners, then the middles of sides
 // 1-2, 2-3, ...).
-std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &face)
+// `fine`: enough points on a triangle for a load that grows across it.
+std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &face, bool fine = false)
 {
     std::vector<vtkIdType> nodes = face.corners;
     nodes.insert(nodes.end(), face.middles.begin(), face.middles.end());
@@ -226,6 +227,20 @@ std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &fac
             p.shape.push_back({nodes[k], N[k]});
         out.push_back(p);
     };
+    if (fine && (nodes.size() == 3 || nodes.size() == 6)) {
+        // Six points, exact to the fourth degree (Dunavant 1985).
+        for (const auto &[a, w] : {std::pair{0.445948490915965, 0.223381589678011}, std::pair{0.091576213509771, 0.109951743655322}})
+            for (const auto &[r, t] : {std::pair{a, a}, std::pair{1 - 2 * a, a}, std::pair{a, 1 - 2 * a}}) {
+                const double o = 1 - r - t;
+                if (nodes.size() == 3)
+                    add({o, r, t}, {-1, 1, 0}, {-1, 0, 1}, w / 2, 1);
+                else
+                    add({o * (2 * o - 1), r * (2 * r - 1), t * (2 * t - 1), 4 * o * r, 4 * r * t, 4 * t * o},
+                        {1 - 4 * o, 4 * r - 1, 0, 4 * (o - r), 4 * t, -4 * t},
+                        {1 - 4 * o, 0, 4 * t - 1, -4 * r, 4 * r, 4 * (o - t)}, w / 2, 1);
+            }
+        return out;
+    }
     if (nodes.size() == 3) {
         add({1.0 / 3, 1.0 / 3, 1.0 / 3}, {-1, 1, 0}, {-1, 0, 1}, 0.5, 1);
         return out;
@@ -284,6 +299,67 @@ void quadShares(vtkUnstructuredGrid *grid, OuterFace &face)
         for (size_t k = 0; k < p.shape.size(); ++k)
             face.shares[k] = {p.shape[k].first, face.shares[k].second + p.shape[k].second * p.size};
     }
+}
+
+// Each node's force where faces are turned by a moment about their middle: a load on them that grows
+// with the distance from the axis, a x (r - c), as the stress in a round
+// shaft and across a bent section does. In all it is the moment and no force.
+using Vec = std::array<double, 3>;
+Vec cross(const Vec &a, const Vec &b)
+{
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+std::map<vtkIdType, Vec> turned(vtkUnstructuredGrid *grid, const std::vector<OuterFace> &faces, const Vec &moment)
+{
+    struct At {
+        Vec x{};
+        GaussPoint p;
+    };
+    std::vector<At> points;
+    double area = 0;
+    Vec c{};
+    for (const OuterFace &f : faces)
+        for (GaussPoint &p : pointsOf(grid, f, true)) {
+            At a;
+            for (const auto &[node, share] : p.shape) {
+                double x[3];
+                grid->GetPoint(node, x);
+                for (size_t d = 0; d < 3; ++d)
+                    a.x[d] += share * x[d];
+            }
+            for (size_t d = 0; d < 3; ++d)
+                c[d] += p.size * a.x[d];
+            area += p.size;
+            a.p = std::move(p);
+            points.push_back(std::move(a));
+        }
+    for (double &d : c)
+        d /= area;
+    double j[3][3] = {};  // of the area about c, by which `a` gives the moment
+    for (At &a : points) {
+        double r2 = 0;
+        for (size_t d = 0; d < 3; ++d) {
+            a.x[d] -= c[d];
+            r2 += a.x[d] * a.x[d];
+        }
+        for (size_t d = 0; d < 3; ++d)
+            for (size_t e = 0; e < 3; ++e)
+                j[d][e] += a.p.size * ((d == e ? r2 : 0) - a.x[d] * a.x[e]);
+    }
+    double inverse[3][3];
+    vtkMath::Invert3x3(j, inverse);
+    Vec a{};
+    for (size_t d = 0; d < 3; ++d)
+        for (size_t e = 0; e < 3; ++e)
+            a[d] += inverse[d][e] * moment[e];
+    std::map<vtkIdType, Vec> out;
+    for (const At &p : points) {
+        const Vec t = cross(a, p.x);
+        for (const auto &[node, share] : p.p.shape)
+            for (size_t d = 0; d < 3; ++d)
+                out[node][d] += share * p.p.size * t[d];
+    }
+    return out;
 }
 
 // The sides a group's faces are, on the outside of the mesh. Where the
@@ -785,6 +861,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // another group's at a shared edge, that one's share is written again.
     using NodeForces = std::map<std::pair<long long, int>, double>;
     std::map<QString, NodeForces> acting;
+    std::set<QString> wasThrough;  // the groups whose force acts through a point
     // Heat over time from a steady state: that state first, a step of its own
     // that keeps nothing, as long as the one after it so that ccx's running time
     // is that of the results and one duration (the adapter takes it off).
@@ -1008,7 +1085,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 changing += "*RADIATE" + ofT + "\n";
             if ((l.kind == Kind::HeatFlux || l.kind == Kind::HeatSource) && byH)
                 changing += "*DFLUX" + ofH + "\n";
-            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film
+            if ((l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::Moment || l.kind == Kind::HeatFlux || l.kind == Kind::Film
                  || l.kind == Kind::Radiation)
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
@@ -1087,11 +1164,46 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 std::map<long long, vtkIdType> byId;
                 for (const auto &[p, w] : weight)
                     byId[nodeId(p)] = p;
-                const std::optional<double> by[3] = {l.vector.x, l.vector.y, l.vector.z};
+                std::optional<double> by[3] = {l.vector.x, l.vector.y, l.vector.z};
+                // Through a point it also turns the faces, and is whole: the
+                // directions not given are 0, and an earlier one's are over.
+                std::map<vtkIdType, Vec> turns;
+                if (l.at) {
+                    // What the force spread evenly makes about the point,
+                    // node by node, taken off again.
+                    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+                    Vec moment{};
+                    for (const auto &[p, w] : weight) {
+                        Vec arm;
+                        grid->GetPoint(p, arm.data());
+                        for (size_t d = 0; d < 3; ++d)
+                            arm[d] -= (*l.at)[d];
+                        const Vec its = cross(arm, {by[0].value_or(0) * w / total, by[1].value_or(0) * w / total, by[2].value_or(0) * w / total});
+                        for (size_t d = 0; d < 3; ++d)
+                            moment[d] -= its[d];
+                    }
+                    turns = turned(grid, outerFaces(mesh, setup, sides, l.group, &byNodes), moment);
+                    for (const auto &[p, f] : turns)
+                        byId[nodeId(p)] = p;  // corners too, which an even load gives nothing
+                    for (std::optional<double> &d : by)
+                        d = d.value_or(0);
+                    deck += QString("** step %1: the force on %2 acts through (%3, %4, %5): spread evenly, and as the moment that makes "
+                                    "about their middle\n")
+                                .arg(step.name, l.group, inpNumber((*l.at)[0]), inpNumber((*l.at)[1]), inpNumber((*l.at)[2]));
+                }
+                const bool whole = l.at || wasThrough.count(l.group);
+                if (whole)
+                    for (const auto &[at, share] : acting[l.group])
+                        set[l.group].insert({at, 0});
+                if (l.at)
+                    wasThrough.insert(l.group);
+                else
+                    wasThrough.erase(l.group);
                 for (const auto &[id, p] : byId)
-                    for (int d = 0; d < 3; ++d)
-                        if (by[d] && (*by[d] != 0 || acting[l.group].count({id, d + 1}))) {
-                            const double share = *by[d] * weight[p] / total;
+                    for (int d = 0; d < 3; ++d) {
+                        const double more = l.at ? turns[p][size_t(d)] : 0;
+                        if (by[d] && (*by[d] != 0 || more != 0 || acting[l.group].count({id, d + 1}))) {
+                            const double share = *by[d] * weight[p] / total + more;
                             if (swings) {
                                 forcesHere[{id, d + 1}].push_back({number - 2, share});
                                 continue;
@@ -1099,6 +1211,38 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
                             set[l.group][{id, d + 1}] += share;
                         }
+                    }
+                if (whole)
+                    for (const auto &[at, share] : set[l.group])
+                        if (share == 0)
+                            cloads += QString("%1, %2, 0\n").arg(at.first).arg(at.second);
+            } else if (l.kind == Kind::Moment) {
+                const Vec moment{l.vector.x.value_or(0), l.vector.y.value_or(0), l.vector.z.value_or(0)};
+                deck += QString("** step %1: %2 turned by a moment of (%3, %4, %5) about their middle\n")
+                            .arg(step.name, l.group, inpNumber(moment[0]), inpNumber(moment[1]), inpNumber(moment[2]));
+                const std::map<vtkIdType, Vec> turns =
+                    turned(mesh.points.front().grid, outerFaces(mesh, setup, sides, l.group, &byNodes), moment);
+                double most = 0;
+                for (const auto &[p, f] : turns)
+                    for (double d : f)
+                        most = std::max(most, std::abs(d));
+                // Apart from the group's force: either may change alone.
+                const QString its = l.group + "\n moment";
+                std::map<long long, Vec> byId;
+                for (const auto &[p, f] : turns)
+                    byId[nodeId(p)] = f;
+                for (const auto &[id, f] : byId)
+                    for (int d = 0; d < 3; ++d) {
+                        const double share = std::abs(f[size_t(d)]) > 1e-12 * most ? f[size_t(d)] : 0;
+                        if (share == 0 && !acting[its].count({id, d + 1}))
+                            continue;
+                        if (swings) {
+                            forcesHere[{id, d + 1}].push_back({number - 2, share});
+                            continue;
+                        }
+                        cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
+                        set[its][{id, d + 1}] += share;
+                    }
             } else {
                 const double x = l.vector.x.value_or(0), y = l.vector.y.value_or(0), z = l.vector.z.value_or(0);
                 const double size = std::sqrt(x * x + y * y + z * z);

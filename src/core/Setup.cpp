@@ -124,8 +124,9 @@ Movement movement(const QJsonValue &v, const QString &where)
 // needs the geometry, and is measured where the window makes it.
 Direction direction(const Load &load, const QJsonValue &v, const QString &where)
 {
-    if (load.kind != Load::Kind::Displacement && load.kind != Load::Kind::Force)
-        fault(where, "a direction is for a displacement or a force");
+    if (load.kind != Load::Kind::Displacement && load.kind != Load::Kind::Force
+        && load.kind != Load::Kind::Moment)
+        fault(where, "a direction is for a displacement, a force or a moment");
     const std::optional<Direction> d = parseDirection(v.toString());
     if (!d)
         fault(where + ".direction",
@@ -135,7 +136,7 @@ Direction direction(const Load &load, const QJsonValue &v, const QString &where)
     if (d->from == Direction::From::Axis) {
         const bool displacement = load.kind == Load::Kind::Displacement;
         const Movement &m = displacement ? load.displacement : load.vector;
-        const QString what = displacement ? "displacement" : "force";
+        const QString what = displacement ? "displacement" : load.kind == Load::Kind::Moment ? "moment" : "force";
         const std::optional<double> parts[3] = {m.x, m.y, m.z};
         const QString says = directionText(*d);
         for (int i = 0; i < 3; ++i)
@@ -868,10 +869,10 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "pressure", "gravity", "bolt", "temperature", "heat flux", "film",
+            for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "bolt", "temperature", "heat flux", "film",
                                     "heat source", "radiation"})
                 kinds += l.contains(key) ? 1 : 0;
-            const QString all = "displacement, force, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation";
+            const QString all = "displacement, force, moment, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation";
             if (kinds == 0)
                 fault(at, "says none of " + all);
             if (kinds > 1)
@@ -882,10 +883,10 @@ Setup read(const QJsonObject &o)
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
             const Group *g = load.group.isEmpty() ? nullptr : s.group(load.group);
-            if (response && !l.contains("force") && !l.contains("pressure") && !l.contains("gravity"))
-                fault(at, "a frequency response takes a force, a pressure or gravity (the acceleration of what the part stands on)");
-            if (swings && !l.contains("force") && !l.contains("pressure") && !l.contains("gravity"))
-                fault(at, "a response over time takes a force, a pressure or gravity (the acceleration of what the part stands on)");
+            if (response && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
+                fault(at, "a frequency response takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
+            if (swings && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
+                fault(at, "a response over time takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
             if (l.contains("over time")) {
                 if (!swings)
                     fault(at + ".over time", QString("a %1 step's load has none; a response over time's has").arg(step.kind));
@@ -894,6 +895,13 @@ Setup read(const QJsonObject &o)
             }
             if (l.contains("displacement")) {
                 load.displacement = movement(l["displacement"], at + ".displacement");
+            } else if (l.contains("moment")) {
+                if (g->faces.empty())
+                    fault(at, QString("a moment turns faces; group \"%1\" has none").arg(load.group));
+                load.kind = Load::Kind::Moment;
+                load.vector = movement(l["moment"], at + ".moment");
+                if (load.vector.x.value_or(0) == 0 && load.vector.y.value_or(0) == 0 && load.vector.z.value_or(0) == 0)
+                    fault(at + ".moment", "0: nothing is turned");
             } else if (l.contains("force") || l.contains("pressure")) {
                 const bool force = l.contains("force");
                 if (g->faces.empty())
@@ -902,10 +910,15 @@ Setup read(const QJsonObject &o)
                 load.kind = force ? Load::Kind::Force : Load::Kind::Pressure;
                 if (force)
                     load.vector = movement(l["force"], at + ".force");
-                else if (!l["pressure"].isDouble())
+                if (force && l.contains("at")) {
+                    const Movement p = movement(l["at"], at + ".at");
+                    if (!p.x || !p.y || !p.z)
+                        fault(at + ".at", "the point the force acts through needs x, y and z");
+                    load.at = {*p.x, *p.y, *p.z};
+                }
+                if (!force && !l["pressure"].isDouble())
                     fault(at + ".pressure", "not a number");
-                else
-                    load.pressure = l["pressure"].toDouble();
+                load.pressure = l["pressure"].toDouble();
             } else if (l.contains("temperature") || l.contains("heat flux") || l.contains("film")
                        || l.contains("radiation")) {
                 const char *what = l.contains("temperature") ? "temperature" : l.contains("film") ? "film"
@@ -995,6 +1008,8 @@ Setup read(const QJsonObject &o)
                 load.kind = Load::Kind::Gravity;
                 load.vector = movement(l["gravity"], at + ".gravity");
             }
+            if (l.contains("at") && load.kind != Load::Kind::Force)
+                fault(at + ".at", "a point to act through is for a force");
             if (l.contains("direction"))
                 load.direction = direction(load, l["direction"], at);
             if (l.contains("repeats")) {

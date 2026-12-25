@@ -28,14 +28,14 @@ Vec axis(int a, double sign)
 Marker held(int a, const Vec &centre, const Vec &normal, const QString &key)
 {
     const double across = dot(axis(a, 1), normal);
-    return {Marker::Shape::Cone, "support", key, centre, axis(a, across > 1e-9 ? -1 : 1), false};
+    return {Marker::Shape::Cone, "support", key, centre, axis(a, across > 1e-9 ? -1 : 1), {}, false};
 }
 
 // An arrow along `d`: out of the faces from their centre when it points
 // out of them, else ending on them.
 Marker arrow(const QString &role, const Vec &d, const Vec &centre, const Vec &normal, const QString &key)
 {
-    return {Marker::Shape::Arrow, role, key, centre, d, dot(d, normal) >= -1e-9};
+    return {Marker::Shape::Arrow, role, key, centre, d, {}, dot(d, normal) >= -1e-9};
 }
 
 } // namespace
@@ -87,15 +87,26 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             }
             break;
         }
+        case core::LoadChoice::Kind::Moment:
         case core::LoadChoice::Kind::Force: {
-            const QJsonObject f = entry["force"].toObject();
+            const bool turns = c.kind == core::LoadChoice::Kind::Moment;
+            const QJsonObject f = entry[turns ? "moment" : "force"].toObject();
             Vec v{f["x"].toDouble(), f["y"].toDouble(), f["z"].toDouble()};
             const double size = std::sqrt(dot(v, v));
             if (size == 0)
                 break;
             for (double &x : v)
                 x /= size;
-            out.push_back(arrow("force", v, centre, normal, key));
+            if (turns) {
+                out.push_back({Marker::Shape::Turn, "moment", key, centre, v, {}, dot(v, normal) >= -1e-9});
+            } else if (c.through) {
+                // Its tip at the point, and a line there from the faces.
+                const Vec point{c.at.x, c.at.y, c.at.z};
+                out.push_back({Marker::Shape::Line, "force", key, centre, {}, point});
+                out.push_back({Marker::Shape::Arrow, "force", key, point, v, {}, false});
+            }
+            else
+                out.push_back(arrow("force", v, centre, normal, key));
             break;
         }
         // Heat in at the faces, as an arrow into them; out, away from them.

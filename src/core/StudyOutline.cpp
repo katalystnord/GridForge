@@ -112,6 +112,22 @@ QString directed(const Movement &m, const std::optional<Direction> &d, const QSt
     return text + ", " + components(others);
 }
 
+// The point a force acts through, where it is not spread evenly.
+QString throughWords(const Load &l)
+{
+    return l.at ? QString(", through x %1, y %2, z %3").arg(number((*l.at)[0]), number((*l.at)[1]), number((*l.at)[2])) : QString();
+}
+
+// "500 N mm about +z"
+QString momentText(const Load &l, const UnitNames &u)
+{
+    QString text = directed(l.vector, l.direction, u.force + " " + u.length, false);
+    text.replace(" along ", " about ");
+    if (!l.direction)
+        text += ", about each";
+    return text;
+}
+
 QString numbers(const char *one, const char *many, const std::vector<int> &n)
 {
     if (n.empty())
@@ -360,7 +376,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                          "load", key, {}});
                 break;
             case Load::Kind::Force:
-                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + shareWords(l.share), "load", key, {}});
+                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share), "load", key, {}});
+                break;
+            case Load::Kind::Moment:
+                item.children.push_back({"Moment: " + l.group, momentText(l, u) + shareWords(l.share), "load", key, {}});
                 break;
             case Load::Kind::Pressure:
                 item.children.push_back({"Pressure: " + l.group, number(l.pressure) + " " + u.stress + shareWords(l.share), "load", key, {}});
@@ -485,7 +504,11 @@ StepTable stepTable(const Study &study)
                 break;
             case Load::Kind::Force:
                 title = "Force: " + l.group;
-                text = directed(l.vector, l.direction, u.force, false) + shareWords(l.share);
+                text = directed(l.vector, l.direction, u.force, false) + throughWords(l) + shareWords(l.share);
+                break;
+            case Load::Kind::Moment:
+                title = "Moment: " + l.group;
+                text = momentText(l, u) + shareWords(l.share);
                 break;
             case Load::Kind::Pressure:
                 title = "Pressure: " + l.group;

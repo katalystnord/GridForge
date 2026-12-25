@@ -1,0 +1,40 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Shaft": {"solids": [1]},
+   "Root": {"faces": [3]},
+   "End": {"faces": [2]},
+   "Side": {"faces": [1]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}
+  },
+  "assign": {"Shaft": "Steel"},
+  "supports": [{"group": "Root", "fixed": true}],
+  "steps": [
+   {
+    "name": "Turned",
+    "kind": "static",
+    "loads": [{"group": "End", "moment": {"x": 100000}, "direction": "+x"}],
+    "output": ["displacement", "stress"]
+   },
+   {
+    "name": "Pulley",
+    "kind": "static",
+    "replace": true,
+    "loads": [{"group": "End", "force": {"z": -500}, "direction": "-z", "at": {"x": 130, "y": 80, "z": 0}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "shaft.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 4, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

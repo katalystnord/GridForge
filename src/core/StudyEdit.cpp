@@ -175,6 +175,12 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 break;
             case Load::Kind::Force:
                 xyz(l.vector, u.force, "none");
+                if (l.at)
+                    for (int d = 0; d < 3; ++d)
+                        out.push_back({QString("at:%1").arg(QChar('x' + d)), QString("Through %1").arg(QChar('x' + d)), u.length, (*l.at)[size_t(d)], {}});
+                break;
+            case Load::Kind::Moment:
+                xyz(l.vector, u.force + " " + u.length, "none");
                 break;
             case Load::Kind::Gravity:
                 xyz(l.vector, u.acceleration, "none");
@@ -430,8 +436,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
     const QStringList p = partsOf(key);
     // Which names this key takes, and where in study.json they live.
     QJsonObject root = study;
-    auto apply = [&](QJsonObject target, const QStringList &names) -> std::optional<QJsonObject> {
-        for (const auto &[name, value] : edit) {
+    auto apply = [&](QJsonObject target, const QStringList &names, const Edit *part = nullptr) -> std::optional<QJsonObject> {
+        for (const auto &[name, value] : part ? *part : edit) {
             if (!names.contains(name)) {
                 fail(QString("%1 has no %2 to edit").arg(key, name));
                 return std::nullopt;
@@ -921,9 +927,22 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 film["temperature"] = toKelvin(*t->second);
             load[what] = film;
         } else {
-            const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force" : "gravity";
+            const QString kind = load.contains("displacement") ? "displacement" : load.contains("force") ? "force"
+                                 : load.contains("moment") ? "moment" : "gravity";
             const QJsonObject was = load[kind].toObject();
-            const auto changed = apply(was, {"x", "y", "z"});
+            // The point a force acts through, by names of its own.
+            Edit own;
+            QJsonObject through = load.value("at").toObject();  // [] would put one in
+            for (const auto &[name, value] : edit)
+                if (!name.startsWith("at:") || !load.contains("at"))
+                    own[name] = value;
+                else if (!value || !QStringList{"x", "y", "z"}.contains(name.mid(3)))
+                    return fail("the point the force acts through needs x, y and z");
+                else
+                    through[name.mid(3)] = *value;
+            if (load.contains("at"))
+                load["at"] = through;
+            const auto changed = apply(was, {"x", "y", "z"}, &own);
             if (!changed)
                 return {};
             load[kind] = *changed;
@@ -1831,7 +1850,7 @@ void eachUse(QJsonObject &setup, const QString &group,
                 if (o.value("group").toString() != group)
                     continue;
                 QString what = list;
-                for (const char *kind : {"displacement", "force", "pressure", "gravity", "bolt"})
+                for (const char *kind : {"displacement", "force", "moment", "pressure", "gravity", "bolt"})
                     if (QString(list) == "loads" && o.contains(kind))
                         what = kind;
                 use(QString("step %1's %2").arg(name, what), o);
@@ -2095,7 +2114,7 @@ QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = 
     const bool support = entry.contains("fixed") || entry.contains("symmetry");
     if (step >= 0)
         return support ? "supports" : "loads";
-    for (const char *kind : {"force", "pressure", "gravity", "bolt"})
+    for (const char *kind : {"force", "moment", "pressure", "gravity", "bolt"})
         if (entry.contains(kind)) {
             if (error)
                 *error = QString("a %1 is given in a step, not among the supports").arg(kind);

@@ -170,6 +170,27 @@ CASE(each_kind_is_drawn_in_its_true_direction)
         }
     }
     CHECK(fixedCones == 3 && force && pressure);
+
+    // A moment turns about its direction at the faces' middle; a force through
+    // a point is drawn there, with a line to it from the faces.
+    CHECK(core::addItem(folder, "step:0", QJsonObject{{"group", "Top"}, {"moment", QJsonObject{{"z", -50}}}}, &error) == "load:0:3");
+    CHECK(core::addItem(folder, "step:0",
+                        QJsonObject{{"group", "Top"}, {"force", QJsonObject{{"y", 5}}}, {"at", QJsonObject{{"x", 7}, {"y", 8}, {"z", 90}}}}, &error)
+          == "load:0:4");
+    int turns = 0, lines = 0, there = 0;
+    for (const gui::Marker &k : gui::markersFor(core::readStudy(folder, &error), 0, boxSurface())) {
+        if (k.key == "load:0:3") {
+            ++turns;
+            CHECK(k.shape == gui::Marker::Shape::Turn && k.role == "moment" && near(k.at, side(2, 1)) && near(k.direction, axisVector(2, -1)));
+        } else if (k.key == "load:0:4" && k.shape == gui::Marker::Shape::Line) {
+            ++lines;
+            CHECK(near(k.at, side(2, 1)) && near(k.to, {7, 8, 90}));
+        } else if (k.key == "load:0:4") {
+            ++there;
+            CHECK(k.shape == gui::Marker::Shape::Arrow && near(k.at, {7, 8, 90}) && near(k.direction, axisVector(1, 1)));
+        }
+    }
+    CHECK(turns == 1 && lines == 1 && there == 1);
     // A step that keeps them draws them too; none before they are set.
     CHECK(gui::markersFor(study, 5, boxSurface()).empty());
     CHECK(gui::markersFor(study, 0, nullptr).empty());

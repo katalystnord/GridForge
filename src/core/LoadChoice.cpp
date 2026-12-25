@@ -162,7 +162,9 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
         e["direction"] = directionText(c.direction);
         break;
     }
+    case LoadChoice::Kind::Moment:
     case LoadChoice::Kind::Force: {
+        const bool turns = c.kind == LoadChoice::Kind::Moment;
         Vec3 v;
         if (c.direction.from == Direction::From::Components)
             v = c.components;
@@ -173,8 +175,10 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
             v = scaled(c.unit, sense * c.magnitude);
         const QJsonObject f = components(v);
         if (f.isEmpty())
-            return fail("a force of 0 does nothing");
-        e["force"] = f;
+            return fail(turns ? "a moment of 0 does nothing" : "a force of 0 does nothing");
+        e[turns ? "moment" : "force"] = f;
+        if (c.through && !turns)
+            e["at"] = QJsonObject{{"x", c.at.x}, {"y", c.at.y}, {"z", c.at.z}};
         if (c.direction.from != Direction::From::Components)
             e["direction"] = directionText(c.direction);
         break;
@@ -231,7 +235,8 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
         break;
     }
     }
-    const bool shared = !c.shares.empty() && (c.kind == LoadChoice::Kind::Force || c.kind == LoadChoice::Kind::Pressure);
+    const bool shared = !c.shares.empty() 
+                        && (c.kind == LoadChoice::Kind::Force || c.kind == LoadChoice::Kind::Moment || c.kind == LoadChoice::Kind::Pressure);
     if (shared)
         e["over time"] = written(0, c.shares, false);
     if (c.repeats && (shared || !c.magnitudes.empty() || !c.arounds.empty()))
@@ -291,9 +296,12 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
         c.kind = LoadChoice::Kind::HeatSource;
         c.total = e["heat source"].isObject();
         c.magnitude = read(c.total ? e["heat source"].toObject()["power"] : e["heat source"], &c.magnitudes, false);
-    } else if (e.contains("force")) {
-        c.kind = LoadChoice::Kind::Force;
-        const Vec3 v = vectorOf(e["force"].toObject());
+    } else if (e.contains("force") || e.contains("moment")) {
+        const bool turns = e.contains("moment");
+        c.kind = turns ? LoadChoice::Kind::Moment : LoadChoice::Kind::Force;
+        const Vec3 v = vectorOf(e[turns ? "moment" : "force"].toObject());
+        c.through = !turns && e.contains("at");
+        c.at = vectorOf(e["at"].toObject());
         if (c.direction.from == Direction::From::Axis) {
             c.magnitude = std::abs(at(v, c.direction.axis));
         } else if (c.direction.from != Direction::From::Components) {

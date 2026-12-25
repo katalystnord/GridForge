@@ -558,6 +558,25 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# Moments on faces and forces through a point off them (study spec 4.6).
+# NEGATIVE CHECKS, 2026-12-25: red with the corners' part of the moment dropped (as it
+# first was: an even load gives a quadratic triangle's corners nothing), the arm
+# turned round, the area's products left out, the load the same at any distance from
+# the axis (solved, too), an earlier force's other directions left standing, a moment
+# taking the force's place, the point not written; test_markers red with the turn
+# drawn off the faces' middle.
+add_executable(test_moments test_moments.cpp)
+target_link_libraries(test_moments PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_moments PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME moments_are_spread_over_faces COMMAND test_moments)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_moments gf-study gf-calculix)
+    add_test(NAME ccx_turns_a_shaft_as_by_hand
+        COMMAND test_moments --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/moments)
+    set_tests_properties(ccx_turns_a_shaft_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # Bolts tightened to a force, the mesh cut across their shanks (docs/bolts.md).
 # NEGATIVE CHECKS, 2026-12-25: test_bolts red with only those elements moved to the
 # doubled nodes that have a whole side in the cut (as ccx's own section does), the axis

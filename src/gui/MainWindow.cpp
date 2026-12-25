@@ -126,6 +126,8 @@
 #include <vtkStaticCellLocator.h>
 #include <vtkCellData.h>
 #include <vtkUnsignedCharArray.h>
+#include <vtkTubeFilter.h>
+#include <vtkLineSource.h>
 #include <vtkPolyData.h>
 #include <vtkCommand.h>
 
@@ -4557,6 +4559,43 @@ void MainWindow::showLayer(int layout)
     m_view->renderWindow()->Render();
 }
 
+namespace {
+
+// A turn about +x by the right hand, 0.4 in radius: a ring open for a quarter,
+// a tip at its end.
+vtkSmartPointer<vtkPolyDataAlgorithm> turnSource()
+{
+    constexpr double radius = 0.4, pi = 3.14159265358979323846;
+    constexpr int pieces = 36;
+    vtkNew<vtkPoints> points;
+    vtkNew<vtkCellArray> line;
+    line->InsertNextCell(pieces + 1);
+    for (int k = 0; k <= pieces; ++k) {
+        const double t = 1.5 * pi * k / pieces;
+        line->InsertCellPoint(points->InsertNextPoint(0, radius * std::cos(t), radius * std::sin(t)));
+    }
+    vtkNew<vtkPolyData> ring;
+    ring->SetPoints(points);
+    ring->SetLines(line);
+    vtkNew<vtkTubeFilter> tube;
+    tube->SetInputData(ring);
+    tube->SetRadius(0.05);
+    tube->SetNumberOfSides(12);
+    tube->CappingOn();
+    vtkNew<vtkConeSource> tip;
+    tip->SetResolution(16);
+    tip->SetHeight(0.3);
+    tip->SetRadius(0.13);
+    tip->SetCenter(0, 0.12, -radius);  // on from the ring's end, which goes along +y there
+    tip->SetDirection(0, 1, 0);
+    auto both = vtkSmartPointer<vtkAppendPolyData>::New();
+    both->AddInputConnection(tube->GetOutputPort());
+    both->AddInputConnection(tip->GetOutputPort());
+    return both;
+}
+
+} // namespace
+
 void MainWindow::refreshMarkers()
 {
     if (m_markersActor) {
@@ -4582,7 +4621,7 @@ void MainWindow::refreshMarkers()
             return {70, 130, 220};
         if (role == "move")
             return {160, 110, 230};
-        if (role == "force")
+        if (role == "force" || role == "moment")
             return {235, 200, 40};
         if (role == "heat")
             return {40, 180, 160};
@@ -4605,6 +4644,24 @@ void MainWindow::refreshMarkers()
             source = arrow;
             for (int k = 0; k < 3; ++k)
                 start[k] = m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
+        } else if (m.shape == Marker::Shape::Line) {
+            // As it lies: neither turned nor sized.
+            vtkNew<vtkLineSource> line;
+            line->SetPoint1(0, 0, 0);
+            line->SetPoint2(m.to[0] - m.at[0], m.to[1] - m.at[1], m.to[2] - m.at[2]);
+            vtkNew<vtkTubeFilter> tube;
+            tube->SetInputConnection(line->GetOutputPort());
+            tube->SetRadius(0.012 * length);
+            tube->SetNumberOfSides(8);
+            source = tube;
+            scale = 1;
+            for (int k = 0; k < 3; ++k)
+                start[k] = m.at[k];
+        } else if (m.shape == Marker::Shape::Turn) {
+            // Three quarters of a ring about +x with a tip, off the faces.
+            source = turnSource();
+            for (int k = 0; k < 3; ++k)
+                start[k] = m.at[k] + (m.outward ? 0.25 : -0.25) * length * m.direction[k];
         } else {
             vtkNew<vtkConeSource> cone;
             cone->SetResolution(16);
@@ -4618,7 +4675,8 @@ void MainWindow::refreshMarkers()
         vtkNew<vtkTransform> place;
         place->Translate(start);
         // Turned from +x onto the direction, about their cross product.
-        const double d[3] = {m.direction[0], m.direction[1], m.direction[2]};
+        const bool lies = m.shape == Marker::Shape::Line;
+        const double d[3] = {lies ? 1 : m.direction[0], m.direction[1], m.direction[2]};
         const double cross[3] = {0, -d[2], d[1]};
         const double sine = std::sqrt(cross[1] * cross[1] + cross[2] * cross[2]);
         const double angle = std::atan2(sine, d[0]) * 180 / 3.14159265358979323846;
