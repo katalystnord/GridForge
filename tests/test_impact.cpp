@@ -113,7 +113,6 @@ CASE(what_is_not_checked_with_an_impact_is_refused)
     CHECK(whyNot(with({}, {{"contact", one(mortar)}})).contains("mortar contact in an impact step is not checked"));
     CHECK(whyNot(with({}, {{"contact", one(tied)}})).isEmpty());
     CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"displacement", QJsonObject{{"x", 1}}}})}})).contains("hold still"));
-    CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"elastic", QJsonObject{{"stiffness", 10}}}})}})).contains("elastic support in an impact"));
     QJsonObject setup = with({});
     setup["steps"] = QJsonArray{setup["steps"].toArray()[0], QJsonObject{{"name", "Then"}, {"kind", "static"}}};
     CHECK(whyNot(setup).contains("the only step of its set-up"));
@@ -253,6 +252,15 @@ CASE(tied_parts_are_joined_node_by_node)
     CHECK(gf::calculix::looseNodes(" *WARNING in gentiedmpc: no tied MPC\n          generated for node          12\n"
                                    " *WARNING in gentiedmpc:\n          DOF            1  of node            7  is not active;\n"
                                    " *WARNING in gentiedmpc:\n          DOF            2  of node            7  is not active;\n").startsWith("2 nodes"));
+}
+
+CASE(a_part_may_land_on_an_elastic_support_alone)
+{
+    const QString deck = deckOf(with({}, {{"contact", QJsonValue()}, {"supports", one({{"group", "Hammer face"}, {"elastic", QJsonObject{{"stiffness", 10}, {"pushes only", true}}}})}}));
+    CHECK(deck.contains("*ELEMENT, TYPE=SPRING1, ELSET=GFPUSH") && deck.contains("*DYNAMIC, EXPLICIT") && !deck.contains("*CONTACT"));
+    QString why;
+    deckOf(with({}, {{"contact", QJsonValue()}}), &why);
+    CHECK(why.contains("nothing can be hit"));
 }
 
 CASE(the_softer_side_sets_how_stiff_the_contact_is)
@@ -429,6 +437,49 @@ int dented(const QString &gfStudy, const QString &examples, const QString &out, 
     return failures;
 }
 
+// A bar lands on a springy floor that only pushes. By hand it moves as its first
+// natural movement on that spring, w L / c tan(w L / c) = k L / E, for half a
+// period, and leaves as fast as it came.
+int landed(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/colliding-bars/bars.step", out + "/bars.step"));
+    const double bed = 800, c = std::sqrt(210000 / 7.85e-9), soft = bed * 100 / 210000;
+    double x = std::sqrt(soft);
+    for (int k = 0; k < 50; ++k)
+        x = std::atan(soft / x) / 2 + x / 2;
+    const double w = x * c / 100, leaves = 3.14159265358979 / w;
+    QJsonObject study = bars();
+    study["setup"] = with({{"over time", QJsonObject{{"duration", 1.2e-4}, {"keep every", 6e-6}}}},
+                          {{"contact", QJsonValue()}, {"supports", one({{"group", "Hammer face"}, {"elastic", QJsonObject{{"stiffness", bed}, {"pushes only", true}}}})}});
+    QFile f(out + "/study.json");
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    f.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(500000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    QFile csv(out + "/steps/solve/runs/1/results/over-time.csv"), report(out + "/steps/solve/runs/1/results/results.json");
+    if (!csv.open(QIODevice::ReadOnly) || !report.open(QIODevice::ReadOnly)) {
+        std::printf("%s\n", said.constData());
+        return 1;
+    }
+    QString why;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &why);
+    CHECK(table.heads.value(1) == "speed of Hammer mm/s" && table.rows() == 20);
+    double off = 0;
+    for (size_t k = 0; k < table.rows(); ++k) {
+        const double at = table.columns[0][k];
+        off = std::max(off, std::abs(table.columns[1][k] - (at < leaves ? 1000 * std::abs(std::cos(w * at)) : 1000)));
+    }
+    const double back = QJsonDocument::fromJson(report.readAll()).object()["impact"].toObject()["parts"].toArray()[0].toObject()["velocity at the end"].toArray()[0].toDouble();
+    std::printf("  leaves after %.1f us by hand; the speed at most %.0f of 1000 off, %.0f at the end\n", 1e6 * leaves, off, back);
+    CHECK(off < 40 && std::abs(back + 1000) < 20 && said.contains("what the elastic supports hold is not in it"));
+    return failures;
+}
+
 // The bars glued end to end, one of them moving: by hand the speed goes over to
 // the other in 2 L / c, and back in as long again.
 int glued(const QString &gfStudy, const QString &examples, const QString &out)
@@ -514,6 +565,8 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]) == "--landed")
+        return landed(argv[2], argv[3], argv[4]) ? 1 : 0;
     if (argc == 5 && QString(argv[1]) == "--glued")
         return glued(argv[2], argv[3], argv[4]) ? 1 : 0;
     if (argc == 5 && QString(argv[1]).startsWith("--dented"))

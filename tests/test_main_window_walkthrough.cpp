@@ -2636,6 +2636,14 @@ private slots:
         QTRY_VERIFY(props->findChild<QLineEdit *>("edit:stiffness"));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
         QTRY_VERIFY(next().startsWith("Mesh ready. Press Run"));
+        // With no pair, a face on an elastic support is what is hit.
+        clickLaidOut(props->findChild<QPushButton *>("removeContact"));
+        QTRY_VERIFY(setup().contacts.empty());
+        QTRY_VERIFY(next().startsWith("Say what meets: ") && next().contains("elastic support"));
+        QVERIFY(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Hammer face"}, {"elastic", QJsonObject{{"stiffness", 800}, {"pushes only", true}}}}, &error).isEmpty());
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTRY_VERIFY(next().startsWith("Mesh ready. Press Run"));
     }
 
     void a_shaken_beam_gets_a_pull_before_its_shaking()

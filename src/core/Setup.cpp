@@ -1358,8 +1358,6 @@ Setup read(const QJsonObject &o)
                 fault(QString("contact[%1]").arg(i), "mortar contact in an impact step is not checked yet; face to face, free to part or tied, is");
         for (size_t i = 0; i < s.supports.size(); ++i) {
             const Support &held = s.supports[i];
-            if (held.elastic)
-                fault(QString("supports[%1].elastic").arg(i), "an elastic support in an impact step is not checked yet");
             for (const std::optional<double> &by : {held.displacement.x, held.displacement.y, held.displacement.z})
                 if (!held.fixed && !held.symmetry && by.value_or(0) != 0)
                     fault(QString("supports[%1]").arg(i), "moved; an impact step takes supports that hold still. Give the part a velocity instead");

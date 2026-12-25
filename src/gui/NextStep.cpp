@@ -77,7 +77,7 @@ QString nextStep(const WindowState &s)
         if (s.impact && !s.hasLoad)
             return QStringLiteral("Say what moves: select the impact step, then a part and its velocity in Properties.");
         if (s.impact && !s.hasContact)
-            return QStringLiteral("Say what meets: name the faces that hit each other as groups, then Study, Add Contact.");
+            return QStringLiteral("Say what meets: name the faces that hit each other as groups, then Study, Add Contact; or let a face land on an elastic support.");
         if (s.impact)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit));
         if (s.needsSupport && !s.hasSupport)

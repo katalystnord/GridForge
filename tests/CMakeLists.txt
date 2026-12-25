@@ -645,6 +645,8 @@ endif()
 # deck; the plastic strain not asked for, and a foam let through. Johnson-Cook's: its
 # rate left out of the deck, taken by a static step, dropped from the job, and one
 # value of it kept alone. Tied: the *TIE left out, and the loose nodes not read.
+# On springs: refused where nothing else is hit, springs that pull too, what they
+# hold left unsaid, and the window still asking for a contact pair.
 add_executable(test_impact test_impact.cpp)
 target_link_libraries(test_impact PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_impact PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
@@ -659,7 +661,9 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --dented-by-law $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/dented-by-law)
     add_test(NAME ccx_passes_a_blow_through_glued_bars_as_by_hand
         COMMAND test_impact --glued $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/glued-bars)
-    set_tests_properties(ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
+    add_test(NAME ccx_lands_a_bar_on_a_springy_floor_as_by_hand
+        COMMAND test_impact --landed $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/landed-bar)
+    set_tests_properties(ccx_lands_a_bar_on_a_springy_floor_as_by_hand ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
 endif()
 

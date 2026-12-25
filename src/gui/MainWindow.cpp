@@ -1847,7 +1847,8 @@ void MainWindow::updateNextStep()
     if (s.shaken)
         s.hasLoad = !m_study.setup.steps.back().loads.empty();
     s.impact = !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == core::kImpact;
-    s.hasContact = !m_study.setup.contacts.empty();
+    s.hasContact = !m_study.setup.contacts.empty()
+                   || std::any_of(m_study.setup.supports.begin(), m_study.setup.supports.end(), [](const auto &held) { return held.elastic.has_value(); });
     if (s.impact)
         s.hasLoad = !m_study.setup.steps.front().moving.empty() || !m_study.setup.steps.front().loads.empty();
     for (const core::AnalysisStep &st : m_study.setup.steps)

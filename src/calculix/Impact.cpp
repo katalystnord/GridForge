@@ -190,6 +190,8 @@ QJsonObject impactReport(const gf::core::TimeTable &table, const gf::core::Resul
         if (const int dent = gf::core::largestRow(table, int(table.heads.indexOf("largest plastic strain %")));
             dent >= 0 && table.columns[size_t(table.heads.indexOf("largest plastic strain %"))][size_t(dent)] > 0)
             energy["dents"] = true;
+        if (std::any_of(setup.supports.begin(), setup.supports.end(), [](const auto &s) { return s.elastic.has_value(); }))
+            energy["springs"] = true;
         out["energy"] = energy;
     }
     return out;
@@ -215,7 +217,8 @@ QStringList impactWords(const QJsonObject &report, gf::core::Units units)
     if (const QJsonObject e = report["energy"].toObject(); !e.isEmpty())
         out << QString("energy: %1 %2 at the start, %3 at the end, in motion and strain%4")
                    .arg(e["at the start"].toDouble(), 0, 'g', 4).arg(mm ? "mJ" : "J").arg(e["at the end"].toDouble(), 0, 'g', 4)
-                   .arg(e["dents"].toBool() ? QString("; the rest went into denting it, and any friction") : QString());
+                   .arg((e["springs"].toBool() ? QString("; what the elastic supports hold is not in it") : QString())
+                        + (e["dents"].toBool() ? QString("; the rest went into denting it, and any friction") : QString()));
     return out;
 }
 

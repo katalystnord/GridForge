@@ -822,8 +822,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     if (impact) {
         if (setup.steps.front().moving.empty() && setup.steps.front().loads.empty())
             fault(QString("step %1: nothing moves; say which part does and how fast, or give it a load").arg(setup.steps.front().name));
-        if (setup.contacts.empty())
-            fault(QString("step %1: nothing can be hit: give the faces that meet as a contact pair, or the parts go through each other")
+        if (setup.contacts.empty() && std::none_of(setup.supports.begin(), setup.supports.end(), [](const auto &s) { return s.elastic.has_value(); }))
+            fault(QString("step %1: nothing can be hit: give the faces that meet as a contact pair, or the parts go through each other; "
+                          "or let a face land on an elastic support")
                       .arg(setup.steps.front().name));
         // Checked for materials that spring back and those that yield; each weighs.
         if (!foamName.isEmpty())

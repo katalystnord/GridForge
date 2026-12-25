@@ -129,10 +129,19 @@ in the notes. Checked by the two bars glued end to end, one at 1000 mm/s: by han
 goes over to the other bar in 2 L / c, 38.7 us, and back in as long again
 (`ccx_passes_a_blow_through_glued_bars_as_by_hand`). Give every part of a joined body its velocity.
 
+### Landing on something that gives
+
+An elastic support works in an impact, and one that only pushes is a floor: the part lands on
+it, is pushed back, and leaves. No contact pair is needed then. The face is on its floor as the step starts.
+A bar at 1000 mm/s on a floor of 194 MPa per mm (ccx 2.23, 2026-12-25) is back at 999.9 mm/s, after the half
+period by hand; on floors up to ten thousand times stiffer ccx's own steps in time stayed steady. A test holds one of 800 MPa per
+mm to the hand calculation (`ccx_lands_a_bar_on_a_springy_floor_as_by_hand`).
+
 ## What it does not do yet
 
 - How a metal warms, and softens, as it yields.
-- Mortar contact, bolts and elastic supports in an impact.
+- Mortar contact and bolts in an impact.
+- The force in an elastic support during an impact.
 - The force through tied faces: ccx tells none.
 - Long events: a part that falls is to be started just before it lands, at the speed it has
   then.
