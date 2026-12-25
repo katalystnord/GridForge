@@ -169,6 +169,53 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     row->addWidget(down);
     row->addWidget(remove);
     form->addRow(buttons);
+    if (context.shaken) {
+        // One mode at a time, as Ansys' MDAMP and Abaqus' *MODAL DAMPING take them.
+        auto *own = new QWidget(this);
+        auto *line = new QHBoxLayout(own);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto *mode = new QLineEdit(own), *share = new QLineEdit(own);
+        mode->setObjectName(QStringLiteral("dampedMode"));
+        mode->setPlaceholderText(tr("mode"));
+        mode->setToolTip(tr("Counted from 1, the lowest; the natural frequencies are in Messages once solved"));
+        share->setObjectName(QStringLiteral("dampingOfMode"));
+        share->setPlaceholderText(tr("damping"));
+        share->setToolTip(tr("Of critical, 2 % is 0.02; blank: the step's own again"));
+        auto *set = new QPushButton(tr("Set"), own);
+        set->setObjectName(QStringLiteral("setDampingOfMode"));
+        line->addWidget(mode, 1);
+        line->addWidget(share, 2);
+        line->addWidget(set);
+        for (QLineEdit *e : {mode, share})
+            e->setMinimumWidth(48);
+        form->addRow(new QLabel(tr("One mode's damping"), this));
+        form->addRow(own);
+        if (!context.damping.empty()) {
+            QStringList each;
+            for (const auto &[m, z] : context.damping)
+                each << tr("mode %1: %2").arg(m).arg(z);
+            auto *now = new QLabel(tr("%1; the others the step's own").arg(each.join(", ")), this);
+            now->setObjectName(QStringLiteral("dampingByMode"));
+            now->setWordWrap(true);
+            form->addRow(now);
+        }
+        auto write = [this, mode, share] {
+            bool whole = false, number = true;
+            const int m = mode->text().trimmed().toInt(&whole);
+            const QString typed = share->text().trimmed();
+            const double z = typed.isEmpty() ? 0 : typed.toDouble(&number);
+            QString error = !whole ? tr("the mode is not a whole number") : !number ? tr("the damping is not a number") : QString();
+            if (!error.isEmpty()
+                || !core::setDampingOfMode(m_context.folder, m_context.index, m, typed.isEmpty() ? std::nullopt : std::optional<double>(z), &error)) {
+                emit problem(tr("Cannot set the damping: %1").arg(error));
+                return;
+            }
+            emit edited(typed.isEmpty() ? tr("Mode %1 has the step's own damping").arg(m) : tr("Mode %1 has a damping of %2").arg(m).arg(z),
+                        QString("step:%1").arg(m_context.index));
+        };
+        connect(set, &QPushButton::clicked, this, write);
+        connect(share, &QLineEdit::returnPressed, this, write, Qt::QueuedConnection);  // the form goes with it
+    }
     if (context.gravity > 0) {
         auto *gravity = new QPushButton(icon("FEM_ConstraintSelfWeight"), context.shaken ? tr("Shake what it stands on") : tr("Add gravity"), this);
         gravity->setObjectName(QStringLiteral("addGravity"));

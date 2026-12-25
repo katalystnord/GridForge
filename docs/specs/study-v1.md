@@ -1094,6 +1094,7 @@ set-up.
 |---|---|
 | `from`, `to` | the range, Hz, both above 0, `to` the higher |
 | `damping` | of every mode, as a share of critical, above 0 and below 1; needed |
+| `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
 | `loads` | `force`, `moment`, `pressure`, `gravity` or `"unbalance": {"x": 5}` (a mass off an axis, going round with the frequency about it by the right hand: the mass times how far off it is, g mm in either unit system, pulling at the group's faces; about x it starts at y, about y at z, about z at x), each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `gravity` is the acceleration of what the part stands on, the movement then told against that |
@@ -1109,7 +1110,7 @@ GridForge adds `largest displacement in the cycle (derived)`, `largest von Mises
 the cycle (derived)` and `displacement furthest out (derived)`, the shape at the moment
 the point that moves most is furthest out. `results/over-frequency.csv`: a row a
 frequency, `frequency Hz`, `largest displacement mm`, `largest von Mises stress MPa` (m and
-Pa in m-N-s). results.json's `"response"`: `from`, `to`, `damping`, `natural frequencies` (Hz,
+Pa in m-N-s). results.json's `"response"`: `from`, `to`, `damping` (and `damping by mode` where given), `natural frequencies` (Hz,
 all found), `peaks` (`quantity`, `unit`, `most`, and the frequency it is `at`) and `table`.
 A note is made when the modes do not reach one and a half times `to`.
 
@@ -1124,6 +1125,7 @@ contact.
 |---|---|
 | `over time` | `duration`, `time step` (the longest) and `keep every`, in seconds, as 4.10's; needed. The steps are made shorter where need be, a whole number of them between the times kept |
 | `damping` | of every mode, as a share of critical, from 0 to below 1; needed |
+| `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `loads` | `force`, `pressure` or `gravity` (the acceleration of what the part stands on, the movement then told against that) |
 | `supports` | hold still; one that moves is refused |
@@ -1141,7 +1143,7 @@ Refused: contact, plastic materials, hyperfoams, nothing that holds the part.
 Where loads with different tables meet at a node or on a face, the deck has one table of
 their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displacement mm`,
 `largest von Mises stress MPa` (m and Pa in m-N-s). results.json's `"response"`: `over time`
-(`duration`, the `time step` taken, `keep every`), `damping`, `natural frequencies` (Hz, all
+(`duration`, the `time step` taken, `keep every`), `damping` (and `damping by mode` where given), `natural frequencies` (Hz, all
 found), `peaks` (`quantity`, `unit`, `most`, and the time it is `at`) and `table`. A note is
 made when fewer than ten times are kept to the slowest swing, and when the part has moved
 furthest at the end.

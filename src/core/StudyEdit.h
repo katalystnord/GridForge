@@ -267,4 +267,8 @@ QJsonObject itemEntry(const QJsonObject &setup, const QString &key);
 bool setValueByTemperature(const QString &folder, const QString &name, const QString &key,
                            const std::vector<std::array<double, 2>> &celsius, QString *error);
 
+// A mode, counted from 1, of a frequency response or a response over time given a
+// damping of its own, a share of critical; none: the step's again.
+bool setDampingOfMode(const QString &folder, int step, int mode, std::optional<double> damping, QString *error);
+
 } // namespace gf::core

@@ -70,4 +70,4 @@ The same 15 g held still would move the end 0.132 mm.
 - Contact, so nothing hits anything; plastic materials; large movements: those want
   `*DYNAMIC`.
 - A part held nowhere, supports that move, reactions: refused, not checked yet.
-- A damping per mode, or by the mass and the stiffness.
+- A damping by the mass and the stiffness.

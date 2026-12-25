@@ -1490,6 +1490,32 @@ bool renameStep(const QString &folder, int index, const QString &name, QString *
         error);
 }
 
+bool setDampingOfMode(const QString &folder, int index, int mode, std::optional<double> damping, QString *error)
+{
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *) {
+            QJsonObject step = steps[index].toObject();
+            std::map<int, double> rows;
+            for (const QJsonValue &row : step.value("damping by mode").toArray())
+                rows[row.toArray().at(0).toInt()] = row.toArray().at(1).toDouble();
+            if (damping)
+                rows[mode] = *damping;
+            else
+                rows.erase(mode);
+            QJsonArray out;
+            for (const auto &[m, z] : rows)
+                out.append(QJsonArray{m, z});
+            if (out.isEmpty())
+                step.remove("damping by mode");
+            else
+                step["damping by mode"] = out;
+            steps[index] = step;
+            return true;
+        },
+        error);
+}
+
 bool moveStep(const QString &folder, int index, int to, QString *error)
 {
     return changeSteps(

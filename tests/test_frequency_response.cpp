@@ -124,6 +124,14 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"loads", lagging("90")}}).contains("steps[0].loads[0].lags by: a number of degrees"));
     CHECK(refused({{"kind", "static"}, {"from", QJsonValue()}, {"to", QJsonValue()}, {"damping", QJsonValue()}, {"loads", lagging(90)}})
               .contains("steps[0].loads[0].lags by: a static step's load has none"));
+    // Single modes with a damping of their own.
+    s = beam({{"damping by mode", QJsonArray{QJsonArray{3, 0.1}, QJsonArray{1, 0.01}}}}, &error);
+    CHECK(error.isEmpty() && s.steps[0].dampingByMode == (std::map<int, double>{{1, 0.01}, {3, 0.1}}));
+    const auto own = [](const QJsonArray &rows) { return QJsonObject{{"damping by mode", rows}}; };
+    CHECK(refused(own({QJsonValue(QJsonArray{21, 0.1})})).contains("steps[0].damping by mode: mode 21, and the step is made of 20"));
+    CHECK(refused(own({QJsonValue(QJsonArray{3, 0})})).contains("mode 3: a share of critical damping, above 0 and below 1"));
+    CHECK(refused(own({QJsonArray{3, 0.1}, QJsonArray{3, 0.2}})).contains("mode 3 is there twice"));
+    CHECK(refused(own({3})).contains("rows of a mode, counted from 1, and its damping"));
     // An unbalance: about an axis, on faces, in this step alone.
     const auto off = [](const char *group, const QJsonObject &by) { return QJsonArray{QJsonObject{{"group", group}, {"unbalance", by}}}; };
     s = beam({{"loads", off("Tip", {{"x", 5}})}}, &error);
@@ -191,6 +199,8 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
     deck = analysisInp(t, mesh, "mesh.inp", &error);
     CHECK(deck.contains("*DLOAD, LOAD CASE=2\nEALL, GRAV, 9810, 0, -1, 0\n") && !deck.contains("*DLOAD\n"));
 
+    deck = analysisInp(beam({{"damping by mode", QJsonArray{QJsonValue(QJsonArray{3, 0.1})}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING\n1, 20, 0.02\n3, 3, 0.1\n*CLOAD"));
     // 5 g mm about x: 5 along y now, and along z a quarter of a cycle behind, each
     // times 1e-6 of the square of the speed. The other way about, z comes first.
     const auto along = [](const QString &text, const char *card, int axis) {
@@ -447,6 +457,16 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
             for (const gf::core::OutlineItem &load : child.children)
                 said = said || (load.detail.contains("10") && load.detail.endsWith(" N, 90 degrees behind"));
     CHECK(said);
+    CHECK(gf::core::setDampingOfMode(study, 0, 3, 0.1, &error) && gf::core::setDampingOfMode(study, 0, 2, 0.05, &error)
+          && gf::core::setDampingOfMode(study, 0, 2, std::nullopt, &error));
+    CHECK(gf::core::readStudy(study, &error).setup.steps[0].dampingByMode == (std::map<int, double>{{3, 0.1}}));
+    CHECK(!gf::core::setDampingOfMode(study, 0, 99, 0.1, &error) && error.contains("mode 99"));
+    said = false;
+    for (const gf::core::OutlineItem &item : gf::core::studyOutline(gf::core::readStudy(study, &error)))
+        for (const gf::core::OutlineItem &child : item.children)
+            said = said || child.detail.contains(", mode 3 0.1");
+    CHECK(said);
+    CHECK(gf::core::setDampingOfMode(study, 0, 3, std::nullopt, &error) && !gf::core::readStudy(study, &error).setupJson["steps"].toArray()[0].toObject().contains("damping by mode"));
     CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("only step of its study"));
 }
 
@@ -462,7 +482,8 @@ double naturalByHand(int n)
 {
     return std::pow(kBeta[n] / kLength, 2) * std::sqrt(kYoung * kInertia / (kDensity * kArea)) / (2 * std::numbers::pi);
 }
-Hand byHand(double hz, double damping)
+// `second`: the second bending's damping, where it has its own.
+Hand byHand(double hz, double damping, double second = 0)
 {
     constexpr int along = 100;
     std::complex<double> u[along + 1] = {}, bend = 0;
@@ -472,7 +493,7 @@ Hand byHand(double hz, double damping)
         const double sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b));
         auto shape = [&](double x) { return std::cosh(b * x) - std::cos(b * x) - sigma * (std::sinh(b * x) - std::sin(b * x)); };
         // Its mean square along the beam is 1, its curvature at the root 2 (b/L)^2.
-        const std::complex<double> size = 10 * shape(1) / (kDensity * kArea * kLength * std::complex<double>(own * own - w * w, 2 * damping * own * w));
+        const std::complex<double> size = 10 * shape(1) / (kDensity * kArea * kLength * std::complex<double>(own * own - w * w, 2 * (n == 1 && second > 0 ? second : damping) * own * w));
         for (int k = 0; k <= along; ++k)
             u[k] += size * shape(double(k) / along);
         bend += size * 2.0 * std::pow(b / kLength, 2);
@@ -583,6 +604,39 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
                     round.columns[1][size_t(top)], round.columns[0][size_t(top)], fast);
         CHECK(std::abs(round.columns[1][0] / slow - 1) < 0.015 && std::abs(round.columns[1][size_t(top)] / fast - 1) < 0.01);
     }
+    // The second bending, ccx's third mode, damped five times as much as the others:
+    // its height, each at its own frequency, and the first's left as it was.
+    study = example();
+    setup = study["setup"].toObject();
+    step = setup["steps"].toArray()[0].toObject();
+    step["damping by mode"] = QJsonArray{QJsonValue(QJsonArray{3, 0.1})};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    QFile fifth(out + "/steps/solve/runs/5/results/over-frequency.csv"), told(out + "/steps/solve/runs/5/results/results.json");
+    CHECK(fifth.open(QIODevice::ReadOnly) && told.open(QIODevice::ReadOnly));
+    CHECK(QJsonDocument::fromJson(told.readAll()).object()["response"].toObject()["damping by mode"].toArray() == (QJsonArray{QJsonValue(QJsonArray{3, 0.1})}));
+    const gf::core::TimeTable damped = gf::core::readTimeTable(QString::fromUtf8(fifth.readAll()), &error);
+    const auto highest = [](const gf::core::TimeTable &t, bool above) {
+        double most = 0;
+        for (size_t k = 0; k < t.rows(); ++k)
+            if ((t.columns[0][k] > 1000) == above)
+                most = std::max(most, t.columns[1][k]);
+        return most;
+    };
+    const auto highestByHand = [](double second) {
+        double most = 0;
+        for (double f = 1001; f <= 1500; ++f)
+            most = std::max(most, byHand(f, 0.02, second).most);
+        return most;
+    };
+    std::printf("the second bending at 2 %% and at 10 %%: %g and %g mm, by hand %g and %g; the first %g and %g mm\n", highest(table, true),
+                highest(damped, true), highestByHand(0), highestByHand(0.1), highest(table, false), highest(damped, false));
+    CHECK(std::abs(highest(table, true) / highestByHand(0) - 1) < 0.04 && std::abs(highest(damped, true) / highestByHand(0.1) - 1) < 0.04);
+    CHECK(std::abs(highest(damped, false) / highest(table, false) - 1) < 0.002);
     return failures == 0 ? 0 : 1;
 }
 

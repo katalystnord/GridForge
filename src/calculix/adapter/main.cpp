@@ -511,6 +511,14 @@ int main(int argc, char *argv[])
             report["response"] = QJsonObject{{"over time", QJsonObject{{"duration", over->duration}, {"time step", fitted.length}, {"keep every", over->keepEvery}}},
                                              {"damping", *setup.steps.back().damping}, {"natural frequencies", rings}, {"peaks", peaks}, {"table", table}};
         }
+        if (const auto &own = setup.steps.back().dampingByMode; !own.empty()) {
+            QJsonArray rows;
+            for (const auto &[mode, z] : own)
+                rows.append(QJsonArray{mode, z});
+            QJsonObject with = report["response"].toObject();
+            with["damping by mode"] = rows;
+            report["response"] = with;
+        }
     }
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);

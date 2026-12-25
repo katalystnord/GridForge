@@ -1409,7 +1409,8 @@ void MainWindow::showStepEditing(int index)
                                    step.kind == "flow" || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
-                                   core::ofModes(step), step.kind == "static" || step.kind == "thermal stress"},
+                                   core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
+                                   step.dampingByMode},
                                   m_properties);
     m_propertyForm->addRow(form);
     connectEdits(form);

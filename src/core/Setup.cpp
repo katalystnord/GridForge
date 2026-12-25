@@ -696,7 +696,7 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "points"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
@@ -800,6 +800,28 @@ Setup read(const QJsonObject &o)
                                             + QString("; a %1 step finds 1 or more modes, a whole number")
                                                   .arg(buckle ? QString("buckling") : step.kind));
             step.modes = *n;
+        }
+        if (st.contains("damping by mode")) {
+            const QString at = where + ".damping by mode";
+            if (!ofModes(step))
+                fault(at, "only a frequency response or a response over time has it");
+            const QJsonArray rows = st["damping by mode"].toArray();
+            if (rows.isEmpty())
+                fault(at, "rows of a mode, counted from 1, and its damping: [[3, 0.05]]");
+            for (const QJsonValue &r : rows) {
+                const QJsonArray row = r.toArray();
+                const std::optional<int> mode = row.size() == 2 ? wholeNumber(row[0], 1) : std::nullopt;
+                if (!mode)
+                    fault(at, "rows of a mode, counted from 1, and its damping: [[3, 0.05]]");
+                if (*mode > step.modes)
+                    fault(at, QString("mode %1, and the step is made of %2").arg(*mode).arg(step.modes));
+                const double z = row[1].toDouble(-1);
+                if (!(z < 1 && (z > 0 || (z == 0 && swings))))
+                    fault(at, QString(swings ? "mode %1: a share of critical damping, from 0 to below 1 (2 % is 0.02)"
+                                             : "mode %1: a share of critical damping, above 0 and below 1 (2 % is 0.02)").arg(*mode));
+                if (!step.dampingByMode.emplace(*mode, z).second)
+                    fault(at, QString("mode %1 is there twice").arg(*mode));
+            }
         }
         if (st.contains("preload")) {
             if (!buckle && !frequency)

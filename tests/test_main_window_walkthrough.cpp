@@ -2630,6 +2630,28 @@ private slots:
         QVERIFY(shakes()[0].kind == gf::core::Load::Kind::Unbalance && shakes()[0].vector.x.value_or(0) == 5);
         QTRY_VERIFY(findItem(tree, "Unbalance: " + shakes()[0].group));
         QVERIFY2(gf::core::removeItem(study, "load:0:0", &error), qPrintable(error));
+        // One mode with a damping of its own, from the step's Properties; blank takes it out.
+        const auto ofModes = [&] { return gf::core::readStudy(study, &error).setup.steps[0].dampingByMode; };
+        for (const char *typed : {"0.05", ""}) {
+            tree->setCurrentItem(findItem(tree, "Steps")->child(0));
+            QTRY_VERIFY(props->findChild<QLineEdit *>("dampedMode"));
+            QTest::keyClicks(props->findChild<QLineEdit *>("dampedMode"), "3");
+            QTest::keyClicks(props->findChild<QLineEdit *>("dampingOfMode"), typed);
+            props->findChild<QPushButton *>("setDampingOfMode")->click();
+            QTRY_COMPARE(ofModes(), (*typed ? std::map<int, double>{{3, 0.05}} : std::map<int, double>{}));
+            QTest::qWait(100);
+            if (*typed) {
+                QTRY_VERIFY(props->findChild<QLabel *>("dampingByMode"));
+                QCOMPARE(props->findChild<QLabel *>("dampingByMode")->text(), QString("mode 3: 0.05; the others the step's own"));
+                if (!screenshot.isEmpty()) {
+                    for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                        if (area->isAncestorOf(props->findChild<QLabel *>("dampingByMode")))
+                            area->ensureWidgetVisible(props->findChild<QLabel *>("dampingByMode"), 0, 120);
+                    QTest::qWait(300);
+                    w.grab().save(screenshot.chopped(4) + "-damped-mode.png");
+                }
+            }
+        }
         QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty(),
                  qPrintable(error));
         QVERIFY(w.openStudy(study));

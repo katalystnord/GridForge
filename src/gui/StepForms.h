@@ -10,6 +10,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <map>
+
 namespace gf::gui {
 
 // The first "Step <n>" no step is named, n from one past their count.
@@ -49,6 +51,7 @@ public:
         double gravity = 0;   // 1 g, for a step that takes it; 0: it takes none
         bool shaken = false;  // a frequency response or a response over time
         bool spins = false;   // it takes a spin
+        std::map<int, double> damping;  // of single modes, a share of critical; when shaken
     };
 
     explicit StepEditForm(const Context &context, QWidget *parent = nullptr);

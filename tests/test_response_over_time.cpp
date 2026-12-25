@@ -188,6 +188,10 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     deck = analysisInp(beam({{"damping", 0}, {"loads", QJsonArray{push(10)}}}, &error), mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && !deck.contains("*MODAL DAMPING") && !deck.contains("AMPLITUDE") && under(deck, "*CLOAD").size() > 3);
 
+    // One mode alone damped.
+    deck = analysisInp(beam({{"damping", 0}, {"damping by mode", QJsonArray{QJsonArray{2, 0.05}, QJsonArray{3, 0}}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING\n2, 2, 0.05\n3, 3, 0\n*DLOAD"));
+
     // Two on the same faces, ccx's stop: one table of their sum, for a node
     // its share of each; times of either.
     const QJsonArray one = table({{0, 0}, {0.01, 1}, {0.02, 0}}), other = table({{0, 1}, {0.004, 0}});

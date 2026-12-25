@@ -229,6 +229,9 @@ struct AnalysisStep {
     // `modes` lowest; either may be left out.
     std::optional<double> lowestFrequency, highestFrequency;
     std::optional<double> damping;  // a response over time's, always: of every mode, a share of critical
+    // A frequency response's and a response over time's: single modes, counted from
+    // 1, with a damping of their own in place of the step's.
+    std::map<int, double> dampingByMode;
     // "buckle", "frequency": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;

@@ -1188,10 +1188,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             // 3 is ccx's own bias: the points close up towards each natural
             // frequency, and each is one of them.
             const bool together = std::all_of(step.loads.begin(), step.loads.end(), [&](const auto &l) { return l.lag == step.loads.front().lag; });
+            QString own;  // after the card's one line for all: ccx keeps the last it reads
+            for (const auto &[mode, z] : step.dampingByMode)
+                own += QString("%1, %1, %2\n").arg(mode).arg(inpNumber(z));
             deck += QString("** step %1: the loads come and go %7, from %2 to %3 Hz; damping %4 of critical\n"
                             "*STEP\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
                         .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes)
-                        .arg(together ? "together" : "each by its own lag");
+                        .arg(together ? "together" : "each by its own lag")
+                    + own;
         }
         if (swings) {
             const gf::core::OverTime &t = *step.overTime;
@@ -1202,8 +1206,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             "*STEP, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
                         .arg(step.name, inpNumber(t.duration), inpNumber(fitted.length),
                              *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"));
+            // A mode on no line has none.
+            if (*step.damping > 0 || !step.dampingByMode.empty())
+                deck += "*MODAL DAMPING\n";
             if (*step.damping > 0)
-                deck += QString("*MODAL DAMPING\n1, %1, %2\n").arg(step.modes).arg(inpNumber(*step.damping));
+                deck += QString("1, %1, %2\n").arg(step.modes).arg(inpNumber(*step.damping));
+            for (const auto &[mode, z] : step.dampingByMode)
+                deck += QString("%1, %1, %2\n").arg(mode).arg(inpNumber(z));
         }
         QString cloads, dloads, films, fluxes, radiations;
         QString cavityCards;

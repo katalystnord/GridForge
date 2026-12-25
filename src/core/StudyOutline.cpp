@@ -189,6 +189,15 @@ QString shareWords(const ShareOverTime &share)
                                 : QString(", times a share given up to %1 s").arg(number(share.points.back()[0]));
 }
 
+// ", mode 3 0.05": the modes with a damping of their own.
+QString dampingWords(const AnalysisStep &st)
+{
+    QString text;
+    for (const auto &[mode, z] : st.dampingByMode)
+        text += QString(", mode %1 %2").arg(mode).arg(number(z));
+    return text;
+}
+
 // How far a shaking load comes behind the others; empty for not at all.
 QString lagWords(const Load &l)
 {
@@ -364,9 +373,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                               : QString())
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.response)
-            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping));
+            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping)) + dampingWords(st);
         else if (st.kind == kResponseOverTime)
-            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping));
+            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping)) + dampingWords(st);
         else if (isHeat(st))
             detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));

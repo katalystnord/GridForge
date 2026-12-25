@@ -22,7 +22,10 @@
   damping, how many modes (20) and how many points from one natural frequency to the
   next, both counted (10). It starts at 10 to 1000 Hz and 2 % of critical, and says so:
   the damping alone decides how high a resonance goes, twice the damping being half
-  the height.
+  the height. A single mode may have a damping of its own, under One mode's damping in the
+  step's Properties (`"damping by mode": [[3, 0.05]]`), as [Abaqus](https://docs.software.vt.edu/abaqusv2024/English/SIMACAEKEYRefMap/simakey-r-modaldamping.htm)
+  takes it by ranges of modes and [Ansys](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/ans_cmd/Hlp_C_MDAMP.html)
+  mode by mode; the others keep the step's. (In ccx a mode on no line has no damping at all.)
 - Its loads are a force, a moment, a pressure, an unbalance or gravity, each the most it reaches, coming
   and going together unless one is set to lag. Gravity is a shaken base: the acceleration of what the part
   stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
@@ -87,13 +90,14 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | its base shaken at 1 g, the swing there | 0.2230 mm | 0.2219 mm |
 | that a quarter of a cycle behind 1 N at its end | 0.3211 mm | 0.3195 mm |
 | 5 g mm going round at its end, the swing at the first natural frequency | 1.990 mm | 1.992 mm |
+| the second bending damped 10 % in place of 2 %, the swing there | 0.01198 mm | 0.01208 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
 ## Left out for now
 
 - Loads by a table of the frequency of one's own.
-- A damping per mode, or by the mass and the stiffness (Rayleigh's).
+- A damping by the mass and the stiffness (Rayleigh's).
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
