@@ -31,7 +31,7 @@ QStringList neededValues(const Setup &setup)
         warming = warming || (isHeat(step) && step.overTime);
         if (step.kind != "heat")
             (step.kind == "flow" ? flow : solid) = true;
-        mass = mass || step.kind == "frequency" || step.kind == kFrequencyResponse;
+        mass = mass || step.kind == "frequency" || ofModes(step);
         for (const Load &load : step.loads)
             mass = mass || load.kind == Load::Kind::Gravity;
     }

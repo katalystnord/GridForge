@@ -40,6 +40,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Buckling"), QStringLiteral("buckle"));
     kind->addItem(tr("Natural frequencies"), QStringLiteral("frequency"));
     kind->addItem(tr("Frequency response"), core::kFrequencyResponse);
+    kind->addItem(tr("Response over time"), core::kResponseOverTime);
     kind->addItem(tr("Heat"), QStringLiteral("heat"));
     kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
@@ -74,6 +75,13 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                               "Properties."));
             return;
         }
+        if (kind->currentData().toString() == core::kResponseOverTime) {
+            about->setText(tr("Response over time: how the part swings from rest, and its stress, when its loads come and go as their "
+                              "tables say: a knock, a shock, a load let go. The study's one step. What it stands on is shaken by "
+                              "an acceleration, added in its Properties. Every material needs a density. It is linear: the "
+                              "movements are to be small, and nothing hits anything."));
+            return;
+        }
         if (kind->currentData().toString() == "frequency") {
             about->setText(tr("Natural frequencies, after the last step and the last of all: the lowest frequencies "
                               "the part rings at by itself, and each mode's shape. The supports hold in it; loads are "
@@ -101,7 +109,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             return;
         }
         // A flow becomes the study's one step; any other goes after the last.
-        const bool heat = k == "heat" || k == "thermal stress", response = k == core::kFrequencyResponse;
+        const bool heat = k == "heat" || k == "thermal stress", swings = k == core::kResponseOverTime,
+                   response = k == core::kFrequencyResponse || swings;
         const QString key = QString("step:%1").arg(k == "flow" || heat || response ? 0 : m_context.names.size());
         if (k == "flow")
             emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
@@ -110,6 +119,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),
+                        key);
+        else if (swings)
+            emit edited(tr("%1 is the study's one step now, over 0.1 s at 2 % damping: set your own in its Properties. "
+                           "Pick a face next, and give it the load that shakes it.").arg(named),
                         key);
         else if (response)
             emit edited(tr("%1 is the study's one step now, from 10 to 1000 Hz at 2 % damping: set your own in its Properties. "
@@ -155,6 +168,24 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     row->addWidget(down);
     row->addWidget(remove);
     form->addRow(buttons);
+    if (context.gravity > 0) {
+        auto *gravity = new QPushButton(icon("FEM_ConstraintSelfWeight"), context.shaken ? tr("Shake what it stands on") : tr("Add gravity"), this);
+        gravity->setObjectName(QStringLiteral("addGravity"));
+        gravity->setToolTip(context.shaken ? tr("An acceleration of what the part stands on; the movement is then told against it")
+                                           : tr("The part's own weight, on every solid"));
+        form->addRow(gravity);
+        connect(gravity, &QPushButton::clicked, this, [this] {
+            QString error;
+            const QString now = core::addItem(m_context.folder, QString("step:%1").arg(m_context.index),
+                                              QJsonObject{{"gravity", QJsonObject{{"z", -m_context.gravity}}}}, &error);
+            if (now.isEmpty())
+                emit problem(tr("Cannot add it: %1").arg(error));
+            else
+                emit edited(m_context.shaken ? tr("%1 is shaken by 1 g along z: set your own in its Properties").arg(m_context.name)
+                                             : tr("Gravity added to %1, 1 g along -z: turn it in its Properties if z is not up").arg(m_context.name),
+                            now);
+        });
+    }
 
     auto doRename = [this, name] {
         const QString to = name->text().trimmed();

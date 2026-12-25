@@ -538,6 +538,26 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# A part shaken by loads that come and go by their tables (docs/response-over-time.md).
+# NEGATIVE CHECKS, 2026-12-25: test_response_over_time red with loads that meet given
+# the first one's table, two gravities the same way both written, steps that do not
+# fit between the times kept, a pulse between two steps let by, a load's table
+# passed over in a static step, "repeats" refused on a force, and neither the end nor
+# the sparse times kept remarked on. The walkthrough's knocked beam red with the
+# last moment shown first, the load form's choice as wide as its longest text, the
+# base's table lost on Apply, and the sparse times not said.
+add_executable(test_response_over_time test_response_over_time.cpp)
+target_link_libraries(test_response_over_time PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_response_over_time PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME a_part_swings_as_its_loads_come_and_go COMMAND test_response_over_time)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_response_over_time gf-study gf-calculix)
+    add_test(NAME ccx_follows_a_shocked_beam_as_by_hand
+        COMMAND test_response_over_time --beam $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shocked-beam)
+    set_tests_properties(ccx_follows_a_shocked_beam_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
 target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)

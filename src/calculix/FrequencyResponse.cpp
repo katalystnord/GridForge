@@ -149,6 +149,55 @@ gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const g
     return table;
 }
 
+gf::core::TimeTable swingTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
+{
+    gf::core::TimeTable table;
+    if (setup.steps.empty() || setup.steps.back().kind != gf::core::kResponseOverTime || series.points.empty())
+        return table;
+    const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
+    vtkPointData *first = series.points.front().grid->GetPointData();
+    const bool moves = first->GetArray("DISP"), strained = first->GetArray(gf::core::kVonMisesName);
+    if (!moves && !strained)
+        return table;
+    table.heads << "time s";
+    if (moves)
+        table.heads << (mm ? "largest displacement mm" : "largest displacement m");
+    if (strained)
+        table.heads << (mm ? "largest von Mises stress MPa" : "largest von Mises stress Pa");
+    table.columns.resize(size_t(table.heads.size()));
+    for (const gf::core::TimePoint &t : series.points) {
+        vtkPointData *pd = t.grid->GetPointData();
+        size_t c = 0;
+        table.columns[c++].push_back(t.time);
+        if (moves) {
+            vtkDataArray *d = pd->GetArray("DISP");
+            table.columns[c++].push_back(d ? d->GetRange(-1)[1] : NAN);  // of its length
+        }
+        if (strained) {
+            vtkDataArray *s = pd->GetArray(gf::core::kVonMisesName);
+            table.columns[c].push_back(s ? s->GetRange(0)[1] : NAN);
+        }
+    }
+    return table;
+}
+
+QStringList swingNotes(const std::vector<double> &natural, const gf::core::TimeTable &table, const gf::core::AnalysisStep &step)
+{
+    QStringList notes;
+    if (!step.overTime || table.rows() == 0)
+        return notes;
+    // Ten to a swing: its largest is then missed by a twentieth at the most.
+    if (const double swing = natural.empty() || !(natural.front() > 0) ? 0 : 1 / natural.front(); swing > 0 && step.overTime->keepEvery > swing / 10 * (1 + 1e-9))
+        notes << QString("the times kept are %1 s apart, and the part's slowest swing takes %2 s: its largest may fall between them; keep ten to "
+                         "a swing, every %3 s or less")
+                     .arg(step.overTime->keepEvery, 0, 'g', 4)
+                     .arg(swing, 0, 'g', 4)
+                     .arg(swing / 10, 0, 'g', 2);
+    if (table.rows() > 1 && gf::core::largestRow(table, 1) == int(table.rows()) - 1)
+        notes << QString("it is largest at the end, %1 s, so it may go further after; make it longer to see").arg(table.columns[0].back());
+    return notes;
+}
+
 QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step)
 {
     QStringList notes;

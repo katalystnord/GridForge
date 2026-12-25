@@ -47,7 +47,7 @@ int main()
     s.hasSupport = true;
     check(s, "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
     s.shaken = true;
-    check(s, "Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties.");
+    check(s, "Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on.");
     s.shaken = false;
     s.hasLoad = true;
     check(s, "Mesh ready. Press Run (F5) to solve with CalculiX.");

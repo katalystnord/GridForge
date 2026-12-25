@@ -152,6 +152,7 @@ private:
     QString m_displacement;  // the point field of displacements, if any
     bool m_velocity = false;
     bool m_overTime = false;
+    bool m_swings = false;  // a response over time
     core::TimeTable m_table;
 };
 

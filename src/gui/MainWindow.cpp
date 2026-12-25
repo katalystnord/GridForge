@@ -17,6 +17,7 @@
 #include "gui/SweepPanel.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
+#include "gui/GravityForm.h"
 #include "gui/LoadForm.h"
 #include "gui/MeasuredForm.h"
 #include "gui/MaterialWindow.h"
@@ -1243,7 +1244,11 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showFlowForm(m_editKey, entry);
         return;
     }
-    if (!entry.isEmpty() && !entry.contains("gravity")) {
+    if (entry.contains("gravity")) {
+        showGravityForm(m_editKey, entry);
+        return;
+    }
+    if (!entry.isEmpty()) {
         showLoadForm(m_editKey, entry);
         return;
     }
@@ -1377,7 +1382,11 @@ void MainWindow::showStepEditing(int index)
         return;
     const core::AnalysisStep &step = m_study.setup.steps[index];
     auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
-                                   int(step.supports.size())},
+                                   int(step.supports.size()),
+                                   step.kind == "flow" || step.kind == "heat" || step.kind == "frequency" ? 0.0
+                                   : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
+                                                                                                          : 9810.0,
+                                   core::ofModes(step)},
                                   m_properties);
     m_propertyForm->addRow(form);
     connectEdits(form);
@@ -1799,7 +1808,7 @@ void MainWindow::updateBanner()
         s.needsSupport = st.kind != "heat";
         s.hasLoad = core::hasHeat(st);
     }
-    s.shaken = !m_study.setup.steps.empty() && m_study.setup.steps.front().response;
+    s.shaken = !m_study.setup.steps.empty() && core::ofModes(m_study.setup.steps.front());
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -2932,7 +2941,8 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     if (!m_study.setup.steps.empty()) {
         context.heat = core::isHeat(m_study.setup.steps.front());
         context.mechanical = m_study.setup.steps.front().kind != "heat";
-        context.shaken = m_study.setup.steps.front().response.has_value();
+        context.shaken = core::ofModes(m_study.setup.steps.front());
+        context.shares = m_study.setup.steps.front().kind == core::kResponseOverTime;
         context.overTime = m_study.setup.steps.front().overTime.has_value();
         for (const core::Load &l : m_study.setup.steps.front().loads)
             if (!l.cavity.isEmpty() && !context.cavities.contains(l.cavity))
@@ -2972,16 +2982,40 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     connect(form, &LoadForm::applyClicked, this, [this, form, key] { applyLoad(form, key); });
     connect(form, &LoadForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
     connect(form, &LoadForm::edgeWanted, this, [this, form] { startEdgePick(form); });
-    connect(form, &LoadForm::removeClicked, this, [this, key] {
-        const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
+    connect(form, &LoadForm::removeClicked, this, [this, key] { removeShownItem(key); });
+}
+
+void MainWindow::removeShownItem(const QString &key)
+{
+    const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
+    QString error;
+    if (!core::removeItem(m_study.folder, key, &error)) {
+        say(tr("Cannot delete: %1").arg(error), Tone::Problem);
+        return;
+    }
+    say(tr("Deleted from study.json: %1").arg(title), Tone::Done);
+    openStudy(m_study.folder);
+}
+
+void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
+{
+    const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
+    auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
+                                 step.kind == core::kResponseOverTime, m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &GravityForm::refused, this, [this](const QString &why) { say(tr("Cannot apply: %1").arg(why), Tone::Problem); });
+    connect(form, &GravityForm::applied, this, [this, key](const QJsonObject &now) {
         QString error;
-        if (!core::removeItem(m_study.folder, key, &error)) {
-            say(tr("Cannot delete: %1").arg(error), Tone::Problem);
+        const QString at = core::replaceItem(m_study.folder, key, now, &error);
+        if (at.isEmpty()) {
+            say(tr("Cannot apply: %1").arg(error), Tone::Problem);
             return;
         }
-        say(tr("Deleted from study.json: %1").arg(title), Tone::Done);
         openStudy(m_study.folder);
+        if (selectKey(at))
+            say(tr("Applied in study.json: %1").arg(itemWords(m_tree->currentItem())), Tone::Done);
     });
+    connect(form, &GravityForm::removeClicked, this, [this, key] { removeShownItem(key); });
 }
 
 void MainWindow::applyLoad(LoadForm *form, const QString &key)

@@ -642,8 +642,8 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | field | meaning |
 |---|---|
 | `name` | for people and for the results |
-| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `frequency response` (added 2026-12-25): 4.12; `dynamic` later |
-| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent. A frequency response's: 4.12 |
+| `kind` | `static`; `heat` and `thermal stress` (added 2026-12-23): 4.11; `buckle` (added 2026-11-27): linear buckling, below; `flow` (added 2026-12-13): steady flow, 4.10; `frequency` (added 2026-12-22): natural frequencies, below; `frequency response` (added 2026-12-25): 4.12; `response over time` (added 2026-12-25): 4.13 |
+| `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent. A frequency response's: 4.12; a response over time's: 4.13 |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | initial, period, smallest, largest; absent: the solver's defaults |
@@ -1088,6 +1088,39 @@ frequency, `frequency Hz`, `largest displacement mm`, `largest von Mises stress 
 Pa in m-N-s). results.json's `"response"`: `from`, `to`, `damping`, `natural frequencies` (Hz,
 all found), `peaks` (`quantity`, `unit`, `most`, and the frequency it is `at`) and `table`.
 A note is made when the modes do not reach one and a half times `to`.
+
+### 4.13 Response over time (added 2026-12-25)
+
+A step of kind `"response over time"`: how the part swings from rest, and its stress, when
+its loads come and go as their tables say (ccx's `*FREQUENCY, STORAGE=YES`, then `*MODAL
+DYNAMIC` with `*MODAL DAMPING`). The only step of its set-up. Linear: small movements, no
+contact.
+
+| field | meaning |
+|---|---|
+| `over time` | `duration`, `time step` (the longest) and `keep every`, in seconds, as 4.10's; needed. The steps are made shorter where need be, a whole number of them between the times kept |
+| `damping` | of every mode, as a share of critical, from 0 to below 1; needed |
+| `modes` | how many of the lowest modes it is made of; 20 if absent |
+| `loads` | `force`, `pressure` or `gravity` (the acceleration of what the part stands on, the movement then told against that) |
+| `supports` | hold still; one that moves is refused |
+| `output` | `displacement`, `stress` |
+
+A load may have `"over time": [[0, 0], [0.005, 1], [0.01, 0]]`: the share of it at each
+time in seconds, the first at 0, straight between them and held after the last; below 0
+is the other way. `"repeats": true` goes through it again and again. Without, all of it
+acts at once and stays. A table that turns and is back within one time step is refused.
+In any other kind of step a load's `over time` is refused.
+
+No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
+Refused: contact, plastic materials, hyperfoams, nothing that holds the part.
+
+Where loads with different tables meet at a node or on a face, the deck has one table of
+their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displacement mm`,
+`largest von Mises stress MPa` (m and Pa in m-N-s). results.json's `"response"`: `over time`
+(`duration`, the `time step` taken, `keep every`), `damping`, `natural frequencies` (Hz, all
+found), `peaks` (`quantity`, `unit`, `most`, and the time it is `at`) and `table`. A note is
+made when fewer than ten times are kept to the slowest swing, and when the part has moved
+furthest at the end.
 
 ## 5. Settled with the approval (2026-11-17)
 

@@ -973,7 +973,7 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
         if (const int code = solvePrepared(QFileInfo(setupFile).absolutePath(), "structural.static", setup, setupJson, mesh,
                                                  job, &results); code != 0)
             return code;
-        if (const QString &kind = setup.steps.back().kind; kind == "frequency" || kind == "buckle" || kind == gf::core::kFrequencyResponse) {
+        if (const QString &kind = setup.steps.back().kind; kind == "frequency" || kind == "buckle" || gf::core::ofModes(setup.steps.back())) {
             std::fprintf(stderr, "gf-study: a mode's shape has no size of its own to compare; check it as a study, by "
                                  "its modes: gf-study converge STUDY -o DIR\n");
             return 1;

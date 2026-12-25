@@ -216,6 +216,9 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
 
     m_varies = new QComboBox(this);
     m_varies->setObjectName(QStringLiteral("loadVaries"));
+    m_varies->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_varies->setMinimumContentsLength(10);
+    m_varies->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_varies->addItems({tr("Always the same"), tr("By a table")});
     form->addRow(tr("Over time"), m_varies);
     m_table = new ShareView(this);
@@ -226,7 +229,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     form->addRow(m_repeats);
     if (start.kind == Kind::Film)
         m_varies->addItem(QString());  // showKind names them
-    m_varies->setCurrentIndex(!start.magnitudes.empty() ? 1 : !start.arounds.empty() ? (start.kind == Kind::Film ? 2 : 1) : 0);
+    m_varies->setCurrentIndex(!start.magnitudes.empty() || !start.shares.empty() ? 1 : !start.arounds.empty() ? (start.kind == Kind::Film ? 2 : 1) : 0);
 
     m_othersRow = m_others = new QComboBox(this);
     m_others->setObjectName(QStringLiteral("others"));
@@ -400,11 +403,29 @@ bool LoadForm::byTable(bool around) const
     return m_varies->currentIndex() == (around && k != int(Kind::Radiation) ? 2 : 1);
 }
 
+bool LoadForm::byShares() const
+{
+    const int k = m_kinds->checkedId();
+    return m_context.shares && (k == int(Kind::Force) || k == int(Kind::Pressure)) && m_varies->currentIndex() == 1;
+}
+
 // The table's rows for what it now gives: the start's, or from what stands
 // beside it, the same throughout.
 void LoadForm::showTable()
 {
     const int k = m_kinds->checkedId();
+    if (m_context.shares && (k == int(Kind::Force) || k == int(Kind::Pressure))) {
+        m_varies->setItemText(0, tr("All of it, at once and for good"));
+        auto *form = static_cast<QFormLayout *>(layout());
+        form->setRowVisible(m_varies, true);
+        form->setRowVisible(m_table, byShares());
+        form->setRowVisible(m_repeats, byShares());
+        if (byShares() && m_tableFor != -2) {
+            m_tableFor = -2;
+            m_table->setPoints(m_choice.shares.empty() ? std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}} : m_choice.shares);
+        }
+        return;
+    }
     const bool cavity = k == int(Kind::Radiation) && m_sees->currentIndex() != 0;  // one temperature around it, or none
     const bool timed = m_context.overTime && isHeat(k) && !cavity, film = k == int(Kind::Film);
     if (timed && m_varies->count() != (film ? 3 : 2)) {
@@ -643,6 +664,11 @@ core::LoadChoice LoadForm::choice() const
         }
         c.repeats = m_repeats->isChecked();
     }
+    if (byShares()) {
+        QString why;
+        c.shares = m_table->points(&why);
+        c.repeats = m_repeats->isChecked();
+    }
     c.othersHeld = m_others->currentIndex() == 1;
     for (int i = 0; i < 3; ++i)
         c.axes[i] = {core::AxisState::Kind(m_axisState[i]->currentIndex()), m_axisValue[i]->text().trimmed().toDouble()};
@@ -678,7 +704,7 @@ QString LoadForm::problem() const
             return why;
     }
     const bool byComponents = directed && m_lastDirection == Components;
-    if (byTable(false) || byTable(true)) {
+    if (byTable(false) || byTable(true) || byShares()) {
         QString why;
         const auto rows = m_table->points(&why);
         if (!why.isEmpty())

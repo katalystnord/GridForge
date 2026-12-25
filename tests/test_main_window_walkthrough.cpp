@@ -2113,6 +2113,131 @@ private slots:
 
     // A beam shaken: the step added and its range set in the window, solved, shown
     // where it swings most, and its swing drawn against frequency.
+    void a_beam_is_knocked_and_drawn_where_it_swings_furthest()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/beam-knocked");
+        qputenv("FAKE_CCX_JOB", "knocked");
+        const auto asBefore = qScopeGuard([] { qunsetenv("FAKE_CCX_JOB"); });
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/beam";
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/shocked-beam/beam.step", 20, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Beam", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Root", {1}, &error) && gf::core::addFaceGroup(study, "Tip", {2}, &error));
+        QVERIFY2(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}, {}, &error),
+                 qPrintable(error));
+        QVERIFY(gf::core::assignMaterial(study, "Beam", "Steel", &error));
+        QVERIFY2(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Root"}, {"fixed", true}}, &error).isEmpty(), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto picture = [&](const char *name) {
+            insidePanel(w);
+            if (screenshot.isEmpty())
+                return;
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-knocked-" + name + ".png");
+        };
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *kind = props->findChild<QComboBox *>("stepKind");
+        QVERIFY(kind);
+        kind->setCurrentText("Response over time");
+        props->findChild<QLineEdit *>("stepName")->setText("Knock");
+        picture("new");
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY(findItem(tree, "Knock"));
+        QCOMPARE(findItem(tree, "Knock")->text(1), QString("response over 0.1 s, damping 0.02"));
+        tree->setCurrentItem(findItem(tree, "Knock"));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QLineEdit *>("edit:duration"));
+        for (const auto &[field, value] : {std::pair{"edit:duration", "0.01"}, {"edit:modes", "6"}}) {
+            auto *line = props->findChild<QLineEdit *>(field);
+            QVERIFY(line);
+            line->selectAll();
+            QTest::keyClicks(line, value);
+        }
+        picture("form");
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].overTime->duration, 0.01);
+        // The step's faces shaken: from its Properties, on no face.
+        QTRY_VERIFY(findItem(tree, "Knock"));
+        tree->setCurrentItem(findItem(tree, "Knock"));
+        QTRY_VERIFY(w.findChild<QPushButton *>("addGravity"));
+        clickLaidOut(w.findChild<QPushButton *>("addGravity"));
+        QTRY_VERIFY(findItem(tree, "Gravity: every solid"));
+        QTRY_VERIFY(w.findChild<QLineEdit *>("component:z"));
+        QCOMPARE(w.findChild<QLineEdit *>("component:z")->text(), QString("-9810"));
+        props = w.findChild<QWidget *>("properties");
+        QVERIFY(!props->findChild<QTableWidget *>("shareTable")->isVisible());
+        props->findChild<QComboBox *>("loadVaries")->setCurrentIndex(1);
+        QTRY_VERIFY(props->findChild<QTableWidget *>("shareTable")->isVisible());
+        props->findChild<QLineEdit *>("component:x")->setText("5000");
+        picture("base");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        auto loads = [&] { return gf::core::readStudy(study, &error).setup.steps[0].loads; };
+        QTRY_COMPARE(loads().at(0).share.points.size(), size_t(3));
+        QCOMPARE(loads().at(0).vector.x.value_or(0), 5000.0);
+        QTRY_VERIFY(w.findChild<QPushButton *>("removeLoad"));
+        clickLaidOut(w.findChild<QPushButton *>("removeLoad"));
+        QTRY_VERIFY(loads().empty());
+        // A force on the picked face, by a table of its own.
+        QTRY_COMPARE(w.findChild<QLabel *>("nextStep")->text(),
+                     QString("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on."));
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 200, 5, 8));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:force") && props->findChild<QToolButton *>("kind:force")->isVisible());
+        QVERIFY(!props->findChild<QToolButton *>("kind:move")->isVisible());
+        QVERIFY(!props->findChild<QComboBox *>("loadVaries")->isVisible());  // nothing chosen yet
+        props->findChild<QToolButton *>("kind:force")->click();
+        QTRY_VERIFY(props->findChild<QComboBox *>("loadVaries")->isVisible());
+        props->findChild<QToolButton *>("dir:y")->click();
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "10");
+        auto *varies = props->findChild<QComboBox *>("loadVaries");
+        varies->setCurrentIndex(1);
+        emit varies->activated(1);
+        auto *rows = props->findChild<QTableWidget *>("shareTable");
+        QTRY_VERIFY(rows->isVisible());
+        QVERIFY(props->findChild<QLineEdit *>("magnitude")->isVisible());  // a share of it
+        rows->item(1, 0)->setText("0.002");
+        rows->item(2, 0)->setText("0.004");
+        picture("load");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY(loads().size() == 1);
+        QCOMPARE(loads()[0].share.points, (std::vector<std::array<double, 2>>{{0, 0}, {0.002, 1}, {0.004, 0}}));
+        QTRY_VERIFY(findItem(tree, "Force: Tip"));
+        QVERIFY2(findItem(tree, "Force: Tip")->text(1).endsWith(", times a share given up to 0.004 s"), qPrintable(findItem(tree, "Force: Tip")->text(1)));
+        // Shown again as it was given.
+        tree->setCurrentItem(findItem(tree, "Force: Tip"));
+        QTRY_VERIFY(w.findChild<QTableWidget *>("shareTable") && w.findChild<QTableWidget *>("shareTable")->isVisible());
+        QCOMPARE(w.findChild<QTableWidget *>("shareTable")->item(1, 0)->text(), QString("0.002"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        // The moment it has moved furthest, not the last.
+        auto *plot = w.findChild<gf::gui::TimePlot *>("timePlot");
+        QCOMPARE(plot->table().rows(), size_t(10));
+        QCOMPARE(plot->shown(), 2);
+        QVERIFY(!gf::core::byFrequency(plot->table()));
+        QCOMPARE(w.findChild<QDockWidget *>("overTimeDock")->windowTitle(), QString("Over Time"));
+        auto *said = w.findChild<QLabel *>("incrementLabel");
+        QVERIFY2(said->text().contains("0.003 s (time 3 of 10)"), qPrintable(said->text()));
+        QCOMPARE(w.findChild<QComboBox *>("colourBy")->currentText(), QString("von Mises stress (derived)"));
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
+        QVERIFY2(job.contains("made of 6 modes, from 210.705 to 3647.68 Hz") && job.contains("largest displacement: 0.135503 mm, at 0.003 s"),
+                 qPrintable(job));
+        QVERIFY2(job.contains("its largest may fall between them; keep ten to a swing, every 0.00047 s or less"), qPrintable(job));
+        w.findChild<QDockWidget *>("overTimeDock")->raise();
+        picture("solved");
+    }
+
     void a_beam_is_shaken_over_a_range_and_drawn_against_frequency()
     {
         stand_in_ccx(false);
@@ -2168,7 +2293,7 @@ private slots:
         QTRY_COMPARE(gf::core::readStudy(study, &error).setup.steps[0].response->to, 1500.0);
         // Its load: a force or a pressure, not a distance it is moved by.
         QTRY_COMPARE(w.findChild<QLabel *>("nextStep")->text(),
-                     QString("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties."));
+                     QString("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on."));
         QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 100, 10, 8));
         props = w.findChild<QWidget *>("properties");
         QTRY_VERIFY(props->findChild<QToolButton *>("kind:force") && props->findChild<QToolButton *>("kind:force")->isVisible());

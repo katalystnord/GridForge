@@ -20,7 +20,7 @@ QString whyNotRefined(const Setup &setup)
     if (setup.steps.empty())
         return {};
     const AnalysisStep &last = setup.steps.back();
-    if (last.overTime && last.kind == "thermal stress")
+    if (last.overTime && (last.kind == "thermal stress" || last.kind == kResponseOverTime))
         return QString("refining goes by the stress at the end, and in %1, over time, it is largest somewhere on the way there")
             .arg(last.name);
     if (last.kind == "static" || last.kind == "thermal stress")

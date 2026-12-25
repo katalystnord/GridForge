@@ -140,6 +140,14 @@ OutlineItem support(const Support &s, const UnitNames &u, const QString &key)
     return {"Displacement: " + s.group, components(s.displacement) + " " + u.length, "support", key, {}};
 }
 
+// An inlet's or a load's table over time; empty for none.
+QString shareWords(const ShareOverTime &share)
+{
+    return share.points.empty() ? QString()
+           : share.repeats      ? QString(", times a share that repeats every %1 s").arg(number(share.points.back()[0]))
+                                : QString(", times a share given up to %1 s").arg(number(share.points.back()[0]));
+}
+
 } // namespace
 
 std::vector<OutlineItem> studyOutline(const Study &study)
@@ -304,6 +312,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                    : QString("natural frequencies, %1 modes").arg(st.modes);
         else if (st.response)
             detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping));
+        else if (st.kind == kResponseOverTime)
+            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping));
         else if (isHeat(st))
             detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
@@ -320,10 +330,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                           ? QString("total pressure %1 %2").arg(number(*st.inlets[k].totalPressure), u.stress)
                                           : QString(st.inlets[k].developed ? "%1 %2/s in on average, fully developed" : "%1 %2/s in")
                                                 .arg(number(st.inlets[k].speed), u.length))
-                                         + (st.inlets[k].share.points.empty() ? QString()
-                                            : st.inlets[k].share.repeats
-                                                ? QString(", times a share that repeats every %1 s").arg(number(st.inlets[k].share.points.back()[0]))
-                                                : QString(", times a share given up to %1 s").arg(number(st.inlets[k].share.points.back()[0])))
+                                         + shareWords(st.inlets[k].share)
                                          + (st.turbulence.isEmpty()
                                                 ? QString()
                                                 : QString(", turbulence %1 %").arg(number(100 * st.inlets[k].turbulenceIntensity))),
@@ -347,14 +354,14 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                          "load", key, {}});
                 break;
             case Load::Kind::Force:
-                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false), "load", key, {}});
+                item.children.push_back({"Force: " + l.group, directed(l.vector, l.direction, u.force, false) + shareWords(l.share), "load", key, {}});
                 break;
             case Load::Kind::Pressure:
-                item.children.push_back({"Pressure: " + l.group, number(l.pressure) + " " + u.stress, "load", key, {}});
+                item.children.push_back({"Pressure: " + l.group, number(l.pressure) + " " + u.stress + shareWords(l.share), "load", key, {}});
                 break;
             case Load::Kind::Gravity:
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
-                                         components(l.vector) + " " + u.acceleration, "load", key, {}});
+                                         components(l.vector) + " " + u.acceleration + shareWords(l.share), "load", key, {}});
                 break;
             case Load::Kind::Temperature:
             case Load::Kind::HeatFlux:
@@ -469,15 +476,15 @@ StepTable stepTable(const Study &study)
                 break;
             case Load::Kind::Force:
                 title = "Force: " + l.group;
-                text = directed(l.vector, l.direction, u.force, false);
+                text = directed(l.vector, l.direction, u.force, false) + shareWords(l.share);
                 break;
             case Load::Kind::Pressure:
                 title = "Pressure: " + l.group;
-                text = number(l.pressure) + " " + u.stress;
+                text = number(l.pressure) + " " + u.stress + shareWords(l.share);
                 break;
             case Load::Kind::Gravity:
                 title = "Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group);
-                text = components(l.vector) + " " + u.acceleration;
+                text = components(l.vector) + " " + u.acceleration + shareWords(l.share);
                 break;
             case Load::Kind::Temperature:
             case Load::Kind::HeatFlux:

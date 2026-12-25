@@ -46,6 +46,8 @@ public:
         int count = 1;   // how many steps the study has
         QString name;
         int loads = 0, supports = 0;  // its own
+        double gravity = 0;   // 1 g, for a step that takes it; 0: it takes none
+        bool shaken = false;  // a frequency response or a response over time
     };
 
     explicit StepEditForm(const Context &context, QWidget *parent = nullptr);

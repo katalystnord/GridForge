@@ -217,8 +217,11 @@ int main(int argc, char *argv[])
     const std::optional<gf::core::OverTime> &over = setup.steps.front().overTime;
     if (over && over->fromSteady)
         periods.push_back(over->duration);  // the steady state it starts from
-    for (const gf::core::AnalysisStep &step : setup.steps)
+    for (const gf::core::AnalysisStep &step : setup.steps) {
+        if (step.kind == gf::core::kResponseOverTime)
+            periods.push_back(0);  // its modes first, a step of their own
         periods.push_back(step.overTime ? step.overTime->duration : step.increments.period.value_or(1));
+    }
     const bool heatAlone = setup.steps.front().kind == "heat";
     size_t staSeen = 0, cvgSeen = 0;
     int increments = 0;
@@ -312,13 +315,16 @@ int main(int argc, char *argv[])
     if (const QString beyond = gf::calculix::heatBeyondItsBounds(warming, setup); !beyond.isEmpty())
         notes << beyond;
     // Shaken: its table, and the natural frequencies it is made of.
-    const gf::core::TimeTable shaken = gf::calculix::responseTable(results, setup);
+    const bool swings = setup.steps.back().kind == gf::core::kResponseOverTime;
+    const gf::core::TimeTable shaken = swings ? gf::calculix::swingTable(results, setup) : gf::calculix::responseTable(results, setup);
     std::vector<double> natural;
-    if (setup.steps.back().response) {
+    if (gf::core::ofModes(setup.steps.back())) {
         QString why;
         natural = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
-        notes << (why.isEmpty() ? gf::calculix::responseNotes(natural, setup.steps.back())
-                                : QStringList("the natural frequencies are not told: job.dat: " + why));
+        if (!why.isEmpty())
+            notes << "the natural frequencies are not told: job.dat: " + why;
+        notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
+                         : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
     for (const QString &note : notes)
         results.provenance << "note: " + note;
@@ -407,9 +413,10 @@ int main(int argc, char *argv[])
         report["heat"] = heat;
     }
     if (shaken.rows() > 0) {
-        if (!writeText(job.filePath("results/over-frequency.csv"), gf::core::timeTableText(shaken)))
-            return refuse("cannot write " + job.filePath("results/over-frequency.csv"), 1);
-        const gf::core::ResponseRange &r = *setup.steps.back().response;
+        const QString table = swings ? "results/over-time.csv" : "results/over-frequency.csv";
+        if (!writeText(job.filePath(table), gf::core::timeTableText(shaken)))
+            return refuse("cannot write " + job.filePath(table), 1);
+        const gf::core::ResponseRange r = setup.steps.back().response.value_or(gf::core::ResponseRange{});
         QStringList within;
         QJsonArray rings;
         for (double f : natural) {
@@ -417,7 +424,9 @@ int main(int argc, char *argv[])
             if (f >= r.from && f <= r.to)
                 within << QString::number(f, 'g', 6);
         }
-        if (!natural.empty())
+        if (!natural.empty() && swings)
+            said << QString("made of %1 modes, from %2 to %3 Hz").arg(natural.size()).arg(natural.front(), 0, 'g', 6).arg(natural.back(), 0, 'g', 6);
+        else if (!natural.empty())
             said << (within.isEmpty() ? QString("no natural frequency from %1 to %2 Hz; the nearest found are listed in results.json")
                                             .arg(r.from).arg(r.to)
                                       : QString("natural frequencies from %1 to %2 Hz: %3 Hz").arg(r.from).arg(r.to).arg(within.join(", ")));
@@ -429,10 +438,16 @@ int main(int argc, char *argv[])
             const QString quantity = shaken.heads[c].section(' ', 0, -2), unit = shaken.heads[c].section(' ', -1);
             const double most = shaken.columns[size_t(c)][size_t(at)], f = shaken.columns[0][size_t(at)];
             peaks.append(QJsonObject{{"quantity", quantity}, {"unit", unit}, {"most", most}, {"at", f}});
-            said << QString("%1 in a cycle: %2 %3, at %4 Hz").arg(quantity).arg(most, 0, 'g', 6).arg(unit).arg(f, 0, 'g', 6);
+            said << QString(swings ? "%1: %2 %3, at %4 s (of the times kept)" : "%1 in a cycle: %2 %3, at %4 Hz")
+                        .arg(quantity).arg(most, 0, 'g', 6).arg(unit).arg(f, 0, 'g', 6);
         }
         report["response"] = QJsonObject{{"from", r.from}, {"to", r.to}, {"damping", r.damping}, {"natural frequencies", rings},
-                                         {"peaks", peaks}, {"table", "results/over-frequency.csv"}};
+                                         {"peaks", peaks}, {"table", table}};
+        if (swings) {
+            const gf::core::FittedSteps fitted = gf::core::fittedSteps(*over);
+            report["response"] = QJsonObject{{"over time", QJsonObject{{"duration", over->duration}, {"time step", fitted.length}, {"keep every", over->keepEvery}}},
+                                             {"damping", *setup.steps.back().damping}, {"natural frequencies", rings}, {"peaks", peaks}, {"table", table}};
+        }
     }
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
         return refuse("cannot write " + job.filePath("results/results.json"), 1);

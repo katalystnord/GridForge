@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <numeric>
 #include <set>
@@ -734,6 +735,22 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (step.replace)
             acting.clear();
         std::map<QString, NodeForces> set;  // by this step
+        // A response over time's loads, each by its own table. ccx stops when two
+        // with different ones meet at a node or on a face ("it is not allowed to
+        // define two concentrated loads/fluxes with different amplitudes in one
+        // step"), and takes the last one's for both of two gravities the same way
+        // without a word (2.23, checked): so where they meet, their sum is
+        // written, by a table of its own.
+        const bool swings = step.kind == gf::core::kResponseOverTime;
+        const qsizetype modelEnds = deck.size();  // tables are the model's, before the step
+        using Parts = std::vector<std::pair<size_t, double>>;  // each load's number and size there
+        std::map<std::pair<long long, int>, Parts> forcesHere, pressuresHere;
+        struct Pull {
+            QString on;
+            double way[3];
+            Parts parts;
+        };
+        std::vector<Pull> pulls;
         deck += QString("** step %1\n").arg(step.name);
         if (step.replace)
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
@@ -760,30 +777,31 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(step.name, m->name));
             }
         }
-        if (step.response) {
+        if (gf::core::ofModes(step)) {
+            const QString what = step.response ? "a frequency response" : "a response over time";
             if (!largeName.isEmpty())
-                fault(QString("step %1: a frequency response with %2, which %3, cannot be: it is made of the part's modes, which "
-                              "are linear").arg(step.name, largeName, largeWhy));
+                fault(QString("step %1: %4 with %2, which %3, cannot be: it is made of the part's modes, which "
+                              "are linear").arg(step.name, largeName, largeWhy, what));
             if (!setup.contacts.empty())
-                fault(QString("step %1: a frequency response with contact is not checked yet").arg(step.name));
+                fault(QString("step %1: %2 with contact is not checked yet").arg(step.name, what));
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
                 if (m && !m->values.count("Density"))
-                    fault(QString("step %1: a frequency response needs the mass, but material %2 has no Density")
-                              .arg(step.name, m->name));
+                    fault(QString("step %1: %3 needs the mass, but material %2 has no Density")
+                              .arg(step.name, m->name, what));
             }
             if (step.loads.empty())
-                fault(QString("step %1: a frequency response needs a load, the one that shakes the part").arg(step.name));
+                fault(QString("step %1: %2 needs a load, the one that shakes the part").arg(step.name, what));
             if (setup.supports.empty() && step.supports.empty())
-                fault(QString("step %1: a frequency response of a part held nowhere is not checked yet").arg(step.name));
+                fault(QString("step %1: %2 of a part held nowhere is not checked yet").arg(step.name, what));
             for (const std::vector<gf::core::Support> *some : {&setup.supports, &step.supports})
                 for (const gf::core::Support &held : *some)
                     if (!held.fixed && !held.symmetry)
                         for (const std::optional<double> &by : {held.displacement.x, held.displacement.y, held.displacement.z})
                             if (by.value_or(0) != 0)
-                                fault(QString("step %1: %2 is moved by %3; a frequency response takes supports that hold still. Shake "
+                                fault(QString("step %1: %2 is moved by %3; %4 takes supports that hold still. Shake "
                                               "the part by a gravity load, the acceleration of what it stands on")
-                                          .arg(step.name, held.group).arg(*by));
+                                          .arg(step.name, held.group).arg(*by).arg(what));
         }
         if (step.nonlinearGeometry == false && !foamName.isEmpty())
             fault(QString("step %1: large displacements turned off, but %2 is a hyperfoam, which ccx always solves "
@@ -824,9 +842,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         .arg(step.name, step.modes == 1 ? QString("lowest mode")
                                                         : QString("%1 lowest modes").arg(step.modes));
             deck += QString("*STEP\n*FREQUENCY\n%1\n").arg(step.modes);
-        } else if (step.response) {
+        } else if (gf::core::ofModes(step)) {
             // The modes first, with what holds the part; how it swings at each
-            // frequency after, as a sum of them.
+            // frequency, or over time, after, as a sum of them.
             deck += QString("** step %1: the %2 lowest modes, for what follows to be made of\n*STEP\n*FREQUENCY, STORAGE=YES\n%2\n")
                         .arg(step.name).arg(step.modes);
         } else if (gf::core::isHeat(step)) {
@@ -874,6 +892,18 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += QString("** step %1: the loads come and go together, from %2 to %3 Hz; damping %4 of critical\n"
                             "*STEP\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
                         .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes);
+        }
+        if (swings) {
+            const gf::core::OverTime &t = *step.overTime;
+            const gf::core::FittedSteps fitted = gf::core::fittedSteps(t);
+            deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
+            moves.clear();
+            deck += QString("** step %1: from rest over %2 s, in steps of %3 s, the loads straight from one to the next; %4\n"
+                            "*STEP, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
+                        .arg(step.name, inpNumber(t.duration), inpNumber(fitted.length),
+                             *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"));
+            if (*step.damping > 0)
+                deck += QString("*MODAL DAMPING\n1, %1, %2\n").arg(step.modes).arg(inpNumber(*step.damping));
         }
         QString cloads, dloads, films, fluxes, radiations;
         QString cavityCards;
@@ -965,7 +995,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
-                    dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
+                    if (swings)
+                        pressuresHere[{elementId(f.cell), f.side}].push_back({number - 2, l.pressure});
+                    else
+                        dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
             } else if (l.kind == Kind::Force) {
                 // Each node's share of each face it is on (outerFaces: a
                 // quadratic triangle's corners take none, an 8-node
@@ -985,6 +1018,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     for (int d = 0; d < 3; ++d)
                         if (by[d] && (*by[d] != 0 || acting[l.group].count({id, d + 1}))) {
                             const double share = *by[d] * weight[p] / total;
+                            if (swings) {
+                                forcesHere[{id, d + 1}].push_back({number - 2, share});
+                                continue;
+                            }
                             cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
                             set[l.group][{id, d + 1}] += share;
                         }
@@ -1004,10 +1041,91 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     if (acted && m && !m->values.count("Density"))
                         fault(QString("step %1: gravity, but material %2 has no Density").arg(step.name, m->name));
                 }
+                const QString on = l.group.isEmpty() ? QString("EALL") : inpName(l.group);
+                if (swings) {
+                    const auto same = std::find_if(pulls.begin(), pulls.end(), [&](const Pull &p) {
+                        return p.on == on && std::abs((p.way[0] * x + p.way[1] * y + p.way[2] * z) / size - 1) < 1e-9;
+                    });
+                    if (same != pulls.end())
+                        same->parts.push_back({number - 2, size});
+                    else
+                        pulls.push_back({on, {x / size, y / size, z / size}, {{number - 2, size}}});
+                    continue;
+                }
                 dloads += QString("%1, GRAV, %2, %3, %4, %5\n")
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(size),
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
+        }
+        if (swings) {
+            QString tables;
+            QStringList said;  // cards with a table, in the order they are first used
+            std::map<QString, QString> cards;
+            std::map<Parts, QString> together;
+            auto tableOf = [&](const gf::core::Load &l) { return gf::core::unrolled(l.share, step.overTime->duration); };
+            auto write = [&](const QString &name, const std::vector<std::array<double, 2>> &points) {
+                tables += "*AMPLITUDE, NAME=" + name + "\n";
+                for (const auto &[time, share] : points)
+                    tables += QString("%1, %2\n").arg(inpNumber(time), inpNumber(share));
+            };
+            for (size_t k = 0; k < step.loads.size(); ++k)
+                if (!step.loads[k].share.points.empty())
+                    write(QString("L%1").arg(k + 1), tableOf(step.loads[k]));
+            // The size to write, and the card for it: a load's own table, none
+            // for one that acts at once and stays, or the sum's.
+            auto put = [&](const QString &card, const Parts &parts, const std::function<QString(double)> &line) {
+                double sum = 0;
+                bool alike = true;
+                const gf::core::ShareOverTime &first = step.loads[parts.front().first].share;
+                for (const auto &[k, size] : parts) {
+                    const gf::core::ShareOverTime &its = step.loads[k].share;
+                    alike = alike && its.points == first.points && its.repeats == first.repeats;
+                    sum += size;
+                }
+                QString by = first.points.empty() ? QString() : QString("L%1").arg(parts.front().first + 1);
+                if (!alike) {
+                    sum = 1;
+                    QString &name = together[parts];
+                    if (name.isEmpty()) {
+                        name = QString("SUM%1").arg(together.size());
+                        std::set<double> times{0};
+                        for (const auto &[k, size] : parts)
+                            for (const auto &[time, share] : tableOf(step.loads[k]))
+                                times.insert(time);
+                        std::vector<std::array<double, 2>> points;
+                        for (double time : times) {
+                            if (!points.empty() && time - points.back()[0] < 1e-9 * step.overTime->duration)
+                                continue;  // one time, told twice with a rounding between
+                            double value = 0;
+                            for (const auto &[k, size] : parts)
+                                value += size * gf::core::valueOverTime(step.loads[k].share, time, 1);
+                            points.push_back({time, value});
+                        }
+                        if (points.size() < 2)
+                            points.push_back({step.overTime->duration, points[0][1]});
+                        write(name, points);
+                    }
+                    by = name;
+                }
+                const QString head = by.isEmpty() ? card : card + ", AMPLITUDE=" + by;
+                if (!cards.count(head))
+                    said << head;
+                cards[head] += line(sum);
+            };
+            for (const auto &[at, parts] : forcesHere)
+                put("*CLOAD", parts, [&](double size) { return QString("%1, %2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
+            for (const auto &[at, parts] : pressuresHere)
+                put("*DLOAD", parts, [&](double size) { return QString("%1, P%2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
+            for (const Pull &p : pulls)
+                put("*DLOAD", p.parts, [&](double size) {
+                    return QString("%1, GRAV, %2, %3, %4, %5\n")
+                        .arg(p.on, inpNumber(size), inpNumber(p.way[0]), inpNumber(p.way[1]), inpNumber(p.way[2]));
+                });
+            for (const QString &head : said)
+                deck += head + "\n" + cards[head];
+            if (!together.empty())
+                tables += QString("** SUM: where loads with tables of their own meet, which ccx takes only as one, their sum\n");
+            deck.insert(modelEnds, tables);
         }
         // A buckling step's forces are its own, scaled alone; no step is
         // after it.
@@ -1080,14 +1198,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
             if (ofHeat && !hot)
                 fault(QString("step %1: output \"%2\" is a heat or a thermal stress step's").arg(step.name, o));
-            if (step.response && o != "displacement" && o != "stress")
-                fault(QString("step %1: output \"%2\"; a frequency response gives displacement and stress").arg(step.name, o));
+            if (gf::core::ofModes(step) && o != "displacement" && o != "stress")
+                fault(QString("step %1: output \"%2\"; a %3 gives displacement and stress").arg(step.name, o, step.kind));
             if (!ofHeat && heatOnly)
                 fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }
-        const QString when = step.overTime ? ", TIME POINTS=KEPT" : "";
+        const QString when = swings          ? QString(", FREQUENCY=%1").arg(gf::core::fittedSteps(*step.overTime).perKept)
+                             : step.overTime ? QString(", TIME POINTS=KEPT")
+                                             : QString();
         if (!node.isEmpty())
             deck += "*NODE FILE" + when + "\n" + node.join(", ") + "\n";
         if (!element.isEmpty())

@@ -167,6 +167,56 @@ double kelvins(const QJsonValue &v, const QString &where)
     return v.toDouble();
 }
 
+// An "over time" of an inlet or a load: how much of it there is at each time,
+// [[0, 0], [0.5, 1]], and whether it "repeats". Each share is given to `check`.
+ShareOverTime readShare(const QJsonObject &o, const QString &at, const char *nothing,
+                        const std::function<void(double, const QString &)> &check)
+{
+    const QString here = at + ".over time";
+    const QString wants = "pairs of a time in seconds and the share of the value there, [[0, 0], [0.5, 1]]";
+    const QJsonArray pairs = o["over time"].toArray();
+    if (pairs.size() < 2)
+        fault(here, "two or more " + wants);
+    ShareOverTime out;
+    double most = 0;
+    for (qsizetype n = 0; n < pairs.size(); ++n) {
+        const QJsonArray pair = pairs[n].toArray();
+        const QString where = here + QString("[%1]").arg(n);
+        if (pair.size() != 2 || !pair[0].isDouble() || !pair[1].isDouble())
+            fault(where, "not a pair of numbers; " + wants);
+        const double time = pair[0].toDouble(), share = pair[1].toDouble();
+        if (n == 0 ? time != 0 : !(time > out.points.back()[0]))
+            fault(where, n == 0 ? "the first time is to be 0" : "each time is to be after the one before");
+        check(share, where);
+        most = std::max(most, std::abs(share));
+        out.points.push_back({time, share});
+    }
+    if (most == 0)
+        fault(here, nothing);
+    if (o.contains("repeats") && !o["repeats"].isBool())
+        fault(at + ".repeats", "true or false");
+    out.repeats = o["repeats"].toBool();
+    if (out.repeats && out.points.front()[1] != out.points.back()[1])
+        fault(here, "what repeats is to end as it begins, or it would jump");
+    return out;
+}
+
+// A rise and fall within one step would be stepped over, unseen.
+void seenBySteps(const ShareOverTime &table, double timeStep, const QString &where)
+{
+    const auto &p = table.points;
+    for (size_t a = 1; a + 1 < p.size();) {
+        size_t b = a;
+        while (b + 1 < p.size() && p[b + 1][1] == p[a][1])
+            ++b;
+        if (b + 1 < p.size() && (p[a][1] - p[a - 1][1]) * (p[b + 1][1] - p[b][1]) < 0
+            && p[b + 1][0] - p[a - 1][0] < timeStep)
+            fault(where, QString("it turns at %1 s and is back by %2 s, within one time step of %3 s; take shorter ones")
+                             .arg(p[a][0]).arg(p[b + 1][0]).arg(timeStep));
+        a = b + 1;
+    }
+}
+
 // A heat load's value, one or, in a step over time, a table of them:
 // [[0, 293.15], [60, 393.15]], times in seconds. The first is returned.
 double valueOrTable(const QJsonValue &v, const QString &where, const QJsonObject &load, const std::optional<OverTime> &over,
@@ -193,18 +243,7 @@ double valueOrTable(const QJsonValue &v, const QString &where, const QJsonObject
     table->repeats = load["repeats"].toBool();
     if (table->repeats && table->points.front()[1] != table->points.back()[1])
         fault(where, "what repeats is to end as it begins, or it would jump");
-    // A rise and fall within one step would be stepped over, unseen.
-    const auto &p = table->points;
-    for (size_t a = 1; a + 1 < p.size();) {
-        size_t b = a;
-        while (b + 1 < p.size() && p[b + 1][1] == p[a][1])
-            ++b;
-        if (b + 1 < p.size() && (p[a][1] - p[a - 1][1]) * (p[b + 1][1] - p[b][1]) < 0
-            && p[b + 1][0] - p[a - 1][0] < over->timeStep)
-            fault(where, QString("it turns at %1 s and is back by %2 s, within one time step of %3 s; take shorter ones")
-                             .arg(p[a][0]).arg(p[b + 1][0]).arg(over->timeStep));
-        a = b + 1;
-    }
+    seenBySteps(*table, over->timeStep, where);
     return table->points.front()[1];
 }
 
@@ -384,30 +423,10 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
             const QString here = at + ".over time";
             if (!st.contains("over time"))
                 fault(here, "the flow is steady; give its step an \"over time\" too");
-            const QString wants = "pairs of a time in seconds and the share of the value there, [[0, 0], [0.5, 1]]";
-            const QJsonArray pairs = o["over time"].toArray();
-            if (pairs.size() < 2)
-                fault(here, "two or more " + wants);
-            double most = 0;
-            for (qsizetype n = 0; n < pairs.size(); ++n) {
-                const QJsonArray pair = pairs[n].toArray();
-                if (pair.size() != 2 || !pair[0].isDouble() || !pair[1].isDouble())
-                    fault(here + QString("[%1]").arg(n), "not a pair of numbers; " + wants);
-                const double time = pair[0].toDouble(), share = pair[1].toDouble();
-                if (n == 0 ? time != 0 : !(time > inlet.share.points.back()[0]))
-                    fault(here + QString("[%1]").arg(n), n == 0 ? "the first time is to be 0" : "each time is to be after the one before");
+            inlet.share = readShare(o, at, "0 all the time: nothing would flow", [&](double share, const QString &where) {
                 if (share < 0 && !inlet.totalPressure)
-                    fault(here + QString("[%1]").arg(n), QString("%1; an inlet's speed is into the fluid, never below 0").arg(share));
-                most = std::max(most, std::abs(share));
-                inlet.share.points.push_back({time, share});
-            }
-            if (most == 0)
-                fault(here, "0 all the time: nothing would flow");
-            if (o.contains("repeats") && !o["repeats"].isBool())
-                fault(at + ".repeats", "true or false");
-            inlet.share.repeats = o["repeats"].toBool();
-            if (inlet.share.repeats && inlet.share.points.front()[1] != inlet.share.points.back()[1])
-                fault(here, "what repeats is to end as it begins, or it would jump");
+                    fault(where, QString("%1; an inlet's speed is into the fluid, never below 0").arg(share));
+            });
         }
         for (const auto &[key, into, wants] :
              {std::tuple{"turbulence intensity", &inlet.turbulenceIntensity, "above 0 and at most 1 (0.05: 5 %)"},
@@ -669,8 +688,8 @@ Setup read(const QJsonObject &o)
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
-            && step.kind != kFrequencyResponse && !isHeat(step))
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, flow, heat "
+            && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, flow, heat "
                                  "and thermal stress are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
@@ -679,12 +698,29 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (heat || thermal || isHeat(s.steps.front())))
             fault(where, QString("a %1 step is the only step of its set-up")
                              .arg(heat || thermal ? step.kind : s.steps.front().kind));
-        const bool response = step.kind == kFrequencyResponse;
-        if (i > 0 && (response || s.steps.front().kind == kFrequencyResponse))
-            fault(where, "a frequency response step is the only step of its set-up");
-        for (const char *key : {"from", "to", "damping", "points"})
+        const bool response = step.kind == kFrequencyResponse, swings = step.kind == kResponseOverTime;
+        if (i > 0 && (ofModes(step) || ofModes(s.steps.front())))
+            fault(where, QString("a %1 step is the only step of its set-up").arg(ofModes(step) ? step.kind : s.steps.front().kind));
+        for (const char *key : {"from", "to", "points"})
             if (!response && st.contains(key))
                 fault(where + "." + key, "only a frequency response step has it");
+        if (!response && !swings && st.contains("damping"))
+            fault(where + ".damping", "only a frequency response or a response over time has it");
+        if (swings) {
+            // ccx's *MODAL DYNAMIC on the part's modes (2.23, checked).
+            if (!st.contains("over time"))
+                fault(where + ".over time", "not given: {\"duration\": 0.1, \"time step\": 0.0001}, in seconds");
+            step.overTime = readOverTime(st, where + ".over time", step.kind);
+            const double z = st["damping"].toDouble(-1);
+            if (!(z >= 0 && z < 1))
+                fault(where + ".damping", "a share of critical damping, from 0 (none: it swings on) to below 1 (2 % is 0.02)");
+            step.damping = z;
+            step.modes = 20;
+        }
+        if (swings)
+            for (const char *key : {"increments", "nonlinear geometry", "replace"})
+                if (st.contains(key))
+                    fault(where + "." + key, "a response over time has none; it is linear, from the part at rest");
         if (response) {
             // ccx's *STEADY STATE DYNAMICS on the part's modes (2.23, checked).
             auto number = [&](const char *key) {
@@ -724,8 +760,8 @@ Setup read(const QJsonObject &o)
             for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
-        if (step.kind != "flow" && !heat && !thermal && st.contains("over time"))
-            fault(where + ".over time", "only a flow, a heat or a thermal stress step has it");
+        if (step.kind != "flow" && !heat && !thermal && !swings && st.contains("over time"))
+            fault(where + ".over time", "only a flow, a heat or a thermal stress step or a response over time has it");
         if (step.kind == "flow") {
             readFlow(s, st, where, step);
             s.steps.push_back(step);
@@ -736,8 +772,8 @@ Setup read(const QJsonObject &o)
         if (frequency)
             step.modes = 10;  // as FreeCAD's
         if (st.contains("modes")) {
-            if (!buckle && !frequency && !response)
-                fault(where + ".modes", "only a buckling, a frequency or a frequency response step has modes");
+            if (!buckle && !frequency && !ofModes(step))
+                fault(where + ".modes", "only a buckling, a frequency or a frequency response step or a response over time has modes");
             const std::optional<int> n = wholeNumber(st["modes"], 1);
             if (!n)
                 fault(where + ".modes", st["modes"].toVariant().toString()
@@ -848,6 +884,14 @@ Setup read(const QJsonObject &o)
             const Group *g = load.group.isEmpty() ? nullptr : s.group(load.group);
             if (response && !l.contains("force") && !l.contains("pressure") && !l.contains("gravity"))
                 fault(at, "a frequency response takes a force, a pressure or gravity (the acceleration of what the part stands on)");
+            if (swings && !l.contains("force") && !l.contains("pressure") && !l.contains("gravity"))
+                fault(at, "a response over time takes a force, a pressure or gravity (the acceleration of what the part stands on)");
+            if (l.contains("over time")) {
+                if (!swings)
+                    fault(at + ".over time", QString("a %1 step's load has none; a response over time's has").arg(step.kind));
+                load.share = readShare(l, at, "0 all the time: nothing would act", [](double, const QString &) {});
+                seenBySteps(load.share, fittedSteps(*step.overTime).length, at + ".over time");
+            }
             if (l.contains("displacement")) {
                 load.displacement = movement(l["displacement"], at + ".displacement");
             } else if (l.contains("force") || l.contains("pressure")) {
@@ -939,7 +983,7 @@ Setup read(const QJsonObject &o)
             if (l.contains("repeats")) {
                 if (!l["repeats"].isBool())
                     fault(at + ".repeats", "true or false");
-                if (load.temperatures.points.empty() && load.heats.points.empty())
+                if (load.temperatures.points.empty() && load.heats.points.empty() && load.share.points.empty())
                     fault(at + ".repeats", "nothing to repeat: the load has no table over time");
             }
             if (isHeat(load.kind) && !heat && !thermal)
@@ -1092,17 +1136,30 @@ std::array<double, 2> spanOf(const ShareOverTime &table, double value)
     return out;
 }
 
+double valueOverTime(const ShareOverTime &table, double time, double without)
+{
+    if (table.points.empty())
+        return without;
+    const std::vector<std::array<double, 2>> all = unrolled(table, time);
+    for (size_t k = 1; k < all.size(); ++k)
+        if (time <= all[k][0])
+            return all[k - 1][1] + (all[k][1] - all[k - 1][1]) * (time - all[k - 1][0]) / (all[k][0] - all[k - 1][0]);
+    return all.back()[1];
+}
+
+bool ofModes(const AnalysisStep &step) { return step.kind == kFrequencyResponse || step.kind == kResponseOverTime; }
+
+FittedSteps fittedSteps(const OverTime &over)
+{
+    FittedSteps out;
+    out.perKept = std::max(1, int(std::ceil(over.keepEvery / over.timeStep * (1 - 1e-9))));
+    out.length = over.keepEvery / out.perKept;
+    return out;
+}
+
 AnalysisStep loadsAt(const AnalysisStep &step, double time)
 {
-    auto at = [time](const ShareOverTime &table, double value) {
-        if (table.points.empty())
-            return value;
-        const std::vector<std::array<double, 2>> all = unrolled(table, time);
-        for (size_t k = 1; k < all.size(); ++k)
-            if (time <= all[k][0])
-                return all[k - 1][1] + (all[k][1] - all[k - 1][1]) * (time - all[k - 1][0]) / (all[k][0] - all[k - 1][0]);
-        return all.back()[1];
-    };
+    auto at = [time](const ShareOverTime &table, double value) { return valueOverTime(table, time, value); };
     AnalysisStep out = step;
     for (Load &l : out.loads) {
         l.temperature = at(l.temperatures, l.temperature);

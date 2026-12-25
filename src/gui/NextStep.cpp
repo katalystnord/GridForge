@@ -80,7 +80,7 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Set its temperature: click the faces that are hot, cold or cooled, then choose "
                                   "Temperature, Film or Radiation in Properties.");
         if (!s.hasLoad && s.shaken)
-            return QStringLiteral("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties.");
+            return QStringLiteral("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on.");
         if (!s.hasLoad)
             return QStringLiteral(
                 "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");

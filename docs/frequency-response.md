@@ -25,7 +25,7 @@
   the height.
 - Its loads are a force, a pressure or gravity, each the most it reaches, all coming
   and going together. Gravity is a shaken base: the acceleration of what the part
-  stands on. The movement is then told against the base.
+  stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
 - Refused by name: no damping, no load, nothing that holds the part, a support that
   is moved, a material without a density, plastic materials and hyperfoams, contact.
 - The results are one time point per frequency, named "209.319 Hz". The first shown is

@@ -52,6 +52,7 @@ public:
         bool heat = false, mechanical = true;
         bool shaken = false;  // a frequency response: nothing is moved by a given distance
         bool overTime = false;  // the step's: heat's values may change
+        bool shares = false;    // a response over time: a force and a pressure may come and go
         QStringList cavities;   // the step's, by name, to radiate in
         QString power = "mW";
         // The group's faces' outward normal, measured on the mesh; none,
@@ -120,6 +121,7 @@ private:
     ShareView *m_table = nullptr;
     QCheckBox *m_repeats = nullptr;
     bool byTable(bool around) const;  // the magnitude, or a film's surroundings
+    bool byShares() const;  // a table of shares of the size above it
     void showTable();
     int m_tableFor = -1;  // the kind and the row the table was filled for
     QWidget *m_othersRow = nullptr;

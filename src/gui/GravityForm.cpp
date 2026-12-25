@@ -1,0 +1,119 @@
+#include "gui/GravityForm.h"
+
+#include "gui/Icon.h"
+#include "gui/MeasuredForm.h"
+#include "gui/ShareView.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+
+namespace gf::gui {
+
+GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool shaken, bool shares, QWidget *parent)
+    : QWidget(parent), m_entry(entry)
+{
+    auto *form = new MeasuredForm(this);
+    form->setContentsMargins(0, 0, 0, 0);
+    const QJsonObject given = entry["gravity"].toObject();
+    for (int i = 0; i < 3; ++i) {
+        const QString axis(QChar('x' + i));
+        m_component[i] = new QLineEdit(this);
+        m_component[i]->setObjectName("component:" + axis);
+        m_component[i]->setPlaceholderText("0");
+        if (given.contains(axis))
+            m_component[i]->setText(QString::number(given[axis].toDouble(), 'g', 12));
+        connect(m_component[i], &QLineEdit::returnPressed, this, &GravityForm::apply, Qt::QueuedConnection);  // the form goes with it
+        form->addRow(QString("%1 (%2)").arg(axis, unit), m_component[i]);
+    }
+    auto *note = new QLabel(shaken ? tr("The acceleration of what the part stands on, as if everything in it were pulled the other way; "
+                                        "the movement is told against it.")
+                                   : tr("The part's own weight pulls along this."),
+                            this);
+    note->setWordWrap(true);
+    form->addRow(note);
+    if (shares) {
+        m_varies = new QComboBox(this);
+        m_varies->setObjectName(QStringLiteral("loadVaries"));
+        m_varies->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        m_varies->setMinimumContentsLength(10);
+        m_varies->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m_varies->addItems({tr("All of it, at once and for good"), tr("By a table")});
+        form->addRow(tr("Over time"), m_varies);
+        m_table = new ShareView(this);
+        form->addRow(m_table);
+        m_repeats = new QCheckBox(tr("Again and again"), this);
+        m_repeats->setObjectName(QStringLiteral("loadRepeats"));
+        m_repeats->setChecked(entry["repeats"].toBool());
+        form->addRow(m_repeats);
+        std::vector<std::array<double, 2>> points;
+        for (const QJsonValue &pair : entry["over time"].toArray())
+            points.push_back({pair[0].toDouble(), pair[1].toDouble()});
+        m_varies->setCurrentIndex(points.empty() ? 0 : 1);
+        m_table->setPoints(points.empty() ? std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}} : points);
+        auto show = [this, form] {
+            form->setRowVisible(m_table, m_varies->currentIndex() == 1);
+            form->setRowVisible(m_repeats, m_varies->currentIndex() == 1);
+        };
+        show();
+        connect(m_varies, &QComboBox::currentIndexChanged, this, show);
+        connect(m_table, &ShareView::pasteRefused, this, &GravityForm::refused);
+    }
+    auto *buttons = new QWidget(this);
+    auto *row = new QHBoxLayout(buttons);
+    row->setContentsMargins(0, 6, 0, 6);
+    auto *apply = new QPushButton(icon("pqApply"), tr("Apply"), buttons), *remove = new QPushButton(tr("Delete"), buttons);
+    apply->setObjectName(QStringLiteral("applyLoad"));
+    remove->setObjectName(QStringLiteral("removeLoad"));
+    row->addWidget(apply);
+    row->addWidget(remove);
+    row->addStretch();
+    form->addRow(buttons);
+    connect(apply, &QPushButton::clicked, this, &GravityForm::apply);
+    connect(remove, &QPushButton::clicked, this, &GravityForm::removeClicked);
+}
+
+void GravityForm::apply()
+{
+    QJsonObject gravity;
+    for (int i = 0; i < 3; ++i) {
+        const QString axis(QChar('x' + i)), text = m_component[i]->text().trimmed();
+        bool number = false;
+        const double value = text.toDouble(&number);
+        if (!text.isEmpty() && !number) {
+            emit refused(tr("%1 is not a number").arg(axis));
+            return;
+        }
+        if (value != 0)
+            gravity[axis] = value;
+    }
+    if (gravity.isEmpty()) {
+        emit refused(tr("an acceleration of 0 does nothing"));
+        return;
+    }
+    QJsonObject entry = m_entry;
+    entry["gravity"] = gravity;
+    entry.remove("over time");
+    entry.remove("repeats");
+    if (m_varies && m_varies->currentIndex() == 1) {
+        QString why;
+        const auto rows = m_table->points(&why);
+        if (!why.isEmpty() || rows.size() < 2) {
+            emit refused(why.isEmpty() ? tr("the table needs two rows or more") : why);
+            return;
+        }
+        QJsonArray table;
+        for (const auto &[time, share] : rows)
+            table.append(QJsonArray{time, share});
+        entry["over time"] = table;
+        if (m_repeats->isChecked())
+            entry["repeats"] = true;
+    }
+    emit applied(entry);
+}
+
+} // namespace gf::gui

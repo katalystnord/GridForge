@@ -116,6 +116,9 @@ struct Load {
     // Over time (study spec 4.11): the values themselves against time, K and as
     // `heat` is, in place of `temperature` and `heat`, which are then the first.
     ShareOverTime temperatures, heats;
+    // In a response over time (study spec 4.13): how much of the force, the
+    // pressure or the gravity acts at each time. Empty: all of it, at once.
+    ShareOverTime share;
     std::optional<Direction> direction;  // Displacement, Force: how it was given, if not by components
 };
 
@@ -175,6 +178,10 @@ struct ResponseRange {
     int points = 10;          // frequencies from one natural frequency to the next, both counted
 };
 
+// Loads that come and go as they are told to, and how the part swings from rest
+// (study spec 4.13).
+inline const QString kResponseOverTime = QStringLiteral("response over time");
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
@@ -184,7 +191,8 @@ struct AnalysisStep {
                    // that fills the solids (study spec 4.10); "heat": the
                    // temperatures, steady or over time; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11);
-                   // "frequency response": kFrequencyResponse
+                   // "frequency response": kFrequencyResponse; "response over
+                   // time": kResponseOverTime
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -194,8 +202,9 @@ struct AnalysisStep {
     bool replace = false;
     int modes = 1;  // "buckle", "frequency": how many factors or frequencies
                     // (and mode shapes); a frequency step's 10 if not said, a
-                    // frequency response's 20
+                    // frequency response's and a response over time's 20
     std::optional<ResponseRange> response;  // a frequency response's, always
+    std::optional<double> damping;  // a response over time's, always: of every mode, a share of critical
     // "buckle": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;
@@ -253,6 +262,19 @@ bool setsTemperature(const AnalysisStep &step);
 // The step with its loads as they are at a time: a table's value then as the
 // load's own.
 AnalysisStep loadsAt(const AnalysisStep &step, double time);
+// What a table says at a time; `without` for an empty one.
+double valueOverTime(const ShareOverTime &table, double time, double without);
+// Whether a step is made of the part's modes: a frequency response or a response over time.
+bool ofModes(const AnalysisStep &step);
+// How a response over time goes: steps that fit a whole number of times between
+// the times kept, none longer than asked. ccx's modes are exact between them
+// whatever their length, but it takes the loads as straight from one to the next,
+// and runs past the end when they do not fit.
+struct FittedSteps {
+    double length = 0;  // s
+    int perKept = 1;
+};
+FittedSteps fittedSteps(const OverTime &over);
 // The least and the most of a table, or `value` twice without one.
 std::array<double, 2> spanOf(const ShareOverTime &table, double value);
 // A heat step may go without one over time: heat put in warms it as it goes.

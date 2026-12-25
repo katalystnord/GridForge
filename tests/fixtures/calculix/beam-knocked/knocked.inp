@@ -1,0 +1,39 @@
+** written by GridForge 1.0.0 (build v0.1.0-216-gd0bc149810a4-dirty)
+** units: mm-N-s (lengths mm, forces N, stresses MPa)
+** material Steel: YoungsModulus 210000 (entered in the study), PoissonRatio 0.3 (entered in the study), Density 7.85e-09 (entered in the study)
+*INCLUDE, INPUT=mesh.inp
+*MATERIAL, NAME=Steel
+*ELASTIC
+210000, 0.3
+*DENSITY
+7.85e-09
+*SOLID SECTION, ELSET=Beam, MATERIAL=Steel
+*BOUNDARY
+Root, 1, 3, 0
+*AMPLITUDE, NAME=L1
+0, 0
+0.002, 1
+0.004, 0
+** step Knock
+** step Knock: the 6 lowest modes, for what follows to be made of
+*STEP
+*FREQUENCY, STORAGE=YES
+6
+*END STEP
+** step Knock: from rest over 0.01 s, in steps of 1e-04 s, the loads straight from one to the next; damping 0.02 of critical
+*STEP, INC=1000000
+*MODAL DYNAMIC
+1e-04, 0.01
+*MODAL DAMPING
+1, 6, 0.02
+*CLOAD, AMPLITUDE=L1
+53, 2, 1.6666666666666667
+54, 2, 1.6666666666666667
+55, 2, 1.6666666666666667
+56, 2, 1.6666666666666667
+102, 2, 3.3333333333333335
+*NODE FILE, FREQUENCY=10
+U
+*EL FILE, FREQUENCY=10
+S
+*END STEP

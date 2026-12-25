@@ -242,6 +242,8 @@ private:
     // item at `key` as study.json holds it.
     void showLoadForm(const QString &key, const QJsonObject &entry);
     void applyLoad(LoadForm *form, const QString &key);
+    void showGravityForm(const QString &key, const QJsonObject &entry);
+    void removeShownItem(const QString &key);  // a load or a support, by its Delete
     // A flow's condition on faces (study spec 4.10): inlet, outlet or
     // plane of symmetry, in place of the load form.
     void showFlowForm(const QString &key, const QJsonObject &entry);

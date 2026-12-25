@@ -119,6 +119,8 @@ bool ResultsFile::open(const QString &path, QString *error)
         if (over.isEmpty())
             over = listed.value("heat").toObject().value("over time").toObject();
         m_overTime = !over.isEmpty();
+        m_swings = listed.value("response").toObject().contains("over time");
+        m_overTime = m_overTime || m_swings;
         if (over.isEmpty())
             over = listed.value("response").toObject();
         m_table = {};
@@ -279,7 +281,7 @@ int ResultsFile::firstShown() const
     if (!frequencies.empty())
         return modesFrom + firstModeShown(frequencies);
     // Shaken: where it moves most.
-    if (core::byFrequency(m_table) && m_table.rows() == size_t(timeCount()))
+    if ((m_swings || core::byFrequency(m_table)) && m_table.rows() == size_t(timeCount()))
         return std::max(0, core::largestRow(m_table, 1));
     // Buckling: the first mode, the one that matters, rather than the last.
     for (int k = 0; k < timeCount(); ++k)
