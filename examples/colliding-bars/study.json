@@ -1,0 +1,104 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Hammer": {
+    "solids": [
+     1
+    ]
+   },
+   "Rod": {
+    "solids": [
+     2
+    ]
+   },
+   "Hammer face": {
+    "faces": [
+     2
+    ]
+   },
+   "Rod face": {
+    "faces": [
+     7
+    ]
+   }
+  },
+  "materials": {
+   "Steel": {
+    "values": {
+     "YoungsModulus": 210000,
+     "PoissonRatio": 0.3,
+     "Density": 7.85e-09
+    }
+   }
+  },
+  "assign": {
+   "Hammer": "Steel",
+   "Rod": "Steel"
+  },
+  "contact": [
+   {
+    "between": [
+     "Hammer face",
+     "Rod face"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "name": "Hit",
+    "kind": "impact",
+    "over time": {
+     "duration": 0.0001,
+     "keep every": 2e-06
+    },
+    "moving": [
+     {
+      "group": "Hammer",
+      "velocity": {
+       "x": 1000
+      }
+     }
+    ],
+    "output": [
+     "displacement",
+     "stress"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "bars.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 5,
+    "order": 2
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "calculix"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  }
+ ]
+}

@@ -456,7 +456,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, flow, heat and thermal stress are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat and thermal stress are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -628,7 +628,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, flow, heat and thermal stress are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat and thermal stress are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -829,7 +829,7 @@ CASE(a_heat_and_a_thermal_stress_step_are_read_and_checked)
     CHECK(refused(R"([{"name": "H", "kind": "heat", "over time": {"duration": 1, "time step": 1, "largest Courant number": 1}}])")
           == "steps[0].over time.largest Courant number: not a word of a heat over time's; those are duration, time step, keep every, starts from");
     CHECK(refused(R"([{"name": "S", "over time": {"duration": 1, "time step": 1}}])")
-          == "steps[0].over time: only a flow, a heat or a thermal stress step or a response over time has it");
+          == "steps[0].over time: only a flow, a heat, a thermal stress or an impact step or a response over time has it");
     CHECK(gf::core::toKelvin(120) == 393.15 && gf::core::toCelsius(393.15) == 120);
 }
 
@@ -1226,7 +1226,7 @@ CASE(a_flow_steps_faults_are_refused_saying_what_and_where)
     CHECK(over(R"({"duration": 1, "time step": 0.1, "keep every": 3})").contains("would not be kept"));
     CHECK(over(R"({"duration": 1, "time step": 0.1}, "iterations": 5)").startsWith("steps[0].iterations: a steady flow's"));
     CHECK(over(R"({"duration": 1, "time step": 0.1}, "turbulence": "k-omega SST")").isEmpty());
-    CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow, a heat or a thermal stress step or a response over time has it"));
+    CHECK(withSteps(R"([{"name": "S", "over time": {}}])").contains("only a flow, a heat, a thermal stress or an impact step or a response over time has it"));
     CHECK(withSteps(flow(R"("turbulence": "k-omega SST", "inlets": [{"group": "Inlet", "total pressure": 1}], )" + out))
           == "steps[0].inlets[0].total pressure: a turbulent flow needs its inlet's speed, which its turbulence is given by");
     CHECK(withSteps(flow(R"("inlets": [{"group": "Pipe", "speed": 1}], )" + out))

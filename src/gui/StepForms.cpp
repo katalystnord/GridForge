@@ -41,6 +41,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Natural frequencies"), QStringLiteral("frequency"));
     kind->addItem(tr("Frequency response"), core::kFrequencyResponse);
     kind->addItem(tr("Response over time"), core::kResponseOverTime);
+    kind->addItem(tr("Impact"), core::kImpact);
     kind->addItem(tr("Heat"), QStringLiteral("heat"));
     kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
@@ -82,6 +83,13 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                               "the part rings, and the swing is told by itself. What it stands on is shaken by "
                               "an acceleration, added in its Properties. Every material needs a density. It is linear: the "
                               "movements are to be small, and nothing hits anything."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kImpact) {
+            about->setText(tr("Impact: parts that hit each other, each at the speed it has as it starts: how hard, for how long, the "
+                              "stress on the way and how they go on after. The study's one step. The faces that meet are a "
+                              "contact pair; every material needs a density, and springs back: nothing dents for good. "
+                              "It is for short events, thousandths of a second: the time to solve grows with how long it is followed."));
             return;
         }
         if (kind->currentData().toString() == "frequency") {
@@ -127,6 +135,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),
+                        key);
+        else if (k == core::kImpact)
+            emit edited(tr("%1 is the study's one step now, followed for 0.0002 s: set your own in its Properties, and which part moves and "
+                           "how fast. The faces that meet need a contact pair: Study, Add Contact.").arg(named),
                         key);
         else if (response && !alone)
             emit edited(tr("%1 follows the loads before it, %2 at 2 % damping: set your own in its Properties. Pick a face next, and "
@@ -228,6 +240,67 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
         };
         connect(set, &QPushButton::clicked, this, write);
         connect(share, &QLineEdit::returnPressed, this, write, Qt::QueuedConnection);  // the form goes with it
+    }
+    if (context.impact) {
+        // Which part moves as it starts: a group of solids and its velocity.
+        auto *who = new QComboBox(this);
+        who->setObjectName(QStringLiteral("movingGroup"));
+        who->addItems(context.solids);
+        who->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        who->setMinimumContentsLength(10);
+        form->addRow(new QLabel(tr("Moving as it starts"), this));
+        form->addRow(who);
+        auto *ways = new QWidget(this);
+        auto *line = new QHBoxLayout(ways);
+        line->setContentsMargins(0, 0, 0, 0);
+        std::array<QLineEdit *, 3> speed;
+        for (int d = 0; d < 3; ++d) {
+            speed[size_t(d)] = new QLineEdit(ways);
+            speed[size_t(d)]->setObjectName(QString("moving%1").arg(QChar('X' + d)));
+            speed[size_t(d)]->setPlaceholderText(QString(QChar('x' + d)));
+            speed[size_t(d)]->setMinimumWidth(48);
+            speed[size_t(d)]->setToolTip(tr("How fast along %1, in %2; blank: not at all").arg(QChar('x' + d)).arg(context.speedUnit));
+            line->addWidget(speed[size_t(d)], 1);
+        }
+        form->addRow(new QLabel(tr("Its velocity, %1").arg(context.speedUnit), this));
+        form->addRow(ways);
+        auto show = [this, who, speed] {
+            const auto it = m_context.moving.find(who->currentText());
+            for (size_t d = 0; d < 3; ++d)
+                speed[d]->setText(it == m_context.moving.end() || it->second[d] == 0 ? QString() : QString::number(it->second[d], 'g', 12));
+        };
+        if (!context.moving.empty())
+            who->setCurrentText(context.moving.begin()->first);
+        show();
+        connect(who, &QComboBox::activated, this, show);
+        auto *set = new QPushButton(icon("pqApply"), tr("Set velocity"), this);
+        set->setObjectName(QStringLiteral("setMoving"));
+        set->setEnabled(!context.solids.isEmpty());
+        set->setToolTip(context.solids.isEmpty() ? tr("Give the parts their materials first: each is then a group of its own to choose here")
+                                                 : tr("All blank: it stands still"));
+        form->addRow(set);
+        auto write = [this, who, speed] {
+            std::array<double, 3> v{};
+            QString error;
+            for (size_t d = 0; d < 3 && error.isEmpty(); ++d)
+                if (const QString typed = speed[d]->text().trimmed(); !typed.isEmpty()) {
+                    bool ok = false;
+                    v[d] = typed.toDouble(&ok);
+                    if (!ok)
+                        error = tr("%1 is not a number").arg(typed);
+                }
+            const QString group = who->currentText();
+            if (!error.isEmpty() || !core::setMoving(m_context.folder, m_context.index, group, v, &error)) {
+                emit problem(tr("Cannot set the velocity: %1").arg(error));
+                return;
+            }
+            emit edited(v == std::array<double, 3>{} ? tr("%1 stands still as %2 starts").arg(group, m_context.name)
+                                                     : tr("%1 is moving as %2 starts").arg(group, m_context.name),
+                        QString("step:%1").arg(m_context.index));
+        };
+        connect(set, &QPushButton::clicked, this, write);
+        for (QLineEdit *e : speed)
+            connect(e, &QLineEdit::returnPressed, this, write, Qt::QueuedConnection);  // the form goes with it
     }
     if (context.gravity > 0) {
         auto *gravity = new QPushButton(icon("FEM_ConstraintSelfWeight"), context.shaken ? tr("Shake what it stands on") : tr("Add gravity"), this);

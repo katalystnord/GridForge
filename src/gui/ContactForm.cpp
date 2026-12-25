@@ -47,6 +47,12 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     stiffness->setToolTip(tr("Contact pressure per length the faces go into each other; ccx advises 5 to 50 "
                              "times Young's modulus. Stiffer is closer to hard contact, and harder to solve."));
     form->addRow(tr("Stiffness (%1)").arg(context.perLength), stiffness);
+    if (context.impact) {
+        stiffness->clear();
+        stiffness->setPlaceholderText(tr("as stiff as the parts are"));
+        stiffness->setToolTip(tr("Blank: Young's modulus of the softer side over the size of an element there. Much stiffer overshoots "
+                                 "the force and takes longer; much softer lets the faces into each other."));
+    }
     auto *friction = new QLineEdit(this);
     friction->setObjectName(QStringLiteral("contactFriction"));
     friction->setPlaceholderText(tr("frictionless"));
@@ -118,7 +124,7 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
         c.dependent = dependent->currentText();
         c.independent = independent->currentText();
         c.mortar = method->currentData().toString() == "mortar";
-        const bool none = (c.mortar || m_context.heatAlone) && stiffness->text().trimmed().isEmpty();
+        const bool none = (c.mortar || m_context.heatAlone || m_context.impact) && stiffness->text().trimmed().isEmpty();
         c.stiffness = none ? 0 : stiffness->text().trimmed().toDouble(&ok);
         if (!ok && !none) {
             emit problem(tr("Cannot add the contact: the stiffness is a number"));

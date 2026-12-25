@@ -60,8 +60,11 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <optional>
 #include <vector>
+
+class vtkUnstructuredGrid;
 
 namespace gf::calculix {
 
@@ -77,6 +80,14 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
 // In words for the job's log, and what to be told of: a support that pulls.
 QStringList elasticWords(const QJsonArray &report);
 QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
+
+// An impact's (study spec 4.15), over the mesh its deck was written from: how fast
+// a group's solids go on the whole, by their volume; the energy in what is strained,
+// from the stress (ccx's own is wrong in explicit steps: 243 mJ in two bars that
+// 126 mJ went into, 2.23), nan without one; and the energy it starts with.
+std::array<double, 3> meanVelocity(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at, const QString &group);
+double strainEnergy(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at);
+double energyOfMotion(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh);
 
 // The heat a contact pair passes, by the temperatures of its two sides, a node
 // each in the mesh's order: its conductance times what lies between each point

@@ -271,4 +271,8 @@ bool setValueByTemperature(const QString &folder, const QString &name, const QSt
 // damping of its own, a share of critical; none: the step's again.
 bool setDampingOfMode(const QString &folder, int step, int mode, std::optional<double> damping, QString *error);
 
+// How fast a group of solids already goes as an impact step starts, in the study's
+// lengths per second; 0 every way: it stands still again.
+bool setMoving(const QString &folder, int step, const QString &group, const std::array<double, 3> &velocity, QString *error);
+
 } // namespace gf::core

@@ -1,0 +1,352 @@
+// Parts that hit each other (study spec 4.15). With "--solved GF_STUDY EXAMPLES OUT",
+// one steel bar flown into another by the real ccx, held to the theory of waves in
+// bars: the force is half the impedance times the speed, they touch for twice the time
+// sound takes along one, and the second goes on with all the speed of the first.
+
+#include "calculix/DeckWriter.h"
+#include "calculix/Impact.h"
+#include "core/ResultsSeries.h"
+#include "core/Setup.h"
+#include "core/Study.h"
+#include "core/StudyEdit.h"
+#include "core/StudyOutline.h"
+#include "core/TimeTable.h"
+#include "mesh/Groups.h"
+#include "mesh/Mesher.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+using namespace gf::calculix;
+
+namespace {
+
+int failures = 0;
+std::vector<std::pair<const char *, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<const char *, std::function<void()>>> c;
+    return c;
+}
+struct Register {
+    Register(const char *n, std::function<void()> f) { cases().push_back({n, std::move(f)}); }
+};
+#define CASE(name)                                  \
+    void name();                                    \
+    static Register reg_##name(#name, name);        \
+    void name()
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (0)
+
+QJsonObject bars()
+{
+    QFile f(QString(GF_EXAMPLES) + "/colliding-bars/study.json");
+    CHECK(f.open(QIODevice::ReadOnly));
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+// The bars' set-up with its step's words changed; null takes one away.
+QJsonObject with(const QJsonObject &changed, const QJsonObject &ofSetup = {})
+{
+    QJsonObject setup = bars()["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+    for (const QString &key : changed.keys())
+        changed[key].isNull() ? step.remove(key) : void(step[key] = changed[key]);
+    setup["steps"] = QJsonArray{step};
+    for (const QString &key : ofSetup.keys())
+        ofSetup[key].isNull() ? setup.remove(key) : void(setup[key] = ofSetup[key]);
+    return setup;
+}
+
+QString whyNot(const QJsonObject &setup)
+{
+    QString error;
+    gf::core::readSetup(setup, &error);
+    return error;
+}
+
+QJsonArray one(const QJsonObject &o) { return QJsonArray{QJsonValue(o)}; }
+
+CASE(an_impact_says_who_moves_and_how_long_to_follow)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].moving.size() == 1);
+    CHECK(s.steps[0].moving[0].group == "Hammer" && s.steps[0].moving[0].velocity[0] == 1000 && s.steps[0].moving[0].velocity[1] == 0);
+    CHECK(s.steps[0].overTime->duration == 1e-4 && s.steps[0].overTime->keepEvery == 2e-6);
+    CHECK(s.contacts[0].stiffness == 0);
+    const gf::core::Setup forty = gf::core::readSetup(with({{"over time", QJsonObject{{"duration", 0.004}}}}), &error);
+    CHECK(error.isEmpty() && std::abs(forty.steps[0].overTime->keepEvery - 1e-4) < 1e-12);
+    CHECK(whyNot(with({{"over time", QJsonValue()}})).contains("how long to follow it"));
+    CHECK(whyNot(with({{"over time", QJsonObject{{"duration", 0.1}, {"time step", 0.01}}}})).contains("the solver finds it"));
+    CHECK(whyNot(with({{"over time", QJsonObject{{"duration", 0.1}, {"keep every", 0.00001}}}})).contains("more than 1000 times"));
+    CHECK(whyNot(with({{"nonlinear geometry", true}})).contains("always on"));
+    CHECK(whyNot(with({{"moving", one({{"group", "Hammer face"}, {"velocity", QJsonObject{{"x", 1}}}})}})).contains("solids move"));
+    CHECK(whyNot(with({{"moving", one({{"group", "Hammer"}, {"velocity", QJsonObject{{"x", 0}}}})}})).contains("does not move"));
+    CHECK(whyNot(with({{"moving", QJsonArray{QJsonObject{{"group", "Hammer"}, {"velocity", QJsonObject{{"x", 1}}}},
+                                              QJsonObject{{"group", "Hammer"}, {"velocity", QJsonObject{{"y", 1}}}}}}}))
+              .contains("moves in \"Hammer\" already"));
+    CHECK(whyNot(with({{"kind", "static"}, {"over time", QJsonValue()}})).contains("only an impact step has parts that move"));
+    CHECK(whyNot(with({{"loads", one({{"group", "Rod face"}, {"displacement", QJsonObject{{"x", 1}}}})}})).contains("takes a force, a moment, a pressure or gravity"));
+}
+
+CASE(what_is_not_checked_with_an_impact_is_refused)
+{
+    const QJsonObject pair{{"between", QJsonArray{"Hammer face", "Rod face"}}, {"stiffness", 1000}};
+    QJsonObject mortar = pair, tied = pair;
+    mortar["method"] = "mortar";
+    tied["tied"] = true, tied["stick slope"] = 1000;
+    CHECK(whyNot(with({}, {{"contact", one(mortar)}})).contains("mortar contact in an impact step is not checked"));
+    CHECK(whyNot(with({}, {{"contact", one(tied)}})).contains("tied contact in an impact step is not checked"));
+    CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"displacement", QJsonObject{{"x", 1}}}})}})).contains("hold still"));
+    CHECK(whyNot(with({}, {{"supports", one({{"group", "Rod face"}, {"elastic", QJsonObject{{"stiffness", 10}}}})}})).contains("elastic support in an impact"));
+    QJsonObject setup = with({});
+    setup["steps"] = QJsonArray{setup["steps"].toArray()[0], QJsonObject{{"name", "Then"}, {"kind", "static"}}};
+    CHECK(whyNot(setup).contains("the only step of its set-up"));
+}
+
+const gf::core::ResultsSeries &mesh()
+{
+    static const gf::core::ResultsSeries made = [] {
+        QString error;
+        gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/colliding-bars/bars.step", gf::mesh::Recipe{10, 2}, &error);
+        CHECK(gf::mesh::addGroupSets(mesh, gf::core::readSetup(with({}), &error), &error) && error.isEmpty());
+        return mesh;
+    }();
+    return made;
+}
+
+QString deckOf(const QJsonObject &setup, QString *why = nullptr)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(setup, &error);
+    CHECK(error.isEmpty());
+    const QString deck = analysisInp(s, mesh(), "mesh.inp", &error);
+    if (why)
+        *why = error;
+    else
+        CHECK(error.isEmpty());
+    return deck;
+}
+
+CASE(the_deck_flies_one_part_into_the_other_a_step_to_each_time_kept)
+{
+    const QString deck = deckOf(with({}));
+    CHECK(deck.count("*DYNAMIC, EXPLICIT\n2e-06, 2e-06\n") == 50 && deck.count("*END STEP") == 50 && deck.count("NLGEOM") == 50);
+    CHECK(deck.count("*NODE FILE, FREQUENCY=1000000000\nU, V\n") == 50 && deck.count("*CONTACT PRINT, SLAVE=Hammer_face, MASTER=Rod_face") == 50);
+    CHECK(!deck.contains("TIME POINTS"));
+    // Every node of the first bar, none of the other; along x alone.
+    const QString speeds = deck.section("TYPE=VELOCITY\n", 1).section("\n**", 0, 0);
+    vtkUnstructuredGrid *grid = mesh().points.front().grid;
+    CHECK(speeds.split('\n', Qt::SkipEmptyParts).size() == speeds.count(", 1, 1000") && speeds.count(", 1, 1000") > 100
+          && speeds.count(", 1, 1000") < grid->GetNumberOfPoints() * 6 / 10);
+    // As stiff as the bar over an element: 10 mm at the most.
+    const double k = deck.section("PRESSURE-OVERCLOSURE=LINEAR\n", 1).section('\n', 0, 0).toDouble();
+    CHECK(k > 210000 / 12.0 && k < 210000 / 4.0);
+    // One's own is kept.
+    CHECK(deckOf(with({}, {{"contact", one({{"between", QJsonArray{"Hammer face", "Rod face"}}, {"stiffness", 1234}})}})).contains("LINEAR\n1234\n"));
+}
+
+CASE(an_impacts_loads_go_by_the_whole_time_and_are_there_from_the_first)
+{
+    const QJsonObject weight{{"gravity", QJsonObject{{"y", -9810}}}};
+    const QJsonObject push{{"group", "Hammer face"}, {"force", QJsonObject{{"x", 10}}}, {"over time", QJsonArray{QJsonArray{0, 0}, QJsonArray{0.0001, 1}}}};
+    const QString deck = deckOf(with({{"loads", QJsonArray{weight, push}}}));
+    CHECK(deck.contains("*AMPLITUDE, NAME=L1, TIME=TOTAL TIME\n0, 1\n1e-04, 1\n") && deck.contains("*AMPLITUDE, NAME=L2, TIME=TOTAL TIME\n0, 0\n1e-04, 1\n"));
+    CHECK(deck.contains("*DLOAD, AMPLITUDE=L1") && deck.contains("*CLOAD, AMPLITUDE=L2"));
+    CHECK(deck.count("*DLOAD") == 1 && deck.count("*CLOAD") == 1);  // they stay on over the steps
+}
+
+CASE(a_deck_is_not_written_without_what_an_impact_needs)
+{
+    QString why;
+    deckOf(with({}, {{"contact", QJsonValue()}}), &why);
+    CHECK(why.contains("nothing can be hit"));
+    deckOf(with({{"moving", QJsonValue()}}), &why);
+    CHECK(why.contains("nothing moves"));
+    QJsonObject light{{"Steel", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}}}}};
+    deckOf(with({}, {{"materials", light}}), &why);
+    CHECK(why.contains("no Density"));
+}
+
+CASE(the_softer_side_sets_how_stiff_the_contact_is)
+{
+    QJsonObject materials = with({})["materials"].toObject();
+    QJsonObject soft = materials["Steel"].toObject(), values = soft["values"].toObject();
+    values["YoungsModulus"] = 2100;
+    soft["values"] = values;
+    materials["Rubbery"] = soft;
+    auto stiffness = [](const QString &deck) { return deck.section("PRESSURE-OVERCLOSURE=LINEAR\n", 1).section('\n', 0, 0).toDouble(); };
+    const double both = stiffness(deckOf(with({})));
+    for (const char *which : {"Hammer", "Rod"}) {
+        QJsonObject assign{{"Hammer", "Steel"}, {"Rod", "Steel"}};
+        assign[QString(which)] = "Rubbery";
+        const double k = stiffness(deckOf(with({}, {{"materials", materials}, {"assign", assign}})));
+        CHECK(std::abs(k / both - 0.01) < 0.0002);
+    }
+}
+
+// As ccx 2.23 writes them.
+const char *kDat = R"(
+                        S T E P       1
+
+ total kinetic energy for set EALL and time  0.1000000E-05
+
+        3.925000E+01
+
+ statistics for slave set HAMMER_FACE, master set ROD_FACE and time  0.2000006E-05
+
+   total surface force (fx,fy,fz) and moment about the origin (mx,my,mz)
+
+   -3.000000E+00 -4.000000E+00 -1.877988E-05  1.347610E-03 -1.676184E+04  1.049454E+04
+
+ total kinetic energy for set EALL and time  0.2000006E-05
+
+        3.000000E+01
+)";
+
+CASE(what_ccx_prints_is_read_by_its_times)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    const std::vector<ImpactRow> rows = impactRows(kDat, s);
+    CHECK(rows.size() == 2);
+    if (rows.size() == 2) {
+        CHECK(rows[0].forces == std::vector<double>{0} && rows[0].moving == 39.25);  // not touching: ccx lists nothing
+        CHECK(std::abs(rows[1].forces[0] - 5) < 1e-9 && rows[1].moving == 30);
+    }
+    CHECK(impactFraction("\n STEP            1\n\n", *s.steps[0].overTime) == 0);
+    CHECK(std::abs(impactFraction("\n STEP            1\n x\n STEP            26\n", *s.steps[0].overTime) - 0.5) < 1e-12);
+}
+
+CASE(the_energy_it_starts_with_is_the_moving_parts_own)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    CHECK(std::abs(energyOfMotion(s, mesh()) - 7.85e-9 * 1e4 * 1e6 / 2) < 1e-6);
+}
+
+CASE(what_not_to_trust_is_said)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    gf::core::TimeTable table;
+    table.heads = {"time s"};
+    table.columns = {{1e-6, 2e-6, 1e-4}};
+    auto said = [&](const QJsonObject &pair, double most) {
+        QJsonObject p = pair;
+        p["between"] = QJsonArray{"A", "B"};
+        return impactNotes({{"contacts", one(p)}, {"energy", QJsonObject{{"at the start", 100}, {"most", most}, {"at the end", 90}}}}, table, s).join('\n');
+    };
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 104).isEmpty());
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 120).contains("20 % more energy"));
+    CHECK(said({{"times touching", 0}}, 100).contains("they never met"));
+    CHECK(said({{"times touching", 20}, {"to", 1e-4}}, 100).contains("still press on each other"));
+    CHECK(said({{"times touching", 3}, {"to", 5e-5}}, 100).contains("at only 3 of the times"));
+}
+
+CASE(the_window_makes_an_impact_a_step_at_a_time)
+{
+    QTemporaryDir dir;
+    QJsonObject study = bars(), setup = study["setup"].toObject();
+    setup["steps"] = one({{"name", "Step 1"}, {"kind", "static"}, {"output", QJsonArray{"displacement"}}});
+    setup["contact"] = one({{"between", QJsonArray{"Hammer face", "Rod face"}}, {"stiffness", 1.05e7}});
+    study["setup"] = setup;
+    QFile f(dir.filePath("study.json"));
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    f.close();
+    QFile::copy(QString(GF_EXAMPLES) + "/colliding-bars/bars.step", dir.filePath("bars.step"));
+    QString error;
+    CHECK(gf::core::addStep(dir.path(), "Hit", &error, gf::core::kImpact));
+    gf::core::Study now = gf::core::readStudy(dir.path(), &error);
+    CHECK(error.isEmpty() && now.setup.steps.size() == 1 && now.setup.steps[0].kind == gf::core::kImpact && now.setup.steps[0].moving.empty());
+    CHECK(now.setup.contacts[0].stiffness == 0);  // the 50 times Young's is not left on it
+    CHECK(gf::core::setMoving(dir.path(), 0, "Hammer", {1000, 0, 0}, &error));
+    CHECK(gf::core::setMoving(dir.path(), 0, "Rod", {0, 0, -5}, &error));
+    CHECK(gf::core::setMoving(dir.path(), 0, "Hammer", {500, 0, 0}, &error));
+    now = gf::core::readStudy(dir.path(), &error);
+    CHECK(now.setup.steps[0].moving.size() == 2 && now.setup.steps[0].moving[0].velocity[0] == 500 && now.setup.steps[0].moving[1].velocity[2] == -5);
+    CHECK(gf::core::setMoving(dir.path(), 0, "Rod", {}, &error));
+    CHECK(!gf::core::setMoving(dir.path(), 0, "Nobody", {1, 0, 0}, &error) && error.contains("no group"));
+    now = gf::core::readStudy(dir.path(), &error);
+    CHECK(now.setup.steps[0].moving.size() == 1);
+    CHECK(!gf::core::addStep(dir.path(), "More", &error, "static") && error.contains("only step"));
+    bool told = false, stiff = false;
+    std::function<void(const std::vector<gf::core::OutlineItem> &)> look = [&](const std::vector<gf::core::OutlineItem> &items) {
+        for (const auto &i : items) {
+            told = told || (i.title == "Moving: Hammer" && i.detail == "x 500 mm/s as it starts");
+            stiff = stiff || i.detail.contains("as stiff as the parts are");
+            look(i.children);
+        }
+    };
+    look(gf::core::studyOutline(now));
+    CHECK(told && stiff);
+}
+
+int solved(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *file : {"study.json", "bars.step"})
+        CHECK(QFile::copy(examples + "/colliding-bars/" + file, out + "/" + file));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(500000) && run.exitCode() == 0);
+    if (run.exitCode() != 0) {
+        std::printf("%s\n", run.readAll().constData());
+        return 1;
+    }
+    const QString results = out + "/steps/solve/runs/1/results/";
+    QFile f(results + "results.json"), csv(results + "over-time.csv");
+    CHECK(f.open(QIODevice::ReadOnly) && csv.open(QIODevice::ReadOnly));
+    const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object(), hit = all["impact"].toObject();
+    const double c = std::sqrt(210000 / 7.85e-9), force = 7.85e-9 * c * 1000 * 100 / 2, touching = 200 / c;
+    const QJsonObject pair = hit["contacts"].toArray()[0].toObject();
+    const double impulse = pair["impulse"].toDouble(), most = pair["most"].toDouble(), from = pair["from"].toDouble(), to = pair["to"].toDouble();
+    const double first = hit["parts"].toArray()[0].toObject()["velocity at the end"].toArray()[0].toDouble(),
+                 second = hit["parts"].toArray()[1].toObject()["velocity at the end"].toArray()[0].toDouble();
+    std::printf("  %.0f N by hand, %.0f in the mean, %.0f at most; touching %.1f us by hand, %.1f to %.1f told; speeds %.1f and %.1f of 0 and 1000\n",
+                force, impulse / touching, most, 1e6 * touching, 1e6 * from, 1e6 * to, first, second);
+    CHECK(std::abs(impulse / touching / force - 1) < 0.03);
+    CHECK(most > force && most < 1.15 * force);  // a square bar's front overshoots a little
+    CHECK(std::abs(from - 1e-5) <= 4.1e-6 && std::abs(to - 1e-5 - touching) <= 4.1e-6);  // the times kept are 2 us apart
+    CHECK(std::abs(first) < 20 && std::abs(second - 1000) < 20 && std::abs(first + second - 1000) < 1);
+    const QJsonObject energy = hit["energy"].toObject();
+    CHECK(std::abs(energy["at the start"].toDouble() - 39.25) < 0.01 && std::abs(energy["at the end"].toDouble() / 39.25 - 1) < 0.02
+          && energy["most"].toDouble() < 39.25 * 1.02);
+    CHECK(all["notes"].toArray().isEmpty());
+    QString why;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &why);
+    CHECK(table.rows() == 50 && table.heads.contains("speed of Rod mm/s"));
+    return failures;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    if (argc == 5 && QString(argv[1]) == "--solved")
+        return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
+    for (const auto &[name, run] : cases()) {
+        const int before = failures;
+        run();
+        std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", name);
+    }
+    return failures ? 1 : 0;
+}

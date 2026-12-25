@@ -137,7 +137,7 @@ CASE(loads_with_tables_of_their_own_are_read)
     CHECK(refused({{"loads", QJsonArray{again}}}).contains("nothing to repeat"));
     // Another kind of step says so rather than dropping the table.
     CHECK(refused({{"kind", "static"}, {"over time", QJsonValue()}, {"damping", QJsonValue()}})
-              .contains("steps[0].loads[0].over time: a static step's load has none; a response over time's has"));
+              .contains("steps[0].loads[0].over time: a static step's load has none; a response over time's or an impact's has"));
     QJsonObject setup = example()["setup"].toObject();
     setup["steps"] = QJsonArray{setup["steps"].toArray()[0], QJsonObject{{"name", "Still"}, {"kind", "static"}}};
     gf::core::readSetup(setup, &error);

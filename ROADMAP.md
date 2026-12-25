@@ -744,7 +744,8 @@ sign that warns of it.
   same day; study spec 4.6). Natural frequencies of a part already loaded or
   spinning (the same day; [docs/natural-frequencies.md](docs/natural-frequencies.md)). Faces
   resting on something that gives (the same day;
-  [docs/elastic-supports.md](docs/elastic-supports.md)).
+  [docs/elastic-supports.md](docs/elastic-supports.md)). Parts that hit each other (the
+  same day; [docs/impact.md](docs/impact.md)).
 - OpenFOAM, further: flows over time, laminar and turbulent (2026-12-24, for
   after 1.0; [docs/flow-over-time.md](docs/flow-over-time.md)).
 - Elmer, slimmed down (David, 2026-12-13), for electromagnetics and

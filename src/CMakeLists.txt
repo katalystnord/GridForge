@@ -76,6 +76,7 @@ add_library(gf_calculix STATIC
     calculix/FrdToVtk.cpp
     calculix/BoltCut.cpp
     calculix/FrequencyResponse.cpp
+    calculix/Impact.cpp
     calculix/HeatFlow.cpp
     calculix/InpSets.cpp
     calculix/InpWriter.cpp

@@ -25,6 +25,7 @@ public:
         QString perLength = "MPa/mm";  // pressure per length, in the study's units
         // ccx's own rule for its penalty, 50 times the first Young's
         // modulus given in the study; empty if none is.
+        bool impact = false;  // its stiffness may be left to the solve
         QString proposedStiffness;
         // The study has a heat step (then every pair needs a conductance), and
         // whether that is all it has: how the faces hold each other means

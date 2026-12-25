@@ -178,6 +178,20 @@ std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, vtkIdType c)
     return out;
 }
 
+// For each point of the mesh, the same node in a grid of the results; -1 where it has none.
+std::vector<vtkIdType> pointsIn(vtkUnstructuredGrid *mesh, vtkUnstructuredGrid *at)
+{
+    vtkDataArray *ids = mesh->GetPointData()->GetArray("node id"), *named = at->GetPointData()->GetArray("node id");
+    std::map<long long, vtkIdType> of;
+    for (vtkIdType p = 0; p < at->GetNumberOfPoints(); ++p)
+        of[named ? static_cast<long long>(named->GetTuple1(p)) : p + 1] = p;
+    std::vector<vtkIdType> to(size_t(mesh->GetNumberOfPoints()), -1);
+    for (vtkIdType p = 0; p < mesh->GetNumberOfPoints(); ++p)
+        if (const auto it = of.find(ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1); it != of.end())
+            to[size_t(p)] = it->second;
+    return to;
+}
+
 // The cells a heat source is in: its group's, or every one.
 std::vector<vtkIdType> cellsOf(const gf::core::ResultsSeries &mesh, const QString &group)
 {
@@ -652,6 +666,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     const std::map<gf::core::SideKey, int> sides = gf::core::sideFaces(mesh.points.front().grid);
     bool byNodes = false;
 
+    const bool impact = !setup.steps.empty() && setup.steps.front().kind == gf::core::kImpact;
+
     // Every solid of the mesh has one material.
     std::map<int, QString> materialOf;
     for (const auto &[group, material] : setup.assign)
@@ -792,6 +808,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             largeWhy = "only pushes";
         }
 
+    if (impact) {
+        if (setup.steps.front().moving.empty() && setup.steps.front().loads.empty())
+            fault(QString("step %1: nothing moves; say which part does and how fast, or give it a load").arg(setup.steps.front().name));
+        if (setup.contacts.empty())
+            fault(QString("step %1: nothing can be hit: give the faces that meet as a contact pair, or the parts go through each other")
+                      .arg(setup.steps.front().name));
+        // Checked for materials that spring back; each weighs.
+        if (!largeName.isEmpty())
+            fault(QString("step %1: an impact with %2, which %3, is not checked yet").arg(setup.steps.front().name, largeName, largeWhy));
+        for (const auto &[group, material] : setup.assign)
+            if (const gf::core::Material *m = setup.material(material); m && !m->values.count("Density"))
+                fault(QString("step %1: an impact needs the mass, but material %2 has no Density").arg(setup.steps.front().name, m->name));
+    }
+
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     for (const auto &[group, material] : setup.assign)
         deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), inpName(material));
@@ -867,6 +897,16 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // pressure-overclosure, its slope the stiffness; friction if given.
     if (!setup.contacts.empty()) {
         vtkDataArray *elementIds = mesh.points.front().grid->GetCellData()->GetArray("element id");
+        std::map<vtkIdType, double> modulus;  // each element's material's
+        if (impact)
+            for (const auto &[group, material] : setup.assign)
+                if (const gf::core::Material *m = setup.material(material); m && m->values.count("YoungsModulus"))
+                    for (vtkIdType cell : cellsOf(mesh, group))
+                        modulus[cell] = m->values.at("YoungsModulus");
+        auto modulusOf = [&](vtkIdType cell) {
+            const auto it = modulus.find(cell);
+            return it == modulus.end() ? 0 : it->second;
+        };
         std::set<QString> surfaces;
         auto surface = [&](const QString &group, int pair) {
             if (!surfaces.insert(group).second)
@@ -885,8 +925,27 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             return out;
         };
         for (size_t i = 0; i < setup.contacts.size(); ++i) {
-            const gf::core::Contact &c = setup.contacts[i];
+            gf::core::Contact c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
+            if (impact && !(c.stiffness > 0)) {
+                // The softer side's own, over one element: ten times it overshoots
+                // the force by a fifth, a tenth gives way 2 % (docs/impact.md).
+                double area = 0, softest = 0;
+                const std::vector<OuterFace> faces = outerFaces(mesh, setup, sides, c.dependent, &byNodes);
+                for (const OuterFace &f : faces)
+                    area += f.area;
+                for (const QString &group : {c.dependent, c.independent})
+                    for (const OuterFace &f : outerFaces(mesh, setup, sides, group, &byNodes))
+                        if (const double e = modulusOf(f.cell); e > 0 && (softest == 0 || e < softest))
+                            softest = e;
+                if (faces.empty() || !(area > 0) || !(softest > 0))
+                    fault(QString("contact %1: group \"%2\" has no face on the outside of the mesh to be hit").arg(pair).arg(c.dependent));
+                const double across = std::sqrt(area / double(faces.size()) * 4 / std::sqrt(3.0));
+                c.stiffness = softest / across;
+                deck += QString("** contact %1: no stiffness given; Young's modulus of the softer side, %2, over the side of an element there, %3\n")
+                            .arg(pair).arg(inpNumber(softest), QString::number(across, 'g', 4));
+                c.stiffness = QString::number(c.stiffness, 'g', 3).toDouble();
+            }
             const QString interaction = QString("Contact%1").arg(pair);
             const QString conducts = hot ? "*GAP CONDUCTANCE\n" + inpNumber(*c.conductance) + "\n" : QString();
             if (heatOnly) {
@@ -965,6 +1024,32 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
     }
 
+    if (impact && !setup.steps.front().moving.empty()) {
+        // Each node once: solids meshed as one share those between them.
+        vtkUnstructuredGrid *grid = mesh.points.front().grid;
+        vtkDataArray *ids = grid->GetPointData()->GetArray("node id");
+        std::map<vtkIdType, const gf::core::Moving *> of;
+        QString rows;
+        for (const gf::core::Moving &m : setup.steps.front().moving) {
+            deck += QString("** %1 moves at %2, %3, %4 as it starts\n").arg(m.group, inpNumber(m.velocity[0]), inpNumber(m.velocity[1]), inpNumber(m.velocity[2]));
+            for (vtkIdType c : cellsOf(mesh, m.group)) {
+                vtkIdType n;
+                const vtkIdType *pts;
+                grid->GetCellPoints(c, n, pts);
+                for (vtkIdType k = 0; k < n; ++k)
+                    of.emplace(pts[k], &m);
+            }
+        }
+        for (const auto &[p, m] : of)
+            for (int d = 0; d < 3; ++d)
+                if (m->velocity[size_t(d)] != 0)
+                    rows += QString("%1, %2, %3\n").arg(ids ? static_cast<long long>(ids->GetTuple1(p)) : static_cast<long long>(p) + 1).arg(d + 1)
+                                .arg(inpNumber(m->velocity[size_t(d)]));
+        if (rows.isEmpty())
+            fault("what moves has no solid in the mesh");
+        deck += "*INITIAL CONDITIONS, TYPE=VELOCITY\n" + rows;
+    }
+
     if (gf::core::tightensBolts(setup) && bolts.empty())
         fault("the bolts' shanks are not cut in this mesh");
     if (!bolts.empty())
@@ -972,7 +1057,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 
     static const std::map<QString, std::pair<bool, QString>> outputs = {
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
-        {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}},
+        {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}}, {"velocity", {true, "V"}},
         // Heat's: the heat flow is what each held node gives the part.
         {"temperature", {true, "NT"}}, {"heat flow", {true, "RFL"}}, {"heat flux", {false, "HFL"}},
         // ccx's estimate of the stress error at each node, in percent
@@ -1023,7 +1108,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // step"), and takes the last one's for both of two gravities the same way
         // without a word (2.23, checked): so where they meet, their sum is
         // written, by a table of its own.
-        const bool swings = step.kind == gf::core::kResponseOverTime;
+        const bool swings = step.kind == gf::core::kResponseOverTime || impact;  // loads by tables over time
         const qsizetype modelEnds = deck.size();  // tables are the model's, before the step
         using Parts = std::vector<std::pair<size_t, double>>;  // each load's number and size there
         // For each half of the cycle; over time there is one.
@@ -1039,6 +1124,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
                             "the supports from the start are written again, as OP=NEW drops them too\n")
                         .arg(step.name);
+        QString goesOn;  // an impact's steps after the first, and how many
+        int more = 0;
         const bool buckle = step.kind == "buckle";
         if (buckle && step.loads.empty())
             fault(QString("step %1: a buckling step needs a load, the one it finds the factors of").arg(step.name));
@@ -1139,6 +1226,18 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                                         : QString("%1 lowest modes").arg(step.modes),
                              step.preload ? QString("with the stress the loads before it leave") : QString("loads are no part of it"));
             deck += QString("*STEP%1\n*FREQUENCY\n%2\n").arg(step.preload ? ", PERTURBATION" : "").arg(step.modes);
+        } else if (impact) {
+            // Explicit (2.23, checked): ccx's implicit steps stop where two parts
+            // first touch. It keeps no TIME POINTS there, so each time kept ends a
+            // step of its own; the motion goes on over them as in one. Two numbers
+            // are asked for; the first it replaces with its own.
+            const int kept = int(std::lround(step.overTime->duration / step.overTime->keepEvery));
+            const QString each = inpNumber(step.overTime->duration / kept);
+            goesOn = QString("*STEP, NLGEOM, INC=1000000000\n*DYNAMIC, EXPLICIT\n%1, %1\n").arg(each);
+            more = kept - 1;
+            deck += QString("** step %1: an impact followed for %2 s, in %3 steps so that %3 times are kept; ccx finds the steps in time\n")
+                        .arg(step.name, inpNumber(step.overTime->duration)).arg(kept)
+                    + goesOn;
         } else if (gf::core::ofModes(step)) {
             // The modes first, with what holds the part; how it swings at each
             // frequency, or over time, after, as a sum of them.
@@ -1202,7 +1301,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         .arg(together ? "together" : "each by its own lag", step.preload ? ", PERTURBATION" : "")
                     + own;
         }
-        if (swings) {
+        if (swings && !impact) {
             const gf::core::OverTime &t = *step.overTime;
             const gf::core::FittedSteps fitted = gf::core::fittedSteps(t);
             deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
@@ -1551,11 +1650,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             }
             std::vector<Rows> rows;  // each load's table; none: all of it, always
             for (const Part &p : pieces)
-                rows.push_back(p.unbalanced ? square : p.load.share.points.empty() ? Rows{}
+                rows.push_back(impact && p.load.share.points.empty() ? Rows{{0, 1}, {step.overTime->duration, 1}} : p.unbalanced ? square : p.load.share.points.empty() ? Rows{}
                                : step.response ? p.load.share.points : gf::core::unrolled(p.load.share, step.overTime->duration));
             auto nameOf = [&](size_t k) { return rows[k].empty() ? QString() : pieces[k].unbalanced ? QString("UNBALANCE") : QString("L%1").arg(k + 1); };
             auto write = [&](const QString &name, const Rows &points) {
-                tables += "*AMPLITUDE, NAME=" + name + "\n";
+                tables += "*AMPLITUDE, NAME=" + name + (impact ? ", TIME=TOTAL TIME\n" : "\n");  // its steps go on
                 for (const auto &[at, share] : points)
                     tables += QString("%1, %2\n").arg(inpNumber(at), inpNumber(share));
             };
@@ -1711,7 +1810,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain, stress error, contact, temperature, heat flux, heat flow")
+                              "plastic strain, velocity, stress error, contact, temperature, heat flux, heat flow")
                           .arg(step.name, o));
             const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
             if (ofHeat && !hot)
@@ -1723,7 +1822,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                           .arg(step.name, o));
             (it->second.first ? node : element) << it->second.second;
         }
-        const QString when = swings          ? QString(", FREQUENCY=%1").arg(gf::core::fittedSteps(*step.overTime).perKept)
+        // What GridForge tells of an impact needs how fast its nodes go.
+        if (impact && !node.contains("V"))
+            node << "V";
+        const qsizetype outputsFrom = deck.size();
+        const QString when = impact          ? QString(", FREQUENCY=1000000000")
+                             : swings        ? QString(", FREQUENCY=%1").arg(gf::core::fittedSteps(*step.overTime).perKept)
                              : step.overTime ? QString(", TIME POINTS=KEPT")
                                              : QString();
         if (!node.isEmpty())
@@ -1736,12 +1840,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (settled && !resumed && !heatOnly)
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY\nELSE\n";
         if (contactOut)
-            deck += "*CONTACT FILE\nCDIS, CSTR\n";
+            deck += "*CONTACT FILE" + (impact ? when : QString()) + "\nCDIS, CSTR\n";
+        if (impact) {
+            // Each pair once: how hard it presses, and how much the parts move.
+            for (const gf::core::Contact &c : setup.contacts)
+                deck += QString("*CONTACT PRINT, SLAVE=%1, MASTER=%2, FREQUENCY=1000000000\nCF\n").arg(inpName(c.dependent), inpName(c.independent));
+            deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY, FREQUENCY=1000000000\nELKE\n";
+        }
         if (!bolts.empty() && step.kind != "frequency")
             deck += "*NODE PRINT, NSET=GFBOLTS\nU, RF\n";
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
+        const QString outputsAsked = deck.mid(outputsFrom);
         deck += "*END STEP\n";
+        for (int k = 0; k < more; ++k)
+            deck += goesOn + outputsAsked + "*END STEP\n";
     }
     if (byNodes)
         text += "** faces of groups taken from their nodes: the mesh does not say which face each side is on\n";
@@ -1789,6 +1902,70 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     for (int k = 0; k < 60; ++k)
         (left((least + most) / 2) > 0 ? least : most) = (least + most) / 2;
     return std::max(1.0, std::round(most));  // a start, said shortly
+}
+
+std::array<double, 3> meanVelocity(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at, const QString &group)
+{
+    std::array<double, 3> sum{};
+    vtkDataArray *speeds = at->GetPointData()->GetArray("VELO");
+    double whole = 0;
+    if (!speeds)
+        return sum;
+    const std::vector<vtkIdType> to = pointsIn(mesh.points.front().grid, at);
+    for (vtkIdType c : cellsOf(mesh, group))
+        for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c)) {
+            whole += p.size;
+            for (const auto &[node, share] : p.shape)
+                if (to[size_t(node)] >= 0)
+                    for (int d = 0; d < 3; ++d)
+                        sum[size_t(d)] += p.size * share * speeds->GetComponent(to[size_t(node)], d);
+        }
+    for (double &d : sum)
+        d /= whole > 0 ? whole : 1;
+    return sum;
+}
+
+double strainEnergy(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at)
+{
+    vtkDataArray *stress = at->GetPointData()->GetArray("STRESS");
+    if (!stress || stress->GetNumberOfComponents() != 6)
+        return NAN;
+    const std::vector<vtkIdType> to = pointsIn(mesh.points.front().grid, at);
+    double sum = 0;
+    for (const auto &[group, material] : setup.assign) {
+        const gf::core::Material *m = setup.material(material);
+        if (!m || !m->values.count("YoungsModulus") || !m->values.count("PoissonRatio"))
+            return NAN;
+        const double e = m->values.at("YoungsModulus"), nu = m->values.at("PoissonRatio");
+        for (vtkIdType c : cellsOf(mesh, group))
+            for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c)) {
+                double s[6] = {};
+                for (const auto &[node, share] : p.shape)
+                    if (to[size_t(node)] >= 0)
+                        for (int k = 0; k < 6; ++k)
+                            s[k] += share * stress->GetComponent(to[size_t(node)], k);
+                const double straight = s[0] * s[0] + s[1] * s[1] + s[2] * s[2], shear = s[3] * s[3] + s[4] * s[4] + s[5] * s[5];
+                sum += p.size / (2 * e) * (straight - 2 * nu * (s[0] * s[1] + s[1] * s[2] + s[2] * s[0]) + 2 * (1 + nu) * shear);
+            }
+    }
+    return sum;
+}
+
+double energyOfMotion(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
+{
+    double sum = 0;
+    if (setup.steps.empty())
+        return 0;
+    for (const gf::core::Moving &m : setup.steps.front().moving)
+        for (const auto &[group, material] : setup.assign)
+            if (const gf::core::Material *of = setup.material(material); of && of->values.count("Density")) {
+                const std::vector<int> &all = setup.group(m.group)->solids, &here = setup.group(group)->solids;
+                for (int solid : all)
+                    if (std::count(here.begin(), here.end(), solid))
+                        sum += of->values.at("Density") * volumeOf(mesh, QString("Solid%1").arg(solid)) / 2
+                               * (m.velocity[0] * m.velocity[0] + m.velocity[1] * m.velocity[1] + m.velocity[2] * m.velocity[2]);
+            }
+    return sum;
 }
 
 QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,

@@ -342,7 +342,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             const Contact &c = setup.contacts[i];
             QString detail = c.mortar ? (c.stiffness > 0 ? QString("mortar, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
                                                                 : QString("mortar, hard"))
-                                   : !(c.stiffness > 0) ? QString("for heat alone")
+                                   : !(c.stiffness > 0) ? (setup.steps.front().kind == kImpact ? "face to face, as stiff as the parts are" + (c.friction ? ", friction " + number(*c.friction) : QString(", frictionless"))
+                                                                               : QString("for heat alone"))
                                    : c.tied ? QString("face to face, tied, %1 %2/%3").arg(number(c.stiffness), u.stress, u.length)
                                           : QString("face to face, %1 %2/%3, %4")
                                                 .arg(number(c.stiffness), u.stress, u.length,
@@ -379,6 +380,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == kResponseOverTime)
             detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping)) + dampingWords(st)
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
+        else if (st.kind == kImpact)
+            detail = QString("impact, followed for %1 s").arg(number(st.overTime->duration));
         else if (isHeat(st))
             detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));
@@ -387,6 +390,13 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         if (st.replace)
             detail += ", replaces what came before";
         OutlineItem item{st.name, detail, "step", QString("step:%1").arg(i), {}};
+        for (const Moving &m : st.moving) {
+            QStringList ways;
+            for (int d = 0; d < 3; ++d)
+                if (m.velocity[size_t(d)] != 0)
+                    ways << QString("%1 %2").arg(QChar('x' + d)).arg(number(m.velocity[size_t(d)]));
+            item.children.push_back({"Moving: " + m.group, QString("%1 %2/s as it starts").arg(ways.join(", "), u.length), "load", {}, {}});
+        }
         for (size_t k = 0; k < st.supports.size(); ++k)
             item.children.push_back(support(st.supports[k], u, QString("support:%1:%2").arg(i).arg(k)));
         for (size_t k = 0; k < st.inlets.size(); ++k)

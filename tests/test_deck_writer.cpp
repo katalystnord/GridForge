@@ -362,7 +362,7 @@ CASE(an_output_not_known_is_refused)
         o["steps"] = steps;
     }, &error);
     CHECK(error == "step Pull: output \"vorticity\" is not one of displacement, reaction, stress, strain, "
-                   "plastic strain, stress error, contact, temperature, heat flux, heat flow");
+                   "plastic strain, velocity, stress error, contact, temperature, heat flux, heat flow");
 }
 
 // "stress error": ccx's estimate of the stress error at each node
@@ -1248,7 +1248,7 @@ CASE(contact_results_are_asked_for_as_ccxs_contact_file)
     s = setup(o);
     analysisInp(s, m, "mesh.inp", &error);
     CHECK(error == "step Push: output \"heat\" is not one of displacement, reaction, stress, strain, plastic strain, "
-                   "stress error, contact, temperature, heat flux, heat flow");
+                   "velocity, stress error, contact, temperature, heat flux, heat flow");
 }
 
 CASE(tied_contact_is_written_with_the_friction_card_ccx_needs)

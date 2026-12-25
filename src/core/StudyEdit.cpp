@@ -312,6 +312,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                                given.contains("points") ? std::optional<double>(st.response->points) : std::nullopt, "10"});
                 return out;
             }
+            if (st.kind == kImpact) {
+                const QJsonObject given = study.setupJson["steps"].toArray().at(i).toObject();
+                out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
+                out.push_back({"keep every", "Keep every", "s",
+                               given["over time"].toObject().contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
+                               QString::number(st.overTime->keepEvery, 'g', 6)});
+                return out;
+            }
             if (st.kind == kResponseOverTime) {
                 const QJsonObject given = study.setupJson["steps"].toArray().at(i).toObject();
                 out.push_back({"duration", "Duration", "s", st.overTime->duration, {}});
@@ -377,7 +385,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 return out;
             }
             out.push_back({"stiffness", "Stiffness", perLength, c.stiffness > 0 ? std::optional<double>(c.stiffness) : std::nullopt,
-                           c.stiffness > 0 ? QString() : QString("none: a heat step needs none")});
+                           c.stiffness > 0 ? QString() : study.setup.steps.front().kind == kImpact ? QString("as the parts are") : QString("none: a heat step needs none")});
             out.push_back({"friction", "Friction coefficient", {}, c.friction, "frictionless"});
             out.push_back({"stick slope", "Stick slope", perLength, c.stickSlope, "ccx's own"});
             out.push_back({"tied", "Tied", {}, c.tied ? 1.0 : 0.0, {}, {"no", "yes"}});
@@ -731,8 +739,9 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 continue;
             }
             const bool timed = name == "duration" || name == "time step" || name == "keep every" || name == "starts from";
-            if (kind == kResponseOverTime) {
-                if ((!timed || name == "starts from") && name != "damping" && name != "modes")
+            if (kind == kResponseOverTime || kind == kImpact) {
+                if (kind == kImpact ? name != "duration" && name != "keep every"
+                                    : (!timed || name == "starts from") && name != "damping" && name != "modes")
                     return fail(QString("%1 has no %2 to edit").arg(key, name));
                 QJsonObject t = step["over time"].toObject();
                 QJsonObject &in = timed ? t : step;
@@ -1365,19 +1374,21 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     if (named.isEmpty())
         return refuse("a step needs a name");
     const bool heat = kind == "heat" || kind == "thermal stress", swings = kind == kResponseOverTime,
-               response = kind == kFrequencyResponse || swings;
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat && !response)
-        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, flow, heat or thermal stress, not %1").arg(kind));
+               response = kind == kFrequencyResponse || swings, impact = kind == kImpact;
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && !heat && !response && !impact)
+        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
     for (const AnalysisStep &st : before.setup.steps)
-        if (st.name == named && kind != "heat" && kind != "thermal stress" && !(response && !loadsSet(before.setup)))
+        if (st.name == named && kind != "heat" && kind != "thermal stress" && !((response || impact) && !loadsSet(before.setup)))
             return refuse(QString("there is a step named %1 already").arg(named));
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("a flow is the only step of its study");
     if (!before.setup.steps.empty() && isHeat(before.setup.steps.front()))
         return refuse(QString("a %1 step is the only step of its study").arg(before.setup.steps.front().kind));
+    if (!before.setup.steps.empty() && before.setup.steps.front().kind == kImpact)
+        return refuse("an impact step is the only step of its study");
     // What shakes the part comes last; a static step added then goes before it, and is its preload.
     const bool under = !before.setup.steps.empty() && ofModes(before.setup.steps.back());
     if (under && kind != "static")
@@ -1388,12 +1399,12 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     if ((under || (response && loaded)) && (!before.setup.contacts.empty() || tightensBolts(before.setup)))
         return refuse(QString("a %1 of a loaded part with contact or bolts is not to be had: CalculiX 2.23 adds its modes up wrong there")
                           .arg(under ? before.setup.steps.back().kind : kind));
-    if (heat && loaded)
+    if ((heat || impact) && loaded)
         return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
                               "lost; take them out first, or start another study").arg(kind, set->name));
     // Heat is its study's one step, and so is what shakes a part with nothing set before it:
     // it takes the place of a first step nothing was set in. After loads it follows them.
-    if (heat || response) {
+    if (heat || response || impact) {
         return rewriteStudy(
             folder,
             [&](const QJsonObject &study, QString *) {
@@ -1413,6 +1424,19 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
                         step["from"] = 10;
                         step["to"] = 1000;
                     }
+                }
+                if (impact) {
+                    step["output"] = QJsonArray{"displacement", "stress"};
+                    step["over time"] = QJsonObject{{"duration", 0.0002}};
+                    // Set for steps that wait for a balance, a contact is far too stiff for this one.
+                    QJsonArray pairs = setup.value("contact").toArray();
+                    for (qsizetype k = 0; k < pairs.size(); ++k) {
+                        QJsonObject pair = pairs[k].toObject();
+                        pair.remove("stiffness");
+                        pairs[k] = pair;
+                    }
+                    if (!pairs.isEmpty())
+                        setup["contact"] = pairs;
                 }
                 QJsonArray steps;
                 if (response && loaded) {
@@ -1531,6 +1555,36 @@ bool setDampingOfMode(const QString &folder, int index, int mode, std::optional<
                 step.remove("damping by mode");
             else
                 step["damping by mode"] = out;
+            steps[index] = step;
+            return true;
+        },
+        error);
+}
+
+bool setMoving(const QString &folder, int index, const QString &group, const std::array<double, 3> &velocity, QString *error)
+{
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *) {
+            QJsonObject step = steps[index].toObject(), way;
+            const char *names[] = {"x", "y", "z"};
+            for (int d = 0; d < 3; ++d)
+                if (velocity[size_t(d)] != 0)
+                    way[names[d]] = velocity[size_t(d)];
+            QJsonArray out;
+            bool had = false;
+            for (const QJsonValue &v : step.value("moving").toArray()) {
+                if (v.toObject().value("group").toString() != group)
+                    out.append(v);
+                else if (had = true; !way.isEmpty())
+                    out.append(QJsonObject{{"group", group}, {"velocity", way}});
+            }
+            if (!had && !way.isEmpty())
+                out.append(QJsonObject{{"group", group}, {"velocity", way}});
+            if (out.isEmpty())
+                step.remove("moving");
+            else
+                step["moving"] = out;
             steps[index] = step;
             return true;
         },

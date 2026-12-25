@@ -204,6 +204,14 @@ struct ResponseRange {
 // (study spec 4.13).
 inline const QString kResponseOverTime = QStringLiteral("response over time");
 
+// Parts that hit each other (study spec 4.15): some already moving as it starts,
+// followed through their contacts by many small steps.
+inline const QString kImpact = QStringLiteral("impact");
+struct Moving {
+    QString group;                      // of solids
+    std::array<double, 3> velocity{};   // the study's lengths per second
+};
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
@@ -214,7 +222,7 @@ struct AnalysisStep {
                    // temperatures, steady or over time; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11);
                    // "frequency response": kFrequencyResponse; "response over
-                   // time": kResponseOverTime
+                   // time": kResponseOverTime; "impact": kImpact
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -244,6 +252,7 @@ struct AnalysisStep {
     QStringList symmetryPlanes;
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
+    std::vector<Moving> moving;        // "impact": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.
     QString turbulence;
@@ -258,7 +267,7 @@ struct AnalysisStep {
 // coefficient is given.
 struct Contact {
     QString dependent, independent;  // ccx's slave and master surfaces
-    double stiffness = 0;            // pressure per length of overclosure
+    double stiffness = 0;            // pressure per length of overclosure; 0: none given (mortar, heat, an impact)
     std::optional<double> friction;    // the coefficient; none: frictionless
     std::optional<double> stickSlope;  // stress per length of slip; none: ccx's own
     // Tied (ccx's PRESSURE-OVERCLOSURE=TIED): held together in tension as in

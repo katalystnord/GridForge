@@ -2544,6 +2544,69 @@ private slots:
         picture("solved");
     }
 
+    void one_bar_is_flown_into_another()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/bars";
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/colliding-bars/bars.step", 10, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Hammer", {}, {1}, {}}, &error) && gf::core::addGroup(study, gf::core::Group{"Rod", {}, {2}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Hammer face", {2}, &error) && gf::core::addFaceGroup(study, "Rod face", {7}, &error));
+        QVERIFY(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}, {}, &error));
+        QVERIFY(gf::core::assignMaterial(study, "Hammer", "Steel", &error) && gf::core::assignMaterial(study, "Rod", "Steel", &error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto setup = [&] { return gf::core::readStudy(study, &error).setup; };
+        auto next = [&] { return w.findChild<QLabel *>("nextStep")->text(); };
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        props->findChild<QLineEdit *>("stepName")->setText("Hit");
+        props->findChild<QComboBox *>("stepKind")->setCurrentText("Impact");
+        insidePanel(w);
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY(findItem(tree, "Hit"));
+        QCOMPARE(findItem(tree, "Hit")->text(1), QString("impact, followed for 0.0002 s"));
+        QTRY_VERIFY(next().startsWith("Say what moves: "));
+        // Which part, and how fast: a word that is no number is said, and changes nothing.
+        QTRY_VERIFY(props->findChild<QComboBox *>("movingGroup"));
+        QCOMPARE(props->findChild<QComboBox *>("movingGroup")->currentText(), QString("Hammer"));
+        props->findChild<QLineEdit *>("movingX")->setText("fast");
+        clickLaidOut(props->findChild<QPushButton *>("setMoving"));
+        QVERIFY(setup().steps[0].moving.empty());
+        props->findChild<QLineEdit *>("movingX")->setText("1000");
+        clickLaidOut(props->findChild<QPushButton *>("setMoving"));
+        QTRY_VERIFY(findItem(tree, "Moving: Hammer"));
+        QCOMPARE(findItem(tree, "Moving: Hammer")->text(1), QString("x 1000 mm/s as it starts"));
+        QTRY_VERIFY(props->findChild<QLineEdit *>("movingX") && props->findChild<QLineEdit *>("movingX")->text() == "1000");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            QVERIFY(w.grab().save(screenshot));
+        }
+        // The other part stands still, said by its own row's blanks.
+        auto *who = props->findChild<QComboBox *>("movingGroup");
+        who->setCurrentText("Rod");
+        emit who->activated(who->currentIndex());
+        QCOMPARE(props->findChild<QLineEdit *>("movingX")->text(), QString());
+        QTRY_VERIFY(next().startsWith("Say what meets: "));
+        // The faces that meet: no stiffness is asked for.
+        w.findChild<QAction *>("addContact")->trigger();
+        QTRY_VERIFY(props->findChild<QLineEdit *>("contactStiffness"));
+        QCOMPARE(props->findChild<QLineEdit *>("contactStiffness")->text(), QString());
+        QCOMPARE(props->findChild<QLineEdit *>("contactStiffness")->placeholderText(), QString("as stiff as the parts are"));
+        insidePanel(w);
+        clickLaidOut(props->findChild<QPushButton *>("applyContact"));
+        QTRY_COMPARE(setup().contacts.size(), size_t(1));
+        QCOMPARE(setup().contacts[0].stiffness, 0.0);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTRY_VERIFY(next().startsWith("Mesh ready. Press Run"));
+    }
+
     void a_shaken_beam_gets_a_pull_before_its_shaking()
     {
         QTemporaryDir dir;

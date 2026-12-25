@@ -74,6 +74,12 @@ QString nextStep(const WindowState &s)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit));
         if (!s.hasMaterial)
             return QStringLiteral("Give the part a material: Study, Add Material.");
+        if (s.impact && !s.hasLoad)
+            return QStringLiteral("Say what moves: select the impact step, then a part and its velocity in Properties.");
+        if (s.impact && !s.hasContact)
+            return QStringLiteral("Say what meets: name the faces that hit each other as groups, then Study, Add Contact.");
+        if (s.impact)
+            return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit));
         if (s.needsSupport && !s.hasSupport)
             return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.");
         if (s.heat && !s.hasLoad)

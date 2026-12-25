@@ -636,6 +636,24 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 8 TIMEOUT 600)
 endif()
 
+# Parts that hit each other (study spec 4.15).
+# NEGATIVE CHECKS, 2026-12-25: red with one ccx step for all the times, the harder
+# side's stiffness, tables by each step's own time, both bars moving, one component of
+# the force, more energy than there was let pass, tied contact let through, and a
+# contact's old stiffness left on it; solved, with no velocity; the walkthrough's with
+# 50 times Young's modulus proposed.
+add_executable(test_impact test_impact.cpp)
+target_link_libraries(test_impact PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_impact PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME parts_hit_each_other COMMAND test_impact)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_impact gf-study gf-calculix)
+    add_test(NAME ccx_flies_one_bar_into_another_as_by_hand
+        COMMAND test_impact --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/colliding-bars)
+    set_tests_properties(ccx_flies_one_bar_into_another_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
+endif()
+
 # Solids turning at a steady speed (study spec 4.6).
 # NEGATIVE CHECKS, 2026-12-25: red with the speed not squared (solved, too), an
 # earlier step's axis left spinning beside the new one, two spins let on one solid,

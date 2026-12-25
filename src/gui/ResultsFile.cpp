@@ -119,10 +119,10 @@ bool ResultsFile::open(const QString &path, QString *error)
         if (over.isEmpty())
             over = listed.value("heat").toObject().value("over time").toObject();
         m_overTime = !over.isEmpty();
-        m_swings = listed.value("response").toObject().contains("over time");
+        m_swings = listed.value("response").toObject().contains("over time") || listed.contains("impact");
         m_overTime = m_overTime || m_swings;
         if (over.isEmpty())
-            over = listed.value("response").toObject();
+            over = listed.value(listed.contains("impact") ? "impact" : "response").toObject();
         m_table = {};
         // Beside the results, whatever folder the run has been moved to.
         QFile table(QFileInfo(path).absoluteDir().filePath(QFileInfo(over.value("table").toString()).fileName()));

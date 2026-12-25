@@ -27,6 +27,8 @@ struct WindowState {
     bool fluid = false;       // the mesh is the fluid in or around a part
     bool heat = false;        // a heat or thermal stress step (study spec 4.11)
     bool shaken = false;      // a frequency response
+    bool impact = false;   // parts that hit each other
+    bool hasContact = false;
     bool needsSupport = true; // not in a heat step: temperatures need nothing held
     QString toolkit;          // the solve toolkit's name
     bool running = false;

@@ -1384,6 +1384,7 @@ void MainWindow::showContactForm()
     const auto &steps = m_study.setup.steps;
     c.hot = std::any_of(steps.begin(), steps.end(), [](const core::AnalysisStep &s) { return core::isHeat(s); });
     c.heatAlone = !steps.empty() && std::all_of(steps.begin(), steps.end(), [](const core::AnalysisStep &s) { return s.kind == "heat"; });
+    c.impact = !steps.empty() && steps.front().kind == core::kImpact;
     c.conductanceUnit = core::conductanceUnit(m_study.setup.units);
     c.perLength = m_study.setup.units == core::Units::MetreNewtonSecond ? "Pa/m" : "MPa/mm";
     // Proposed: 50 times the first Young's modulus given in the study, ccx's
@@ -1404,13 +1405,21 @@ void MainWindow::showStepEditing(int index)
     if (index < 0 || index >= count)
         return;
     const core::AnalysisStep &step = m_study.setup.steps[index];
+    QStringList solids;
+    std::map<QString, std::array<double, 3>> moving;
+    for (const core::Group &g : m_study.setup.groups)
+        if (!g.solids.empty())
+            solids << g.name;
+    for (const core::Moving &m : step.moving)
+        moving[m.group] = m.velocity;
     auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
                                    int(step.supports.size()),
                                    step.kind == "flow" || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
-                                   step.dampingByMode},
+                                   step.dampingByMode, step.kind == core::kImpact, solids, moving,
+                                   m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s" : "mm/s"},
                                   m_properties);
     m_propertyForm->addRow(form);
     connectEdits(form);
@@ -1837,6 +1846,10 @@ void MainWindow::updateNextStep()
     s.shaken = !m_study.setup.steps.empty() && core::ofModes(m_study.setup.steps.back());
     if (s.shaken)
         s.hasLoad = !m_study.setup.steps.back().loads.empty();
+    s.impact = !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == core::kImpact;
+    s.hasContact = !m_study.setup.contacts.empty();
+    if (s.impact)
+        s.hasLoad = !m_study.setup.steps.front().moving.empty() || !m_study.setup.steps.front().loads.empty();
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -2986,9 +2999,9 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
         const core::AnalysisStep &into = m_study.setup.steps.at(std::min(size_t(std::max(0, place.section(':', 1, 1).toInt())), m_study.setup.steps.size() - 1));
         context.heat = core::isHeat(into);
         context.mechanical = into.kind != "heat";
-        context.shaken = core::ofModes(into);
+        context.shaken = core::ofModes(into) || into.kind == core::kImpact;  // the same loads, by tables over time
         context.lags = into.kind == core::kFrequencyResponse;
-        context.shares = into.kind == core::kResponseOverTime;
+        context.shares = into.kind == core::kResponseOverTime || into.kind == core::kImpact;
         if (const auto &r = into.response)
             context.range = {r->from, r->to};
         context.overTime = into.overTime.has_value();
@@ -3070,7 +3083,7 @@ void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
 {
     const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
     auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
-                                 step.kind == core::kResponseOverTime,
+                                 step.kind == core::kResponseOverTime || step.kind == core::kImpact,
                                  step.response ? std::optional(std::array{step.response->from, step.response->to}) : std::nullopt, m_properties);
     m_propertyForm->addRow(form);
     wireBodyLoad(form, key);

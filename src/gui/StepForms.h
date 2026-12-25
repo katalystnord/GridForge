@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <array>
 #include <map>
 
 namespace gf::gui {
@@ -52,6 +53,10 @@ public:
         bool shaken = false;  // a frequency response or a response over time
         bool spins = false;   // it takes a spin
         std::map<int, double> damping;  // of single modes, a share of critical; when shaken
+        bool impact = false;
+        QStringList solids;  // an impact's: the groups that may move as it starts
+        std::map<QString, std::array<double, 3>> moving;
+        QString speedUnit;
     };
 
     explicit StepEditForm(const Context &context, QWidget *parent = nullptr);

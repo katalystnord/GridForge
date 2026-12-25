@@ -696,19 +696,19 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
-        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry"})
+        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry", "moving"})
             if (st.contains(key) && !st[key].isArray())
                 fault(where + "." + key, "not a list");
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
-            && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && !isHeat(step))
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, flow, heat "
+            && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat "
                                  "and thermal stress are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
@@ -717,7 +717,55 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (heat || thermal || isHeat(s.steps.front())))
             fault(where, QString("a %1 step is the only step of its set-up")
                              .arg(heat || thermal ? step.kind : s.steps.front().kind));
-        const bool response = step.kind == kFrequencyResponse, swings = step.kind == kResponseOverTime;
+        const bool response = step.kind == kFrequencyResponse, swings = step.kind == kResponseOverTime, impact = step.kind == kImpact;
+        if (i > 0 && (impact || s.steps.front().kind == kImpact))
+            fault(where, "an impact step is the only step of its set-up");
+        if (!impact && st.contains("moving"))
+            fault(where + ".moving", "only an impact step has parts that move as it starts");
+        if (impact) {
+            // ccx's *DYNAMIC, EXPLICIT (2.23, checked): it finds its own time step.
+            for (const char *key : {"increments", "nonlinear geometry", "replace"})
+                if (st.contains(key))
+                    fault(where + "." + key, "an impact step has none: large movements are always on, and the solver finds its own steps in time");
+            if (!st.contains("over time"))
+                fault(where + ".over time", "not given: how long to follow it, {\"duration\": 0.0002}, in seconds");
+            if (st["over time"].toObject().contains("time step"))
+                fault(where + ".over time.time step", "an impact step has none: the solver finds it, from the smallest element and the contact");
+            QJsonObject timed = st, over = st["over time"].toObject();
+            if (over["duration"].isDouble())
+                over["time step"] = over["duration"].toDouble() / 40;  // forty times kept, if not said
+            timed["over time"] = over;
+            const double every = over["keep every"].toDouble();
+            step.overTime = readOverTime(timed, where + ".over time", step.kind);
+            step.overTime->timeStep = 0;
+            step.overTime->keepEvery = every > 0 ? every : step.overTime->duration / 40;
+            if (step.overTime->duration / step.overTime->keepEvery > 1000.5)
+                fault(where + ".over time.keep every", "more than 1000 times to keep; keep fewer");
+            std::map<int, QString> taken;
+            for (const QJsonValue &v : st["moving"].toArray()) {
+                const QString at = where + QString(".moving[%1]").arg(step.moving.size());
+                const QJsonObject o = v.toObject();
+                for (const QString &key : o.keys())
+                    if (key != "group" && key != "velocity")
+                        fault(at + "." + key, "not a word of a moving part's; those are group and velocity");
+                const QString name = o["group"].toString();
+                needGroup(s, name, at);
+                if (s.group(name)->solids.empty())
+                    fault(at, QString("solids move; group \"%1\" has none").arg(name));
+                if (!o["velocity"].isObject())
+                    fault(at + ".velocity", "how fast, in lengths per second: {\"x\": -1000}");
+                const Movement m = movement(o["velocity"], at + ".velocity");
+                const Moving part{name, {m.x.value_or(0), m.y.value_or(0), m.z.value_or(0)}};
+                if (part.velocity == std::array<double, 3>{})
+                    fault(at + ".velocity", "0: it does not move; leave it out");
+                for (int solid : s.group(name)->solids)
+                    if (const auto [had, fresh] = taken.emplace(solid, name); !fresh)
+                        fault(at, QString("solid %1 moves in \"%2\" already").arg(solid).arg(had->second));
+                step.moving.push_back(part);
+            }
+            if (!st["supports"].toArray().isEmpty())
+                fault(where + ".supports", "an impact step has none of its own; give them in \"supports\"");
+        }
         if (i > 0 && ofModes(s.steps.back()))
             fault(where, QString("a %1 step is the last step").arg(s.steps.back().kind));
         // About the part as the static steps before it leave it (4.12), never beside them.
@@ -783,8 +831,8 @@ Setup read(const QJsonObject &o)
             for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
-        if (step.kind != "flow" && !heat && !thermal && !swings && st.contains("over time"))
-            fault(where + ".over time", "only a flow, a heat or a thermal stress step or a response over time has it");
+        if (step.kind != "flow" && !heat && !thermal && !swings && !impact && st.contains("over time"))
+            fault(where + ".over time", "only a flow, a heat, a thermal stress or an impact step or a response over time has it");
         if (step.kind == "flow") {
             readFlow(s, st, where, step);
             s.steps.push_back(step);
@@ -950,6 +998,8 @@ Setup read(const QJsonObject &o)
                 fault(at, "a frequency response takes a force, a moment, a pressure, an unbalance or gravity (the acceleration of what the part stands on)");
             if (swings && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
                 fault(at, "a response over time takes a force, a moment, a pressure or gravity (the acceleration of what the part stands on)");
+            if (impact && !l.contains("force") && !l.contains("moment") && !l.contains("pressure") && !l.contains("gravity"))
+                fault(at, "an impact step takes a force, a moment, a pressure or gravity");
             if (l.contains("lags by")) {
                 if (!response)
                     fault(at + ".lags by", QString("a %1 step's load has none; a frequency response's has").arg(step.kind));
@@ -980,10 +1030,11 @@ Setup read(const QJsonObject &o)
                     fault(here, "0 at every frequency: nothing would act");
             }
             if (l.contains("over time")) {
-                if (!swings)
-                    fault(at + ".over time", QString("a %1 step's load has none; a response over time's has").arg(step.kind));
+                if (!swings && !impact)
+                    fault(at + ".over time", QString("a %1 step's load has none; a response over time's or an impact's has").arg(step.kind));
                 load.share = readShare(l, at, "0 all the time: nothing would act", [](double, const QString &) {});
-                seenBySteps(load.share, fittedSteps(*step.overTime).length, at + ".over time");
+                if (swings)
+                    seenBySteps(load.share, fittedSteps(*step.overTime).length, at + ".over time");
             }
             if (l.contains("displacement")) {
                 load.displacement = movement(l["displacement"], at + ".displacement");
@@ -1236,7 +1287,8 @@ Setup read(const QJsonObject &o)
                                                   s.contacts.front().mortar ? "mortar" : "face to face"));
             const QString perOverclosure = "the contact pressure per length of overclosure, above 0";
             // A heat step moves nothing: what holds the faces apart means nothing to it.
-            const bool moves = std::any_of(s.steps.begin(), s.steps.end(), [](const AnalysisStep &st) { return st.kind != "heat"; });
+            // An impact's is worked out from the mesh where none is given.
+            const bool moves = std::any_of(s.steps.begin(), s.steps.end(), [](const AnalysisStep &st) { return st.kind != "heat" && st.kind != kImpact; });
             if (!c.contains("stiffness") && !contact.mortar && moves)
                 fault(where + ".stiffness", "none; " + perOverclosure);
             if (c.contains("stiffness") && (!c["stiffness"].isDouble() || !(c["stiffness"].toDouble() > 0)))
@@ -1277,6 +1329,20 @@ Setup read(const QJsonObject &o)
                 contact.conductance = c["conductance"].toDouble();
             }
             s.contacts.push_back(contact);
+        }
+    }
+    if (s.steps.front().kind == kImpact) {
+        for (size_t i = 0; i < s.contacts.size(); ++i)
+            if (s.contacts[i].mortar || s.contacts[i].tied)
+                fault(QString("contact[%1]").arg(i), QString("%1 contact in an impact step is not checked yet; face to face, free to part, is")
+                                                         .arg(s.contacts[i].mortar ? "mortar" : "tied"));
+        for (size_t i = 0; i < s.supports.size(); ++i) {
+            const Support &held = s.supports[i];
+            if (held.elastic)
+                fault(QString("supports[%1].elastic").arg(i), "an elastic support in an impact step is not checked yet");
+            for (const std::optional<double> &by : {held.displacement.x, held.displacement.y, held.displacement.z})
+                if (!held.fixed && !held.symmetry && by.value_or(0) != 0)
+                    fault(QString("supports[%1]").arg(i), "moved; an impact step takes supports that hold still. Give the part a velocity instead");
         }
     }
     if (s.steps.front().kind == "flow") {

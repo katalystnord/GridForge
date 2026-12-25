@@ -825,7 +825,7 @@ TYPE=SURFACE TO SURFACE`).
 | `stick slope` | the shear stress per length of slip while sticking, above 0, only with friction or tied; absent: ccx's own (Young's modulus over 2) |
 | `method` | `face to face` (absent: ccx's face-to-face penalty contact, `TYPE=SURFACE TO SURFACE`) or `mortar` (`TYPE=MORTAR`): with no `stiffness`, hard, none going into the other (no `*SURFACE BEHAVIOR`, as the manual has it); with one, linear as face to face. Mortar takes no `friction` (not checked yet) and is not `tied` (ccx ties face to face only). Every pair of a set-up has the same method: ccx takes one kind of contact in a deck (added 2026-11-27) |
 | `tied` | true: the faces held together, pulled as well as pushed (ccx's `PRESSURE-OVERCLOSURE=TIED`, face to face only): needs `stick slope`, takes no `friction`; absent: false (added 2026-11-27) |
-| `conductance` | (added 2026-12-25) the heat passed per area and per degree between the faces (mW/(mm^2 K) in mm-N-s, W/(m^2 K) in m-N-s), above 0: ccx's `*GAP CONDUCTANCE`. Every pair of a set-up with a heat or a thermal stress step needs it (4.11); no other step uses it. With only a heat step `stiffness` may be left out |
+| `conductance` | (added 2026-12-25) the heat passed per area and per degree between the faces (mW/(mm^2 K) in mm-N-s, W/(m^2 K) in m-N-s), above 0: ccx's `*GAP CONDUCTANCE`. Every pair of a set-up with a heat or a thermal stress step needs it (4.11); no other step uses it. With only a heat step `stiffness` may be left out, and with an impact step (4.15) |
 
 Tied, ccx 2.23 stops without a stick slope ("a stick slope using the
 *FRICTION card is mandatory") and refuses a friction coefficient of 0
@@ -1168,6 +1168,35 @@ nodes there, save a plane of symmetry from the start; a contact's dependent side
 results.json's `"bolts"`, one each: `name`, `group`, `at` (the middle of its cut), `tightened
 to`, and `steps`: for each, `step`, `force` at its end (N, positive pulling) and `drawn in`
 (a length). See [docs/bolts.md](../bolts.md).
+
+### 4.15 Impact (added 2026-12-25)
+
+A step of kind `"impact"`: parts that hit each other, some already moving as it starts,
+followed through their contacts (ccx's `*DYNAMIC, EXPLICIT`, large movements on). The only
+step of its set-up.
+
+| field | meaning |
+|---|---|
+| `over time` | `duration` and `keep every`, in seconds; the duration needed, forty times kept if not said, a thousand at the most. No `time step`: the solver finds it |
+| `moving` | what moves as it starts: `[{"group": "Hammer", "velocity": {"x": 1000}}]`, a group of solids each and its velocity in lengths per second. A solid is in one of them at the most; the others stand still |
+| `loads` | `force`, `moment`, `pressure`, `gravity`, each with an `over time` as 4.13's or there from the first moment |
+| `output` | `displacement`, `stress`, `strain`, `contact`, `velocity` (always given) |
+
+It needs something moving or a load, and a contact pair (4.9), whose `stiffness` may be left
+out: it is then Young's modulus of the softer side over the side of an element on the
+dependent faces, said in the deck. Friction is taken; tied and mortar contact, elastic
+supports, supports that move, bolts, plastic materials and hyperfoams are refused: not
+checked. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
+or `supports` of its own.
+
+The deck has one ccx step to each time kept: ccx 2.23 passes over `*TIME POINTS` in explicit
+steps. `results/over-time.csv`, a row a time kept: `time s`, `force between A and B N` for
+each pair, `speed of G mm/s` for each group given a material (of all of it, by its volume),
+`largest displacement mm`, `largest von Mises stress MPa`, `energy in strain mJ`, `energy in
+motion mJ` (m, Pa and J in m-N-s). results.json's `"impact"`: `contacts` (`between`, `most`
+and `most at`, `from` and `to` the times kept at which they press, `times touching`, `impulse`), `parts` (`group`,
+`velocity at the end`), `peaks`, `table`, and without loads `energy` (`at the start`, `most`,
+`at the end`). See [docs/impact.md](../impact.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

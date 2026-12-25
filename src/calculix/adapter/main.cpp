@@ -26,6 +26,7 @@
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/FrequencyResponse.h"
+#include "calculix/Impact.h"
 #include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
 #include "calculix/InpWriter.h"
@@ -237,7 +238,17 @@ int main(int argc, char *argv[])
         *said = error;
         say({{"type", "log"}, {"level", "warning"}, {"text", QString("%1 %2; the rows after it are still read").arg(file, error)}});
     };
+    const bool impact = setup.steps.front().kind == gf::core::kImpact;
+    double told = -1;
     auto follow = [&] {
+        if (impact) {  // no .sta of its explicit steps: its log says which it is at
+            if (const double f = gf::calculix::impactFraction(readAll(work.filePath("ccx.log")), *over); f > told) {
+                told = f;
+                reached = QString("%1 s of %2 s").arg(f * over->duration, 0, 'g', 4).arg(over->duration);
+                say({{"type", "progress"}, {"fraction", f}, {"text", reached}});
+            }
+            return;
+        }
         const gf::calculix::StaFile sta = gf::calculix::parseSta(readAll(work.filePath("job.sta")));
         unread("job.sta", sta.error, &staSaid);
         for (; staSeen < sta.rows.size(); ++staSeen) {
@@ -355,6 +366,12 @@ int main(int argc, char *argv[])
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
+    const gf::core::TimeTable struck =
+        impact ? gf::calculix::impactTable(results, setup, solve.mesh,
+                                           gf::calculix::impactRows(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup))
+               : gf::core::TimeTable();
+    QJsonObject hit = gf::calculix::impactReport(struck, results, setup, solve.mesh);
+    notes << gf::calculix::impactNotes(hit, struck, setup);
     notes << gf::calculix::buckledNotes(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup);
     QJsonArray bolted;
     if (!bolts.empty()) {
@@ -482,6 +499,13 @@ int main(int argc, char *argv[])
                                         {"extremes", extremes},
                                         {"table", "results/over-time.csv"}};
         report["heat"] = heat;
+    }
+    if (struck.rows() > 0) {
+        if (!writeText(job.filePath("results/over-time.csv"), gf::core::timeTableText(struck)))
+            return refuse("cannot write " + job.filePath("results/over-time.csv"), 1);
+        hit["table"] = "results/over-time.csv";
+        report["impact"] = hit;
+        said << gf::calculix::impactWords(hit, setup.units);
     }
     if (shaken.rows() > 0) {
         const QString table = swings ? "results/over-time.csv" : "results/over-frequency.csv";
