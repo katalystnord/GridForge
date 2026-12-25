@@ -219,7 +219,7 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
         l.vector = {};
         l.vector.x = 5 * way;
         deck = analysisInp(u, mesh, "mesh.inp", &error);
-        const char *now = "*CLOAD, AMPLITUDE=UNBALANCE\n", *later = "*CLOAD, AMPLITUDE=UNBALANCE, LOAD CASE=2\n";
+        const char *now = "*CLOAD, AMPLITUDE=UNBALANCE\n", *later = "*CLOAD, LOAD CASE=2, AMPLITUDE=UNBALANCE\n";
         CHECK(error.isEmpty() && deck.contains(now) && deck.contains(later) && !deck.contains("*CLOAD\n"));
         CHECK(std::abs(along(deck, now, 2) - 5) < 1e-9 && along(deck, now, 3) == 0);
         CHECK(along(deck, later, 2) == 0 && std::abs(along(deck, later, 3) + 5 * way) < 1e-9);
@@ -236,6 +236,21 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
         l.lag = 180;
         CHECK(std::abs(along(analysisInp(u, mesh, "mesh.inp", &error), now, 2) + 5) < 1e-9);
     }
+
+    // Beside a force on the same faces, which ccx stops at ("different amplitudes in one
+    // step"): one load where they meet, by the table of their sum; across it, its own.
+    gf::core::Setup met = beam({}, &error);
+    gf::core::Load off = met.steps[0].loads[0];
+    off.kind = gf::core::Load::Kind::Unbalance;
+    off.vector = {};
+    off.vector.x = 5;
+    met.steps[0].loads.push_back(off);
+    deck = analysisInp(met, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.count("NAME=SUM") == 1 && !deck.contains("*CLOAD\n") && !deck.contains("*CLOAD, AMPLITUDE=UNBALANCE\n"));
+    CHECK(std::abs(along(deck, "*CLOAD, AMPLITUDE=SUM1\n", 2) - 10) < 1e-9);
+    CHECK(std::abs(along(deck, "*CLOAD, LOAD CASE=2, AMPLITUDE=UNBALANCE\n", 3) + 5) < 1e-9);
+    const QString first = deck.mid(deck.indexOf("*AMPLITUDE, NAME=SUM1\n")).section('\n', 1, 1);
+    CHECK(first.startsWith("20, ") && std::abs(first.section(", ", 1, 1).toDouble() - (1 + 0.5e-6 * std::pow(2 * std::numbers::pi * 20, 2))) < 1e-9);
 
     auto refused = [&](auto change) {
         gf::core::Setup t = beam({}, &error);
@@ -584,8 +599,10 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     std::printf("pushed too, a quarter of a cycle apart: %g mm, by hand %g (in step %g)\n", both, std::hypot(shaken, h.most / 10), shaken + h.most / 10);
     CHECK(std::abs(both / std::hypot(shaken, h.most / 10) - 1) < 0.01);
     // 5 g mm going round at its end: at each frequency the push along y that its pull
-    // then is, for across its thin way the beam gives far more than the other.
-    step["loads"] = QJsonArray{QJsonObject{{"group", "Tip"}, {"unbalance", QJsonObject{{"x", 5}}}}};
+    // then is, for across its thin way the beam gives far more than the other. And 1 N
+    // along y on the same faces, in step with it.
+    step["loads"] = QJsonArray{QJsonObject{{"group", "Tip"}, {"unbalance", QJsonObject{{"x", 5}}}},
+                               QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 1}}}}};
     setup["steps"] = QJsonArray{step};
     study["setup"] = setup;
     CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
@@ -595,12 +612,12 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     QFile fourth(out + "/steps/solve/runs/4/results/over-frequency.csv");
     CHECK(fourth.open(QIODevice::ReadOnly));
     const gf::core::TimeTable round = gf::core::readTimeTable(QString::fromUtf8(fourth.readAll()), &error);
-    const auto pull = [](double hz) { return 5e-6 * std::pow(2 * std::numbers::pi * hz, 2); };
+    const auto pull = [](double hz) { return 1 + 5e-6 * std::pow(2 * std::numbers::pi * hz, 2); };
     const int top = gf::core::largestRow(round, 1);
     CHECK(error.isEmpty() && top > 0);
     if (top > 0) {
         const double slow = byHand(round.columns[0][0], 0.02).most / 10 * pull(round.columns[0][0]), fast = h.most / 10 * pull(naturalByHand(0));
-        std::printf("unbalanced: %g mm at %g Hz, by hand %g; %g mm at %g Hz, by hand %g\n", round.columns[1][0], round.columns[0][0], slow,
+        std::printf("unbalanced, and 1 N: %g mm at %g Hz, by hand %g; %g mm at %g Hz, by hand %g\n", round.columns[1][0], round.columns[0][0], slow,
                     round.columns[1][size_t(top)], round.columns[0][size_t(top)], fast);
         CHECK(std::abs(round.columns[1][0] / slow - 1) < 0.015 && std::abs(round.columns[1][size_t(top)] / fast - 1) < 0.01);
     }

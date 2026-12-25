@@ -1026,13 +1026,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         const bool swings = step.kind == gf::core::kResponseOverTime;
         const qsizetype modelEnds = deck.size();  // tables are the model's, before the step
         using Parts = std::vector<std::pair<size_t, double>>;  // each load's number and size there
-        std::map<std::pair<long long, int>, Parts> forcesHere, pressuresHere;
+        // For each half of the cycle; over time there is one.
+        std::map<std::pair<long long, int>, Parts> forcesHere[2], pressuresHere[2];
         struct Pull {
             QString on;
             double way[3];
             Parts parts;
         };
-        std::vector<Pull> pulls;
+        std::vector<Pull> pulls[2];
         deck += QString("** step %1\n").arg(step.name);
         if (step.replace)
             deck += QString("** step %1 replaces what came before: the earlier steps' loads and supports end here; "
@@ -1231,7 +1232,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // quarter of a cycle on: ccx (2.23, checked) swings by F cos - F2 sin.
         // An unbalance is two forces square to its axis and to each other, the second a
         // quarter of a cycle behind, both by a table of the frequency.
-        std::vector<gf::core::Load> asked, parts[4];  // now, later; by the table now, later
+        std::vector<gf::core::Load> asked;
         for (const gf::core::Load &l : step.loads) {
             asked.push_back(l);
             if (l.kind != gf::core::Load::Kind::Unbalance)
@@ -1260,6 +1261,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             asked.back().vector = {size * two[0], size * two[1], size * two[2]};
             asked.back().lag += 90;
         }
+        struct Part {
+            int half;          // 0 now, 1 a quarter of a cycle on
+            bool unbalanced;   // its size at 1 rad/s in millionths, by the square of the speed
+            gf::core::Load load;
+        };
+        std::vector<Part> all[2];
         for (const gf::core::Load &l : asked) {
             const bool off = l.kind == gf::core::Load::Kind::Unbalance;
             const double angle = std::remainder(l.lag, 360) * std::numbers::pi / 180;
@@ -1280,23 +1287,24 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         **d *= share;
                 if (off)
                     part.kind = gf::core::Load::Kind::Force;
-                parts[half + (off ? 2 : 0)].push_back(part);
+                all[size_t(half)].push_back({half, off, part});
             }
         }
-        std::vector<std::pair<int, gf::core::Load>> all;
-        for (int kind = 0; kind < 4; ++kind)
-            for (const gf::core::Load &l : parts[kind])
-                all.push_back({kind, l});
-        QString cloadsOf[4], dloadsOf[4];
-        int kindNow = 0;
-        for (size_t number = 1; const auto &[kind, given] : all) {
-            if (kind != kindNow) {
-                cloadsOf[kindNow] = std::exchange(cloads, {});
-                dloadsOf[kindNow] = std::exchange(dloads, {});
-                kindNow = kind;
+        all[0].insert(all[0].end(), all[1].begin(), all[1].end());
+        const std::vector<Part> &pieces = all[0];
+        // Loads by tables are gathered first: where they meet, ccx takes only one.
+        const bool gathered = swings || std::any_of(pieces.begin(), pieces.end(), [](const Part &p) { return p.unbalanced; });
+        QString cloadsLater, dloadsLater;
+        QString cloadsNow, dloadsNow;  // set aside when the later half begins
+        bool later = false;
+        for (size_t number = 1; const auto &[half, unbalanced, whatever] : pieces) {
+            if (half == 1 && !later) {
+                later = true;
+                cloadsNow = std::exchange(cloads, {});
+                dloadsNow = std::exchange(dloads, {});
             }
             using Kind = gf::core::Load::Kind;
-            gf::core::Load l = given;
+            gf::core::Load l = whatever;
             const bool byT = !l.temperatures.points.empty(), byH = !l.heats.points.empty();
             const QString ofT = byT ? QString(", AMPLITUDE=T%1").arg(number) : QString();
             const QString ofH = byH ? QString(", %1AMPLITUDE=H%2").arg(l.kind == Kind::Film ? "FILM " : "").arg(number) : QString();
@@ -1377,8 +1385,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
-                    if (swings)
-                        pressuresHere[{elementId(f.cell), f.side}].push_back({number - 2, l.pressure});
+                    if (gathered)
+                        pressuresHere[half][{elementId(f.cell), f.side}].push_back({number - 2, l.pressure});
                     else
                         dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
             } else if (l.kind == Kind::Force) {
@@ -1397,7 +1405,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     byId[nodeId(p)] = p;
                 std::optional<double> by[3] = {l.vector.x, l.vector.y, l.vector.z};
                 // Through a point it also turns the faces, and is whole: the
-                // directions not given are 0, and an earlier one's are over.
+                // directions not pieces are 0, and an earlier one's are over.
                 std::map<vtkIdType, Vec> turns;
                 if (l.at) {
                     // What the force spread evenly makes about the point,
@@ -1435,8 +1443,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         const double more = l.at ? turns[p][size_t(d)] : 0;
                         if (by[d] && (*by[d] != 0 || more != 0 || acting[l.group].count({id, d + 1}))) {
                             const double share = *by[d] * weight[p] / total + more;
-                            if (swings) {
-                                forcesHere[{id, d + 1}].push_back({number - 2, share});
+                            if (gathered) {
+                                forcesHere[half][{id, d + 1}].push_back({number - 2, share});
                                 continue;
                             }
                             cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
@@ -1467,8 +1475,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         const double share = std::abs(f[size_t(d)]) > 1e-12 * most ? f[size_t(d)] : 0;
                         if (share == 0 && !acting[its].count({id, d + 1}))
                             continue;
-                        if (swings) {
-                            forcesHere[{id, d + 1}].push_back({number - 2, share});
+                        if (gathered) {
+                            forcesHere[half][{id, d + 1}].push_back({number - 2, share});
                             continue;
                         }
                         cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
@@ -1499,14 +1507,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     fault(QString("step %1: gravity of size 0").arg(step.name));
                 needDensity(l.group, "gravity");
                 const QString on = l.group.isEmpty() ? QString("EALL") : inpName(l.group);
-                if (swings) {
-                    const auto same = std::find_if(pulls.begin(), pulls.end(), [&](const Pull &p) {
+                if (gathered) {
+                    const auto same = std::find_if(pulls[half].begin(), pulls[half].end(), [&](const Pull &p) {
                         return p.on == on && std::abs((p.way[0] * x + p.way[1] * y + p.way[2] * z) / size - 1) < 1e-9;
                     });
-                    if (same != pulls.end())
+                    if (same != pulls[half].end())
                         same->parts.push_back({number - 2, size});
                     else
-                        pulls.push_back({on, {x / size, y / size, z / size}, {{number - 2, size}}});
+                        pulls[half].push_back({on, {x / size, y / size, z / size}, {{number - 2, size}}});
                     continue;
                 }
                 dloads += QString("%1, GRAV, %2, %3, %4, %5\n")
@@ -1514,53 +1522,80 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                    inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
             }
         }
-        cloadsOf[kindNow] = std::exchange(cloads, {});
-        dloadsOf[kindNow] = std::exchange(dloads, {});
-        std::swap(cloads, cloadsOf[0]);
-        std::swap(dloads, dloadsOf[0]);
-        if (swings) {
+        if (later) {
+            cloadsLater = std::exchange(cloads, cloadsNow);
+            dloadsLater = std::exchange(dloads, dloadsNow);
+        }
+        if (gathered) {
             QString tables;
             QStringList said;  // cards with a table, in the order they are first used
             std::map<QString, QString> cards;
-            std::map<Parts, QString> together;
-            auto tableOf = [&](const gf::core::Load &l) { return gf::core::unrolled(l.share, step.overTime->duration); };
-            auto write = [&](const QString &name, const std::vector<std::array<double, 2>> &points) {
+            // Which loads, and in what proportion, in billionths of the largest there.
+            std::map<std::vector<std::pair<size_t, long long>>, QString> together;
+            using Rows = std::vector<std::array<double, 2>>;
+            // 1 g mm is 1e-6 t mm and 1e-6 kg m: newtons either way. ccx goes straight from
+            // one row to the next: a hundredth apart, a square is held to 3 in 100000.
+            Rows square;
+            if (step.response) {
+                const gf::core::ResponseRange &r = *step.response;
+                const int rows = int(std::ceil(std::log(r.to / r.from) / std::log(1.01)));
+                for (int k = 0; k <= rows; ++k) {
+                    const double hz = k == rows ? r.to : r.from * std::pow(r.to / r.from, double(k) / rows);
+                    square.push_back({hz, 1e-6 * std::pow(2 * std::numbers::pi * hz, 2)});
+                }
+            }
+            std::vector<Rows> rows;  // each load's table; none: all of it, always
+            for (const Part &p : pieces)
+                rows.push_back(p.unbalanced ? square : p.load.share.points.empty() ? Rows{} : gf::core::unrolled(p.load.share, step.overTime->duration));
+            auto nameOf = [&](size_t k) { return rows[k].empty() ? QString() : pieces[k].unbalanced ? QString("UNBALANCE") : QString("L%1").arg(k + 1); };
+            auto write = [&](const QString &name, const Rows &points) {
                 tables += "*AMPLITUDE, NAME=" + name + "\n";
-                for (const auto &[time, share] : points)
-                    tables += QString("%1, %2\n").arg(inpNumber(time), inpNumber(share));
+                for (const auto &[at, share] : points)
+                    tables += QString("%1, %2\n").arg(inpNumber(at), inpNumber(share));
             };
-            for (size_t k = 0; k < step.loads.size(); ++k)
-                if (!step.loads[k].share.points.empty())
-                    write(QString("L%1").arg(k + 1), tableOf(step.loads[k]));
+            QStringList written;
+            for (size_t k = 0; k < pieces.size(); ++k)
+                if (const QString name = nameOf(k); !name.isEmpty() && !written.contains(name)) {
+                    write(name, rows[k]);
+                    written << name;
+                }
             // The size to write, and the card for it: a load's own table, none
             // for one that acts at once and stays, or the sum's.
             auto put = [&](const QString &card, const Parts &parts, const std::function<QString(double)> &line) {
-                double sum = 0;
+                double sum = 0, largest = 0;
                 bool alike = true;
-                const gf::core::ShareOverTime &first = step.loads[parts.front().first].share;
                 for (const auto &[k, size] : parts) {
-                    const gf::core::ShareOverTime &its = step.loads[k].share;
-                    alike = alike && its.points == first.points && its.repeats == first.repeats;
+                    alike = alike && rows[k] == rows[parts.front().first];
                     sum += size;
+                    if (std::abs(size) > std::abs(largest))
+                        largest = size;
                 }
-                QString by = first.points.empty() ? QString() : QString("L%1").arg(parts.front().first + 1);
+                QString by = nameOf(parts.front().first);
+                if (!alike && largest == 0)
+                    return;
                 if (!alike) {
-                    sum = 1;
-                    QString &name = together[parts];
+                    sum = largest;
+                    std::vector<std::pair<size_t, long long>> which;
+                    for (const auto &[k, size] : parts)
+                        which.push_back({k, std::llround(size / largest * 1e9)});
+                    QString &name = together[which];
                     if (name.isEmpty()) {
                         name = QString("SUM%1").arg(together.size());
-                        std::set<double> times{0};
+                        std::set<double> places;
+                        if (swings)
+                            places.insert(0);
                         for (const auto &[k, size] : parts)
-                            for (const auto &[time, share] : tableOf(step.loads[k]))
-                                times.insert(time);
-                        std::vector<std::array<double, 2>> points;
-                        for (double time : times) {
-                            if (!points.empty() && time - points.back()[0] < 1e-9 * step.overTime->duration)
+                            for (const auto &[at, share] : rows[k])
+                                places.insert(at);
+                        const double whole = *places.rbegin();
+                        Rows points;
+                        for (double at : places) {
+                            if (!points.empty() && at - points.back()[0] < 1e-9 * whole)
                                 continue;  // one time, told twice with a rounding between
                             double value = 0;
                             for (const auto &[k, size] : parts)
-                                value += size * gf::core::valueOverTime(step.loads[k].share, time, 1);
-                            points.push_back({time, value});
+                                value += size / largest * gf::core::valueOverTime({rows[k], false}, at, 1);
+                            points.push_back({at, value});
                         }
                         if (points.size() < 2)
                             points.push_back({step.overTime->duration, points[0][1]});
@@ -1573,15 +1608,18 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     said << head;
                 cards[head] += line(sum);
             };
-            for (const auto &[at, parts] : forcesHere)
-                put("*CLOAD", parts, [&](double size) { return QString("%1, %2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
-            for (const auto &[at, parts] : pressuresHere)
-                put("*DLOAD", parts, [&](double size) { return QString("%1, P%2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
-            for (const Pull &p : pulls)
-                put("*DLOAD", p.parts, [&](double size) {
-                    return QString("%1, GRAV, %2, %3, %4, %5\n")
-                        .arg(p.on, inpNumber(size), inpNumber(p.way[0]), inpNumber(p.way[1]), inpNumber(p.way[2]));
-                });
+            for (int half = 0; half < 2; ++half) {
+                const QString of = half == 0 ? QString() : QString(", LOAD CASE=2");
+                for (const auto &[at, parts] : forcesHere[half])
+                    put("*CLOAD" + of, parts, [&](double size) { return QString("%1, %2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
+                for (const auto &[at, parts] : pressuresHere[half])
+                    put("*DLOAD" + of, parts, [&](double size) { return QString("%1, P%2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(size)); });
+                for (const Pull &p : pulls[half])
+                    put("*DLOAD" + of, p.parts, [&](double size) {
+                        return QString("%1, GRAV, %2, %3, %4, %5\n")
+                            .arg(p.on, inpNumber(size), inpNumber(p.way[0]), inpNumber(p.way[1]), inpNumber(p.way[2]));
+                    });
+            }
             for (const QString &head : said)
                 deck += head + "\n" + cards[head];
             if (!together.empty())
@@ -1633,25 +1671,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
             deck += "*DLOAD" + op + "\n" + dloads;
-        if (!parts[2].empty() || !parts[3].empty()) {
-            // 1 g mm is 1e-6 t mm and 1e-6 kg m: newtons either way. ccx goes straight from
-            // one row to the next: a hundredth apart, a square is held to 3 in 100000.
-            const auto pull = [](double hz) { return 1e-6 * std::pow(2 * std::numbers::pi * hz, 2); };
-            const gf::core::ResponseRange &r = *step.response;
-            deck += "*AMPLITUDE, NAME=UNBALANCE\n";
-            const int rows = int(std::ceil(std::log(r.to / r.from) / std::log(1.01)));
-            for (int k = 0; k <= rows; ++k) {
-                const double hz = k == rows ? r.to : r.from * std::pow(r.to / r.from, double(k) / rows);
-                deck += QString("%1, %2\n").arg(inpNumber(hz), inpNumber(pull(hz)));
-            }
-        }
-        const char *const cards[4] = {"", ", LOAD CASE=2", ", AMPLITUDE=UNBALANCE", ", AMPLITUDE=UNBALANCE, LOAD CASE=2"};
-        for (int kind = 1; kind < 4; ++kind) {
-            if (!cloadsOf[kind].isEmpty())
-                deck += QString("*CLOAD%1\n").arg(cards[kind]) + cloadsOf[kind];
-            if (!dloadsOf[kind].isEmpty())
-                deck += QString("*DLOAD%1\n").arg(cards[kind]) + dloadsOf[kind];
-        }
+        if (!cloadsLater.isEmpty())
+            deck += "*CLOAD, LOAD CASE=2\n" + cloadsLater;
+        if (!dloadsLater.isEmpty())
+            deck += "*DLOAD, LOAD CASE=2\n" + dloadsLater;
         if (!cavityNames.isEmpty())
             deck += "** what the faces of cavities see of each other: written by ccx (this deck with WRITE ONLY for READ), then\n"
                     "** fitted by GridForge so that what one face gives another is what that one takes\n"

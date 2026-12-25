@@ -192,8 +192,8 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     deck = analysisInp(beam({{"damping", 0}, {"damping by mode", QJsonArray{QJsonArray{2, 0.05}, QJsonArray{3, 0}}}}, &error), mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING\n2, 2, 0.05\n3, 3, 0\n*DLOAD"));
 
-    // Two on the same faces, ccx's stop: one table of their sum, for a node
-    // its share of each; times of either.
+    // Three on the same faces, ccx's stop: one table of their sum, as shares of the
+    // largest, for every node alike; times of either.
     const QJsonArray one = table({{0, 0}, {0.01, 1}, {0.02, 0}}), other = table({{0, 1}, {0.004, 0}});
     s = beam({{"loads", QJsonArray{push(10, one), push(-4, other), push(3)}}}, &error);
     CHECK(error.isEmpty());
@@ -201,17 +201,13 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     CHECK(error.isEmpty());
     const QStringList alone = under(analysisInp(beam({{"loads", QJsonArray{push(1)}}}, &error), mesh, "mesh.inp", &error), "*CLOAD");
     const QStringList sum = under(deck, "*AMPLITUDE, NAME=SUM1"), forces = under(deck, "*CLOAD, AMPLITUDE=SUM1");
-    CHECK(sum.size() == 4 && !forces.isEmpty() && forces[0].endsWith(", 1") && !deck.contains("*CLOAD\n"));
-    int lines = 0;  // every node once, whichever table is its
-    for (int k = 1; k <= deck.count("NAME=SUM"); ++k)
-        lines += int(under(deck, QString("*CLOAD, AMPLITUDE=SUM%1").arg(k)).size());
-    CHECK(lines == alone.size());
+    CHECK(sum.size() == 4 && !forces.isEmpty() && !deck.contains("*CLOAD\n") && deck.count("NAME=SUM") == 1 && forces.size() == alone.size());
     if (sum.size() == 4 && !alone.isEmpty()) {
-        const double whole = alone[0].section(',', 2).toDouble();
-        const double wanted[4][2] = {{0, -1}, {0.004, 7}, {0.01, 13}, {0.02, 3}};
+        CHECK(std::abs(forces[0].section(',', 2).toDouble() / alone[0].section(',', 2).toDouble() - 10) < 1e-9);
+        const double wanted[4][2] = {{0, -0.1}, {0.004, 0.7}, {0.01, 1.3}, {0.02, 0.3}};
         for (int k = 0; k < 4; ++k)
             CHECK(std::abs(sum[k].section(',', 0, 0).toDouble() - wanted[k][0]) < 1e-12
-                  && std::abs(sum[k].section(',', 1).toDouble() - wanted[k][1] * whole) < 1e-9 * std::abs(whole));
+                  && std::abs(sum[k].section(',', 1).toDouble() - wanted[k][1]) < 1e-8);
     }
     // With the same table they are simply added.
     deck = analysisInp(beam({{"loads", QJsonArray{push(10, one), push(-4, one)}}}, &error), mesh, "mesh.inp", &error);
@@ -219,9 +215,9 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     // Gravity twice the same way, which ccx takes wrong without a word; two ways are two.
     auto pull = [](double y, double z, const QJsonArray &over) { return QJsonObject{{"gravity", QJsonObject{{"y", y}, {"z", z}}}, {"over time", over}}; };
     deck = analysisInp(beam({{"loads", QJsonArray{pull(100, 0, one), pull(50, 0, other), pull(0, 7, other)}}}, &error), mesh, "mesh.inp", &error);
-    CHECK(deck.count("GRAV") == 2 && under(deck, "*DLOAD, AMPLITUDE=SUM1") == QStringList("EALL, GRAV, 1, 0, 1, 0")
+    CHECK(deck.count("GRAV") == 2 && under(deck, "*DLOAD, AMPLITUDE=SUM1") == QStringList("EALL, GRAV, 100, 0, 1, 0")
           && under(deck, "*DLOAD, AMPLITUDE=L3") == QStringList("EALL, GRAV, 7, 0, 0, 1"));
-    CHECK(under(deck, "*AMPLITUDE, NAME=SUM1") == QStringList({"0, 50", "0.004, 40", "0.01, 100", "0.02, 0"}));
+    CHECK(under(deck, "*AMPLITUDE, NAME=SUM1") == QStringList({"0, 0.5", "0.004, 0.4", "0.01, 1", "0.02, 0"}));
     // Pressures on the same faces: one table for them all, not one a face.
     auto press = [](double p, const QJsonArray &over) { return QJsonObject{{"group", "Tip"}, {"pressure", p}, {"over time", over}}; };
     deck = analysisInp(beam({{"loads", QJsonArray{press(2, one), press(1, other)}}}, &error), mesh, "mesh.inp", &error);

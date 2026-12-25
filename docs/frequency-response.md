@@ -53,6 +53,9 @@ hundredth apart: within 3 in 100000). The frequency is then the speed: 50 Hz, 30
 It starts at the direction after the axis' own in the round x, y, z, x: about x at y, about y at z,
 about z at x. **Lags by** turns it from there, for two unbalances at different places round a shaft.
 
+Beside another load on the same faces, the two are written as one, by the table of their sum:
+ccx takes only one table at a node.
+
 Ansys has a [Rotating Force](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_rotating_force.html)
 that can be worked out from an unbalanced mass in the same way. Left out here: the part's own turning,
 which stiffens it and, by its gyroscopic pull, splits its natural frequencies. So this is for what
