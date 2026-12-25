@@ -1184,6 +1184,22 @@ QString conductanceUnit(Units units)
     return units == Units::MetreNewtonSecond ? "W/(m^2 K)" : "mW/(mm^2 K)";
 }
 
+QString unitsName(Units units)
+{
+    return units == Units::MetreNewtonSecond ? "m-N-s" : "mm-N-s";
+}
+
+QString unitsLine(const QString &name)
+{
+    if (name == "mm-N-s")
+        return "units: mm-N-s (lengths in mm, forces in N, times in s, stresses and pressures in MPa, temperatures in K, "
+               "heat flows in mW)";
+    if (name == "m-N-s")
+        return "units: m-N-s (lengths in m, forces in N, times in s, stresses and pressures in Pa, temperatures in K, "
+               "heat flows in W)";
+    return {};
+}
+
 bool hasHeat(const AnalysisStep &step)
 {
     return setsTemperature(step)

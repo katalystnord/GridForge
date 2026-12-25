@@ -26,6 +26,8 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <vtkFieldData.h>
+#include <vtkStringArray.h>
 #include <vtkDataAssembly.h>
 #include <vtkDoubleArray.h>
 #include <vtkHDFReader.h>
@@ -236,6 +238,7 @@ CASE(the_results_say_who_solved_them_and_hold_the_sets)
     CHECK(j["files"].toArray() == QJsonArray({"results/results.vtkhdf"}));
     CHECK(j["deck"].toString() == "work/job.inp");  // for a study opened later
     CHECK(j["provenance"].toArray().size() > 2);
+    CHECK(j["units"].toString() == "mm-N-s");
 
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName(QDir(dir.path()).filePath("results/results.vtkhdf").toUtf8().constData());
@@ -253,6 +256,11 @@ CASE(the_results_say_who_solved_them_and_hold_the_sets)
         walk(0);
     }
     CHECK(names.contains("Pulled") && names.contains("Steel_part") && names.contains("Model"));
+    // Opened elsewhere, the file itself says what its numbers are in.
+    auto *g = pdc ? vtkUnstructuredGrid::SafeDownCast(pdc->GetPartition(0, 0)) : nullptr;
+    auto *said = g ? vtkStringArray::SafeDownCast(g->GetFieldData()->GetAbstractArray("provenance")) : nullptr;
+    CHECK(said && said->LookupValue("units: mm-N-s (lengths in mm, forces in N, times in s, stresses and pressures in MPa, "
+                                    "temperatures in K, heat flows in mW)") >= 0);
 }
 
 CASE(a_failing_ccx_is_said_with_its_own_words)

@@ -383,7 +383,8 @@ int solveTheBoxThroughTheToolkit(const QString &gfStudy, const QString &out)
     QFile reportFile(runDir + "results/results.json");
     CHECK(reportFile.open(QIODevice::ReadOnly));
     const QJsonObject report = QJsonDocument::fromJson(reportFile.readAll()).object();
-    CHECK(report["toolkit"] == "openfoam" && report["trust"] == "solved" && report["deck"] == "work/case/0/D");
+    CHECK(report["toolkit"] == "openfoam" && report["trust"] == "solved" && report["deck"] == "work/case/0/D"
+          && report["units"] == "mm-N-s");
     vtkNew<vtkHDFReader> reader;
     reader->SetFileName((runDir + "results/results.vtkhdf").toUtf8().constData());
     reader->Update();

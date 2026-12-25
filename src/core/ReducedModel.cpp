@@ -1,5 +1,6 @@
 #include "core/ReducedModel.h"
 
+#include "core/Setup.h"
 #include "core/ApplicationInfo.h"
 #include "core/Convergence.h"
 #include "core/MeshRun.h"
@@ -429,6 +430,9 @@ Prediction predict(const ReducedModel &model, const std::map<QString, double> &i
                               << "trained on: " + model.json["trained on"].toString()
                               << QString("predicted by: %1 %2 (build %3)")
                                      .arg(applicationName(), applicationVersion(), applicationBuild());
+        // A model trained before 2026-12-25 does not say.
+        if (const QString units = unitsLine(model.json["units"].toString()); !units.isEmpty())
+            out.series.provenance << units;
         vtkNew<vtkStringArray> provenance;
         provenance->SetName("provenance");
         for (const QString &line : out.series.provenance)
@@ -473,6 +477,8 @@ QJsonObject predictionReport(const ReducedModel &model, const Prediction &p)
                                        {"measured error", model.json["measured error"]},
                                        {"judged by", model.json["judged by"].toString("peak von Mises")},
                                        {"numbers", numbers}}}};
+    if (!unitsLine(model.json["units"].toString()).isEmpty())
+        report["units"] = model.json["units"];
     // Shown first, as a flow's solved results are.
     if (p.series.points.front().grid->GetPointData()->HasArray("speed"))
         report["show"] = "speed";

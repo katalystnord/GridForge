@@ -846,7 +846,8 @@ int solveThePipeThroughTheToolkit(const QString &gfStudy, const QString &example
     CHECK(reportFile.open(QIODevice::ReadOnly));
     const QJsonObject report = QJsonDocument::fromJson(reportFile.readAll()).object();
     const QJsonObject flow = report["flow"].toObject();
-    CHECK(report["toolkit"] == "openfoam" && report["trust"] == "solved" && report["deck"] == "work/case/0/U");
+    CHECK(report["toolkit"] == "openfoam" && report["trust"] == "solved" && report["deck"] == "work/case/0/U"
+          && report["units"] == "mm-N-s");
     CHECK(flow["converged"].toBool() && flow["pressure unit"] == "MPa" && flow["flow unit"] == "mm^3/s");
     // In as out; the inlet's area is the faceted circle's, a little under
     // pi R^2, so the flow a little under pi R^2 U = 785.40 mm^3/s.

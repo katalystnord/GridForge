@@ -105,6 +105,13 @@ class TimePoint:
         self.time, self.fields, self.name = float(time), fields, name
 
 
+# As GridForge's own toolkits say them (core/Setup's unitsLine).
+_UNITS = {"mm-N-s": "lengths in mm, forces in N, times in s, stresses and pressures in MPa, temperatures in K, "
+                    "heat flows in mW",
+          "m-N-s": "lengths in m, forces in N, times in s, stresses and pressures in Pa, temperatures in K, "
+                   "heat flows in W"}
+
+
 class Results:
     """A solve's results, read a time point at a time: results[0],
     results[-1], or "for point in results".
@@ -113,6 +120,7 @@ class Results:
     times          every time point's time
     components     the names of a field's components, {"STRESS": ["SXX", ...]}
     report         what results.json beside them said, if it is there
+    units          "mm-N-s" or "m-N-s"; "" where the file does not say
     """
 
     def __init__(self, path, report=None):
@@ -127,6 +135,7 @@ class Results:
         fields = first.GetFieldData()
         said = fields.GetAbstractArray("provenance")
         self.provenance = [said.GetValue(i) for i in range(said.GetNumberOfValues())] if said else []
+        self.units = next((line.split()[1] for line in self.provenance if line.startswith("units: ")), "")
         self.components = {}
         for i in range(first.GetPointData().GetNumberOfArrays()):
             a = first.GetPointData().GetArray(i)
@@ -245,6 +254,7 @@ class Job:
         self.work = os.path.join(self.folder, "work")
         for sub in ("work", "results"):
             os.makedirs(os.path.join(self.folder, sub), exist_ok=True)
+        self._read_in = ""  # the units of the results it was given
         self.reached = ""  # how far it had got, said if it is stopped
 
     # Said while it runs.
@@ -316,7 +326,9 @@ class Job:
         if which >= len(files):
             raise Refused(f'the step has no input "{name}"' if not files else
                           f'the step\'s input "{name}" has {len(files)}, not {which + 1}')
-        return Results(files[which])
+        results = Results(files[which])
+        self._read_in = self._read_in or results.units
+        return results
 
     def run(self, command, line=None, **options):
         """Runs a program in the work folder until it ends; each line it
@@ -343,7 +355,8 @@ class Job:
 
     # What it gives.
 
-    def write_results(self, mesh, points, solver, trust=None, notes=(), provenance=(), components=None, show=None):
+    def write_results(self, mesh, points, solver, trust=None, notes=(), provenance=(), components=None, show=None,
+                      units=None):
         """Writes results/results.vtkhdf and results/results.json, and tells
         GridForge.
 
@@ -354,17 +367,27 @@ class Job:
         provenance  lines to keep in the file, an input's own among them
         components  {"STRESS": ["SXX", ...]}: names for a field's columns
         show        the field the window shows first
+        units       "mm-N-s" or "m-N-s"; else the study's, or those of the
+                    results it was given
         """
         points = list(points)
         trust = trust or ("derived" if self.stage == "derive" else "solved")
         if trust not in ("solved", "derived", "surrogate"):
             raise ValueError(f'trust "{trust}" is not solved, derived or surrogate')
-        lines = [f"solver: {solver}", *provenance, *(f"note: {n}" for n in notes)]
+        units = units or self.setup.get("units") or self._read_in
+        if units and units not in _UNITS:
+            raise ValueError(f'units "{units}" is not one of {", ".join(_UNITS)}')
+        lines = [f"solver: {solver}", *(p for p in provenance if not p.startswith("units: ") or not units),
+                 *(f"note: {n}" for n in notes)]
+        if units:
+            lines.append(f"units: {units} ({_UNITS[units]})")
         target = os.path.join(self.folder, "results", "results.vtkhdf")
         _write(target, mesh, points, lines, components or {})
         report = {"format": "gridforge-results", "version": "1.0", "solver": solver, "trust": trust,
                   "files": ["results/results.vtkhdf"], "provenance": lines, "notes": list(notes),
                   "time points": [p.time for p in points]}
+        if units:
+            report["units"] = units
         if show:
             report["show"] = show
         if any(p.name for p in points):

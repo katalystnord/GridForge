@@ -490,6 +490,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
+    results.provenance << gf::core::unitsLine(gf::core::unitsName(setup.units));
     results.provenance << QString("toolkit: gf-openfoam (%1 %2, build %3)")
                               .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                    gf::core::applicationBuild());
@@ -603,6 +604,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                              {"toolkit_version", gf::core::applicationVersion()},
                              {"solver", solver},
                              {"trust", "solved"},
+                             {"units", gf::core::unitsName(setup.units)},
                              {"files", QJsonArray{"results/results.vtkhdf"}},
                              {"deck", "work/case/0/U"},
                              {"time points", times},
@@ -991,6 +993,7 @@ int main(int argc, char *argv[])
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
+    results.provenance << gf::core::unitsLine(gf::core::unitsName(setup.units));
     results.provenance << QString("toolkit: gf-openfoam (%1 %2, build %3)")
                               .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                                    gf::core::applicationBuild());
@@ -1005,6 +1008,7 @@ int main(int argc, char *argv[])
                              {"toolkit_version", gf::core::applicationVersion()},
                              {"solver", solver},
                              {"trust", "solved"},
+                             {"units", gf::core::unitsName(setup.units)},
                              {"files", QJsonArray{"results/results.vtkhdf"}},
                              {"deck", "work/case/0/D"},
                              {"time points", QJsonArray{1}},

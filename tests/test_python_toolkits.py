@@ -187,6 +187,9 @@ def a_study_is_changed_and_run_from_python():
     s.run(line=lines.append)
     check("what is said comes a line at a time", any("solve: run 1 made" in text for text in lines), str(lines))
     check("half the pull, half the stress", abs(s.results("solve")[-1].fields["STRESS"][:, 0] - 105).max() < 1e-3)
+    check("both say their units", all(s.results(*w).units == "mm-N-s"
+          and sum(p.startswith("units: ") for p in s.results(*w).provenance) == 1 for w in (("solve",), ())),
+          str(s.results().provenance))
     check("the last step's results", abs(s.results()[-1].fields["safety factor"] - 355 / 105).max() < 1e-4)
     check("the states", s.status().get("solve") == "up to date (run 1)", str(s.status()))
     check("the study copied from is as it was", first["load:0:0", "x"] == 126000
@@ -245,6 +248,7 @@ def a_model_is_trained_on_a_parameter_study():
     length = r.mesh.points[:, 0].max() - r.mesh.points[:, 0].min()
     reach = r[-1].fields["DISP"][:, 0].max()
     check("and the stretch by hand, 210 / E of its length", abs(reach / (210 / 150000 * length) - 1) < 0.01, str(reach))
+    check("in the study's units", r.units == "mm-N-s" == r.report.get("units"), str(r.provenance))
     check("as a prediction", r.report["trust"] == "surrogate" and r.report["prediction"]["inside"] is True)
 
     def not_trained(what, words, change, to):

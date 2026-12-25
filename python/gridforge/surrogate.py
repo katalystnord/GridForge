@@ -108,6 +108,7 @@ class Cases:
             case = os.path.join(folder, c["folder"])
             run = _last_run(case, solve["id"])
             results = Results(os.path.join(run, "results", "results.vtkhdf"), _json(run, "results", "results.json"))
+            self.units = results.units  # one study's cases: all the same
             self.solvers.add(results.report.get("solver", "a solver not named"))
             if self.moves is not None:
                 there = self._mesh_of(case, mesh)
@@ -405,7 +406,7 @@ def _write(cases, folder, name, q, fields, numbers, scatter, held_out, judged):
     # Last, so that a folder with a model.json is a whole model.
     with open(os.path.join(folder, "model.json"), "w", encoding="utf-8") as f:
         json.dump({"format": "gridforge-reduced-model", "version": "1.0", "name": name,
-                   "parameters": parameters, "factors": [],
+                   "parameters": parameters, "factors": [], "units": cases.units,
                    "fixed": "everything of the study but these values",
                    "trained on": f"{len(q)} solves by {', '.join(sorted(cases.solvers))}, of a parameter study made by "
                                  f"{cases.record['made by']}",

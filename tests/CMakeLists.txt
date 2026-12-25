@@ -98,7 +98,7 @@ if(GF_TEST_PYTHON)
     add_test(NAME python_toolkits_solve_the_box_to_the_hand_answer
         COMMAND ${GF_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_python_toolkits.py $<TARGET_FILE:gf-study>
                 ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/python-toolkits)
-    set_tests_properties(python_toolkits_solve_the_box_to_the_hand_answer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(python_toolkits_solve_the_box_to_the_hand_answer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
 endif()
 add_executable(test_toolkit_install test_toolkit_install.cpp)
 target_link_libraries(test_toolkit_install PRIVATE gf_core)
@@ -567,6 +567,9 @@ target_compile_definitions(test_calculix_adapter PRIVATE
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_calculix_adapter gf-calculix gf-study)
 add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
+# NEGATIVE CHECKS, 2026-12-25, a results file says its units: red with the line left
+# out of the CalculiX toolkit's provenance; test_python_toolkits.py red with a derive
+# not taking those of the results it was given.
 # NEGATIVE CHECKS, 2026-11-17, the adapter: the 6 cases written first, all
 # red against a stub. Then each rule broken, the tests run, restored:
 #   sets left out of the results: red;

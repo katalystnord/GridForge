@@ -256,6 +256,12 @@ double valueAt(const std::vector<std::array<double, 2>> &table, double kelvin);
 double stefanBoltzmann(Units units);
 // "mW/(mm^2 K)" or "W/(m^2 K)": a film's coefficient, a contact's conductance.
 QString conductanceUnit(Units units);
+// The study file's word for them, "mm-N-s" or "m-N-s": results.json's "units".
+QString unitsName(Units units);
+// The provenance line every results file carries (docs/specs/results-v1.md): VTK
+// has no place for a field's unit, and 0.15 may be mm or m. "units: mm-N-s
+// (lengths in mm, ...)"; empty for a name that is neither.
+QString unitsLine(const QString &name);
 // Whether something sets the step's temperature: a face held at one, a film or
 // radiation. A flux or a source alone sets no level.
 bool setsTemperature(const AnalysisStep &step);
