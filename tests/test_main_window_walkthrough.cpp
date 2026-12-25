@@ -2238,6 +2238,63 @@ private slots:
         picture("solved");
     }
 
+    void a_pin_is_tightened_and_its_force_told()
+    {
+        stand_in_ccx(false);
+        qputenv("FAKE_CCX_FROM", QByteArray(GF_FIXTURES) + "/calculix/pin-tightened");
+        qputenv("FAKE_CCX_JOB", "tight");
+        const auto asBefore = qScopeGuard([] { qunsetenv("FAKE_CCX_JOB"); });
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/pins", from = QString(GF_FIXTURES) + "/studies/two-pins/";
+        QString error;
+        QVERIFY(QDir().mkpath(study) && QFile::copy(from + "study.json", study + "/study.json") && QFile::copy(from + "pins.step", study + "/pins.step"));
+        QFile::setPermissions(study + "/study.json", QFile::ReadOwner | QFile::WriteOwner);
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 5.0}}, &error), qPrintable(error));
+        QVERIFY2(gf::core::removeItem(study, "load:0:0", &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto picture = [&](const char *name) {
+            insidePanel(w);
+            if (screenshot.isEmpty())
+                return;
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-bolt-" + name + ".png");
+        };
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 4, 0, 25));
+        auto *props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:bolt") && props->findChild<QToolButton *>("kind:bolt")->isVisible());
+        props->findChild<QToolButton *>("kind:bolt")->click();
+        // A force and nothing else: no direction, no table.
+        QTRY_VERIFY(props->findChild<QLineEdit *>("magnitude")->isVisible());
+        QVERIFY(!props->findChild<QToolButton *>("dir:x")->isVisible() && !props->findChild<QComboBox *>("loadVaries")->isVisible());
+        QCOMPARE(props->findChild<QComboBox *>("place")->currentText(), QString("In step Tighten"));
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "12000");
+        picture("form");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        auto loads = [&] { return gf::core::readStudy(study, &error).setup.steps[0].loads; };
+        QTRY_COMPARE(loads().size(), size_t(1));
+        QVERIFY(loads()[0].kind == gf::core::Load::Kind::Bolt && loads()[0].force == 12000);
+        const QString title = "Bolt: " + loads()[0].group;
+        QTRY_VERIFY(findItem(tree, title));
+        QCOMPARE(findItem(tree, title)->text(1), QString("tightened to 12000 N, then held at that length"));
+        // Shown again as it was given.
+        tree->setCurrentItem(findItem(tree, title));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:bolt") && props->findChild<QToolButton *>("kind:bolt")->isChecked());
+        QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("12000"));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
+        QVERIFY2(job.contains(": drawn in 0.04") && job.contains("mm; it pulls with 12000 N at the end of Tighten"), qPrintable(job));
+        picture("solved");
+    }
+
     void a_beam_is_shaken_over_a_range_and_drawn_against_frequency()
     {
         stand_in_ccx(false);

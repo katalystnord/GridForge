@@ -868,10 +868,10 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "pressure", "gravity", "temperature", "heat flux", "film",
+            for (const char *key : {"displacement", "force", "pressure", "gravity", "bolt", "temperature", "heat flux", "film",
                                     "heat source", "radiation"})
                 kinds += l.contains(key) ? 1 : 0;
-            const QString all = "displacement, force, pressure, gravity, temperature, heat flux, film, heat source or radiation";
+            const QString all = "displacement, force, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation";
             if (kinds == 0)
                 fault(at, "says none of " + all);
             if (kinds > 1)
@@ -972,6 +972,23 @@ Setup read(const QJsonObject &o)
                     fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
                 load.kind = Load::Kind::HeatSource;
                 load.heat = valueOrTable(source, at + ".heat source", l, step.overTime, &load.heats, plain);
+            } else if (l.contains("bolt")) {
+                // Tightened together, first; every later step holds the length
+                // each then has (calculix/BoltCut).
+                if (g->faces.empty())
+                    fault(at, QString("a bolt is tightened by the round face of its shank; group \"%1\" has no faces").arg(load.group));
+                if (step.kind != "static" || i > 0)
+                    fault(at, i > 0 ? QString("bolts are tightened in the first step; the steps after it hold the length they then have")
+                                    : QString("a %1 step tightens no bolts; a static step does").arg(step.kind));
+                load.kind = Load::Kind::Bolt;
+                load.force = l["bolt"].toObject()["force"].toDouble();
+                if (!(load.force > 0) || !std::isfinite(load.force))
+                    fault(at + ".bolt.force", "a force above 0, what each bolt is tightened to");
+                for (const Load &other : step.loads)
+                    if (other.kind == Load::Kind::Bolt)
+                        for (int f : s.group(other.group)->faces)
+                            if (std::count(g->faces.begin(), g->faces.end(), f))
+                                fault(at, QString("face %1 is a bolt in \"%2\" already").arg(f).arg(other.group));
             } else {
                 if (g && g->solids.empty())
                     fault(at, QString("gravity acts on solids; group \"%1\" has none").arg(load.group));
@@ -1026,6 +1043,11 @@ Setup read(const QJsonObject &o)
             step.raw << v.toString();
         s.steps.push_back(step);
     }
+
+    if (tightensBolts(s))
+        for (const AnalysisStep &step : s.steps)
+            if (step.kind != "static")
+                fault("steps", QString("step \"%1\": a %2 step with tightened bolts is not checked yet; static steps are").arg(step.name, step.kind));
 
     if (o.contains("contact")) {
         if (!o["contact"].isArray())
@@ -1177,6 +1199,13 @@ bool setsTemperature(const AnalysisStep &step)
         // A closed cavity passes heat on between its faces and sets no level.
         return l.kind == Load::Kind::Temperature || l.kind == Load::Kind::Film || (l.kind == Load::Kind::Radiation && !l.closed);
     });
+}
+
+bool tightensBolts(const Setup &setup)
+{
+    return !setup.steps.empty()
+           && std::any_of(setup.steps.front().loads.begin(), setup.steps.front().loads.end(),
+                          [](const Load &l) { return l.kind == Load::Kind::Bolt; });
 }
 
 QString conductanceUnit(Units units)

@@ -96,7 +96,7 @@ read; a program reads results.json.
 | `show` | the field shown first, if it is said |
 
 By the kind of step also `"heat"` (study spec 4.11), `"flow"` (4.10), `"response"` (4.12,
-4.13), and of a trained model `"prediction"`: what it was asked, whether that lies inside
+4.13), `"bolts"` (4.14), and of a trained model `"prediction"`: what it was asked, whether that lies inside
 what it was trained over, and the error measured on cases kept from it.
 
 ## 5. Read with

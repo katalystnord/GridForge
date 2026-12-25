@@ -1,0 +1,13 @@
+SetFactory("OpenCASCADE");
+Box(1) = {0, 0, 0,   20, 20, 15};
+Box(2) = {0, 0, 15,  20, 20, 15};
+Cylinder(3) = {0, 0, -1, 0, 0, 40, 5.5};
+BooleanDifference(4) = { Volume{1}; Delete; }{ Volume{3}; };
+BooleanDifference(5) = { Volume{2}; Delete; }{ Volume{3}; Delete; };
+Cylinder(6) = {0, 0, 0,  0, 0, 30, 5};
+Cylinder(7) = {0, 0, -6, 0, 0, 6, 9};
+Cylinder(8) = {0, 0, 30, 0, 0, 6, 9};
+BooleanUnion(9) = { Volume{6}; Delete; }{ Volume{7}; Volume{8}; Delete; };
+Box(10) = {0, 0, -10, 30, 30, 60};
+BooleanIntersection(11) = { Volume{9}; Delete; }{ Volume{10}; Delete; };
+Save "joint.step";

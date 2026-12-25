@@ -558,6 +558,28 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# Bolts tightened to a force, the mesh cut across their shanks (docs/bolts.md).
+# NEGATIVE CHECKS, 2026-12-25: test_bolts red with only those elements moved to the
+# doubled nodes that have a whole side in the cut (as ccx's own section does), the axis
+# left as the triangles' normals give it, the doubles left out of the sets, a hole
+# taken for a shank, a bolt taken in a later step, an uncut mesh let through. Solved,
+# red with the length not held after the first step, the ties along z alone (the
+# tilted pin) and a plane of symmetry tied as well. The tightening force left on
+# while the length is held changes nothing ccx gives: red in the deck alone. The
+# walkthrough's pin red with no field for the force.
+add_executable(test_bolts test_bolts.cpp)
+target_link_libraries(test_bolts PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_bolts PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME bolts_are_cut_across_and_tightened COMMAND test_bolts)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_bolts gf-study gf-calculix)
+    add_test(NAME ccx_tightens_bolts_as_by_hand
+        COMMAND test_bolts --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/bolts)
+    set_tests_properties(ccx_tightens_bolts_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # gf-calculix with a stand-in ccx replaying ccx 2.23's own files.
 add_executable(test_calculix_adapter test_calculix_adapter.cpp)
 target_link_libraries(test_calculix_adapter PRIVATE gf_mesh gf_calculix)

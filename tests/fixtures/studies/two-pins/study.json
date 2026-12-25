@@ -1,0 +1,35 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Upright": {"solids": [1]},
+   "Tilted": {"solids": [2]},
+   "Plate": {"solids": [3]},
+   "Pins": {"faces": [1, 4]},
+   "Hole": {"faces": [13]},
+   "Ends": {"faces": [2, 3, 5, 6, 11]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}
+  },
+  "assign": {"Upright": "Steel", "Tilted": "Steel", "Plate": "Steel"},
+  "supports": [{"group": "Ends", "fixed": true}],
+  "steps": [
+   {
+    "name": "Tighten",
+    "kind": "static",
+    "loads": [{"group": "Pins", "bolt": {"force": 12000}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "pins.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 3, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

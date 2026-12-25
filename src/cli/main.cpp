@@ -1050,7 +1050,9 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
                  QDir(dir).filePath("mesh-job")))
         return 1;
     QString error;
-    const QString text = error.isEmpty() ? gf::calculix::analysisInp(setup, mesh, "mesh.inp", &error) : QString();
+    std::vector<gf::calculix::Bolt> bolts;
+    mesh = gf::calculix::cutBolts(mesh, setup, &bolts, &error);
+    const QString text = error.isEmpty() ? gf::calculix::analysisInp(setup, mesh, "mesh.inp", &error, bolts) : QString();
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
         return 1;

@@ -96,12 +96,14 @@ struct Load {
     // spec 4.11): a face held at a temperature, heat into a face, a film of
     // moving fluid on a face, heat made inside the solids, radiation between
     // a face and what is around it, or the other faces of its cavity.
-    enum class Kind { Displacement, Force, Pressure, Gravity, Temperature, HeatFlux, Film, HeatSource, Radiation };
+    // Bolt: a shank tightened to a force (study spec 4.14).
+    enum class Kind { Displacement, Force, Pressure, Gravity, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
     QString group;          // for gravity, empty: every solid
     Movement displacement;  // Displacement
     Movement vector;        // Force: the total, N; Gravity: the acceleration
     double pressure = 0;    // Pressure: normal, positive inward
+    double force = 0;       // Bolt: what each shank of the group is tightened to, N
     double temperature = 0; // Temperature: the face's; Film: the fluid's, K;
                             // Radiation: of what is around it, K
     double heat = 0;        // HeatFlux: per area, positive into the part;
@@ -298,6 +300,9 @@ struct Setup {
     const Group *group(const QString &name) const;
     const Material *material(const QString &name) const;
 };
+
+// Whether its first step tightens bolts.
+bool tightensBolts(const Setup &setup);
 
 // Reads and checks "setup". On a fault, an empty set-up and *error saying
 // what and where ("steps[0].loads[1]: no group \"Top\"").

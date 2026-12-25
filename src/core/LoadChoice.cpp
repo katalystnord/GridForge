@@ -184,6 +184,11 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
             return fail("a pressure of 0 does nothing");
         e["pressure"] = c.magnitude;
         break;
+    case LoadChoice::Kind::Bolt:
+        if (!(c.magnitude > 0))
+            return fail("a bolt is tightened to a force above 0");
+        e["bolt"] = QJsonObject{{"force", c.magnitude}};
+        break;
     case LoadChoice::Kind::Temperature:
         if (const double least = coldest(c.magnitude, c.magnitudes); !(toKelvin(least) > 0))
             return fail(QString("%1 degrees C is below absolute zero").arg(least));
@@ -262,6 +267,9 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
     } else if (e.contains("pressure")) {
         c.kind = LoadChoice::Kind::Pressure;
         c.magnitude = e["pressure"].toDouble();
+    } else if (e.contains("bolt")) {
+        c.kind = LoadChoice::Kind::Bolt;
+        c.magnitude = e["bolt"].toObject()["force"].toDouble();
     } else if (e.contains("temperature")) {
         c.kind = LoadChoice::Kind::Temperature;
         c.magnitude = read(e["temperature"], &c.magnitudes, true);

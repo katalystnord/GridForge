@@ -98,7 +98,7 @@ int main(int argc, char *argv[])
 
     // The job, its deck.
     QString error;
-    const gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
+    gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
     if (!error.isEmpty())
         return refuse(error, 2);
     gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
@@ -107,7 +107,11 @@ int main(int argc, char *argv[])
     for (gf::core::Material &m : setup.materials)
         if (!m.plastic.isEmpty())
             m.plastic = "../" + m.plastic;  // ccx runs in work/
-    const QString deck = gf::calculix::analysisInp(setup, solve.mesh, "mesh.inp", &error);
+    std::vector<gf::calculix::Bolt> bolts;
+    solve.mesh = gf::calculix::cutBolts(solve.mesh, setup, &bolts, &error);
+    if (!error.isEmpty())
+        return refuse(error, 2);
+    const QString deck = gf::calculix::analysisInp(setup, solve.mesh, "mesh.inp", &error, bolts);
     if (deck.isEmpty())
         return refuse(error, 2);
     const QDir work(job.filePath("work"));
@@ -326,6 +330,14 @@ int main(int argc, char *argv[])
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
+    QJsonArray bolted;
+    if (!bolts.empty()) {
+        QString why;
+        bolted = gf::calculix::boltReport(setup, bolts, gf::calculix::boltStates(QString::fromLatin1(readAll(work.filePath("job.dat"))), bolts, &why));
+        if (!why.isEmpty())
+            notes << "what the bolts pull with is not told: job.dat: " + why;
+        notes << gf::calculix::boltNotes(setup, bolts, bolted);
+    }
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     results.provenance << gf::core::unitsLine(gf::core::unitsName(setup.units));
@@ -366,6 +378,11 @@ int main(int argc, char *argv[])
                              {"provenance", provenance}};
     if (anyName)
         report["time point names"] = names;
+    if (!bolted.isEmpty()) {
+        report["bolts"] = bolted;
+        for (const QString &line : gf::calculix::boltWords(bolted, setup.units))
+            say({{"type", "log"}, {"level", "info"}, {"text", line}});
+    }
     // What each face held at a temperature gives the part, or takes.
     const std::vector<gf::calculix::HeldHeat> held =
         gf::calculix::heatThroughHeld(results, setup, solve.mesh);

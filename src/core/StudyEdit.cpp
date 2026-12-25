@@ -182,6 +182,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             case Load::Kind::Pressure:
                 out.push_back({"pressure", "Pressure (positive inward)", u.stress, l.pressure, {}});
                 break;
+            case Load::Kind::Bolt:
+                out.push_back({"force", "Each bolt tightened to", u.force, l.force, {}});
+                break;
             // Temperatures in degrees Celsius for people; the file holds kelvin.
             // What a table gives over time is the load form's, not one number.
             case Load::Kind::Temperature:
@@ -888,6 +891,11 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             if (!changed)
                 return {};
             load = *changed;
+        } else if (load.contains("bolt")) {
+            const auto changed = apply(load.value("bolt").toObject(), {"force"});
+            if (!changed)
+                return {};
+            load["bolt"] = *changed;
         } else if (load.value("heat source").isObject()) {
             const auto changed = apply(load.value("heat source").toObject(), {"power"});
             if (!changed)
@@ -1823,7 +1831,7 @@ void eachUse(QJsonObject &setup, const QString &group,
                 if (o.value("group").toString() != group)
                     continue;
                 QString what = list;
-                for (const char *kind : {"displacement", "force", "pressure", "gravity"})
+                for (const char *kind : {"displacement", "force", "pressure", "gravity", "bolt"})
                     if (QString(list) == "loads" && o.contains(kind))
                         what = kind;
                 use(QString("step %1's %2").arg(name, what), o);
@@ -2087,7 +2095,7 @@ QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = 
     const bool support = entry.contains("fixed") || entry.contains("symmetry");
     if (step >= 0)
         return support ? "supports" : "loads";
-    for (const char *kind : {"force", "pressure", "gravity"})
+    for (const char *kind : {"force", "pressure", "gravity", "bolt"})
         if (entry.contains(kind)) {
             if (error)
                 *error = QString("a %1 is given in a step, not among the supports").arg(kind);

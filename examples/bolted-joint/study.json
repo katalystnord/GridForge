@@ -1,0 +1,39 @@
+{
+ "format": "gridforge-study", "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Lower plate": {"solids": [1]}, "Upper plate": {"solids": [2]}, "Bolt": {"solids": [3]},
+   "Shank": {"faces": [20]},
+   "Symmetry x": {"faces": [1, 8, 17]}, "Symmetry y": {"faces": [7, 14, 19]},
+   "Lower edge": {"faces": [3, 6]}, "Upper edge": {"faces": [10, 13]},
+   "Under the head": {"faces": [23]}, "Upper plate's top": {"faces": [9]},
+   "On the nut": {"faces": [16]}, "Lower plate's bottom": {"faces": [4]},
+   "Upper plate's joint": {"faces": [11]}, "Lower plate's joint": {"faces": [2]}
+  },
+  "materials": {"Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}},
+  "assign": {"Lower plate": "Steel", "Upper plate": "Steel", "Bolt": "Steel"},
+  "contact": [
+   {"between": ["Under the head", "Upper plate's top"], "stiffness": 2100000},
+   {"between": ["On the nut", "Lower plate's bottom"], "stiffness": 2100000},
+   {"between": ["Upper plate's joint", "Lower plate's joint"], "stiffness": 2100000}
+  ],
+  "supports": [
+   {"group": "Symmetry x", "symmetry": true}, {"group": "Symmetry y", "symmetry": true},
+   {"group": "Lower edge", "displacement": {"z": 0}}
+  ],
+  "steps": [
+   {"name": "Tighten", "kind": "static", "loads": [{"group": "Shank", "bolt": {"force": 5000}}],
+    "output": ["displacement", "stress", "contact", "reaction"]},
+   {"name": "Pull", "kind": "static", "loads": [{"group": "Upper edge", "force": {"z": 2000}}],
+    "output": ["displacement", "stress", "contact", "reaction"]}
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "joint.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 3, "order": 2, "apart": true}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

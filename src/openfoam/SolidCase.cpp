@@ -228,6 +228,8 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
     for (const Load &l : step.loads) {
         if (l.kind == Load::Kind::Gravity)
             return refuse(QString("%1 here takes no gravity (step \"%2\")").arg(solver, step.name));
+        if (l.kind == Load::Kind::Bolt)
+            return refuse(QString("%1 here tightens no bolts (step \"%2\")").arg(solver, step.name));
         QString why;
         const std::vector<QString> list = patchesOf(l.group, &why);
         if (list.empty())

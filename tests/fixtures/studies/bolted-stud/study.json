@@ -1,0 +1,42 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Stud": {"solids": [1]},
+   "Sleeve": {"solids": [2]},
+   "Plates": {"solids": [3, 4]},
+   "Shank": {"faces": [1]},
+   "Bottom": {"faces": [10]},
+   "Top": {"faces": [12]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}},
+   "Stiff": {"values": {"YoungsModulus": 21000000, "PoissonRatio": 0.3}}
+  },
+  "assign": {"Stud": "Steel", "Sleeve": "Steel", "Plates": "Stiff"},
+  "supports": [{"group": "Bottom", "fixed": true}],
+  "steps": [
+   {
+    "name": "Tighten",
+    "kind": "static",
+    "loads": [{"group": "Shank", "bolt": {"force": 10000}}],
+    "output": ["displacement", "stress"]
+   },
+   {
+    "name": "Pull",
+    "kind": "static",
+    "loads": [{"group": "Top", "force": {"z": 8000}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "sleeve.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 4, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

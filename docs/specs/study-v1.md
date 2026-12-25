@@ -717,6 +717,7 @@ Loads, in a step:
 | `"force": {"x": 1000}` | a total force on the group, spread over its faces by area | `*CLOAD` at the nodes, each node's share from the faces' element areas (with quadratic elements' midside weights), summing exactly to the total |
 | `"pressure": 5` | normal pressure on the group's faces, positive inward | `*DLOAD`, `Pn` on the element faces of a `*SURFACE` made from the group |
 | `"gravity": {"z": -9810}` | an acceleration on solids (mm/s2 in mm-N-s) | `*DLOAD`, `GRAV`; needs density |
+| `"bolt": {"force": 10000}` | each round shank of the faces tightened to a force (N), in the first step (4.14, added 2026-12-25) | `*EQUATION` across a cut of the mesh, `*CLOAD`, then `*BOUNDARY, FIXED` |
 
 A displacement given in a step is a load in the user's words and a
 `*BOUNDARY` in ccx's; the deck follows ccx, the set-up the user.
@@ -1121,6 +1122,23 @@ their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displa
 found), `peaks` (`quantity`, `unit`, `most`, and the time it is `at`) and `table`. A note is
 made when fewer than ten times are kept to the slowest swing, and when the part has moved
 furthest at the end.
+
+### 4.14 Bolts (added 2026-12-25)
+
+`{"group": "Shanks", "bolt": {"force": 10000}}` among the first step's loads, a static one:
+each cylinder of the group's faces is a bolt's shank, tightened to the force (N, above 0).
+Faces of one cylinder, as two halves, are one bolt; two along one axis that do not
+overlap are two. The steps after the first hold each bolt at the length it was then drawn in to, a
+step with `replace` too; every step of the set-up is static. The solver's mesh is cut across
+each shank, halfway along, so its results have more nodes there than the mesh step's.
+
+Refused: a face that is no cylinder, or a hole's; a shank that something is joined to
+halfway along, or with fewer than two elements along it; a support or a given movement of its
+nodes there, save a plane of symmetry from the start; a contact's dependent side there.
+
+results.json's `"bolts"`, one each: `name`, `group`, `at` (the middle of its cut), `tightened
+to`, and `steps`: for each, `step`, `force` at its end (N, positive pulling) and `drawn in`
+(a length). See [docs/bolts.md](../bolts.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

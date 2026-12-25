@@ -37,6 +37,7 @@ struct LoadChoice {
         Move,      // a step's given movement
         Force,     // a total force, spread over the faces by area
         Pressure,  // normal to the faces, positive inward
+        Bolt,      // the faces' shanks tightened to a force each (study spec 4.14)
         // Heat's (study spec 4.11), temperatures in degrees Celsius here
         // and in kelvin in the entry.
         Temperature,  // held at one
@@ -50,7 +51,7 @@ struct LoadChoice {
     Direction direction;     // Move, Force
     Vec3 unit;               // Move, Force along a Normal or an Edge: the outward normal
                              // or the edge's own way, as measured on the geometry
-    double magnitude = 0;    // Move: a length; Force: N; Pressure: a stress;
+    double magnitude = 0;    // Move: a length; Force, Bolt: N; Pressure: a stress;
                              // Temperature: degrees C; HeatFlux; Film: the coefficient;
                              // Radiation: the emissivity
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume

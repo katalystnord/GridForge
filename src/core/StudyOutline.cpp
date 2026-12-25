@@ -140,6 +140,12 @@ OutlineItem support(const Support &s, const UnitNames &u, const QString &key)
     return {"Displacement: " + s.group, components(s.displacement) + " " + u.length, "support", key, {}};
 }
 
+// A bolt's: more faces are more bolts (or a shank's halves: the run says).
+QString boltText(const Load &l, const UnitNames &u)
+{
+    return QString("tightened to %1 %2, then held at that length").arg(number(l.force), u.force);
+}
+
 // An inlet's or a load's table over time; empty for none.
 QString shareWords(const ShareOverTime &share)
 {
@@ -363,6 +369,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
                                          components(l.vector) + " " + u.acceleration + shareWords(l.share), "load", key, {}});
                 break;
+            case Load::Kind::Bolt:
+                item.children.push_back({"Bolt: " + l.group, boltText(l, u), "load", key, {}});
+                break;
             case Load::Kind::Temperature:
             case Load::Kind::HeatFlux:
             case Load::Kind::Film:
@@ -485,6 +494,10 @@ StepTable stepTable(const Study &study)
             case Load::Kind::Gravity:
                 title = "Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group);
                 text = components(l.vector) + " " + u.acceleration + shareWords(l.share);
+                break;
+            case Load::Kind::Bolt:
+                title = "Bolt: " + l.group;
+                text = boltText(l, u);
                 break;
             case Load::Kind::Temperature:
             case Load::Kind::HeatFlux:

@@ -387,7 +387,70 @@ QString boundary(const gf::core::ResultsSeries &mesh, const QString &group, bool
     return out;
 }
 
-QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile)
+// Each bolt's node for its length, and the two sides of its cut tied to it.
+QString boltCards(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const std::vector<Bolt> &bolts)
+{
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkDataArray *ids = grid->GetPointData()->GetArray("node id");
+    auto id = [&](vtkIdType p) { return ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1; };
+    // A node of the cut is tied by its equations: nothing else may hold it.
+    std::map<vtkIdType, const Bolt *> cut;
+    for (const Bolt &b : bolts)
+        for (const auto &[one, other] : b.nodes)
+            cut[one] = cut[other] = &b;
+    // Save a plane of symmetry the shank is cut at, from the start: it holds
+    // both nodes of a pair alike across the bolt, and no equation is needed there.
+    std::set<std::pair<vtkIdType, int>> held;
+    auto free = [&](const QString &group, const QString &what, const gf::core::Support *support) {
+        const gf::core::NamedSet *set = find(mesh, group, true);
+        for (vtkIdType p : set ? set->members : std::vector<vtkIdType>{}) {
+            const auto at = cut.find(p);
+            if (at == cut.end())
+                continue;
+            const std::optional<double> by[3] = {support ? support->displacement.x : 0, support ? support->displacement.y : 0,
+                                                 support ? support->displacement.z : 0};
+            const int plane = support && support->symmetry ? planeAxis(mesh, group) : -1;
+            for (int d = 0; d < 3; ++d) {
+                if (support && !support->fixed && (support->symmetry ? d != plane : !by[d]))
+                    continue;
+                if (!support || std::abs(at->second->along[size_t(d)]) > 1e-9)
+                    fault(QString("%1 \"%2\" is on the shank of the bolt \"%3\", halfway along it, where it is tightened: leave the "
+                                  "shank free there")
+                              .arg(what, group, at->second->name));
+                held.insert({p, d});
+            }
+        }
+    };
+    for (const gf::core::Support &s : setup.supports)
+        free(s.group, "the support", &s);
+    for (const gf::core::AnalysisStep &step : setup.steps) {
+        for (const gf::core::Support &s : step.supports)
+            free(s.group, "the support", nullptr);
+        for (const gf::core::Load &l : step.loads)
+            if (l.kind == gf::core::Load::Kind::Displacement)
+                free(l.group, "the displacement", nullptr);
+    }
+    for (const gf::core::Contact &c : setup.contacts)
+        free(c.dependent, "the contact's side", nullptr);
+    QString nodes, ties;
+    for (const Bolt &b : bolts) {
+        nodes += QString("%1, %2, %3, %4\n").arg(b.length).arg(inpNumber(b.at[0]), inpNumber(b.at[1]), inpNumber(b.at[2]));
+        ties += QString("** bolt %1: cut across at (%2, %3, %4); node %5's first direction is the length it is drawn in\n")
+                    .arg(b.name, inpNumber(b.at[0]), inpNumber(b.at[1]), inpNumber(b.at[2])).arg(b.length);
+        for (const auto &[one, other] : b.nodes)
+            for (int d = 0; d < 3; ++d) {
+                if (held.count({one, d}))
+                    continue;
+                const bool along = std::abs(b.along[size_t(d)]) > 1e-9;
+                ties += QString("*EQUATION\n%1\n%2, %4, 1, %3, %4, -1").arg(along ? 3 : 2).arg(id(other)).arg(id(one)).arg(d + 1);
+                ties += along ? QString(", %1, 1, %2\n").arg(b.length).arg(inpNumber(b.along[size_t(d)])) : QString("\n");
+            }
+    }
+    return "*NODE, NSET=GFBOLTS\n" + nodes + ties;
+}
+
+QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
+              const std::vector<Bolt> &bolts)
 {
     if (mesh.points.empty() || !mesh.points.front().grid)
         fault("no mesh");
@@ -703,6 +766,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
     }
 
+    if (gf::core::tightensBolts(setup) && bolts.empty())
+        fault("the bolts' shanks are not cut in this mesh");
+    if (!bolts.empty())
+        deck += boltCards(setup, mesh, bolts);
+
     static const std::map<QString, std::pair<bool, QString>> outputs = {
         {"displacement", {true, "U"}}, {"reaction", {true, "RF"}}, {"stress", {false, "S"}},
         {"strain", {false, "E"}},      {"plastic strain", {false, "PEEQ"}},
@@ -729,7 +797,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         first.raw.clear();
         steps.insert(steps.begin(), first);
     }
-    for (const gf::core::AnalysisStep &step : steps) {
+    for (bool first = true; const gf::core::AnalysisStep &step : steps) {
         // After it, supports and forces stand; heat's loads are given anew.
         const bool resumed = settled && step.overTime;
         if (step.replace)
@@ -945,7 +1013,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
-            if (l.kind == Kind::Displacement) {
+            if (l.kind == Kind::Bolt) {
+                for (const Bolt &b : bolts)
+                    if (b.group == l.group) {
+                        deck += QString("** step %1: bolt %2 tightened to %3\n").arg(step.name, b.name, inpNumber(b.force));
+                        cloads += QString("%1, 1, %2\n").arg(b.length).arg(inpNumber(b.force));
+                    }
+            } else if (l.kind == Kind::Displacement) {
                 moves += boundary(mesh, l.group, false, false, l.displacement, "step " + step.name);
             } else if (l.kind == Kind::Temperature) {
                 (byT ? changing : moves) += (byT ? "*BOUNDARY" + ofT + "\n" : QString())
@@ -1157,8 +1231,17 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // A replacing step writes each card, empty or not, with OP=NEW: on
         // the step's first card of its kind, the only one ccx reads it on.
         const QString op = step.replace ? ", OP=NEW" : "";
+        // The force that tightened is taken off as the length is held: what
+        // the bolt pulls with is then the joint's to say.
+        const bool holds = !bolts.empty() && !first;
+        if (holds)
+            for (const Bolt &b : bolts)
+                cloads += QString("%1, 1, 0\n").arg(b.length);
+        first = false;
         if (step.replace || !moves.isEmpty())
             deck += "*BOUNDARY" + op + "\n" + moves;
+        if (holds)
+            deck += QString("** step %1: every bolt held at the length it was tightened to\n*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n").arg(step.name);
         if (step.replace || !cloads.isEmpty())
             deck += "*CLOAD" + op + "\n" + cloads;
         if (step.replace || !dloads.isEmpty())
@@ -1219,6 +1302,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY\nELSE\n";
         if (contactOut)
             deck += "*CONTACT FILE\nCDIS, CSTR\n";
+        if (!bolts.empty())
+            deck += "*NODE PRINT, NSET=GFBOLTS\nU, RF\n";
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
         deck += "*END STEP\n";
@@ -1231,10 +1316,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 } // namespace
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
-                    QString *error)
+                    QString *error, const std::vector<Bolt> &bolts)
 {
     try {
-        QString text = write(setup, mesh, meshFile);
+        QString text = write(setup, mesh, meshFile, bolts);
         if (error)
             error->clear();
         return text;

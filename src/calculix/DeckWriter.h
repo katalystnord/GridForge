@@ -39,6 +39,11 @@
 // *DLOAD with OP=NEW, and the supports from the start again (OP=NEW drops
 // them too). A hyperfoam is written as *HYPERFOAM (one term as N=2).
 //
+// A bolt tightened to a force (study spec 4.14): the mesh cut across its shank and
+// `bolts` come from cutBolts. Each pair of nodes there is tied by *EQUATION to
+// one length, a node's of its own in the set GFBOLTS: *CLOAD on it tightens,
+// *BOUNDARY, FIXED holds it from the second step on, *NODE PRINT tells its force.
+//
 // Refused by name: a solid with no material; an elastic material without
 // Young's modulus or Poisson's ratio; symmetry on a face not normal to x,
 // y or z; an output not known; gravity on a material without density; a
@@ -46,6 +51,7 @@
 // a step with large displacements turned off; a contact group with no
 // face on the outside of the mesh (solids joined where they touch).
 
+#include "calculix/BoltCut.h"
 #include "calculix/ViewFactors.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
@@ -58,7 +64,7 @@
 namespace gf::calculix {
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
-                    const QString &meshFile, QString *error);
+                    const QString &meshFile, QString *error, const std::vector<Bolt> &bolts = {});
 
 // The heat a contact pair passes, by the temperatures of its two sides, a node
 // each in the mesh's order: its conductance times what lies between each point
