@@ -543,6 +543,22 @@ double outwards(vtkUnstructuredGrid *grid, const OuterFace &face, const GaussPoi
     return vtkMath::Dot(out, p.normal.data()) < 0 ? -1 : 1;
 }
 
+// Two ways along a face there, square to its normal and to each other.
+std::array<std::array<double, 3>, 2> alongFace(const std::array<double, 3> &normal)
+{
+    int least = 0;
+    for (int d = 1; d < 3; ++d)
+        if (std::abs(normal[size_t(d)]) < std::abs(normal[size_t(least)]))
+            least = d;
+    double axis[3] = {};
+    axis[least] = 1;
+    std::array<std::array<double, 3>, 2> out;
+    vtkMath::Cross(normal.data(), axis, out[0].data());
+    vtkMath::Normalize(out[0].data());
+    vtkMath::Cross(normal.data(), out[0].data(), out[1].data());
+    return out;
+}
+
 // A spring's node moves in its first direction only, and where there is heat it
 // stays as warm as the part was: ccx solves for a temperature at every node.
 QString springsHeld(const gf::core::Setup &setup)
@@ -577,26 +593,34 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
         if (!s.elastic)
             continue;
         said += QString("** %1 rests on springs, %2 of pressure for each length it moves across itself%3\n")
-                    .arg(s.group, inpNumber(*s.elastic), s.pushesOnly ? QString("; they only push") : QString());
+                    .arg(s.group, inpNumber(*s.elastic),
+                         s.pushesOnly         ? QString("; they only push")
+                         : s.elasticAlong > 0 ? QString(", %1 of shear for each it slides").arg(inpNumber(s.elasticAlong))
+                                              : QString());
         for (const OuterFace &face : outerFaces(mesh, setup, sides, s.group, byNodes))
             for (const GaussPoint &p : pointsOf(grid, face)) {
-                const double root = outwards(grid, face, p) * std::sqrt(*s.elastic * p.size);  // positive: pushed upon
                 double at[3] = {};
-                QStringList terms{QString("%1, 1, -1").arg(++node)};
-                for (const auto &[n, share] : p.shape) {
-                    double x[3];
-                    grid->GetPoint(n, x);
-                    for (int d = 0; d < 3; ++d) {
-                        at[d] += share * x[d];
-                        if (std::abs(share * p.normal[size_t(d)]) > 1e-12)
-                            terms << QString("%1, %2, %3").arg(id(n)).arg(d + 1).arg(inpNumber(root * share * p.normal[size_t(d)]));
+                for (const auto &[n, share] : p.shape)
+                    for (int d = 0; d < 3; ++d)
+                        at[d] += share * grid->GetPoint(n)[d];
+                // One spring one way, and its node.
+                auto spring = [&](double root, const std::array<double, 3> &way) {
+                    QStringList terms{QString("%1, 1, -1").arg(++node)};
+                    for (const auto &[n, share] : p.shape) {
+                        for (int d = 0; d < 3; ++d)
+                            if (std::abs(share * way[size_t(d)]) > 1e-12)
+                                terms << QString("%1, %2, %3").arg(id(n)).arg(d + 1).arg(inpNumber(root * share * way[size_t(d)]));
                     }
-                }
-                nodes += QString("%1, %2, %3, %4\n").arg(node).arg(inpNumber(at[0]), inpNumber(at[1]), inpNumber(at[2]));
-                springs[s.pushesOnly] += QString("%1, %2\n").arg(++element).arg(node);
-                ties += QString("*EQUATION\n%1\n").arg(terms.size());
-                for (qsizetype k = 0; k < terms.size(); k += 4)
-                    ties += terms.mid(k, 4).join(", ") + "\n";
+                    nodes += QString("%1, %2, %3, %4\n").arg(node).arg(inpNumber(at[0]), inpNumber(at[1]), inpNumber(at[2]));
+                    springs[s.pushesOnly] += QString("%1, %2\n").arg(++element).arg(node);
+                    ties += QString("*EQUATION\n%1\n").arg(terms.size());
+                    for (qsizetype k = 0; k < terms.size(); k += 4)
+                        ties += terms.mid(k, 4).join(", ") + "\n";
+                };
+                spring(outwards(grid, face, p) * std::sqrt(*s.elastic * p.size), p.normal);  // positive: pushed upon
+                if (s.elasticAlong > 0)
+                    for (const auto &way : alongFace(p.normal))
+                        spring(std::sqrt(s.elasticAlong * p.size), way);
             }
     }
     if (said.isEmpty())
@@ -1680,6 +1704,7 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
             for (const OuterFace &f : faces) {
                 for (const GaussPoint &p : pointsOf(grid, f)) {
                     double across = 0;  // how far it has moved out of the part
+                    double all[3] = {};
                     const double sense = outwards(grid, f, p);
                     for (const auto &[node, share] : p.shape) {
                         const auto here = of.find(ids ? static_cast<long long>(ids->GetTuple1(node)) : node + 1);
@@ -1688,10 +1713,12 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
                         double u[3];
                         moved->GetTuple(here->second, u);
                         across += sense * share * vtkMath::Dot(u, p.normal.data());
+                        for (int d = 0; d < 3; ++d)
+                            all[d] += share * u[d];
                     }
                     const double pressure = s.pushesOnly ? std::max(0.0, *s.elastic * across) : *s.elastic * across;
                     for (int d = 0; d < 3; ++d)
-                        force[d] -= pressure * p.size * sense * p.normal[size_t(d)];
+                        force[d] -= p.size * (pressure * sense * p.normal[size_t(d)] + s.elasticAlong * (all[d] - across * sense * p.normal[size_t(d)]));
                     area += p.size;
                     pulled += pressure < 0 ? p.size : 0;
                     lifted += s.pushesOnly && across < 0 ? p.size : 0;
@@ -1711,7 +1738,8 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
             }
         }
         if (!steps.isEmpty())
-            out.append(QJsonObject{{"group", s.group}, {"stiffness", *s.elastic}, {"steps", steps}});
+            out.append(s.elasticAlong > 0 ? QJsonObject{{"group", s.group}, {"stiffness", *s.elastic}, {"stiffness along", s.elasticAlong}, {"steps", steps}}
+                                          : QJsonObject{{"group", s.group}, {"stiffness", *s.elastic}, {"steps", steps}});
     }
     return out;
 }

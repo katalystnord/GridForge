@@ -287,6 +287,20 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     m_pushes->setToolTip(tr("Pushes and pulls: the faces are stuck to it. Pushes only: they may lift off, and the solver finds where"));
     m_pushes->setCurrentIndex(start.pushesOnly ? 1 : 0);
     form->addRow(tr("Acts"), m_pushes);
+    m_alongRow = new QWidget(this);
+    auto *alongRow = new QHBoxLayout(m_alongRow);
+    alongRow->setContentsMargins(0, 0, 0, 0);
+    m_along = new QLineEdit(m_alongRow);
+    m_along->setObjectName(QStringLiteral("along"));
+    m_along->setMaximumWidth(110);
+    m_along->setPlaceholderText(tr("slides freely"));
+    m_along->setToolTip(tr("The shear that slides the faces by one length. A rubber pad has its shear modulus over its thickness"));
+    if (start.along > 0)
+        m_along->setText(QString::number(start.along, 'g', 12));
+    alongRow->addWidget(m_along);
+    m_alongUnit = new QLabel(m_alongRow);
+    alongRow->addWidget(m_alongUnit, 1);
+    form->addRow(tr("Along"), m_alongRow);
 
     // Where a force acts: over the faces, or through a point off them.
     m_through = new QComboBox(this);
@@ -541,6 +555,8 @@ void LoadForm::showKind()
         l->setText(k == int(Kind::Moment) ? turning : m_context.force);
     form->setRowVisible(m_through, k == int(Kind::Force));
     form->setRowVisible(m_pushes, k == int(Kind::Elastic));
+    form->setRowVisible(m_alongRow, k == int(Kind::Elastic) && m_pushes->currentIndex() == 0);
+    m_alongUnit->setText(tr("%1/%2").arg(m_context.stress, m_context.length));
     form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
@@ -591,7 +607,7 @@ void LoadForm::showKind()
     else if (k == int(Kind::Force) && m_through->currentIndex() == 1)
         note = tr("The faces take the force and the moment it makes about their middle. They stay free to change shape.");
     else if (k == int(Kind::Elastic))
-        note = tr("The pressure under the faces for each %1 they move, across them only: it does not keep them from sliding. "
+        note = tr("The pressure under the faces for each %1 they move across themselves; Along, the shear for each %1 they slide. "
                   "A rubber pad has about its Young's modulus over its thickness, if it can bulge.")
                    .arg(m_context.length);
     else if (k == int(Kind::Symmetry))
@@ -748,6 +764,7 @@ core::LoadChoice LoadForm::choice() const
     c.components = {m_component[0]->text().trimmed().toDouble(), m_component[1]->text().trimmed().toDouble(),
                     m_component[2]->text().trimmed().toDouble()};
     c.pushesOnly = c.kind == Kind::Elastic && m_pushes->currentIndex() == 1;
+    c.along = c.kind == Kind::Elastic && !c.pushesOnly ? m_along->text().trimmed().toDouble() : 0;
     c.through = c.kind == Kind::Force && m_through->currentIndex() == 1;
     c.at = {m_at[0]->text().trimmed().toDouble(), m_at[1]->text().trimmed().toDouble(), m_at[2]->text().trimmed().toDouble()};
     return c;
@@ -805,6 +822,8 @@ QString LoadForm::problem() const
         if (directed && m_size->text().toDouble() < 0)
             return tr("the size is below 0; Flip turns the direction round");
     }
+    if (k == int(Kind::Elastic) && m_pushes->currentIndex() == 0 && !number(m_along, true))
+        return tr("the stiffness along the faces is not a number");
     if (k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents))
         for (int i = 0; i < 3; ++i)
             if (m_axisState[i]->currentIndex() == 2 && !number(m_axisValue[i], false))

@@ -2379,11 +2379,24 @@ private slots:
         QTRY_VERIFY(props->findChild<QToolButton *>("kind:elastic") && props->findChild<QToolButton *>("kind:elastic")->isChecked());
         QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("11.2"));
         picture("laid");
+        // Kept from sliding too.
+        auto *along = props->findChild<QLineEdit *>("along");
+        QVERIFY(along && along->isVisible() && along->text().isEmpty());
+        QTest::keyClicks(along, "4");
+        picture("grips");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(supports()[2].elasticAlong, 4.0);
+        QTRY_COMPARE(findItem(tree, title)->text(1), QString("gives 11.2 MPa at 1 mm, across the faces; 4 along them"));
+        tree->setCurrentItem(findItem(tree, title));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QLineEdit *>("along") && props->findChild<QLineEdit *>("along")->text() == "4");
+        QTest::qWait(100);  // the form of the study read again, in the old one's place
         // It may lift off, then.
         auto *pushes = props->findChild<QComboBox *>("pushes");
         QVERIFY(pushes && pushes->isVisible() && pushes->currentIndex() == 0);
         pushes->setCurrentIndex(1);
         emit pushes->activated(1);
+        QTRY_VERIFY(!props->findChild<QLineEdit *>("along")->isVisible());
         picture("lifts");
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
         QTRY_VERIFY(supports()[2].pushesOnly);

@@ -125,7 +125,16 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
     case LoadChoice::Kind::Elastic:
         if (!(c.magnitude > 0))
             return fail("an elastic support needs a stiffness above 0");
-        e["elastic"] = c.pushesOnly ? QJsonObject{{"stiffness", c.magnitude}, {"pushes only", true}} : QJsonObject{{"stiffness", c.magnitude}};
+        if (!(c.along >= 0))
+            return fail("the stiffness along the faces is 0, sliding freely, or above");
+        {
+            QJsonObject springs{{"stiffness", c.magnitude}};
+            if (c.pushesOnly)
+                springs["pushes only"] = true;
+            else if (c.along > 0)
+                springs["stiffness along"] = c.along;
+            e["elastic"] = springs;
+        }
         break;
     case LoadChoice::Kind::Axes: {
         const QJsonObject d = perAxis(c.axes);
@@ -278,6 +287,7 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
         c.kind = LoadChoice::Kind::Elastic;
         c.magnitude = e["elastic"].toObject()["stiffness"].toDouble();
         c.pushesOnly = e["elastic"].toObject()["pushes only"].toBool();
+        c.along = e["elastic"].toObject()["stiffness along"].toDouble();
     } else if (e.contains("pressure")) {
         c.kind = LoadChoice::Kind::Pressure;
         c.magnitude = e["pressure"].toDouble();

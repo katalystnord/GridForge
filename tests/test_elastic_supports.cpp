@@ -122,7 +122,12 @@ CASE(an_elastic_support_is_read_and_checked)
         CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", k}}}}).startsWith("supports[0].elastic.stiffness: a number above 0"));
     CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{}}}).startsWith("supports[0].elastic.stiffness"));
     CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"pushes only", 1}}}}) == "supports[0].elastic.pushes only: true or false");
-    CHECK(!setup.supports[2].pushesOnly);
+    CHECK(!setup.supports[2].pushesOnly && setup.supports[2].elasticAlong == 0);
+    CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"stiffness along", 0.4}}}}).isEmpty());
+    for (const QJsonValue &k : {QJsonValue(-1), QJsonValue("1")})
+        CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"stiffness along", k}}}}).startsWith("supports[0].elastic.stiffness along: a number, 0 or above"));
+    CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"stiffness along", 1}, {"pushes only", true}}}})
+              .startsWith("supports[0].elastic: faces that may lift off cannot be kept from sliding too"));
     CHECK(read({{"group", "Under"}, {"fixed", true}, {"elastic", QJsonObject{{"stiffness", 1}}}}).contains("stands alone"));
     CHECK(read({{"group", "Under"}}) == "supports[0]: says neither fixed, symmetry, elastic nor a displacement");
     QJsonArray steps = study["setup"].toObject()["steps"].toArray();
@@ -171,6 +176,79 @@ CASE(springs_are_written_at_the_faces_points)
         // Held again where a step replaces what is held.
         CHECK(deck.count("GFSPRINGS, 2, 3\n") == 2 && !deck.contains("GFSPRINGS, 11"));
     }
+}
+
+// The round bar of tests/fixtures/step, 10 mm thick and 200 long, so stiff that it
+// moves as one, in a sleeve of springs and held by nothing else: pushed along
+// itself, then turned about itself instead.
+QJsonObject sleeved(double along)
+{
+    QJsonObject study = studyAt(kBed);
+    QJsonArray made = study["steps"].toArray();
+    QJsonObject part = made[0].toObject(), mesh = made[1].toObject();
+    part["file"] = "round-bar.step";
+    mesh["parameters"] = QJsonObject{{"maxSize", 4}, {"order", 2}};
+    study["steps"] = QJsonArray{part, mesh, made[2]};
+    const auto step = [](const char *name, const QJsonObject &load) {
+        return QJsonObject{{"name", name}, {"kind", "static"}, {"loads", QJsonArray{load}}, {"output", QJsonArray{"displacement"}}};
+    };
+    QJsonObject turned = step("Turned", {{"group", "End"}, {"moment", QJsonObject{{"x", 10000}}}});
+    turned["replace"] = true;
+    study["setup"] = QJsonObject{{"units", "mm-N-s"},
+                                 {"groups", QJsonObject{{"Bar", QJsonObject{{"solids", QJsonArray{1}}}}, {"Round", QJsonObject{{"faces", QJsonArray{1}}}},
+                                                        {"End", QJsonObject{{"faces", QJsonArray{2}}}}}},
+                                 {"materials", QJsonObject{{"Stiff", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 2.1e9}, {"PoissonRatio", 0.3}}}}}}},
+                                 {"assign", QJsonObject{{"Bar", "Stiff"}}},
+                                 {"supports", QJsonArray{QJsonObject{{"group", "Round"}, {"elastic", QJsonObject{{"stiffness", 1}, {"stiffness along", along}}}}}},
+                                 {"steps", QJsonArray{step("Pushed", {{"group", "End"}, {"force", QJsonObject{{"x", 1000}}}}), turned}}};
+    return study;
+}
+
+CASE(a_face_is_kept_from_sliding_by_springs_along_it)
+{
+    QString error, why;
+    const gf::core::Setup setup = gf::core::readSetup(sleeved(0.5)["setup"].toObject(), &error);
+    CHECK(error.isEmpty());
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/round-bar.step", gf::mesh::Recipe{4, 2}, &error);
+    gf::mesh::addGroupSets(mesh, setup, &error);
+    const QString deck = analysisInp(setup, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("** Round rests on springs, 1 of pressure for each length it moves across itself, 0.5 of shear for each it slides"));
+    // Three springs a point: one along x more than none, by 0.5 times the area.
+    double alongX = 0;
+    int springs = 0;
+    const QStringList lines = deck.split('\n');
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (lines[i] != "*EQUATION")
+            continue;
+        ++springs;
+        QStringList words;
+        for (qsizetype k = i + 2; words.size() < 3 * lines[i + 1].toInt(); ++k)
+            words << lines[k].split(", ");
+        double root = 0;
+        for (qsizetype t = 3; t < words.size(); t += 3)
+            root += words[t + 1] == "1" ? words[t + 2].toDouble() : 0;
+        alongX += root * root;
+    }
+    const double area = 2 * std::numbers::pi * 5 * 200;
+    CHECK(springs > 0 && springs % 3 == 0 && std::abs(alongX / (0.5 * area) - 1) < 1e-3);
+    // Moved by 0.1 mm along itself and 0.2 across: each pushed back by its own.
+    gf::core::ResultsSeries results;
+    gf::core::TimePoint t;
+    t.time = 1;
+    t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    t.grid->DeepCopy(mesh.points.front().grid);
+    vtkNew<vtkDoubleArray> u;
+    u->SetName("DISP");
+    u->SetNumberOfComponents(3);
+    for (vtkIdType p = 0; p < t.grid->GetNumberOfPoints(); ++p)
+        u->InsertNextTuple3(0.1, 0.2, 0);
+    t.grid->GetPointData()->AddArray(u);
+    results.points.push_back(t);
+    const QJsonArray report = elasticReport(setup, mesh, results, &why);
+    const QJsonValue force = report[0]["steps"][0]["force"];
+    // Across the bar half its round faces the way it moves, half slides along it.
+    CHECK(report[0]["stiffness along"] == 0.5 && std::abs(force["x"].toDouble() / (-0.5 * 0.1 * area) - 1) < 1e-3);
+    CHECK(std::abs(force["y"].toDouble() / (-(1 + 0.5) / 2 * 0.2 * area) - 1) < 1e-3 && std::abs(force["z"].toDouble()) < 1);
 }
 
 // The beam as a rigid block on a bed, pressed 50 mm off its middle: more than a
@@ -238,12 +316,19 @@ CASE(an_elastic_support_is_shown_and_edited)
     choice.pushesOnly = true;
     const QJsonObject lifts = gf::core::entryOf(choice, &error);
     CHECK(lifts["elastic"].toObject().value("pushes only") == true && gf::core::choiceOf(lifts, true).pushesOnly && !gf::core::choiceOf(entry, true).pushesOnly);
+    choice.along = 0.4;  // not with one that may lift off
+    CHECK(gf::core::entryOf(choice, &error) == lifts);
+    choice.pushesOnly = false;
+    const QJsonObject grips = gf::core::entryOf(choice, &error);
+    CHECK(grips["elastic"].toObject().value("stiffness along") == 0.4 && gf::core::choiceOf(grips, true).along == 0.4 && gf::core::choiceOf(entry, true).along == 0);
+    choice.along = -1;
+    CHECK(gf::core::entryOf(choice, &error).isEmpty() && error == "the stiffness along the faces is 0, sliding freely, or above");
     QTemporaryDir dir;
     for (const char *name : {"beam.step", "study.json"})
         CHECK(QFile::copy(kBed + "/" + name, dir.filePath(name)));
     gf::core::Study study = gf::core::readStudy(dir.path(), &error);
     const auto fields = gf::core::editableFields(study, "support:2");
-    CHECK(fields.size() == 1 && fields[0].name == "stiffness" && fields[0].value == 11.2 && fields[0].unit == "MPa/mm");
+    CHECK(fields.size() == 2 && fields[1].name == "stiffness along" && !fields[1].value && fields[0].name == "stiffness" && fields[0].value == 11.2 && fields[0].unit == "MPa/mm");
     CHECK(gf::core::editStudy(dir.path(), "support:2", {{"stiffness", 20.0}}, &error) && error.isEmpty());
     study = gf::core::readStudy(dir.path(), &error);
     CHECK(study.setup.supports[2].elastic == 20.0);
@@ -257,6 +342,10 @@ CASE(an_elastic_support_is_shown_and_edited)
     CHECK(gf::core::addItem(dir.path(), "supports", lifts, &error) == "support:4" && gf::core::editStudy(dir.path(), "support:4", {{"stiffness", 5.0}}, &error));
     study = gf::core::readStudy(dir.path(), &error);
     CHECK(study.setup.supports[4].pushesOnly && study.setup.supports[4].elastic == 5.0);
+    CHECK(gf::core::editableFields(study, "support:4").size() == 1 && gf::core::editableFields(study, "support:3").size() == 2);
+    CHECK(gf::core::editStudy(dir.path(), "support:3", {{"stiffness along", 0.7}}, &error) && gf::core::readStudy(dir.path(), &error).setup.supports[3].elasticAlong == 0.7);
+    CHECK(gf::core::editStudy(dir.path(), "support:3", {{"stiffness along", std::nullopt}}, &error)
+          && gf::core::readStudy(dir.path(), &error).setup.supports[3].elasticAlong == 0);
 }
 
 CASE(what_a_support_carries_is_found_from_how_far_it_moved)
@@ -416,6 +505,17 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
         CHECK(pushesOnly ? std::abs(told["share lifted off"].toDouble() - 0.25) < 0.02 && told["largest pull"].toDouble() == 0
                          : !told.toObject().contains("share lifted off") && told["largest pull"].toDouble() > 0.12);
     }
+
+    // The bar in its sleeve: F over the stiffness and the area, along; T over
+    // those and the radius, round.
+    s = solve(gfStudy, QString(GF_FIXTURES) + "/step", "round-bar.step", out + "/sleeved", sleeved(0.5));
+    const auto skin = [](const double *x) { return std::hypot(x[1], x[2]) > 5 - 1e-3; };
+    const double sleeve = 0.5 * 2 * std::numbers::pi * 5 * 200;
+    const Range slid = over(s.at(1), skin, [](const double *, const double *d) { return d[0]; });
+    const Range round = over(s.at(2), skin, [](const double *x, const double *d) { return (x[1] * d[2] - x[2] * d[1]) / 5; });
+    std::printf("the bar slides %g to %g mm, by hand %g; its skin turns %g to %g, by hand %g\n", slid.least, slid.most, 1000 / sleeve, round.least, round.most,
+                10000 / 5.0 / sleeve);
+    CHECK(near(slid, 1000 / sleeve, 0.001) && near(round, 10000 / 5.0 / sleeve, 0.001) && std::abs(given(s, 0, "x") + 1000) < 0.5);
 
     // On soft springs it bounces whole, at sqrt(k / (rho h)) / 2 pi.
     const QJsonObject soft = with(with(beam, "supports", onSprings("Under", 0.1, supportsOf(beam))), "steps",

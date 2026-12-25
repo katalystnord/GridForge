@@ -250,9 +250,12 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.supports.size())) {
             const Support &s = study.setup.supports[i];
-            if (s.elastic)
+            if (s.elastic) {
                 out.push_back({"stiffness", "Stiffness", u.stress + "/" + u.length, *s.elastic, {}});
-            else if (!s.fixed && !s.symmetry)
+                if (!s.pushesOnly)
+                    out.push_back({"stiffness along", "Along the faces", u.stress + "/" + u.length,
+                                   s.elasticAlong > 0 ? std::optional<double>(s.elasticAlong) : std::nullopt, "slides freely"});
+            } else if (!s.fixed && !s.symmetry)
                 xyz(s.displacement, u.length, "free");
         }
     } else if (p.value(0) == "step" && p.size() == 2) {
@@ -982,7 +985,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
         if (has.isEmpty())
             return fail("nothing to edit at " + key);
         QJsonObject s = supports[i].toObject();
-        const auto changed = apply(s.value(has).toObject(), has == "elastic" ? QStringList{"stiffness"} : QStringList{"x", "y", "z"});
+        const auto changed = apply(s.value(has).toObject(), has == "elastic" ? QStringList{"stiffness", "stiffness along"} : QStringList{"x", "y", "z"});
         if (!changed)
             return {};
         s[has] = *changed;

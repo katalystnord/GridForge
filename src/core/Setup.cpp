@@ -273,6 +273,13 @@ Support support(const Setup &s, const QJsonObject &o, const QString &where)
         if (!pushes.isUndefined() && !pushes.isBool())
             fault(where + ".elastic.pushes only", "true or false");
         out.pushesOnly = pushes.toBool();
+        const QJsonValue along = o["elastic"].toObject().value("stiffness along");
+        if (!along.isUndefined() && !(along.isDouble() && std::isfinite(along.toDouble()) && along.toDouble() >= 0))
+            fault(where + ".elastic.stiffness along", "a number, 0 or above: the shear that slides the faces by one length");
+        out.elasticAlong = along.toDouble();
+        if (out.pushesOnly && out.elasticAlong > 0)
+            fault(where + ".elastic", "faces that may lift off cannot be kept from sliding too: ccx's springs along them would hold on where they have lifted off. "
+                                      "Give the one or the other");
     } else if (!out.fixed && !out.symmetry && !o.contains("displacement")) {
         fault(where, "says neither fixed, symmetry, elastic nor a displacement");
     }

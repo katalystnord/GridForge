@@ -133,6 +133,9 @@ private:
     QLineEdit *m_component[3] = {};
     QLabel *m_componentUnit[3] = {};
     QComboBox *m_pushes = nullptr;   // an elastic support: both ways, or pushing only
+    QWidget *m_alongRow = nullptr;
+    QLineEdit *m_along = nullptr;    // and its stiffness along the faces; empty: they slide freely
+    QLabel *m_alongUnit = nullptr;
     QComboBox *m_through = nullptr;  // a force: evenly over the faces, or through a point
     QWidget *m_atBox = nullptr;
     QLineEdit *m_at[3] = {};

@@ -78,9 +78,11 @@ struct Support {
     QString group;
     bool fixed = false;
     bool symmetry = false;
-    // Resting on something that gives, across the faces only and both ways: the
-    // pressure that moves them by one length (study spec 4.6).
+    // Resting on something that gives: the pressure that moves the faces by one
+    // length across themselves, and the shear that slides them by one (0: they slide
+    // freely; study spec 4.6).
     std::optional<double> elastic;
+    double elasticAlong = 0;
     bool pushesOnly = false;  // elastic: the faces may lift off
     Movement displacement;  // used when none of the others
 };

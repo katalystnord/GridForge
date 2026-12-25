@@ -575,9 +575,11 @@ endif()
 # Pushing only, the same day: red with the step solved once, the faces' sides the
 # wrong way round, large displacements off let through, what lifted off not
 # told, and "pushes only" lost in the form.
+# Along the faces, the same day: red with springs one way along them alone, with what
+# they carry left out, with lifting off let through beside them, and lost by the form.
 add_executable(test_elastic_supports test_elastic_supports.cpp)
 target_link_libraries(test_elastic_supports PRIVATE gf_mesh gf_calculix)
-target_compile_definitions(test_elastic_supports PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+target_compile_definitions(test_elastic_supports PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
 add_test(NAME faces_rest_on_elastic_supports COMMAND test_elastic_supports)
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_dependencies(test_elastic_supports gf-study gf-calculix)

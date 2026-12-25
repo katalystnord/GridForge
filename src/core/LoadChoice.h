@@ -57,6 +57,7 @@ struct LoadChoice {
                              // Temperature: degrees C; HeatFlux; Film: the coefficient;
                              // Radiation: the emissivity
     bool pushesOnly = false; // Elastic: the faces may lift off
+    double along = 0;        // Elastic: its stiffness along the faces; 0: they slide freely
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume
     double around = 20;      // Film, Radiation: the temperature around it, degrees C
     QString cavity;          // Radiation: with the other faces of this one; empty, with what is around it
