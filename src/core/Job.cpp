@@ -80,6 +80,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
                 terms.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
             out["hyperfoam"] = terms;
         }
+        if (const auto &law = m.strike)
+            out["johnson cook"] = QJsonObject{{"A", law->a}, {"B", law->b}, {"n", law->n}, {"C", law->c}, {"reference rate", law->rate}};
         if (!m.plastic.isEmpty()) {
             const QString inJob = "materials/" + fileName(m.name) + "-plastic.inp";
             QFile::remove(job.filePath(inJob));

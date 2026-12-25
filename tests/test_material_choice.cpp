@@ -99,6 +99,7 @@ CASE(a_static_study_needs_the_elastic_values)
 
 CASE(gravity_needs_a_density_too)
 {
+    CHECK(neededValues(withSteps({"impact"})).contains("Density"));
     CHECK(neededValues(withSteps({"static"}, true)) == QStringList({"YoungsModulus", "PoissonRatio", "Density"}));
 }
 

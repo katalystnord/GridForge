@@ -629,6 +629,12 @@ computed only for N=2 and N=3), so one term is written to ccx as N=2
 with a second term of mu 0, and the deck says so
 (`tests/fixtures/calculix/box-foam/README.md`).
 
+**Johnson-Cook** (added 2026-12-25), for a metal struck fast, in place of `plastic` and only
+in an impact step (4.15): `"johnson cook": {"A": 792, "B": 510, "n": 0.26, "C": 0.014,
+"reference rate": 1}`, A and B in the study's stress, the rate per second (1 if absent). It yields at
+(A + B strain^n) (1 + C ln(rate / reference rate)); slower than the reference rate, ccx
+takes 1 + C (rate / reference rate - 1) for the second factor. A and n above 0, B and C 0 or above.
+
 ### 4.4 Assigning materials
 
 `"assign"` gives each group of solids its material. Every solid has
@@ -1186,8 +1192,8 @@ It needs something moving or a load, and a contact pair (4.9), whose `stiffness`
 out: it is then Young's modulus of the softer side over the side of an element on the
 dependent faces, said in the deck. Friction is taken; tied and mortar contact, elastic
 supports, supports that move, bolts and hyperfoams are refused: not
-checked. A plastic material dents for good, by its curve as measured: a metal's yielding later
-when it is struck fast is not in it. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
+checked. A plastic material dents for good, by its curve as measured; a metal's yielding later
+when it is struck fast is in Johnson-Cook's law (4.3) alone. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
 or `supports` of its own.
 
 The deck has one ccx step to each time kept: ccx 2.23 passes over `*TIME POINTS` in explicit

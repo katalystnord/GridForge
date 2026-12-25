@@ -642,7 +642,9 @@ endif()
 # the force, more energy than there was let pass, tied contact let through, and a
 # contact's old stiffness left on it; solved, with no velocity; the walkthrough's with
 # 50 times Young's modulus proposed. The dented bars' with the curve left out of the
-# deck; the plastic strain not asked for, and a foam let through.
+# deck; the plastic strain not asked for, and a foam let through. Johnson-Cook's: its
+# rate left out of the deck, taken by a static step, dropped from the job, and one
+# value of it kept alone.
 add_executable(test_impact test_impact.cpp)
 target_link_libraries(test_impact PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_impact PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
@@ -653,7 +655,9 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/colliding-bars)
     add_test(NAME ccx_dents_two_bars_as_by_hand
         COMMAND test_impact --dented $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/dented-bars)
-    set_tests_properties(ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand PROPERTIES
+    add_test(NAME ccx_dents_two_bars_by_johnson_cook_as_by_hand
+        COMMAND test_impact --dented-by-law $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/dented-by-law)
+    set_tests_properties(ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
 endif()
 

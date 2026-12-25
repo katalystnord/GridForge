@@ -88,13 +88,40 @@ A bar of 200 mm into a held block at 10 and at 20 m/s, tried in ccx by itself th
 within 1 % in the mean.
 
 The curve is used as it was measured, slowly. Many metals, mild steel above all, yield later
-when struck fast; ccx has the Johnson-Cook law for that (`*RATE DEPENDENT`), GridForge does not write
-it yet. For such a metal the dents are then told too large and the forces too small, and
-the results say so.
+when struck fast. For such a metal the dents are then told too large and the forces too small,
+and the results say so.
+
+### Metals struck fast: Johnson and Cook's law
+
+In place of a curve a material may have Johnson-Cook's five values, typed in its Properties
+in an impact study: it yields at (A + B strain^n) (1 + C ln(rate / reference rate)). ccx has
+the law (`*PLASTIC, HARDENING=JOHNSON COOK` and `*RATE DEPENDENT`). A cube of A 250, B 500 MPa,
+n 0.5, C 0.02, pulled to 4.7 % at a steady rate (ccx 2.23, 2026-12-25):
+
+| strains per second | by the law | solved |
+|---|---|---|
+| 1 000 | 407.7 MPa | 407.4 MPa |
+| 10 000 | 424.1 MPa | 423.7 MPa |
+| 100 000 | 440.5 MPa | 440.1 MPa |
+
+(The two fast ones with a ten-thousandth of steel's density, so that waves in the cube
+do not hide the law.)
+
+The same constants go into
+[Abaqus](https://ceae-server.colorado.edu/v2016/books/usb/pt05ch23s02abm23.html) and
+[Radioss](https://help.altair.com/hwsolvers/rad/topics/solvers/rad/mat_law2_plas_johns_starter_r.htm).
+Slower than the reference rate they differ: Radioss leaves the rate out, ccx goes on
+with 1 + C (rate / reference rate - 1), so it yields lower by up to the share C (read in
+its `umat_johnson_cook.f`). Give the reference rate the constants were measured with.
+
+The two bars again, with their straight hardening given by the law and C 0, are a test
+(`ccx_dents_two_bars_by_johnson_cook_as_by_hand`). The law also has a softening by heat; what a metal warms
+by yielding is not followed, so that part is left out, and very large dents are told too small.
+A slow step refuses the law: it takes the measured curve.
 
 ## What it does not do yet
 
-- How metals harden when struck fast.
+- How a metal warms, and softens, as it yields.
 - Tied and mortar contact, bolts and elastic supports in an impact.
 - Long events: a part that falls is to be started just before it lands, at the speed it has
   then.

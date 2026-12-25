@@ -286,6 +286,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             detail << "plastic";
             anyPlastic = true;
         }
+        if (m.strike) {
+            detail << "yields by Johnson-Cook";
+            anyPlastic = true;
+        }
         if (!m.hyperfoam.empty()) {
             detail << (m.hyperfoam.size() == 1 ? QString("hyperfoam of 1 term")
                                                : QString("hyperfoam of %1 terms").arg(m.hyperfoam.size()));

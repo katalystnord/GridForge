@@ -2588,6 +2588,22 @@ private slots:
             QTest::qWait(300);
             QVERIFY(w.grab().save(screenshot));
         }
+        // How the steel yields when struck: five values, blank until typed.
+        tree->setCurrentItem(findItem(tree, "Steel"));
+        QTRY_VERIFY(props->findChild<QLineEdit *>("edit:jc A"));
+        QCOMPARE(props->findChild<QLineEdit *>("edit:jc A")->placeholderText(), QString("none: it springs back"));
+        insidePanel(w);
+        for (const auto &[field, value] : {std::pair{"edit:jc A", "792"}, {"edit:jc B", "510"}, {"edit:jc n", "0.26"}, {"edit:jc C", "0.014"}})
+            QTest::keyClicks(props->findChild<QLineEdit *>(field), value);
+        clickLaidOut(props->findChild<QPushButton *>("apply"));
+        QTRY_VERIFY(setup().materials[0].strike);
+        QTRY_VERIFY(findItem(tree, "Steel")->text(1).contains("yields by Johnson-Cook"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-law.png");
+        }
+        tree->setCurrentItem(findItem(tree, "Hit"));
+        QTRY_VERIFY(props->findChild<QComboBox *>("movingGroup"));
         // The other part stands still, said by its own row's blanks.
         auto *who = props->findChild<QComboBox *>("movingGroup");
         who->setCurrentText("Rod");

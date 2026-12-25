@@ -626,6 +626,26 @@ Setup read(const QJsonObject &o)
             material.source[v.key()] = v.value().toString();
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
+        if (m.contains("johnson cook")) {
+            const QString at = where + ".johnson cook";
+            const QJsonObject o = m["johnson cook"].toObject();
+            for (const QString &key : o.keys())
+                if (!QStringList{"A", "B", "n", "C", "reference rate"}.contains(key))
+                    fault(at + "." + key, "not one of A, B, n, C, reference rate");
+            auto value = [&](const char *key, bool above, std::optional<double> without = {}) {
+                if (!o.contains(key) && without)
+                    return *without;
+                const double v = o[key].toDouble(-1);
+                if (!(above ? v > 0 : v >= 0) || !std::isfinite(v))
+                    fault(at + "." + key, above ? "a number above 0" : "a number, 0 or above");
+                return v;
+            };
+            material.strike = StrikeLaw{value("A", true), value("B", false), value("n", true), value("C", false), value("reference rate", true, 1.0)};
+            if (!material.plastic.isEmpty())
+                fault(at, "and a plastic curve; a material yields by one of them");
+            if (!material.hyperfoam.empty())
+                fault(at, "a hyperfoam does not yield");
+        }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
             if (!m["parents"].isArray() || material.card.isEmpty())

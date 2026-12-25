@@ -359,7 +359,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 bool used = false;
                 for (const auto &[group, material] : study.setup.assign)
                     used = used || material == m.name;
-                if (used && (!m.plastic.isEmpty() || !m.hyperfoam.empty())) {
+                if (used && (!m.plastic.isEmpty() || !m.hyperfoam.empty() || m.strike)) {
                     automatic = QString("automatic: on, %1 is %2")
                                     .arg(m.name, m.hyperfoam.empty() ? QString("plastic") : QString("a hyperfoam"));
                     break;
@@ -443,6 +443,20 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                                hintFor(name, unit)});
                 if (const auto c = read.values.find(name); read.ok() && c != read.values.end())
                     out.back().inherited = c->second.value;
+            }
+            // How it yields when struck fast, where the study is an impact.
+            const bool impact = !study.setup.steps.empty() && study.setup.steps.front().kind == kImpact;
+            if (const auto &law = m->strike; law || (impact && !foam && m->plastic.isEmpty())) {
+                const QString none = law ? QString("needed") : QString("none: it springs back");
+                auto put = [&](const char *name, const char *label, const QString &unit, double StrikeLaw::*of) {
+                    out.push_back({name, label, unit, law ? std::optional<double>(*law.*of) : std::nullopt, none});
+                };
+                put("jc A", "Johnson-Cook A", u.stress, &StrikeLaw::a);
+                put("jc B", "Johnson-Cook B", u.stress, &StrikeLaw::b);
+                put("jc n", "Johnson-Cook n", {}, &StrikeLaw::n);
+                put("jc C", "Johnson-Cook C", {}, &StrikeLaw::c);
+                put("jc reference rate", "Its reference rate", "1/s", &StrikeLaw::rate);
+                out.back().hint = "1";
             }
         }
     }
@@ -1047,9 +1061,22 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             root["setup"] = setup;
             return root;
         }
+        Edit plain;
+        QJsonObject law = m.value("johnson cook").toObject();
+        for (const auto &[field, value] : edit)
+            if (!field.startsWith("jc "))
+                plain[field] = value;
+            else if (value)
+                law[field.mid(3)] = *value;
+            else
+                law.remove(field.mid(3));
+        if (law.isEmpty() || law.keys() == QStringList{"reference rate"})
+            m.remove("johnson cook");  // all blank: it springs back
+        else
+            m["johnson cook"] = law;
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
                                                                       "KinematicViscosity", "ThermalConductivity",
-                                                                      "ThermalExpansionCoefficient", "SpecificHeat"});
+                                                                      "ThermalExpansionCoefficient", "SpecificHeat"}, &plain);
         if (!changed)
             return {};
         if (changed->isEmpty())
@@ -2869,6 +2896,8 @@ bool setMaterialPlastic(const QString &folder, const QString &name, const Plasti
         return refuse(readError.isEmpty() ? QString("there is no material named %1").arg(name) : readError);
     if (!m->hyperfoam.empty())
         return refuse(QString("%1 is a hyperfoam; a hyperfoam takes no plastic curve").arg(name));
+    if (m->strike)
+        return refuse(QString("%1 yields by Johnson-Cook; blank its values first, a material yields by one of them").arg(name));
     const PlasticCheck check = checkPlasticCurve(curve.points);
     if (!check.problems.isEmpty())
         return refuse("the plastic curve: " + check.problems.join("; "));

@@ -123,9 +123,9 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
     const gf::core::Material *material = setup.material(*used.begin());
     if (!material)
         return refuse(QString("no material \"%1\"").arg(*used.begin()));
-    if (!material->plastic.isEmpty() || !material->hyperfoam.empty())
+    if (!material->plastic.isEmpty() || !material->hyperfoam.empty() || material->strike)
         return refuse(QString("%1 is linear elastic; \"%2\" is %3")
-                          .arg(solver, material->name, material->plastic.isEmpty() ? "a hyperfoam" : "plastic"));
+                          .arg(solver, material->name, !material->hyperfoam.empty() ? "a hyperfoam" : "plastic"));
     const auto value = [&](const char *key) -> std::optional<double> {
         const auto it = material->values.find(key);
         return it == material->values.end() ? std::nullopt : std::optional<double>(it->second);

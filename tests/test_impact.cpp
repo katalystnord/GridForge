@@ -190,6 +190,59 @@ CASE(a_deck_is_not_written_without_what_an_impact_needs)
     CHECK(why.contains("a hyperfoam, is not checked yet"));
 }
 
+QJsonObject struck(const QJsonObject &law)
+{
+    QJsonObject steel = with({})["materials"].toObject()["Steel"].toObject();
+    steel["johnson cook"] = law;
+    return QJsonObject{{"materials", QJsonObject{{"Steel", steel}}}};
+}
+
+CASE(a_metal_struck_fast_yields_by_johnson_and_cooks_law)
+{
+    const QJsonObject law{{"A", 792}, {"B", 510}, {"n", 0.26}, {"C", 0.014}};
+    const QString deck = deckOf(with({}, struck(law)));
+    CHECK(deck.contains("*PLASTIC, HARDENING=JOHNSON COOK\n792, 510, 0.26, 1, 1.e10, 1.e9\n*RATE DEPENDENT, TYPE=JOHNSON COOK\n0.014, 1\n"));
+    CHECK(deck.count("S, PEEQ\n") == 50);
+    for (const char *key : {"A", "B", "n", "C"}) {
+        QJsonObject less = law;
+        less.remove(QString(key));
+        CHECK(whyNot(with({}, struck(less))).contains(QString("johnson cook.%1: a number").arg(key)));
+    }
+    QJsonObject both = struck(law), materials = both["materials"].toObject(), steel = materials["Steel"].toObject();
+    steel["plastic"] = "inputs/p.inp";
+    materials["Steel"] = steel;
+    CHECK(whyNot(with({}, {{"materials", materials}})).contains("yields by one of them"));
+    QString why;
+    deckOf(with({{"kind", "static"}, {"moving", QJsonValue()}, {"over time", QJsonValue()}},
+                {{"materials", struck(law)["materials"]}, {"contact", QJsonValue()}}), &why);
+    CHECK(why.contains("a law for parts struck fast"));
+}
+
+CASE(its_law_is_typed_in_properties_and_taken_off_again)
+{
+    QTemporaryDir dir;
+    QFile f(dir.filePath("study.json"));
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(bars()).toJson()) > 0);
+    f.close();
+    QFile::copy(QString(GF_EXAMPLES) + "/colliding-bars/bars.step", dir.filePath("bars.step"));
+    QString error;
+    auto fields = [&] {
+        QStringList out;
+        for (const auto &field : gf::core::editableFields(gf::core::readStudy(dir.path(), &error), "material:Steel"))
+            if (field.name.startsWith("jc "))
+                out << (field.value ? QString::number(*field.value) : QString("blank"));
+        return out.join(' ');
+    };
+    CHECK(fields() == "blank blank blank blank blank");
+    CHECK(!gf::core::editStudy(dir.path(), "material:Steel", {{"jc A", 792.0}}, &error) && error.contains("johnson cook.B"));
+    CHECK(gf::core::editStudy(dir.path(), "material:Steel", {{"jc A", 792.0}, {"jc B", 510.0}, {"jc n", 0.26}, {"jc C", 0.014}, {"Density", 7.8e-9}}, &error));
+    CHECK(fields() == "792 510 0.26 0.014 1");
+    const gf::core::Setup s = gf::core::readStudy(dir.path(), &error).setup;
+    CHECK(s.materials[0].values.at("Density") == 7.8e-9 && s.materials[0].strike);
+    CHECK(gf::core::editStudy(dir.path(), "material:Steel", {{"jc A", {}}, {"jc B", {}}, {"jc n", {}}, {"jc C", {}}}, &error));
+    CHECK(fields() == "blank blank blank blank blank" && !gf::core::readStudy(dir.path(), &error).setup.materials[0].strike);
+}
+
 CASE(the_softer_side_sets_how_stiff_the_contact_is)
 {
     QJsonObject materials = with({})["materials"].toObject();
@@ -250,7 +303,7 @@ CASE(the_energy_it_starts_with_is_the_moving_parts_own)
 CASE(what_not_to_trust_is_said)
 {
     QString error;
-    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    gf::core::Setup s = gf::core::readSetup(with({}), &error);
     gf::core::TimeTable table;
     table.heads = {"time s"};
     table.columns = {{1e-6, 2e-6, 1e-4}};
@@ -268,6 +321,8 @@ CASE(what_not_to_trust_is_said)
     table.columns.push_back({0, 0, 0});
     CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).isEmpty());
     table.columns[1][2] = 0.3;
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).isEmpty());  // no such curve
+    s.materials[0].plastic = "inputs/steel-plastic.inp";
     CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).contains("a curve measured slowly"));
 }
 
@@ -311,7 +366,7 @@ CASE(the_window_makes_an_impact_a_step_at_a_time)
 
 // Two bars that yield: each takes half the speed, elastic up to the yield stress
 // and the rest as a slower wave.
-int dented(const QString &gfStudy, const QString &examples, const QString &out)
+int dented(const QString &gfStudy, const QString &examples, const QString &out, bool byLaw)
 {
     QDir(out).removeRecursively();
     QDir().mkpath(out + "/inputs");
@@ -320,7 +375,10 @@ int dented(const QString &gfStudy, const QString &examples, const QString &out)
     QJsonObject study = bars(), setup = with({{"over time", QJsonObject{{"duration", 3.6e-5}, {"keep every", 2e-6}}},
                                               {"moving", one({{"group", "Hammer"}, {"velocity", QJsonObject{{"x", speed}}}})}});
     QJsonObject materials = setup["materials"].toObject(), steel = materials["Steel"].toObject();
-    steel["plastic"] = "inputs/steel-plastic.inp";
+    if (byLaw)  // the same straight hardening, no faster yield
+        steel["johnson cook"] = QJsonObject{{"A", yields}, {"B", e * et / (e - et)}, {"n", 1}, {"C", 0}};
+    else
+        steel["plastic"] = "inputs/steel-plastic.inp";
     materials["Steel"] = steel;
     setup["materials"] = materials;
     study["setup"] = setup;
@@ -355,7 +413,7 @@ int dented(const QString &gfStudy, const QString &examples, const QString &out)
     const double strain = 100 * density * slow * (speed / 2 - elastic) * (e - et) / (e * et);
     CHECK(dent > 0 && table.columns[size_t(dent)].back() > 0.8 * strain);
     CHECK(QJsonDocument::fromJson(report.readAll()).object()["impact"].toObject()["energy"].toObject()["dents"].toBool());
-    CHECK(said.contains("the rest went into denting it"));
+    CHECK(said.contains("the rest went into denting it") && said.contains("a curve measured slowly") == !byLaw);
     return failures;
 }
 
@@ -405,8 +463,8 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
-    if (argc == 5 && QString(argv[1]) == "--dented")
-        return dented(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]).startsWith("--dented"))
+        return dented(argv[2], argv[3], argv[4], QString(argv[1]) == "--dented-by-law") ? 1 : 0;
     for (const auto &[name, run] : cases()) {
         const int before = failures;
         run();

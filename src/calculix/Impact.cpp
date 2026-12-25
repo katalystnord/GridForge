@@ -231,9 +231,13 @@ QStringList impactNotes(const QJsonObject &report, const gf::core::TimeTable &ta
             notes << QString("%1 touch at only %2 of the times kept, so the most they press may fall between two; keep more").arg(pair).arg(c["times touching"].toInt());
     }
     if (const qsizetype dent = table.heads.indexOf("largest plastic strain %"); dent > 0)
-        if (const std::vector<double> &p = table.columns[size_t(dent)]; *std::max_element(p.begin(), p.end()) > 0)
+        if (const std::vector<double> &p = table.columns[size_t(dent)];
+            std::any_of(setup.assign.begin(), setup.assign.end(), [&](const auto &a) {
+                const gf::core::Material *m = setup.material(a.second);
+                return m && !m->plastic.isEmpty();
+            }) && *std::max_element(p.begin(), p.end()) > 0)
             notes << "where a part has dented, it went by a curve measured slowly; many metals yield later when struck fast, so its dents may "
-                     "be told too large and the forces too small";
+                     "be told too large and the forces too small. Johnson-Cook's law, in the material's Properties, has that in it";
     if (const QJsonObject e = report["energy"].toObject(); !e.isEmpty())
         if (const double over = e["most"].toDouble() / e["at the start"].toDouble() - 1; over > 0.05)
             notes << QString("the parts have %1 % more energy than they began with, which nothing gave them: do not trust this run; "

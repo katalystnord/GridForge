@@ -44,6 +44,14 @@ struct FoamTerm {
     double mu = 0, alpha = 0, nu = 0;
 };
 
+// Johnson and Cook's law for a metal struck fast (study spec 4.3), ccx's: it yields
+// at (A + B strain^n) (1 + C ln(rate / reference rate)).
+struct StrikeLaw {
+    double a = 0, b = 0, n = 1;  // the study's stress; the plastic strain's power
+    double c = 0;
+    double rate = 1;             // 1/s
+};
+
 struct Material {
     QString name;
     QString card;     // a FreeCAD .FCMat in the study, or empty
@@ -51,6 +59,7 @@ struct Material {
     // A hyperfoam's terms, 1 to 3, in the study's units; empty for an
     // elastic material. A foam's stiffness is all here (no elastic values).
     std::vector<FoamTerm> hyperfoam;
+    std::optional<StrikeLaw> strike;  // in place of a plastic curve, for an impact
     // Values given in the study itself, by FreeCAD's property names
     // ("YoungsModulus", "PoissonRatio", "Density"), in the study's units.
     // They fill or replace the card's, and are recorded as entered by hand.

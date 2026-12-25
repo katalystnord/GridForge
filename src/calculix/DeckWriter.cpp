@@ -795,7 +795,18 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*INCLUDE, INPUT=%1\n").arg(m.plastic);
         if (used && foam && foamName.isEmpty())
             foamName = m.name;
-        if (used && largeName.isEmpty() && (foam || !m.plastic.isEmpty())) {
+        if (const auto &law = m.strike; law && !heatOnly) {
+            if (used && !impact)
+                fault(QString("material %1 yields by Johnson-Cook, a law for parts struck fast: give it a plastic curve for a %2 step")
+                          .arg(m.name, setup.steps.empty() ? QString("static") : setup.steps.front().kind));
+            text += QString("** material %1: yields by Johnson-Cook, from %2 at %3 per second; what it warms by yielding is left out\n")
+                        .arg(m.name, inpNumber(law->a), inpNumber(law->rate));
+            // The last three: the power, melting and transition of its softening by
+            // heat, none below the transition, out of reach here.
+            materials += QString("*PLASTIC, HARDENING=JOHNSON COOK\n%1, %2, %3, 1, 1.e10, 1.e9\n*RATE DEPENDENT, TYPE=JOHNSON COOK\n%4, %5\n")
+                             .arg(inpNumber(law->a), inpNumber(law->b), inpNumber(law->n), inpNumber(law->c), inpNumber(law->rate));
+        }
+        if (used && largeName.isEmpty() && (foam || !m.plastic.isEmpty() || m.strike)) {
             largeName = m.name;
             largeWhy = foam ? "is a hyperfoam" : "is plastic";
         }
