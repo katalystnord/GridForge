@@ -64,6 +64,7 @@ struct ResultsFrame {
     // The mesh's edges on the surface as drawn, to show faintly over it.
     vtkSmartPointer<vtkPolyData> edges;
     std::pair<double, double> range{0, 0};  // of the field, over the whole model
+    bool held = true;                       // false: this time point's step gave no such field
     double length = 0;                      // the undeformed model's diagonal
     double largestDisplacement = 0;
     std::array<double, 3> largestDisplacementVector{0, 0, 0};

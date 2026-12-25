@@ -144,6 +144,46 @@ CASE(the_increments_and_fields_are_read)
     CHECK(r.preferredField() == "von Mises stress (derived)");  // no plastic strain here
 }
 
+// The tightening asked for reactions, the pull after it did not: the pull was
+// shown, and in ParaView too, with the tightening's (2026-12-25).
+CASE(a_field_its_step_did_not_give_is_no_value_and_not_an_earlier_steps)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString bar = QString(GF_FIXTURES) + "/calculix/bar-increments/bar";
+    for (const bool first : {true, false}) {  // in the first time point alone, and in the last alone
+        gf::core::ResultsSeries s = gf::calculix::toSeries(gf::calculix::readFrd(bar + ".frd"), "bar.frd", &error);
+        gf::calculix::addSets(s, gf::calculix::readInpSets(bar + ".inp"), "bar.inp");
+        for (size_t k = 0; k < s.points.size(); ++k)
+            if (k != (first ? 0 : 3))
+                for (const char *name : {"von Mises stress (derived)", "FORC"})
+                    s.points[k].grid->GetPointData()->RemoveArray(name);
+        const QString path = QDir(dir.path()).filePath(first ? "first.vtkhdf" : "last.vtkhdf");
+        CHECK(gf::core::writeVtkHdf(s, path, &error) && error.isEmpty());
+        ResultsFile r;
+        CHECK(r.open(path, &error) && r.fields().contains("von Mises stress (derived)"));
+        for (int k : {3, 1, 0, 2}) {
+            const bool has = k == (first ? 0 : 3);
+            const auto g = r.model(k, "von Mises stress (derived)");
+            CHECK(g);
+            if (!g)
+                continue;
+            CHECK(g->GetPointData()->GetArray("shown") && std::isnan(shownAt(g, 20)) == !has && std::isnan(shownAt(g, 1)) == !has);
+            const gf::gui::ResultsFrame f = r.frame(k, "von Mises stress (derived)", 0);
+            CHECK(f.held == has && (f.range.second > 0) == has && std::isfinite(f.range.second));
+            CHECK(r.range(k, "von Mises stress (derived)") == f.range);
+            CHECK(shownAt(r.model(k, "DISP (magnitude)"), 20) >= 0.025 * (k + 1));
+        }
+        // What is measured on the last one: none, and not the first one's.
+        const gf::core::ResultPeaks peaks = gf::core::resultPeaks(path);
+        CHECK(peaks.error.isEmpty() && peaks.displacement >= 0.1 && (peaks.vonMises > 0) == !first && (first ? peaks.vonMises == -1 : true));
+        gf::core::predictedCurve(path, "PULLED", {0, 0, 0}, {1, 0, 0}, &error);
+        CHECK(error.contains(first ? "time point 2 of the results holds no reactions" : "time point 1 of the results holds no reactions"));
+        if (!error.contains("holds no reactions"))
+            std::printf("  (%s)\n", qPrintable(error));
+    }
+}
+
 CASE(the_model_at_each_increment_carries_the_field_asked_for)
 {
     QTemporaryDir dir;

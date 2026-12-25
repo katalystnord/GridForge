@@ -2046,6 +2046,10 @@ add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
+# NEGATIVE CHECK, 2026-12-25, a field only some steps gave: test_results_file's
+# a_field_its_step_did_not_give_... red with the holes left to VTK (a step
+# showing an earlier one's reactions; a field from a later step not read at
+# all), and the walkthrough's a_step_not_asked_for_a_field_... with it.
 # NEGATIVE CHECK, 2026-12-22, a flow's slice and arrows: test_results_file's
 # two flow cases red against stubs (12 checks), then the outline round a
 # sliced part red before it was made; test_results_view's two slice cases
@@ -2065,7 +2069,7 @@ add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
 
 # --- Walkthrough: the real window (layout A) --------------------------------
 add_executable(test_main_window_walkthrough test_main_window_walkthrough.cpp)
-target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui Qt6::Test)
+target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui gf_calculix Qt6::Test)
 target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples"
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"

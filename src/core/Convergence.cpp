@@ -215,10 +215,12 @@ ResultPeaks resultPeaks(const QString &path)
         break;
     }
     if (vtkDataArray *m = pd->GetArray("von Mises stress (derived)"))
-        peaks.vonMises = m->GetRange(0)[1];
+        if (const double most = m->GetRange(0)[1]; m->GetRange(0)[0] <= most)  // else NaN throughout: its step gave none
+            peaks.vonMises = most;
     if (vtkDataArray *t = pd->GetArray("NDTEMP")) {
         const double *range = t->GetRange(0);
-        peaks.temperatures = range[1] - range[0];
+        if (range[0] <= range[1])
+            peaks.temperatures = range[1] - range[0];
     }
     return peaks;
 }
