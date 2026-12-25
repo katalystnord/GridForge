@@ -526,9 +526,11 @@ endif()
 # walkthrough's shaken beam red with the last frequency shown first, ccx's halves
 # offered to color by, the plot on a plain scale, Move offered as a load, and the
 # von Mises stress of one half taken for the whole.
+# Each mode's share of the mass, 2026-12-25: red with masses told for shares, the
+# participation factors read for them, and a .dat cut short told.
 add_executable(test_frequency_response test_frequency_response.cpp)
 target_link_libraries(test_frequency_response PRIVATE gf_mesh gf_calculix)
-target_compile_definitions(test_frequency_response PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+target_compile_definitions(test_frequency_response PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
 add_test(NAME a_part_is_shaken_over_a_range_of_frequencies COMMAND test_frequency_response)
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_dependencies(test_frequency_response gf-study gf-calculix)

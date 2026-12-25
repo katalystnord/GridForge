@@ -120,6 +120,57 @@ std::vector<double> naturalFrequencies(const QString &dat, QString *error)
     return out;
 }
 
+std::vector<std::array<double, 3>> modeMasses(const QString &dat)
+{
+    static const QRegularExpression blank("\\s+");
+    const qsizetype each = dat.indexOf("E F F E C T I V E   M O D A L   M A S S"), all = dat.indexOf("T O T A L   E F F E C T I V E   M A S S");
+    if (each < 0 || all < each)
+        return {};
+    std::vector<std::array<double, 3>> out;
+    for (const QString &line : dat.mid(each, all - each).split('\n')) {
+        const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
+        if (w.size() == 7 && w[0].toInt() == int(out.size()) + 1)
+            out.push_back({w[1].toDouble(), w[2].toDouble(), w[3].toDouble()});
+    }
+    for (const QString &line : dat.mid(all).split('\n')) {
+        const QStringList w = line.trimmed().split(blank, Qt::SkipEmptyParts);
+        bool number = false;
+        if (w.size() != 6 || !(w[0].toDouble(&number) > 0) || !number)
+            continue;
+        for (std::array<double, 3> &m : out)
+            for (int d = 0; d < 3; ++d)
+                m[size_t(d)] = w[d].toDouble() > 0 ? m[size_t(d)] / w[d].toDouble() : 0;
+        return out;
+    }
+    return {};
+}
+
+namespace {
+QStringList along(const std::array<double, 3> &shares, double least)
+{
+    QStringList out;
+    for (int d = 0; d < 3; ++d)
+        if (shares[size_t(d)] >= least)
+            out << QString(out.isEmpty() ? "%1 % of the mass along %2" : "%1 % along %2").arg(100 * shares[size_t(d)], 0, 'f', 0).arg(QChar('x' + d));
+    return out;
+}
+} // namespace
+
+QString modeWords(const std::array<double, 3> &shares)
+{
+    const QStringList moved = along(shares, 0.01);
+    return moved.isEmpty() ? QString("hardly moves the mass along x, y or z") : "moves " + moved.join(", ");
+}
+
+QString modesTogether(const std::vector<std::array<double, 3>> &modes)
+{
+    std::array<double, 3> sum{};
+    for (const auto &m : modes)
+        for (size_t d = 0; d < 3; ++d)
+            sum[d] += m[d];
+    return QString("the %1 modes together move %2").arg(modes.size()).arg(along(sum, 0).join(", "));
+}
+
 QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup)
 {
     if (setup.steps.empty() || setup.steps.back().kind != "frequency" || !setup.steps.back().preload)

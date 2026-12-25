@@ -25,6 +25,13 @@ ROADMAP, Release 1.0, item 8. Done 2026-12-22.
 - Each mode is a time point named "mode 1, 209.2576 Hz"; the Job dock lists
   them all, a line each. The first that bends the part is shown first: a
   part held nowhere has up to six before it near 0 Hz.
+- How much of the part's mass each mode moves along x, y and z (its effective mass, ccx's), beside
+  it in the Job dock and in results.json's `"modes"`; and all of them together (2026-12-25). It
+  says which modes a shaking along one direction wakes, and whether enough were asked for: Ansys'
+  users [look for about 90 %](https://innovationspace.ansys.com/forum/forums/topic/how-many-modes-to-extract/)
+  in each direction that matters. A cantilever's first three come to 61.3, 18.8 and 6.5 % by
+  beam theory; the column of `column-frequency` has 61.5, 19.0 and 6.6 %. ccx's whole leaves out what the held
+  nodes carry, half a percent there.
 - A mode's size is arbitrary (ccx's follows the part's mass), so it is
   drawn at about a tenth of the part, smaller as well as larger.
 
@@ -77,7 +84,7 @@ hand: beams with shear between clamped ends, by Ritz's method, and the torsion o
 
 ## Left out for now
 
-- A range of frequencies, and the effective mass of each mode.
+- A range of frequencies.
 - With a preload: supports given in the frequency step itself.
 - Plastic materials and hyperfoams: refused, not checked yet. Mortar contact stops ccx 2.23.
 - The legend gives a mode's displacement in mm, as it does for buckling,

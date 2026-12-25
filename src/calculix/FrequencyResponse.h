@@ -16,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <vector>
 
 class vtkUnstructuredGrid;
@@ -34,6 +35,15 @@ bool addCycle(vtkUnstructuredGrid *grid);
 // The natural frequencies ccx lists in its .dat, in Hz, the lowest first. Empty,
 // and *error saying why, for a file that has none.
 std::vector<double> naturalFrequencies(const QString &dat, QString *error);
+
+// How much of the part's mass each mode moves along x, y and z: ccx's effective
+// modal mass over its total, 0 to 1, a mode each, the lowest first. Empty where the
+// .dat has none, or not one for every mode.
+std::vector<std::array<double, 3>> modeMasses(const QString &dat);
+// In words, a mode each and all of them together ("the 6 modes together move 90 %
+// of the mass along x, ..."); what is under 1 % left out.
+QString modeWords(const std::array<double, 3> &shares);
+QString modesTogether(const std::vector<std::array<double, 3>> &modes);
 
 // What to say of a loaded part's natural frequencies where the loads before
 // them have buckled it already: ccx gives such a mode 0 Hz, and an imaginary

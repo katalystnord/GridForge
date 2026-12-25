@@ -1917,7 +1917,7 @@ private slots:
         QCOMPARE(w.findChild<QDoubleSpinBox *>("deformFactor")->value(), 0.1);
         QVERIFY2(label.contains("a mode's size is arbitrary"), qPrintable(label));
         const QString job = w.findChild<QPlainTextEdit *>("job")->toPlainText();
-        QVERIFY2(job.contains("mode 1, 209.2576 Hz") && job.contains("mode 6, 3569.305 Hz"), qPrintable(job));
+        QVERIFY2(job.contains("mode 1, 209.2576 Hz: moves 62 % of the mass along x") && job.contains("mode 6, 3569.305 Hz"), qPrintable(job));
         if (!screenshot.isEmpty()) {
             w.resize(1500, 950);
             QTest::qWait(500);

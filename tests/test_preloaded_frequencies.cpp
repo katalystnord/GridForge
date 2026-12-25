@@ -264,6 +264,12 @@ int solved(const QString &gfStudy, const QString &examples, const QString &out)
     const std::vector<double> still = frequencies(out + "/still"), spun = frequencies(out + "/spun");
     std::printf("still %g and %g Hz, by hand 208.88; spun %g and %g, by hand 222.36 and 243.81; their squares differ by %g, by hand 10000\n", still[0],
                 still[1], spun[0], spun[1], spun[1] * spun[1] - spun[0] * spun[0]);
+    // The blade held still, its modes in results.json: 61.3 % of its mass in the first.
+    QFile json(out + "/still/steps/solve/runs/1/results/results.json");
+    CHECK(json.open(QIODevice::ReadOnly));
+    const QJsonArray modes = QJsonDocument::fromJson(json.readAll()).object()["modes"].toArray();
+    CHECK(modes.size() == 6 && modes[0]["mode"] == 1 && std::abs(modes[0]["frequency"].toDouble() - still[0]) < 1e-3);
+    CHECK(std::abs(modes[0]["share of mass"]["y"].toDouble() + modes[0]["share of mass"]["z"].toDouble() - 0.613) < 0.01);
     CHECK(std::abs(still[0] / 208.88 - 1) < 0.003 && std::abs(still[1] / 208.88 - 1) < 0.003);
     CHECK(std::abs(spun[0] / 222.36 - 1) < 0.003 && std::abs(spun[1] / 243.81 - 1) < 0.003);
     CHECK(std::abs(spun[1] * spun[1] - spun[0] * spun[0] - 10000) < 100);

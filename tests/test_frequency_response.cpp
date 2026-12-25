@@ -212,6 +212,27 @@ CASE(what_a_cycle_reaches_is_worked_out_from_its_two_halves)
     CHECK(std::abs(shape->GetComponent(1, 1) - way * other[1]) < 1e-4 && std::abs(shape->GetComponent(1, 2) - way * other[2]) < 1e-4);
 }
 
+CASE(each_modes_share_of_the_mass_is_read_and_told)
+{
+    // ccx 2.23's own .dat of a steel column fixed at its foot, bending both ways in
+    // turn: beam theory gives a cantilever's modes 61.3, 18.8 and 6.5 % of its mass.
+    QFile file(QString(GF_FIXTURES) + "/calculix/column-frequency/ring.dat");
+    CHECK(file.open(QIODevice::ReadOnly));
+    const QString dat = QString::fromLatin1(file.readAll());
+    const auto modes = modeMasses(dat);
+    CHECK(modes.size() == 6);
+    if (modes.size() != 6)
+        return;
+    const double hand[3] = {0.613, 0.188, 0.065};
+    for (size_t k = 0; k < 6; ++k)
+        CHECK(std::abs(modes[k][k % 2] - hand[k / 2]) < 0.004 && modes[k][1 - k % 2] < 1e-3 && modes[k][2] < 1e-6);
+    CHECK(modeWords(modes[0]) == "moves 62 % of the mass along x");
+    CHECK(modeWords({0.2, 0.004, 0.31}) == "moves 20 % of the mass along x, 31 % along z");
+    CHECK(modeWords({0, 0.004, 0}) == "hardly moves the mass along x, y or z");
+    CHECK(modesTogether(modes) == "the 6 modes together move 87 % of the mass along x, 87 % along y, 0 % along z");
+    CHECK(modeMasses(dat.left(dat.indexOf("T O T A L"))).empty() && modeMasses("nothing").empty());
+}
+
 CASE(the_natural_frequencies_are_read_from_the_dat)
 {
     // As ccx 2.23 writes them.

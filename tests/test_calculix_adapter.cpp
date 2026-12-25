@@ -365,7 +365,8 @@ CASE(a_frequency_run_lists_its_modes_in_hertz)
     for (const QJsonObject &o : r.lines)
         if (o["type"].toString() == "log")
             said << o["text"].toString();
-    CHECK(said.contains("mode 1, 209.2576 Hz") && said.contains("mode 6, 3569.305 Hz"));
+    CHECK(said.contains("mode 1, 209.2576 Hz: moves 62 % of the mass along x") && said.contains("mode 6, 3569.305 Hz: moves 7 % of the mass along y")
+          && said.contains("the 6 modes together move 87 % of the mass along x, 87 % along y, 0 % along z"));
 }
 
 // The column's base at 120 C, its top at 40 by a film: 2000 mW through it

@@ -394,6 +394,25 @@ int main(int argc, char *argv[])
         for (const QString &line : gf::calculix::elasticWords(resting))
             say({{"type", "log"}, {"level", "info"}, {"text", line}});
     }
+    // Natural frequencies: how much of the mass each mode moves.
+    std::vector<std::array<double, 3>> masses;
+    if (setup.steps.back().kind == "frequency") {
+        const QString dat = QString::fromLatin1(readAll(work.filePath("job.dat")));
+        QString why;
+        const std::vector<double> hertz = gf::calculix::naturalFrequencies(dat, &why);
+        masses = gf::calculix::modeMasses(dat);
+        if (masses.size() != hertz.size())
+            masses.clear();
+        QJsonArray modes;
+        for (size_t k = 0; k < hertz.size(); ++k) {
+            QJsonObject mode{{"mode", int(k) + 1}, {"frequency", hertz[k]}};
+            if (!masses.empty())
+                mode["share of mass"] = QJsonObject{{"x", masses[k][0]}, {"y", masses[k][1]}, {"z", masses[k][2]}};
+            modes.append(mode);
+        }
+        if (!modes.isEmpty())
+            report["modes"] = modes;
+    }
     // What each face held at a temperature gives the part, or takes.
     const std::vector<gf::calculix::HeldHeat> held =
         gf::calculix::heatThroughHeld(results, setup, solve.mesh);
@@ -484,9 +503,15 @@ int main(int argc, char *argv[])
     if (cancelled)
         return stoppedAfterCcx("its results written but not offered");
     // The table of natural frequencies, a line a mode, the lowest first.
+    size_t mode = 0;
     for (const gf::core::TimePoint &t : results.points)
-        if (t.name.startsWith("mode "))
-            say({{"type", "log"}, {"level", "info"}, {"text", t.name}});
+        if (t.name.startsWith("mode ")) {
+            say({{"type", "log"}, {"level", "info"},
+                 {"text", mode < masses.size() ? t.name + ": " + gf::calculix::modeWords(masses[mode]) : t.name}});
+            ++mode;
+        }
+    if (masses.size() > 1)
+        say({{"type", "log"}, {"level", "info"}, {"text", gf::calculix::modesTogether(masses)}});
     for (const gf::calculix::HeldHeat &h : held)
         say({{"type", "log"}, {"level", "info"},
              {"text", (warming.rows() > 0 ? QString("at %1 s: ").arg(warming.columns[0].back()) : QString())
