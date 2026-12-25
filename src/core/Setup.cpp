@@ -869,16 +869,16 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = loads[k].toObject();
             Load load;
             int kinds = 0;
-            for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "bolt", "temperature", "heat flux", "film",
+            for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "temperature", "heat flux", "film",
                                     "heat source", "radiation"})
                 kinds += l.contains(key) ? 1 : 0;
-            const QString all = "displacement, force, moment, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation";
+            const QString all = "displacement, force, moment, pressure, gravity, spin, bolt, temperature, heat flux, film, heat source or radiation";
             if (kinds == 0)
                 fault(at, "says none of " + all);
             if (kinds > 1)
                 fault(at, "says more than one of " + all);
             load.group = l["group"].toString();
-            if (load.group.isEmpty() && !l.contains("gravity") && !l.contains("heat source"))
+            if (load.group.isEmpty() && !l.contains("gravity") && !l.contains("spin") && !l.contains("heat source"))
                 fault(at, "no group");
             if (!load.group.isEmpty())
                 needGroup(s, load.group, at);
@@ -985,6 +985,42 @@ Setup read(const QJsonObject &o)
                     fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
                 load.kind = Load::Kind::HeatSource;
                 load.heat = valueOrTable(source, at + ".heat source", l, step.overTime, &load.heats, plain);
+            } else if (l.contains("spin")) {
+                if (g && g->solids.empty())
+                    fault(at, QString("solids spin; group \"%1\" has none").arg(load.group));
+                if (step.kind == "buckle")
+                    fault(at, "a buckling step's factor is of the loads, and a spin's grow with its speed squared: not offered yet");
+                const QJsonObject spin = l["spin"].toObject();
+                load.kind = Load::Kind::Spin;
+                load.rpm = spin["rpm"].toDouble();
+                if (!(load.rpm > 0) || !std::isfinite(load.rpm))
+                    fault(at + ".spin.rpm", "turns a minute, above 0 (either way round pulls the same)");
+                load.vector = movement(spin["axis"], at + ".spin.axis");
+                if (load.vector.x.value_or(0) == 0 && load.vector.y.value_or(0) == 0 && load.vector.z.value_or(0) == 0)
+                    fault(at + ".spin.axis", "x, y and z along the axis, not all 0");
+                const Movement on = movement(spin["at"], at + ".spin.at");
+                load.at = {on.x.value_or(0), on.y.value_or(0), on.z.value_or(0)};
+                // One spin a solid. ccx would add a second one's pull.
+                auto spins = [&](const Load &other, const QString &where) {
+                    if (other.kind != Load::Kind::Spin)
+                        return;
+                    bool shared = other.group.isEmpty() || !g;
+                    if (!shared)
+                        for (int solid : s.group(other.group)->solids)
+                            shared = shared || std::count(g->solids.begin(), g->solids.end(), solid) > 0;
+                    if (shared)
+                        fault(at, QString("%1 spins %2 already").arg(other.group.isEmpty() ? QString("every solid") : "\"" + other.group + "\"", where));
+                };
+                for (const Load &other : step.loads)
+                    spins(other, "in this step");
+                if (!step.replace)
+                    for (auto before = s.steps.rbegin(); before != s.steps.rend(); ++before) {
+                        for (const Load &other : before->loads)
+                            if (other.group != load.group)
+                                spins(other, "from step " + before->name + " on");
+                        if (before->replace)
+                            break;
+                    }
             } else if (l.contains("bolt")) {
                 // Tightened together, first; every later step holds the length
                 // each then has (calculix/BoltCut).

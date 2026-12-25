@@ -187,6 +187,22 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
         });
     }
 
+    if (context.gravity > 0 && context.spins) {
+        auto *spin = new QPushButton(icon("FEM_ConstraintSelfWeight"), tr("Add spinning"), this);
+        spin->setObjectName(QStringLiteral("addSpin"));
+        spin->setToolTip(tr("Solids turning at a steady speed about an axis, as a rotor does"));
+        form->addRow(spin);
+        connect(spin, &QPushButton::clicked, this, [this] {
+            QString error;
+            const QJsonObject start{{"rpm", 1000}, {"axis", QJsonObject{{"z", 1}}}, {"at", QJsonObject{{"x", 0}, {"y", 0}, {"z", 0}}}};
+            const QString now = core::addItem(m_context.folder, QString("step:%1").arg(m_context.index), QJsonObject{{"spin", start}}, &error);
+            if (now.isEmpty())
+                emit problem(tr("Cannot add it: %1").arg(error));
+            else
+                emit edited(tr("%1 turns the part at 1000 rpm about z: set your own speed and axis in its Properties").arg(m_context.name), now);
+        });
+    }
+
     auto doRename = [this, name] {
         const QString to = name->text().trimmed();
         if (to == m_context.name)

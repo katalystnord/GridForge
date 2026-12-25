@@ -558,6 +558,22 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# Solids turning at a steady speed (study spec 4.6).
+# NEGATIVE CHECKS, 2026-12-25: red with the speed not squared (solved, too), an
+# earlier step's axis left spinning beside the new one, two spins let on one solid,
+# no density asked for; the walkthrough's spin red with its point not kept.
+add_executable(test_spin test_spin.cpp)
+target_link_libraries(test_spin PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_spin PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME a_spin_is_written_and_checked COMMAND test_spin)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_spin gf-study gf-calculix)
+    add_test(NAME ccx_spins_a_disk_as_by_hand
+        COMMAND test_spin --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/spin)
+    set_tests_properties(ccx_spins_a_disk_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # Moments on faces and forces through a point off them (study spec 4.6).
 # NEGATIVE CHECKS, 2026-12-25: red with the corners' part of the moment dropped (as it
 # first was: an even load gives a quadratic triangle's corners nothing), the arm

@@ -97,16 +97,18 @@ struct Load {
     // moving fluid on a face, heat made inside the solids, radiation between
     // a face and what is around it, or the other faces of its cavity.
     // Bolt: a shank tightened to a force (study spec 4.14). Moment: a turning
-    // of the faces about their middle (4.6).
-    enum class Kind { Displacement, Force, Moment, Pressure, Gravity, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
+    // of the faces about their middle (4.6). Spin: solids turning at a steady
+    // speed about an axis (4.6).
+    enum class Kind { Displacement, Force, Moment, Pressure, Gravity, Spin, Bolt, Temperature, HeatFlux, Film, HeatSource, Radiation };
     Kind kind = Kind::Displacement;
-    QString group;          // for gravity, empty: every solid
+    QString group;          // for gravity and a spin, empty: every solid
     Movement displacement;  // Displacement
     Movement vector;        // Force: the total, N; Moment: N times the length;
                             // Gravity: the acceleration
     // Force: the point it acts through, by which it also turns the faces;
-    // none: evenly over them.
+    // none: evenly over them. Spin: a point on the axis; `vector` is along it.
     std::optional<std::array<double, 3>> at;
+    double rpm = 0;         // Spin: turns a minute, above 0
     double pressure = 0;    // Pressure: normal, positive inward
     double force = 0;       // Bolt: what each shank of the group is tightened to, N
     double temperature = 0; // Temperature: the face's; Film: the fluid's, K;

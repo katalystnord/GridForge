@@ -51,6 +51,29 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             continue;
         const QString key = row.cells[step].key;
         const QJsonObject entry = core::itemEntry(study.setupJson, key);
+        if (entry.contains("spin")) {
+            // The axis as far as the part goes, and the turn at its end.
+            const QJsonObject spin = entry["spin"].toObject(), along = spin["axis"].toObject(), on = spin["at"].toObject();
+            Vec v{along["x"].toDouble(), along["y"].toDouble(), along["z"].toDouble()};
+            const Vec p{on["x"].toDouble(), on["y"].toDouble(), on["z"].toDouble()};
+            const double size = std::sqrt(dot(v, v));
+            if (size == 0)
+                continue;
+            for (double &x : v)
+                x /= size;
+            double b[6], least = 1e300, most = -1e300;
+            surface->GetBounds(b);
+            for (int k = 0; k < 8; ++k) {
+                const double here = dot({b[k & 1] - p[0], b[2 + ((k >> 1) & 1)] - p[1], b[4 + (k >> 2)] - p[2]}, v);
+                least = std::min(least, here);
+                most = std::max(most, here);
+            }
+            const Vec from{p[0] + least * v[0], p[1] + least * v[1], p[2] + least * v[2]};
+            const Vec to{p[0] + most * v[0], p[1] + most * v[1], p[2] + most * v[2]};
+            out.push_back({Marker::Shape::Line, "move", key, from, {}, to});
+            out.push_back({Marker::Shape::Turn, "move", key, to, v, {}, true});
+            continue;
+        }
         const core::Group *g = study.setup.group(entry["group"].toString());
         if (!g || g->faces.empty())
             continue;  // gravity, or a group of solids: nothing to draw on a face

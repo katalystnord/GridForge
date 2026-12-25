@@ -2238,6 +2238,57 @@ private slots:
         picture("solved");
     }
 
+    void a_step_is_given_a_spin()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/disk", from = QString(GF_EXAMPLES) + "/spinning-disk/";
+        QString error;
+        QVERIFY(QDir().mkpath(study) && QFile::copy(from + "study.json", study + "/study.json") && QFile::copy(from + "disk.step", study + "/disk.step"));
+        QFile::setPermissions(study + "/study.json", QFile::ReadOwner | QFile::WriteOwner);
+        QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 12.0}}, &error), qPrintable(error));
+        for (const char *key : {"load:0:0", "load:1:0"})
+            QVERIFY2(gf::core::removeItem(study, key, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto loads = [&] { return gf::core::readStudy(study, &error).setup.steps[0].loads; };
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        tree->setCurrentItem(findItem(tree, "Slow"));
+        QTRY_VERIFY(w.findChild<QPushButton *>("addSpin"));
+        clickLaidOut(w.findChild<QPushButton *>("addSpin"));
+        QTRY_VERIFY(findItem(tree, "Spin: every solid"));
+        QCOMPARE(findItem(tree, "Spin: every solid")->text(1), QString("1000 rpm about (0, 0, 1) through (0, 0, 0)"));
+        QTRY_VERIFY(w.findChild<QLineEdit *>("rpm"));
+        auto *props = w.findChild<QWidget *>("properties");
+        auto type = [&](const char *field, const char *value) {
+            auto *line = props->findChild<QLineEdit *>(field);
+            line->selectAll();
+            QTest::keyClicks(line, value);
+        };
+        // No speed: refused, and the study as it was.
+        type("rpm", "0");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("the speed is above 0"));
+        QCOMPARE(loads()[0].rpm, 1000.0);
+        type("rpm", "12000");
+        type("spinAt:z", "2");
+        props->findChild<QComboBox *>("spinOn")->setCurrentText("Disk");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-spin.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY(findItem(tree, "Spin: Disk"));
+        QCOMPARE(loads()[0].rpm, 12000.0);
+        QCOMPARE((*loads()[0].at)[2], 2.0);
+        QTRY_VERIFY(w.findChild<QPushButton *>("removeLoad"));
+        clickLaidOut(w.findChild<QPushButton *>("removeLoad"));
+        QTRY_VERIFY(loads().empty());
+    }
+
     void a_shafts_end_is_turned_then_pulled_through_a_point()
     {
         QTemporaryDir dir;

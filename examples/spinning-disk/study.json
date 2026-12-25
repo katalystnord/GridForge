@@ -1,0 +1,43 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Disk": {"solids": [1]},
+   "Cut x": {"faces": [3]},
+   "Cut y": {"faces": [5]},
+   "Bottom": {"faces": [4]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}}
+  },
+  "assign": {"Disk": "Steel"},
+  "supports": [
+   {"group": "Cut x", "symmetry": true},
+   {"group": "Cut y", "symmetry": true},
+   {"group": "Bottom", "symmetry": true}
+  ],
+  "steps": [
+   {
+    "name": "Slow",
+    "kind": "static",
+    "loads": [{"group": "Disk", "spin": {"rpm": 5000, "axis": {"z": 1}, "at": {"x": 0, "y": 0, "z": 0}}}],
+    "output": ["displacement", "stress"]
+   },
+   {
+    "name": "Fast",
+    "kind": "static",
+    "loads": [{"group": "Disk", "spin": {"rpm": 10000, "axis": {"z": 1}, "at": {"x": 0, "y": 0, "z": 0}}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "disk.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 6, "order": 2, "throughWall": 1}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

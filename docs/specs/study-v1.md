@@ -719,6 +719,7 @@ Loads, in a step:
 | `"moment": {"x": 100000}` | a moment (N mm in mm-N-s, N m in m-N-s) turning the faces about the middle of their area, by the right hand (added 2026-12-25) | `*CLOAD`: a load on the faces that grows with the distance from the axis, a x (r - c), each node's share by its shape functions |
 | `"pressure": 5` | normal pressure on the group's faces, positive inward | `*DLOAD`, `Pn` on the element faces of a `*SURFACE` made from the group |
 | `"gravity": {"z": -9810}` | an acceleration on solids (mm/s2 in mm-N-s) | `*DLOAD`, `GRAV`; needs density |
+| `"spin": {"rpm": 3000, "axis": {"z": 1}, "at": {"x": 0, "y": 0, "z": 0}}` | solids (without a group, every one) turning at a steady speed about the axis through `at`, seen turning with them: the pull outward, none of speeding up (added 2026-12-25). One spin a solid; a later step's takes the place of the group's earlier one. Not in buckling, frequency or response steps | `*DLOAD`, `CENTRIF` with the speed's square in rad/s; needs density. An earlier step's about another axis is set to 0, as ccx would add the two |
 | `"bolt": {"force": 10000}` | each round shank of the faces tightened to a force (N), in the first step (4.14, added 2026-12-25) | `*EQUATION` across a cut of the mesh, `*CLOAD`, then `*BOUNDARY, FIXED` |
 
 A displacement given in a step is a load in the user's words and a

@@ -12,7 +12,7 @@
 //   "contact:<i>"        stiffness, friction, stick slope (none:
 //                        frictionless, ccx's own); tied (0 no, 1 yes)
 //   "load:<s>:<k>"       a displacement or force: x, y, z (none: free / no
-//                        component); a pressure: pressure; gravity: x, y, z
+//                        component); a pressure: pressure; gravity: x, y, z; a spin: rpm
 //   "support:<i>"        a displacement support: x, y, z
 //   "material:<name>"    YoungsModulus, PoissonRatio, Density (given in the
 //                        study; none: from the card); a hyperfoam: mu1,

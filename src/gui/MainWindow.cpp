@@ -18,6 +18,7 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/GravityForm.h"
+#include "gui/SpinForm.h"
 #include "gui/LoadForm.h"
 #include "gui/MeasuredForm.h"
 #include "gui/MaterialWindow.h"
@@ -1250,6 +1251,16 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showGravityForm(m_editKey, entry);
         return;
     }
+    if (entry.contains("spin")) {
+        QStringList solids;
+        for (const core::Group &g : m_study.setup.groups)
+            if (!g.solids.empty())
+                solids << g.name;
+        auto *form = new SpinForm(entry, solids, m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m_properties);
+        m_propertyForm->addRow(form);
+        wireBodyLoad(form, m_editKey);
+        return;
+    }
     if (!entry.isEmpty()) {
         showLoadForm(m_editKey, entry);
         return;
@@ -1388,7 +1399,7 @@ void MainWindow::showStepEditing(int index)
                                    step.kind == "flow" || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
-                                   core::ofModes(step)},
+                                   core::ofModes(step), step.kind == "static" || step.kind == "thermal stress"},
                                   m_properties);
     m_propertyForm->addRow(form);
     connectEdits(form);
@@ -2999,14 +3010,11 @@ void MainWindow::removeShownItem(const QString &key)
     openStudy(m_study.folder);
 }
 
-void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
+// What gravity's and a spin's form ask, done.
+template<class Form> void MainWindow::wireBodyLoad(Form *form, const QString &key)
 {
-    const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
-    auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
-                                 step.kind == core::kResponseOverTime, m_properties);
-    m_propertyForm->addRow(form);
-    connect(form, &GravityForm::refused, this, [this](const QString &why) { say(tr("Cannot apply: %1").arg(why), Tone::Problem); });
-    connect(form, &GravityForm::applied, this, [this, key](const QJsonObject &now) {
+    connect(form, &Form::refused, this, [this](const QString &why) { say(tr("Cannot apply: %1").arg(why), Tone::Problem); });
+    connect(form, &Form::applied, this, [this, key](const QJsonObject &now) {
         QString error;
         const QString at = core::replaceItem(m_study.folder, key, now, &error);
         if (at.isEmpty()) {
@@ -3017,7 +3025,16 @@ void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
         if (selectKey(at))
             say(tr("Applied in study.json: %1").arg(itemWords(m_tree->currentItem())), Tone::Done);
     });
-    connect(form, &GravityForm::removeClicked, this, [this, key] { removeShownItem(key); });
+    connect(form, &Form::removeClicked, this, [this, key] { removeShownItem(key); });
+}
+
+void MainWindow::showGravityForm(const QString &key, const QJsonObject &entry)
+{
+    const core::AnalysisStep &step = m_study.setup.steps.at(size_t(key.section(':', 1, 1).toInt()));
+    auto *form = new GravityForm(entry, m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s2" : "mm/s2", core::ofModes(step),
+                                 step.kind == core::kResponseOverTime, m_properties);
+    m_propertyForm->addRow(form);
+    wireBodyLoad(form, key);
 }
 
 void MainWindow::applyLoad(LoadForm *form, const QString &key)

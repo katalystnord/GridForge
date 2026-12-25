@@ -443,7 +443,7 @@ CASE(supports_and_step_details_are_read)
     CHECK(!s.steps.empty() && s.steps[0].supports.size() == 1 && s.steps[0].supports[0].group == "Bottom");
 }
 
-#define HEAT_AND_FORCE "displacement, force, moment, pressure, gravity, bolt, temperature, heat flux, film, heat source or radiation"
+#define HEAT_AND_FORCE "displacement, force, moment, pressure, gravity, spin, bolt, temperature, heat flux, film, heat source or radiation"
 CASE(each_fault_is_refused_saying_what_and_where)
 {
     CHECK(errorWith("units", "\"in-lbf-s\"") == "units: \"in-lbf-s\" is not one of mm-N-s, m-N-s");

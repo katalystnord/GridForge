@@ -118,6 +118,14 @@ QString throughWords(const Load &l)
     return l.at ? QString(", through x %1, y %2, z %3").arg(number((*l.at)[0]), number((*l.at)[1]), number((*l.at)[2])) : QString();
 }
 
+// "3000 rpm about (0, 0, 1) through (0, 0, 0)"
+QString spinText(const Load &l)
+{
+    return QString("%1 rpm about (%2, %3, %4) through (%5, %6, %7)")
+        .arg(number(l.rpm), number(l.vector.x.value_or(0)), number(l.vector.y.value_or(0)), number(l.vector.z.value_or(0)),
+             number((*l.at)[0]), number((*l.at)[1]), number((*l.at)[2]));
+}
+
 // "500 N mm about +z"
 QString momentText(const Load &l, const UnitNames &u)
 {
@@ -388,6 +396,9 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
                                          components(l.vector) + " " + u.acceleration + shareWords(l.share), "load", key, {}});
                 break;
+            case Load::Kind::Spin:
+                item.children.push_back({"Spin: " + (l.group.isEmpty() ? QString("every solid") : l.group), spinText(l), "load", key, {}});
+                break;
             case Load::Kind::Bolt:
                 item.children.push_back({"Bolt: " + l.group, boltText(l, u), "load", key, {}});
                 break;
@@ -517,6 +528,10 @@ StepTable stepTable(const Study &study)
             case Load::Kind::Gravity:
                 title = "Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group);
                 text = components(l.vector) + " " + u.acceleration + shareWords(l.share);
+                break;
+            case Load::Kind::Spin:
+                title = "Spin: " + (l.group.isEmpty() ? QString("every solid") : l.group);
+                text = spinText(l);
                 break;
             case Load::Kind::Bolt:
                 title = "Bolt: " + l.group;

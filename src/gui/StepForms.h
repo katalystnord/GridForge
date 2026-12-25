@@ -48,6 +48,7 @@ public:
         int loads = 0, supports = 0;  // its own
         double gravity = 0;   // 1 g, for a step that takes it; 0: it takes none
         bool shaken = false;  // a frequency response or a response over time
+        bool spins = false;   // it takes a spin
     };
 
     explicit StepEditForm(const Context &context, QWidget *parent = nullptr);

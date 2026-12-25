@@ -33,7 +33,7 @@ QStringList neededValues(const Setup &setup)
             (step.kind == "flow" ? flow : solid) = true;
         mass = mass || step.kind == "frequency" || ofModes(step);
         for (const Load &load : step.loads)
-            mass = mass || load.kind == Load::Kind::Gravity;
+            mass = mass || load.kind == Load::Kind::Gravity || load.kind == Load::Kind::Spin;
     }
     QStringList out;
     if (solid || (!flow && !heat))

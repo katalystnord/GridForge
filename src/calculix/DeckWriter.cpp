@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <numeric>
+#include <numbers>
 #include <set>
 
 #include <vtkCell.h>
@@ -861,6 +862,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // another group's at a shared edge, that one's share is written again.
     using NodeForces = std::map<std::pair<long long, int>, double>;
     std::map<QString, NodeForces> acting;
+    std::map<QString, QString> spinning;  // each set's axis, as written
     std::set<QString> wasThrough;  // the groups whose force acts through a point
     // Heat over time from a steady state: that state first, a step of its own
     // that keeps nothing, as long as the one after it so that ccx's running time
@@ -878,7 +880,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // After it, supports and forces stand; heat's loads are given anew.
         const bool resumed = settled && step.overTime;
         if (step.replace)
-            acting.clear();
+            acting.clear(), spinning.clear();
+        // Every material a load by mass acts on needs a density.
+        auto needDensity = [&](const QString &on, const char *what) {
+            for (const auto &[group, material] : setup.assign) {
+                const gf::core::Group *g = setup.group(group);
+                bool acted = on.isEmpty() || on == group;
+                if (!acted && g)
+                    for (int solid : setup.group(on)->solids)
+                        acted = acted || std::count(g->solids.begin(), g->solids.end(), solid);
+                const gf::core::Material *m = setup.material(material);
+                if (acted && m && !m->values.count("Density"))
+                    fault(QString("step %1: %2, but material %3 has no Density").arg(step.name, what, m->name));
+            }
+        };
         std::map<QString, NodeForces> set;  // by this step
         // A response over time's loads, each by its own table. ccx stops when two
         // with different ones meet at a node or on a face ("it is not allowed to
@@ -1243,22 +1258,30 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         cloads += QString("%1, %2, %3\n").arg(id).arg(d + 1).arg(inpNumber(share));
                         set[its][{id, d + 1}] += share;
                     }
+            } else if (l.kind == Kind::Spin) {
+                needDensity(l.group, "a spin");
+                const QString on = l.group.isEmpty() ? QString("EALL") : inpName(l.group);
+                const double omega = l.rpm * std::numbers::pi / 30;
+                const Vec axis{l.vector.x.value_or(0), l.vector.y.value_or(0), l.vector.z.value_or(0)};
+                const double size = std::hypot(axis[0], axis[1], axis[2]);
+                QString about;
+                for (double v : *l.at)
+                    about += ", " + inpNumber(v);
+                for (double v : axis)
+                    about += ", " + inpNumber(v / size);
+                deck += QString("** step %1: %2 spins at %3 rpm, %4 rad/s; ccx takes its square\n")
+                            .arg(step.name, l.group.isEmpty() ? QString("every solid") : l.group, inpNumber(l.rpm), QString::number(omega, 'g', 8));
+                // About another axis ccx would add it to the earlier step's.
+                if (const auto was = spinning.find(on); !step.replace && was != spinning.end() && was->second != about)
+                    dloads += QString("%1, CENTRIF, 0%2\n").arg(on, was->second);
+                spinning[on] = about;
+                dloads += QString("%1, CENTRIF, %2%3\n").arg(on, inpNumber(omega * omega), about);
             } else {
                 const double x = l.vector.x.value_or(0), y = l.vector.y.value_or(0), z = l.vector.z.value_or(0);
                 const double size = std::sqrt(x * x + y * y + z * z);
                 if (size == 0)
                     fault(QString("step %1: gravity of size 0").arg(step.name));
-                // Every material the gravity acts on needs a density.
-                for (const auto &[group, material] : setup.assign) {
-                    const gf::core::Group *g = setup.group(group);
-                    bool acted = l.group.isEmpty() || l.group == group;
-                    if (!acted && g)
-                        for (int solid : setup.group(l.group)->solids)
-                            acted = acted || std::count(g->solids.begin(), g->solids.end(), solid);
-                    const gf::core::Material *m = setup.material(material);
-                    if (acted && m && !m->values.count("Density"))
-                        fault(QString("step %1: gravity, but material %2 has no Density").arg(step.name, m->name));
-                }
+                needDensity(l.group, "gravity");
                 const QString on = l.group.isEmpty() ? QString("EALL") : inpName(l.group);
                 if (swings) {
                     const auto same = std::find_if(pulls.begin(), pulls.end(), [&](const Pull &p) {

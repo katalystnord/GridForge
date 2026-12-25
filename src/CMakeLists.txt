@@ -143,6 +143,7 @@ add_library(gf_gui STATIC
     gui/MainWindow.cpp
     gui/LoadForm.cpp
     gui/GravityForm.cpp
+    gui/SpinForm.cpp
     gui/FlowForm.cpp
     gui/CurvePlot.cpp
     gui/TimePlot.cpp
