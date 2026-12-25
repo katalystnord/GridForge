@@ -61,7 +61,9 @@ them apart.
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
 | GridForge | `... in the cycle (derived)`, `displacement furthest out (derived)` | a shaken part's cycle (study spec 4.12) |
 
-A node ccx gave no value of a field has NaN there. `node id` and `element id` carry the mesh's own
+A node ccx gave no value of a field has NaN there, and so has
+every node at a time point whose step was not asked for a field that
+another was; a `stored:` line of the provenance says at which. `node id` and `element id` carry the mesh's own
 numbers.
 
 ## 3. Units, and the provenance

@@ -145,6 +145,8 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
             return fail("the results hold no displacements");
         if (!rf)
             return fail("the results hold no reactions; ask the step for its \"reaction\" output");
+        if (rf->GetNumberOfTuples() > 0 && std::isnan(rf->GetComponent(0, 0)))
+            return fail(QString("time point %1 of the results holds no reactions; ask every step for its \"reaction\" output").arg(k + 1));
         if (k == 0) {
             // The gauge points found once, in the part as it was made.
             const std::array<double, 3> *at[2] = {&a, &b};

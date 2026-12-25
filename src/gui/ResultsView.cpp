@@ -154,6 +154,7 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     colours->AddRGBPoint(range[0], 0.231373, 0.298039, 0.752941);
     colours->AddRGBPoint((range[0] + range[1]) / 2, 0.865003, 0.865003, 0.865003);
     colours->AddRGBPoint(range[1], 0.705882, 0.0156863, 0.14902);
+    colours->SetNanColor(0.72, 0.73, 0.75);  // no value there: gray, no color of the bar's
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(frame.surface);
     mapper->SetLookupTable(colours);
