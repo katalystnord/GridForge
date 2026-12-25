@@ -1,5 +1,6 @@
 #include "gui/StepForms.h"
 #include "gui/MeasuredForm.h"
+#include "gui/WrapLayout.h"
 
 #include "core/StudyEdit.h"
 #include "gui/Icon.h"
@@ -121,8 +122,7 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     name->setObjectName(QStringLiteral("stepRename"));
     form->addRow(tr("New name"), name);
     auto *buttons = new QWidget(this);
-    auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
+    auto *row = new WrapLayout(buttons);  // in one line they pushed the form past the panel's edge
     auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
     rename->setObjectName(QStringLiteral("renameStep"));
     auto *up = new QPushButton(style()->standardIcon(QStyle::SP_ArrowUp), tr("Earlier"), buttons);
@@ -141,7 +141,6 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     row->addWidget(up);
     row->addWidget(down);
     row->addWidget(remove);
-    row->addStretch();
     form->addRow(buttons);
 
     auto doRename = [this, name] {

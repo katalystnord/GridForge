@@ -18,6 +18,7 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
 {
     auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     // Two groups of faces; ccx's contact between them.
     auto *dependent = new QComboBox(this);
     dependent->setObjectName(QStringLiteral("contactDependent"));
@@ -25,6 +26,11 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     auto *independent = new QComboBox(this);
     independent->setObjectName(QStringLiteral("contactIndependent"));
     independent->addItems(context.faceGroups);
+    // As wide as the panel, not as the longest name or choice.
+    for (QComboBox *box : {dependent, independent}) {
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(10);
+    }
     if (context.faceGroups.size() > 1)
         independent->setCurrentIndex(1);
     form->addRow(tr("Faces"), dependent);
@@ -47,7 +53,8 @@ ContactForm::ContactForm(const Context &context, QWidget *parent)
     form->addRow(tr("Friction coefficient"), friction);
     // Tied: held together in tension too, and sideways by a stick slope
     // (ccx needs one for tied faces; friction means nothing to them).
-    auto *tied = new QCheckBox(tr("Tied: held together, pulled as well as pushed"), this);
+    auto *tied = new QCheckBox(tr("Tied: held together"), this);
+    tied->setToolTip(tr("The faces hold when pulled as well as pushed, and do not slide"));
     tied->setObjectName(QStringLiteral("contactTied"));
     form->addRow(QString(), tied);
     auto *stick = new QLineEdit(this);

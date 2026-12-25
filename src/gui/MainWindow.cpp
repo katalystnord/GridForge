@@ -3399,6 +3399,8 @@ void MainWindow::showMaterialEditing(const QString &material)
                                 m_properties);
         path->setObjectName(QStringLiteral("materialCardPath"));
         path->setWordWrap(true);
+        path->setMinimumWidth(60);  // not as wide as its longest word
+        path->setToolTip(path->text());
         path->setTextInteractionFlags(Qt::TextSelectableByMouse);
         m_propertyForm->addRow(tr("Card"), path);
         auto *change = new QPushButton(m->card.isEmpty() ? tr("Choose a card...") : tr("Change card..."),
@@ -3598,6 +3600,7 @@ void MainWindow::showPlasticCurve(const QString &material)
     m_plasticSource = new QLabel(m_properties);
     m_plasticSource->setObjectName(QStringLiteral("plasticSource"));
     m_plasticSource->setWordWrap(true);
+    m_plasticSource->setMinimumWidth(60);  // not as wide as its longest word, a file's name
     m_plasticSource->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_propertyForm->addRow(tr("Plastic curve"), m_plasticSource);
 
@@ -3765,6 +3768,7 @@ void MainWindow::plasticRowsChanged()
     m_plasticCheck->setPalette(p);
     m_plasticSource->setText(m_plasticNotes.isEmpty() ? (any ? tr("typed here") : tr("none"))
                                                       : m_plasticNotes.join("\n"));
+    m_plasticSource->setToolTip(m_plasticNotes.join("\n"));
     m_plasticApply->setEnabled(any && check.problems.isEmpty() && (m_plasticRead || m_plasticTyped));
 }
 
