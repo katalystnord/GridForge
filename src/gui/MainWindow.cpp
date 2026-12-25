@@ -142,8 +142,27 @@ namespace {
 
 // GridForge's identity (David, 2026-11-17): ParaView's layout, but its own
 // colours, so the two are told apart at a glance. Ember orange for the
-// accent (the banner, selections, the selected tab's line: gui/Style),
+// accent (selections, the selected tab's line, Apply: gui/Style),
 // dark graphite for the view.
+// How long a message shows over the next step, milliseconds; it stays in Messages.
+constexpr int messageTime = 4000, problemTime = 8000;
+
+// One line, shortened to the room there is; the whole of it in its tip.
+class HintLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override { return {60, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setPen(parentWidget()->palette().color(QPalette::WindowText));  // as the status bar's messages
+        p.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()));
+    }
+};
+
 // A shade lighter than first (David, 2026-11-18; was 0.105 to 0.305).
 const double graphiteBottom[3] = {0.180, 0.188, 0.200};
 const double graphiteTop[3] = {0.400, 0.412, 0.431};
@@ -269,21 +288,6 @@ MainWindow::MainWindow(QWidget *parent)
     auto *column = new QVBoxLayout(centre);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
-    // The one next step, across the top of the view (as TenSense's banner).
-    m_banner = new QLabel(centre);
-    m_banner->setObjectName(QStringLiteral("nextStep"));
-    m_banner->setAutoFillBackground(true);
-    QPalette bannerColours = m_banner->palette();
-    bannerColours.setColor(QPalette::Window, ember);
-    bannerColours.setColor(QPalette::WindowText, Qt::white);
-    m_banner->setPalette(bannerColours);
-    m_banner->setMargin(7);
-    QFont bannerFont = m_banner->font();
-    bannerFont.setPointSizeF(bannerFont.pointSizeF() * 1.08);
-    bannerFont.setWeight(QFont::DemiBold);
-    m_banner->setFont(bannerFont);
-    m_banner->setWordWrap(true);
-    column->addWidget(m_banner);
     m_layouts = new QTabBar(centre);
     m_layouts->setObjectName(QStringLiteral("layouts"));
     m_layouts->setExpanding(false);  // tabs at the left, as ParaView's
@@ -322,6 +326,12 @@ MainWindow::MainWindow(QWidget *parent)
     column->addWidget(m_view, 1);
     setCentralWidget(centre);
 
+    // The one next step, in the status bar as FreeCAD's hints and Abaqus' prompt (David,
+    // 2026-12-25; an ember banner over the view before). A message shows over it for a while.
+    m_nextStep = new HintLabel(this);
+    m_nextStep->setObjectName(QStringLiteral("nextStep"));
+    statusBar()->addWidget(m_nextStep, 1);
+
     buildDocks();
     buildActions();
 
@@ -336,7 +346,6 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->addPermanentWidget(m_units);
     connect(&m_runner, &core::JobRunner::line, this, &MainWindow::onJobLine);
     connect(&m_runner, &core::JobRunner::finished, this, &MainWindow::onJobFinished);
-    statusBar()->showMessage(tr("Open a study (File, Open Study)"));
 
     connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
@@ -973,7 +982,8 @@ void MainWindow::say(const QString &message, Tone tone)
     // Shortened to fit beside the units; the whole of it is in Messages.
     const int room = statusBar()->width() - m_units->sizeHint().width()
                      - (m_progress->isVisible() ? m_progress->width() : 0) - 48;
-    statusBar()->showMessage(statusBar()->fontMetrics().elidedText(message, Qt::ElideRight, std::max(200, room)));
+    statusBar()->showMessage(statusBar()->fontMetrics().elidedText(message, Qt::ElideRight, std::max(200, room)),
+                             tone == Tone::Problem ? problemTime : messageTime);
 }
 
 namespace {
@@ -1664,6 +1674,8 @@ void MainWindow::meshArrived(const MeshDone &done)
     m_edgesActor = edges;
     edges->Register(nullptr);
     refreshMarkers();
+    if (auto *form = m_properties->findChild<LoadForm *>())
+        form->meshChanged();
     showLayer(m_layouts->currentIndex());
     setCamera(-1, -1, -1, 0, 0, 1);
     checkGroups();
@@ -1792,7 +1804,7 @@ void MainWindow::typeAgain(const Typed &t)
     }
 }
 
-void MainWindow::updateBanner()
+void MainWindow::updateNextStep()
 {
     WindowState s;
     s.studyOpen = !m_study.folder.isEmpty();
@@ -1845,7 +1857,16 @@ void MainWindow::updateBanner()
     s.percent = m_percent;
     s.outcome = m_outcome;
     s.predictionSolved = !m_predict->checked().isEmpty();
-    m_banner->setText(nextStep(s));
+    const QString next = nextStep(s);
+    m_nextStep->setText(next);
+    m_nextStep->setToolTip(next);
+    // What must not be missed is in Messages too, once, where it stays.
+    using O = WindowState::Outcome;
+    const bool stays = !s.running && ((s.outcome == O::Solved && s.resultsOld) || s.outcome == O::Unrecorded);
+    const QString noted = stays ? m_study.folder + "\n" + next : QString();
+    if (stays && noted != m_noted)
+        appendLine(m_messages, next, Tone::Warning);
+    m_noted = noted;
 }
 
 void MainWindow::updateActions()
@@ -1891,7 +1912,7 @@ void MainWindow::updateActions()
     m_slicePosition->setEnabled(sliced);
     m_arrows->setEnabled(sliced);
     m_openParaView->setEnabled(results);
-    updateBanner();
+    updateNextStep();
 }
 
 void MainWindow::setJobState(const QString &state)
@@ -2196,7 +2217,7 @@ void MainWindow::showPrediction(const QString &resultsFile)
     m_outcome = WindowState::Outcome::Predicted;
     readResultsFile(resultsFile, tr(" reading the prediction... "));
     updateActions();
-    updateBanner();
+    updateNextStep();
 }
 
 void MainWindow::showMeshCheck()
@@ -2292,11 +2313,10 @@ void MainWindow::onStudyLine(const StudyLine &line)
         m_refineVerdict = line.verdict;
     if (m_restSweep && line.text.startsWith("case "))
         m_sweep->refresh();
-    // A step's own lines lead the status bar, its tool's only the Job dock.
+    // A step's own lines go in the status bar's sentence, its tool's only in the Job dock.
     if (!line.detail && !line.problem && m_studyRun.folder() == m_study.folder) {
         m_progressText = line.text;
-        updateBanner();
-        statusBar()->showMessage(line.text);
+        updateNextStep();
     }
 }
 
@@ -2315,7 +2335,7 @@ void MainWindow::onStatus(const QString &folder, const std::map<QString, QString
         const QString of = QDir(folder).relativeFilePath(shownResults()).section('/', 1, 1);
         const auto found = said.find(of);
         m_resultsOld = found != said.end() && runMark(found->second) == RunMark::Pending;
-        updateBanner();
+        updateNextStep();
     }
     QTreeWidgetItem *runs = nullptr;
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
@@ -2393,7 +2413,7 @@ void MainWindow::onRestFinished(int exitCode)
             showPrediction(made);
         }
         updateActions();
-        updateBanner();
+        updateNextStep();
         return;
     }
     if (m_restSweep) {
@@ -2429,7 +2449,7 @@ void MainWindow::onRestFinished(int exitCode)
             }
         }
         updateActions();
-        updateBanner();
+        updateNextStep();
         return;
     }
     if (m_restRefine) {
@@ -2481,8 +2501,7 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
         m_progress->setValue(qRound(100 * l.fraction));
         m_progressText = l.text;
         m_percent = qRound(100 * l.fraction);
-        updateBanner();
-        statusBar()->showMessage(tr("%1: %2").arg(m_toolkitName, l.text));
+        updateNextStep();
         break;
     case Type::Metric:
         appendLine(m_job, "        " + core::metricLogText(l), toneOf(l));
@@ -2964,14 +2983,14 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     }
     context.power = metres ? "W" : "mW";
     context.firstFace = faces.empty() ? 0 : faces.front();
-    vtkSmartPointer<vtkPolyData> surface = m_surface;
-    context.normal = [surface, faces](QString *problem) -> std::optional<core::Vec3> {
-        if (!surface || faces.empty()) {
+    // On the mesh there is when it is asked: a form opened while meshing outlives that.
+    context.normal = [this, faces](QString *problem) -> std::optional<core::Vec3> {
+        if (!m_surface || faces.empty()) {
             if (problem)
                 *problem = faces.empty() ? QString("no faces") : QString("the mesh is not made yet");
             return std::nullopt;
         }
-        const auto n = mesh::outwardNormal(surface, faces, problem);
+        const auto n = mesh::outwardNormal(m_surface, faces, problem);
         if (!n)
             return std::nullopt;
         return core::Vec3{(*n)[0], (*n)[1], (*n)[2]};

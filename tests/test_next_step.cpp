@@ -1,4 +1,4 @@
-// The banner's next step for each state of the window.
+// The status bar's next step for each state of the window.
 
 #include "gui/CurvePlot.h"
 #include "gui/NextStep.h"

@@ -151,7 +151,7 @@ Every prediction is kept, in `<study>-prediction/1`, `2`, and so on.
 Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
 
 - A prediction is said to be one wherever it is shown: over the part in
-  the view, in the banner, the dock, the study tree and its files.
+  the view, in the status bar, the dock, the study tree and its files.
 - Outside the range it was trained over it answers, says so, and gives no
   give or take. (Ansys SimAI and Altair PhysicsAI show a
   [confidence](https://ansyshelp.ansys.com/public/Views/Secured/SimAI/v000/en/SimAI_ug/SimAI_ug/C_UG_SAI_confidence_score.html)

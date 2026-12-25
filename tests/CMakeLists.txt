@@ -1900,10 +1900,15 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # still the first solve's, not refine-1-solve's); with Stop not reaching
 # gf-study refine, stop_ends_a_refine_and_leaves_nothing_running red.
 
-# The banner's next step for each state of the window.
+# The status bar's next step for each state of the window (a banner's until 2026-12-25).
+# NEGATIVE CHECKS, 2026-12-25, in the walkthrough: gridforge_is_told_from_paraview_at_a_
+# glance red with the sentence over the view again; a_study_that_cannot_be_read_is_said_in_
+# messages red with messages that stay; the case of a study changed after its solve red
+# with the warning kept out of Messages; a_load_opened_while_meshing_finds_its_direction_
+# once_meshed red with the form not told of the mesh, and with the mesh there was kept.
 add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
-add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
+add_test(NAME the_status_bar_says_the_one_next_step COMMAND test_next_step)
 # The camera outside the part however long it is along the view: the fit
 # before, stepping nearer the part's middle, went inside a plate seen end
 # on (2026-12-23, found by walking the first study).

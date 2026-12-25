@@ -747,7 +747,7 @@ private slots:
     }
 
     // A flow set up from the window (study spec 4.10, added 2026-12-13):
-    // the pipe's example without its outlet; the banner asks for it, a
+    // the pipe's example without its outlet; the status bar asks for it, a
     // face clicked is offered the flow's choices, not a support or load;
     // the inlet's speed edited where it stands; Add Step offers Flow.
     void a_flow_is_set_up_in_the_window()
@@ -782,8 +782,8 @@ private slots:
         w.show();
         QVERIFY(w.openStudy(to));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QCOMPARE(banner->text(),
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QCOMPARE(hint->text(),
                  QString("Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties."));
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         QVERIFY(findItem(tree, "Inlet: Inlet") && findItem(tree, "Walls"));
@@ -802,7 +802,7 @@ private slots:
         clickLaidOut(props->findChild<QPushButton *>("applyFlow"));
         QTRY_VERIFY(findItem(tree, "Outlet: Outlet"));
         QCOMPARE(findItem(tree, "Outlet: Outlet")->text(1), QString("out at 0 MPa"));
-        QCOMPARE(banner->text(), QString("Mesh ready. Press Run (F5) to solve the flow with OpenFOAM."));
+        QCOMPARE(hint->text(), QString("Mesh ready. Press Run (F5) to solve the flow with OpenFOAM."));
 
         // The inlet's speed, edited.
         tree->setCurrentItem(findItem(tree, "Inlet: Inlet"));
@@ -1031,12 +1031,20 @@ private slots:
         // David, 2026-11-17: ParaView's layout, GridForge's own colours.
         MainWindow w;
         w.show();
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QVERIFY(banner && banner->isVisible());
-        QCOMPARE(banner->text(), QString("Open a study: File, Open Study, or make one from a part's geometry: File, New Study from Geometry."));
-        QCOMPARE(banner->palette().color(QPalette::Window), QColor(226, 92, 29));  // ember
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QVERIFY(hint && hint->isVisible());
+        QCOMPARE(hint->text(), QString("Open a study: File, Open Study, or make one from a part's geometry: File, New Study from Geometry."));
+        // In the status bar, in its own colours; nothing over the view but its tabs
+        // (David, 2026-12-25; an ember hint there before).
+        QVERIFY(w.statusBar()->isAncestorOf(hint));
+        QVERIFY(!hint->autoFillBackground());
+        QCOMPARE(w.findChild<QWidget *>("viewRow")->y(), 0);
+        // A message shows over it, and gives way to it again.
+        w.statusBar()->showMessage("a message", 100);
+        QVERIFY(!hint->isVisible());
+        QTRY_VERIFY(hint->isVisible());
         // A selection is a light ember tint with dark text (David,
-        // 2026-12-12: soften it); full ember stays for the banner, the
+        // 2026-12-12: soften it); full ember stays for the
         // line under the selected tab and Apply.
         const QColor selected = w.palette().color(QPalette::Highlight);
         QVERIFY(selected.lightness() > 200 && selected.red() > selected.green() && selected.green() > selected.blue());
@@ -1051,19 +1059,19 @@ private slots:
         QVERIFY(bottom[0] > 0.15 && bottom[0] < 0.25 && bottom[2] < 0.25);
     }
 
-    void the_banner_follows_the_study_through_a_solve()
+    void the_status_bar_follows_the_study_through_a_solve()
     {
         stand_in_ccx(false);
         MainWindow w;
         w.show();
         QTemporaryDir dir;
         QVERIFY(w.openStudy(boxStudy(dir)));
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QCOMPARE(banner->text(), QString("Meshing box.step ... the window stays yours meanwhile; Stop ends it."));
-        QTRY_COMPARE_WITH_TIMEOUT(banner->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QCOMPARE(hint->text(), QString("Meshing box.step ... the window stays yours meanwhile; Stop ends it."));
+        QTRY_COMPARE_WITH_TIMEOUT(hint->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
         w.findChild<QAction *>("run")->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(
-            banner->text(), QString("Run 1 solved. Step through the increments in Results, or Open in ParaView."), 60000);
+            hint->text(), QString("Run 1 solved. Step through the increments in Results, or Open in ParaView."), 60000);
     }
 
     // Measured against predicted in the window (core/TestCurve): a
@@ -1083,8 +1091,8 @@ private slots:
         auto *compare = w.findChild<QAction *>("compareTest");
         QVERIFY(compare && !compare->isEnabled());  // nothing solved yet
         w.findChild<QAction *>("run")->trigger();
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 1 solved"), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().startsWith("Run 1 solved"), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
         QVERIFY(compare->isEnabled());
         compare->trigger();
@@ -1144,7 +1152,7 @@ private slots:
         QVERIFY(!props->findChild<QLineEdit *>("testFile")->isEnabled());
         // A second solve compares again, by itself.
         w.findChild<QAction *>("run")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 2 solved"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().startsWith("Run 2 solved"), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QVERIFY(QFile::exists(QDir(study).filePath("steps/compare/runs/2/compare.csv")));
         // And the study opened again shows it at once.
@@ -1337,8 +1345,8 @@ private slots:
     }
 
     // Meshing runs in a process of its own (core/MeshRun): Stop ends it at
-    // once, and the banner says how to mesh again.
-    void stop_ends_a_meshing_at_once_and_the_banner_says_so()
+    // once, and the status bar says how to mesh again.
+    void stop_ends_a_meshing_at_once_and_the_status_bar_says_so()
     {
         MainWindow w;
         w.show();
@@ -1377,10 +1385,10 @@ private slots:
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 10000);
         qunsetenv("GF_MESH_WORKER");
-        const QString banner = w.findChild<QLabel *>("nextStep")->text();
-        QVERIFY2(banner.startsWith("The mesh could not be made: the mesher stopped working while meshing box.step "
+        const QString hint = w.findChild<QLabel *>("nextStep")->text();
+        QVERIFY2(hint.startsWith("The mesh could not be made: the mesher stopped working while meshing box.step "
                                    "(it crashed; nothing of the study is lost)"),
-                 qPrintable(banner));
+                 qPrintable(hint));
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("double free or corruption"));
         // And goes on: the study reloaded meshes with the real mesher.
         w.findChild<QAction *>("reloadStudy")->trigger();
@@ -1862,8 +1870,8 @@ private slots:
         w.show();
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QVERIFY(banner && banner->text().contains("load"));  // the static step made with the study needs one
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QVERIFY(hint && hint->text().contains("load"));  // the static step made with the study needs one
         w.findChild<QAction *>("addStep")->trigger();
         auto *props = w.findChild<QWidget *>("properties");
         auto *kind = props->findChild<QComboBox *>("stepKind");
@@ -1880,7 +1888,7 @@ private slots:
         QVERIFY(item && tree->currentItem() == item);
         QCOMPARE(item->text(1), QString("natural frequencies, 10 modes"));
         // No load is asked for any more.
-        QVERIFY2(!banner->text().contains("load"), qPrintable(banner->text()));
+        QVERIFY2(!hint->text().contains("load"), qPrintable(hint->text()));
         props = w.findChild<QWidget *>("properties");
         auto *modes = props->findChild<QLineEdit *>("edit:modes");
         QVERIFY(modes && !props->findChild<QLineEdit *>("edit:initial"));
@@ -1984,8 +1992,8 @@ private slots:
         QCOMPARE(int(s.setup.steps.size()), 1);
         QCOMPARE(s.setup.steps[0].kind, QString("heat"));
         QVERIFY(!findItem(tree, "Supports"));
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QVERIFY2(banner->text().startsWith("Set its temperature:"), qPrintable(banner->text()));
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QVERIFY2(hint->text().startsWith("Set its temperature:"), qPrintable(hint->text()));
         // The top (z = 200): only heat's loads are offered.
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 5, 200));
@@ -4765,7 +4773,7 @@ private slots:
 
     // A run with results and no run record (made before GridForge kept
     // them, or copied without it) is shown but not called solved: the
-    // banner and the Jobs row say what the tree's Runs says (David's
+    // status bar and the Jobs row say what the tree's Runs says (David's
     // screenshot, 2026-12-14: "Run 1 solved" over an amber "solve").
     void a_run_without_its_record_is_shown_but_not_called_solved()
     {
@@ -4786,13 +4794,13 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(w.openStudy(study));
-        // The banner speaks of the results once the mesh is in too: on a
+        // The status bar speaks of the results once the mesh is in too: on a
         // slow machine (CI's, 2026-12-16 and 2026-12-19; here, on one busy
         // CPU) the results were read while the mesh still loaded.
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults() && !w.meshing(), 60000);
         QVERIFY(w.findChild<QAction *>("lastIncrement")->isEnabled());  // shown all the same
-        const QString banner = w.findChild<QLabel *>("nextStep")->text();
-        QVERIFY2(banner.startsWith("Results of run 1 are shown, but the run has no record"), qPrintable(banner));
+        const QString hint = w.findChild<QLabel *>("nextStep")->text();
+        QVERIFY2(hint.startsWith("Results of run 1 are shown, but the run has no record"), qPrintable(hint));
         QCOMPARE(findItem(w.findChild<QTreeWidget *>("studyTree"), "solve")->text(1),
                  QString("CalculiX, results of run 1 shown, not recorded"));
     }
@@ -5414,25 +5422,25 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
     {
         // ROADMAP Phase 3's exit: from what FreeCAD's macro exports (the
         // box and its groups, fixtures/freecad) to a results file for
-        // ParaView, each step the one the banner says. The solve is the
+        // ParaView, each step the one the status bar says. The solve is the
         // stand-in ccx (the suite runs where ccx is not installed); the
         // AppImage's smoke test solves with the real one.
         stand_in_ccx(false);
         MainWindow w;
         w.resize(1400, 900);
         w.show();
-        auto *banner = w.findChild<QLabel *>("nextStep");
+        auto *hint = w.findChild<QLabel *>("nextStep");
         auto said = [&](const char *start) {
-            return QTest::qWaitFor([&] { return banner->text().startsWith(start); }, 120000);
+            return QTest::qWaitFor([&] { return hint->text().startsWith(start); }, 120000);
         };
         QVERIFY2(said("Open a study: File, Open Study, or make one from a part's geometry: File, New Study from Geometry."),
-                 qPrintable(banner->text()));
+                 qPrintable(hint->text()));
         QTemporaryDir dir;
         const QString folder = dir.filePath("box");
         QVERIFY(w.newStudy(QString(GF_FIXTURES) + "/freecad/box.brep", folder));
-        QVERIFY2(said("Mesh ready. Add the 3 groups named in FreeCAD"), qPrintable(banner->text()));
+        QVERIFY2(said("Mesh ready. Add the 3 groups named in FreeCAD"), qPrintable(hint->text()));
         w.findChild<QAction *>("addFreecadGroups")->trigger();
-        QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(banner->text()));
+        QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(hint->text()));
         // The first material goes on every solid: here the group that
         // holds the one solid.
         addBlankMaterial(w);
@@ -5444,14 +5452,14 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY2(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
                      "Material Steel added, on every solid (group Steel part)"),
                  qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText()));
-        QVERIFY2(said("Hold the part:"), qPrintable(banner->text()));
+        QVERIFY2(said("Hold the part:"), qPrintable(hint->text()));
         // Held on its side x = 10 (face 2), in view from the start.
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 5, 22));
         props = w.findChild<QWidget *>("properties");
         QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
-        QVERIFY2(said("Load it:"), qPrintable(banner->text()));
+        QVERIFY2(said("Load it:"), qPrintable(hint->text()));
         // Pushed down on its top (z = 30): 100 N in -z.
         w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(nullptr);
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 10, 30));
@@ -5461,7 +5469,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QTest::mouseClick(props->findChild<QToolButton *>("dir:z"), Qt::LeftButton);  // again: -z
         QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "100");
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
-        QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(banner->text()));
+        QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(hint->text()));
         QString error;
         const gf::core::Study s = gf::core::readStudy(folder, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -5469,7 +5477,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(w.findChild<QAction *>("run")->isEnabled());
         w.findChild<QAction *>("run")->trigger();
         QVERIFY2(said("Run 1 solved. Step through the increments in Results, or Open in ParaView."),
-                 qPrintable(banner->text()));
+                 qPrintable(hint->text()));
         // The file for ParaView, and the way to it.
         QVERIFY(QFile::exists(folder + "/steps/solve/runs/1/results/results.vtkhdf"));
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);  // read on a worker, then drawn
@@ -5484,14 +5492,15 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         MainWindow w;
         w.resize(1400, 900);
         w.show();
-        auto *banner = w.findChild<QLabel *>("nextStep");
+        auto *hint = w.findChild<QLabel *>("nextStep");
         auto *messages = w.findChild<QPlainTextEdit *>("messages");
         auto said = [&](const char *start) {
-            return QTest::qWaitFor([&] { return banner->text().startsWith(start); }, 120000);
+            return QTest::qWaitFor([&] { return hint->text().startsWith(start); }, 120000);
         };
         auto picture = [&](const char *name) {
             if (screenshot.isEmpty())
                 return;
+            QTRY_VERIFY_WITH_TIMEOUT(hint->isVisible(), 12000);
             QTest::qWait(400);
             w.grab().save(screenshot.chopped(4) + "-first-" + name + ".png");
         };
@@ -5499,14 +5508,14 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         dir.setAutoRemove(screenshot.isEmpty());  // with pictures, the study is kept too
         const QString folder = dir.filePath("first");
         QVERIFY(w.newStudy(QString(GF_EXAMPLES) + "/first-study/plate.step", folder));
-        QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(banner->text()));
+        QVERIFY2(said("Give the part a material: Study, Add Material."), qPrintable(hint->text()));
         picture("1-meshed");
         bool chose = false;
         inMaterialWindow([&](gf::gui::MaterialWindow *mw) { chose = chooseCard(mw, "Steel-Generic", "Steel"); });
         w.findChild<QAction *>("addMaterial")->trigger();
         QVERIFY(chose);
         picture("2-material");
-        QVERIFY2(said("Hold the part:"), qPrintable(banner->text() + "\n" + messages->toPlainText()));
+        QVERIFY2(said("Hold the part:"), qPrintable(hint->text() + "\n" + messages->toPlainText()));
         // Its left end, seen from the left.
         auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
         w.findChild<QAction *>("pqXPlus")->trigger();
@@ -5515,7 +5524,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
         picture("3-held");
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
-        QVERIFY2(said("Load it:"), qPrintable(banner->text()));
+        QVERIFY2(said("Load it:"), qPrintable(hint->text()));
         QVERIFY(messages->toPlainText().endsWith("Added in study.json: Fixed: Face 1"));
         w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(nullptr);
         w.findChild<QAction *>("pqXMinus")->trigger();
@@ -5528,13 +5537,13 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
                  qPrintable(props->findChild<QLabel *>("direction")->text()));
         picture("4-pulled");
         clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
-        QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(banner->text()));
+        QVERIFY2(said("Mesh ready. Press Run (F5) to solve with CalculiX."), qPrintable(hint->text()));
         if (!qEnvironmentVariableIsSet("GF_REAL_CCX"))
             return;
         const QByteArray was = qgetenv("GF_CCX");
         qputenv("GF_CCX", qgetenv("GF_REAL_CCX"));
         w.findChild<QAction *>("run")->trigger();
-        QVERIFY2(said("Run 1 solved."), qPrintable(banner->text() + "\n" + messages->toPlainText()));
+        QVERIFY2(said("Run 1 solved."), qPrintable(hint->text() + "\n" + messages->toPlainText()));
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         w.findChild<QAction *>("pqIsometricView")->trigger();
         picture("5-solved");
@@ -5727,7 +5736,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(!w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Problem"));
     }
 
-    // Solved, then changed: the banner does not go on saying it is solved,
+    // Solved, then changed: the status bar does not go on saying it is solved,
     // and says so again once the change is taken back.
     void a_study_changed_since_its_solve_is_not_called_solved()
     {
@@ -5739,17 +5748,19 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         w.findChild<QAction *>("run")->trigger();
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 1 solved."), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().startsWith("Run 1 solved."), 60000);
         QString error;
         QVERIFY(gf::core::editStudy(study, "material:Steel", {{"YoungsModulus", 70000.}}, &error));
         QVERIFY(w.openStudy(study));
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text() == "The study has changed since run 1 was solved: its results are the "
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text() == "The study has changed since run 1 was solved: its results are the "
                                                    "old ones. Press Run (F5) to solve it as it is now.",
                                  30000);
+        // In Messages too, once, where it stays.
+        QTRY_COMPARE(w.findChild<QPlainTextEdit *>("messages")->toPlainText().count("The study has changed since run 1 was solved"), 1);
         QVERIFY(gf::core::editStudy(study, "material:Steel", {{"YoungsModulus", 210000.}}, &error));
         QVERIFY(w.openStudy(study));
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith("Run 1 solved."), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().startsWith("Run 1 solved."), 30000);
     }
 
     // Remove takes the row the cursor is in, not the last.
@@ -6006,13 +6017,13 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QTemporaryDir dir;
         const QString study = boxStudy(dir);
         QVERIFY(w.openStudy(study));
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QTRY_COMPARE_WITH_TIMEOUT(banner->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QTRY_COMPARE_WITH_TIMEOUT(hint->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
         auto *run = w.findChild<QAction *>("run"), *stop = w.findChild<QAction *>("stop");
         run->trigger();
         QVERIFY(w.preparingRun());
         QVERIFY(!run->isEnabled() && stop->isEnabled());
-        QVERIFY2(banner->text().startsWith("Solving with CalculiX, run 1"), qPrintable(banner->text()));
+        QVERIFY2(hint->text().startsWith("Solving with CalculiX, run 1"), qPrintable(hint->text()));
         stop->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(!w.preparingRun(), 60000);
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
@@ -6022,7 +6033,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(run->isEnabled() && !stop->isEnabled());
         // And the next is solved as ever.
         run->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains("solved. Step through"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().contains("solved. Step through"), 60000);
     }
 
     // Another study opened while a run is prepared: the run goes on for its
@@ -6035,16 +6046,16 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QTemporaryDir dir, other;
         const QString study = boxStudy(dir), second = boxStudy(other);
         QVERIFY(w.openStudy(study));
-        auto *banner = w.findChild<QLabel *>("nextStep");
-        QTRY_COMPARE_WITH_TIMEOUT(banner->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QTRY_COMPARE_WITH_TIMEOUT(hint->text(), QString("Mesh ready. Press Run (F5) to solve with CalculiX."), 60000);
         w.findChild<QAction *>("run")->trigger();
         QVERIFY(w.preparingRun());
         QVERIFY(w.openStudy(second));
-        QVERIFY2(!banner->text().startsWith("Solving"), qPrintable(banner->text()));
+        QVERIFY2(!hint->text().startsWith("Solving"), qPrintable(hint->text()));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(QDir(study).filePath("steps/solve/runs/1/results/results.json")), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);
         QVERIFY(!QDir(second).exists("steps/solve/runs"));
-        QVERIFY2(banner->text().startsWith("Mesh ready"), qPrintable(banner->text()));
+        QVERIFY2(hint->text().startsWith("Mesh ready"), qPrintable(hint->text()));
     }
 
     void stop_cancels_a_running_solve()
@@ -6320,6 +6331,37 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(longName));
     }
 
+    // A load looked at while the part is meshed: its direction, measured on the
+    // mesh, is said once there is one, and Apply takes it (2026-12-25: "the mesh is
+    // not made yet" stayed, in red, and Apply was refused).
+    void a_load_opened_while_meshing_finds_its_direction_once_meshed()
+    {
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QString error;
+        const gf::core::Study before = gf::core::readStudy(study, &error);
+        const QString group = before.setup.steps[0].loads[0].group;
+        const QString key = gf::core::addItem(study, "step:0", QJsonObject{{"group", group}, {"force", QJsonObject{{"y", 5}}}, {"direction", "+y"}}, &error);
+        QVERIFY2(!key.isEmpty(), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QVERIFY(w.meshing());
+        w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(findItem(w.findChild<QTreeWidget *>("studyTree"), "Force: " + group));
+        auto *props = w.findChild<QWidget *>("properties");
+        QVERIFY(props->findChild<QToolButton *>("dir:normal"));
+        props->findChild<QToolButton *>("dir:normal")->click();
+        auto says = [&](const char *words) {
+            for (const QLabel *l : props->findChildren<QLabel *>())
+                if (l->text().contains(words))
+                    return true;
+            return false;
+        };
+        QVERIFY(w.meshing() && says("the mesh is not made yet"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(!says("the mesh is not made yet") && says("normal of face"));
+    }
+
     void a_study_that_cannot_be_read_is_said_in_messages()
     {
         MainWindow w;
@@ -6329,6 +6371,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E echo [[{"type": "file", "path": "r
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains(
             "Cannot open the study: no study.json in " + empty.path()));
         QVERIFY(w.statusBar()->currentMessage().startsWith("Cannot open the study"));
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel *>("nextStep")->isVisible(), 12000);  // it gives way
     }
 };
 
