@@ -3,7 +3,7 @@
 // The Properties form for a support or a load on a group of faces, laid
 // out from the precedents (docs/survey/loads-and-supports.md):
 //
-//   Support   [Fixed] [Per direction] [Symmetry]
+//   Support   [Fixed] [Per direction] [Symmetry] [Elastic]
 //   Load      [Move] [Force] [Pressure]
 //   Heat      [Temperature] [Heat flux] [Film]  (a heat or thermal stress step's)
 //   Where     From the start, in every step | In step Pull | ...

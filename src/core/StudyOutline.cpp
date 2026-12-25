@@ -155,12 +155,19 @@ QString toolkitName(const QString &id)
     return id;
 }
 
+QString elasticText(const Support &s, const UnitNames &u)
+{
+    return QString("gives %1 %2 at 1 %3, across the faces").arg(number(*s.elastic), u.stress, u.length);
+}
+
 OutlineItem support(const Support &s, const UnitNames &u, const QString &key)
 {
     if (s.fixed)
         return {"Fixed: " + s.group, {}, "support", key, {}};
     if (s.symmetry)
         return {"Symmetry: " + s.group, {}, "support", key, {}};
+    if (s.elastic)
+        return {"Elastic: " + s.group, elasticText(s, u), "support", key, {}};
     return {"Displacement: " + s.group, components(s.displacement) + " " + u.length, "support", key, {}};
 }
 
@@ -469,7 +476,7 @@ StepTable stepTable(const Study &study)
         t.steps << st.name;
 
     auto supportText = [&](const Support &s) {
-        return s.fixed ? QString("fixed") : s.symmetry ? QString("symmetry") : components(s.displacement) + " " + u.length;
+        return s.fixed ? QString("fixed") : s.symmetry ? QString("symmetry") : s.elastic ? elasticText(s, u) : components(s.displacement) + " " + u.length;
     };
     // Supports at the start hold in every step.
     for (size_t i = 0; i < setup.supports.size(); ++i) {

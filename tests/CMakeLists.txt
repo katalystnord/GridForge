@@ -558,6 +558,24 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# Faces resting on something that gives (study spec 4.6).
+# NEGATIVE CHECKS, 2026-12-25: red with the stiffness put in without its root, a face's
+# normal always up (the solved tube alone shows it), no temperature for the springs'
+# nodes (solved alone), a support taken in a step or beside "fixed", and one not
+# edited. The springs' nodes not held again in a replacing step shows in the deck
+# only: ccx solved it all the same.
+add_executable(test_elastic_supports test_elastic_supports.cpp)
+target_link_libraries(test_elastic_supports PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_elastic_supports PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME faces_rest_on_elastic_supports COMMAND test_elastic_supports)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_elastic_supports gf-study gf-calculix)
+    add_test(NAME ccx_rests_a_beam_on_an_elastic_bed_as_by_hand
+        COMMAND test_elastic_supports --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/bed)
+    set_tests_properties(ccx_rests_a_beam_on_an_elastic_bed_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
 # Natural frequencies of a part already loaded (study spec 4.5).
 # NEGATIVE CHECKS, 2026-12-25: red with the preload not written (solved, too), buckled
 # modes not told, told without a preload, and the loads not shown as standing in

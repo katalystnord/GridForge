@@ -85,6 +85,7 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             for (int a = 0; a < 3; ++a)
                 out.push_back(held(a, centre, normal, key));
             break;
+        case core::LoadChoice::Kind::Elastic:  // across them too, though it gives
         case core::LoadChoice::Kind::Symmetry: {
             // Held across the faces: along the axis they face.
             int a = 0;

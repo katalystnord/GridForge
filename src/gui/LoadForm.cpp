@@ -88,13 +88,14 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     // What: supports and loads as two rows of choices.
     m_kinds = new QButtonGroup(this);
     m_kinds->setExclusive(true);
-    const char *const kindNames[13] = {"fixed",    "axes",        "symmetry", "move", "force", "moment",
+    const char *const kindNames[14] = {"fixed",    "axes",        "symmetry", "elastic", "move", "force", "moment",
                                        "pressure", "bolt", "temperature", "heatflux", "film", "heatsource", "radiation"};
-    const QString kindTexts[13] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Move"), tr("Force"), tr("Moment"), tr("Pressure"), tr("Bolt"),
+    const QString kindTexts[14] = {tr("Fixed"), tr("Per direction"), tr("Symmetry"), tr("Elastic"), tr("Move"), tr("Force"), tr("Moment"), tr("Pressure"), tr("Bolt"),
                                   tr("Temperature"), tr("Heat flux"), tr("Film"), tr("Heat source"),
                                   tr("Radiation")};
-    const QString kindTips[13] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
+    const QString kindTips[14] = {tr("Held in x, y and z"), tr("Each direction free, held or moved"),
                                  tr("No movement across the face; the face must be square to x, y or z"),
+                                 tr("Resting on something that gives: a rubber pad, soil"),
                                  tr("Moved by a given distance in a step"),
                                  tr("A total force, spread over the faces by area"),
                                  tr("The faces turned about their middle, as by a torque or a bending moment"),
@@ -107,8 +108,8 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     QWidget *rows[3] = {new QWidget(this), new QWidget(this), new QWidget(this)};
     for (QWidget *r : rows)
         new WrapLayout(r);
-    for (int k = 0; k < 13; ++k) {
-        QWidget *in = rows[k < 3 ? 0 : k <= int(Kind::Bolt) ? 1 : 2];
+    for (int k = 0; k < 14; ++k) {
+        QWidget *in = rows[!isLoad(k) ? 0 : k <= int(Kind::Bolt) ? 1 : 2];
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
         b->setVisible(!m_context.shaken || (k != int(Kind::Move) && k != int(Kind::Bolt)));
@@ -351,7 +352,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_reversed = false;
     }
     m_directions->button(m_lastDirection)->setChecked(true);
-    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Moment || start.kind == Kind::Pressure || start.kind == Kind::Bolt
+    if (start.kind == Kind::Move || start.kind == Kind::Force || start.kind == Kind::Moment || start.kind == Kind::Pressure || start.kind == Kind::Bolt || start.kind == Kind::Elastic
         || isHeat(int(start.kind)))
         m_size->setText(QString::number(start.magnitude, 'g', 12));
     m_others->setCurrentIndex(start.othersHeld ? 1 : 0);
@@ -511,7 +512,7 @@ void LoadForm::showKind()
     form->setRowVisible(m_place, chosen);
     form->setRowVisible(m_directionRow, directed);
     form->setRowVisible(m_directionText, directed);
-    form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || k == int(Kind::Bolt) || isHeat(k));
+    form->setRowVisible(m_size->parentWidget(), (directed && !byComponents) || k == int(Kind::Pressure) || k == int(Kind::Bolt) || k == int(Kind::Elastic) || isHeat(k));
     const bool radiates = k == int(Kind::Radiation);
     form->setRowVisible(m_sees, radiates);
     form->setRowVisible(m_cavity, radiates && m_sees->currentIndex() != 0);
@@ -521,7 +522,8 @@ void LoadForm::showKind()
     m_sizeLabel->setText(k == int(Kind::Temperature) ? tr("Held at") : k == int(Kind::Film) ? tr("Coefficient")
                          : k == int(Kind::Radiation) ? tr("Emissivity")
                          : k == int(Kind::HeatSource) ? tr("Makes") 
-                         : k == int(Kind::Bolt) ? tr("Tightened to") : tr("Size"));
+                         : k == int(Kind::Bolt) ? tr("Tightened to")
+                         : k == int(Kind::Elastic) ? tr("Stiffness") : tr("Size"));
     form->setRowVisible(m_others, k == int(Kind::Move) && !byComponents);
     form->setRowVisible(m_axesBox, k == int(Kind::Axes) || (k == int(Kind::Move) && byComponents));
     form->setRowVisible(m_forceBox, (k == int(Kind::Force) || k == int(Kind::Moment)) && byComponents);
@@ -531,7 +533,13 @@ void LoadForm::showKind()
     form->setRowVisible(m_atBox, k == int(Kind::Force) && m_through->currentIndex() == 1);
     for (int i = 0; i < 3; ++i)
         m_axisValue[i]->setEnabled(m_axisState[i]->currentIndex() == 2);
-    if (k == int(Kind::Move))
+    // The springs are there from the start or not at all.
+    if (k == int(Kind::Elastic) && !m_context.editing)
+        m_place->setCurrentIndex(0);
+    m_place->setEnabled(!m_context.editing && k != int(Kind::Elastic));
+    if (k == int(Kind::Elastic))
+        m_unit->setText(tr("%1/%2").arg(m_context.stress, m_context.length));
+    else if (k == int(Kind::Move))
         m_unit->setText(m_context.length);
     else if (k == int(Kind::Force))
         m_unit->setText((m_through->currentIndex() == 1 ? tr("%1 in all") : tr("%1, total, spread over the faces by area")).arg(m_context.force));
@@ -571,6 +579,10 @@ void LoadForm::showKind()
         note = tr("Turns the faces about their middle, by the right hand about the direction. They stay free to change shape.");
     else if (k == int(Kind::Force) && m_through->currentIndex() == 1)
         note = tr("The faces take the force and the moment it makes about their middle. They stay free to change shape.");
+    else if (k == int(Kind::Elastic))
+        note = tr("The pressure under the faces for each %1 they move, across them only: it does not keep them from sliding, and it "
+                  "pulls as it pushes. A rubber pad has about its Young's modulus over its thickness, if it can bulge.")
+                   .arg(m_context.length);
     else if (k == int(Kind::Symmetry))
         note = tr("No movement across the faces; they must be square to x, y or z.");
     m_note->setText(note);
@@ -771,10 +783,11 @@ QString LoadForm::problem() const
     if ((k == int(Kind::Film) || (k == int(Kind::Radiation) && m_sees->currentIndex() != 1)) && !byTable(true)
         && !number(m_around, false))
         return tr("the temperature around it is not a number");
-    if ((directed && !byComponents) || k == int(Kind::Pressure) || k == int(Kind::Bolt) || isHeat(k)) {
+    if ((directed && !byComponents) || k == int(Kind::Pressure) || k == int(Kind::Bolt) || k == int(Kind::Elastic) || isHeat(k)) {
         if (!byTable(false) && !number(m_size, false))
             return k == int(Kind::Temperature) ? tr("the temperature is not a number")
                    : k == int(Kind::Film)      ? tr("the coefficient is not a number")
+                   : k == int(Kind::Elastic)   ? tr("the stiffness is not a number")
                    : k == int(Kind::Radiation) ? tr("the emissivity is not a number")
                                                : tr("the size is not a number");
         if (directed && m_size->text().toDouble() < 0)

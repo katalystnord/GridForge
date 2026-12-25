@@ -263,8 +263,15 @@ Support support(const Setup &s, const QJsonObject &o, const QString &where)
     out.symmetry = o["symmetry"].toBool();
     if (o.contains("displacement"))
         out.displacement = movement(o["displacement"], where + ".displacement");
-    else if (!out.fixed && !out.symmetry)
-        fault(where, "says neither fixed, symmetry nor a displacement");
+    if (o.contains("elastic")) {
+        if (out.fixed || out.symmetry || o.contains("displacement"))
+            fault(where, "\"elastic\" stands alone: what is held as well does not give");
+        out.elastic = o["elastic"].toObject()["stiffness"].toDouble();
+        if (!(*out.elastic > 0) || !std::isfinite(*out.elastic))
+            fault(where + ".elastic.stiffness", "a number above 0, the pressure that moves the faces by one length");
+    } else if (!out.fixed && !out.symmetry && !o.contains("displacement")) {
+        fault(where, "says neither fixed, symmetry, elastic nor a displacement");
+    }
     return out;
 }
 
@@ -864,8 +871,11 @@ Setup read(const QJsonObject &o)
                               .arg(period));
         }
         const QJsonArray stepSupports = st["supports"].toArray();
-        for (int k = 0; k < stepSupports.size(); ++k)
+        for (int k = 0; k < stepSupports.size(); ++k) {
+            if (stepSupports[k].toObject().contains("elastic"))
+                fault(where + QString(".supports[%1].elastic").arg(k), "an elastic support is there from the start, in every step: give it in \"supports\"");
             step.supports.push_back(support(s, stepSupports[k].toObject(), where + QString(".supports[%1]").arg(k)));
+        }
         const QJsonArray loads = st["loads"].toArray();
         for (int k = 0; k < loads.size(); ++k) {
             const QString at = where + QString(".loads[%1]").arg(k);

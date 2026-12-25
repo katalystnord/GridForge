@@ -122,6 +122,11 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
     case LoadChoice::Kind::Symmetry:
         e["symmetry"] = true;
         break;
+    case LoadChoice::Kind::Elastic:
+        if (!(c.magnitude > 0))
+            return fail("an elastic support needs a stiffness above 0");
+        e["elastic"] = QJsonObject{{"stiffness", c.magnitude}};
+        break;
     case LoadChoice::Kind::Axes: {
         const QJsonObject d = perAxis(c.axes);
         if (d.isEmpty())
@@ -269,6 +274,9 @@ LoadChoice choiceOf(const QJsonObject &e, bool support)
         c.kind = LoadChoice::Kind::Fixed;
     } else if (e["symmetry"].toBool()) {
         c.kind = LoadChoice::Kind::Symmetry;
+    } else if (e.contains("elastic")) {
+        c.kind = LoadChoice::Kind::Elastic;
+        c.magnitude = e["elastic"].toObject()["stiffness"].toDouble();
     } else if (e.contains("pressure")) {
         c.kind = LoadChoice::Kind::Pressure;
         c.magnitude = e["pressure"].toDouble();

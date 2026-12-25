@@ -711,6 +711,7 @@ Supports, at the start (outside any step) or in a step:
 | `"fixed": true` | no movement in x, y, z | `*BOUNDARY`, dofs 1 to 3 |
 | `"displacement": {"x": 0.01}` | given movement of the named directions; the others free | `*BOUNDARY`, each dof given |
 | `"symmetry": true` | no movement across the face | `*BOUNDARY` on the dof normal to it; version 1 takes faces normal to x, y or z, and refuses others by name |
+| `"elastic": {"stiffness": 11.2}` | the faces rest on something that gives: the pressure (MPa) that moves them by one length (mm), across themselves only, pushing and pulling alike; from the start alone (added 2026-12-25) | a `SPRING1` at each point the faces' loads are summed at, tied to the faces by `*EQUATION` |
 
 Loads, in a step:
 

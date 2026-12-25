@@ -116,6 +116,7 @@ const std::vector<FaceTable> &facesOf(int cell)
 // volume it stands for, and each node's shape function there.
 struct GaussPoint {
     double size = 0;
+    std::array<double, 3> normal{};  // a face's, square to it there
     std::vector<std::pair<vtkIdType, double>> shape;
 };
 
@@ -224,6 +225,8 @@ std::vector<GaussPoint> pointsOf(vtkUnstructuredGrid *grid, const OuterFace &fac
         p.size = std::sqrt(std::pow(u[1] * v[2] - u[2] * v[1], 2) + std::pow(u[2] * v[0] - u[0] * v[2], 2)
                            + std::pow(u[0] * v[1] - u[1] * v[0], 2))
                  * w1 * w2;
+        vtkMath::Cross(u, v, p.normal.data());
+        vtkMath::Normalize(p.normal.data());
         for (size_t k = 0; k < nodes.size(); ++k)
             p.shape.push_back({nodes[k], N[k]});
         out.push_back(p);
@@ -499,7 +502,7 @@ QString boltCards(const gf::core::Setup &setup, const gf::core::ResultsSeries &m
         }
     };
     for (const gf::core::Support &s : setup.supports)
-        free(s.group, "the support", &s);
+        free(s.group, "the support", s.elastic ? nullptr : &s);
     for (const gf::core::AnalysisStep &step : setup.steps) {
         for (const gf::core::Support &s : step.supports)
             free(s.group, "the support", nullptr);
@@ -524,6 +527,71 @@ QString boltCards(const gf::core::Setup &setup, const gf::core::ResultsSeries &m
             }
     }
     return "*NODE, NSET=GFBOLTS\n" + nodes + ties;
+}
+
+// A spring's node moves in its first direction only, and where there is heat it
+// stays as warm as the part was: ccx solves for a temperature at every node.
+QString springsHeld(const gf::core::Setup &setup)
+{
+    QString held = "GFSPRINGS, 2, 3\n";
+    if (!setup.steps.empty() && gf::core::isHeat(setup.steps.front()))
+        held += QString("GFSPRINGS, 11, 11, %1\n").arg(inpNumber(setup.steps.front().startTemperature));
+    return held;
+}
+
+// The elastic supports: a spring at each point the faces' loads are summed at. A
+// node of its own stands for how far the face has moved across itself there, times
+// the root of the stiffness that point answers for, so one spring of stiffness 1
+// serves them all. Springs at the faces' own nodes would need negative ones at
+// the corners of some faces. Empty: there are none.
+QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const std::vector<Bolt> &bolts,
+                    const std::map<gf::core::SideKey, int> &sides, bool *byNodes)
+{
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkDataArray *ids = grid->GetPointData()->GetArray("node id");
+    vtkDataArray *elementIds = grid->GetCellData()->GetArray("element id");
+    auto id = [&](vtkIdType p) { return ids ? static_cast<long long>(ids->GetTuple1(p)) : p + 1; };
+    long long node = 0, element = 0;
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        node = std::max(node, id(p));
+    for (const Bolt &b : bolts)
+        node = std::max(node, static_cast<long long>(b.length));
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+        element = std::max(element, elementIds ? static_cast<long long>(elementIds->GetTuple1(c)) : c + 1);
+    QString said, nodes, springs, ties;
+    for (const gf::core::Support &s : setup.supports) {
+        if (!s.elastic)
+            continue;
+        said += QString("** %1 rests on springs, %2 of pressure for each length it moves across itself\n").arg(s.group, inpNumber(*s.elastic));
+        for (const OuterFace &face : outerFaces(mesh, setup, sides, s.group, byNodes))
+            for (const GaussPoint &p : pointsOf(grid, face)) {
+                const double root = std::sqrt(*s.elastic * p.size);
+                double at[3] = {};
+                QStringList terms{QString("%1, 1, -1").arg(++node)};
+                for (const auto &[n, share] : p.shape) {
+                    double x[3];
+                    grid->GetPoint(n, x);
+                    for (int d = 0; d < 3; ++d) {
+                        at[d] += share * x[d];
+                        if (std::abs(share * p.normal[size_t(d)]) > 1e-12)
+                            terms << QString("%1, %2, %3").arg(id(n)).arg(d + 1).arg(inpNumber(root * share * p.normal[size_t(d)]));
+                    }
+                }
+                nodes += QString("%1, %2, %3, %4\n").arg(node).arg(inpNumber(at[0]), inpNumber(at[1]), inpNumber(at[2]));
+                springs += QString("%1, %2\n").arg(++element).arg(node);
+                ties += QString("*EQUATION\n%1\n").arg(terms.size());
+                for (qsizetype k = 0; k < terms.size(); k += 4)
+                    ties += terms.mid(k, 4).join(", ") + "\n";
+            }
+    }
+    if (said.isEmpty())
+        return {};
+    // The point: ccx takes a stiffness without one for a direction.
+    return said + "*NODE, NSET=GFSPRINGS\n" + nodes + "*ELEMENT, TYPE=SPRING1, ELSET=GFSPRING\n" + springs
+           + "*SPRING, ELSET=GFSPRING\n1\n1.\n" + ties
+           + (setup.steps.empty() || !gf::core::isHeat(setup.steps.front())
+                  ? QString()
+                  : QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nGFSPRINGS, %1\n").arg(inpNumber(setup.steps.front().startTemperature)));
 }
 
 QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
@@ -836,9 +904,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     if (heatOnly && !setup.supports.empty())
         deck += "** the supports are left out: temperatures alone need none\n";
     if (!heatOnly && !setup.supports.empty()) {
-        deck += "*BOUNDARY\n";
+        const QString springs = springCards(setup, mesh, bolts, sides, &byNodes);
+        deck += springs + "*BOUNDARY\n" + (springs.isEmpty() ? QString() : springsHeld(setup));
         for (size_t i = 0; i < setup.supports.size(); ++i) {
             const gf::core::Support &s = setup.supports[i];
+            if (s.elastic)
+                continue;
             deck += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement, QString("supports[%1]").arg(i));
         }
     }
@@ -1037,6 +1108,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (step.replace)
             for (size_t i = 0; i < setup.supports.size(); ++i) {
                 const gf::core::Support &s = setup.supports[i];
+                if (s.elastic) {
+                    if (!moves.contains("GFSPRINGS"))
+                        moves += springsHeld(setup);
+                    continue;
+                }
                 moves += boundary(mesh, s.group, s.fixed, s.symmetry, s.displacement, QString("supports[%1]").arg(i));
             }
         for (size_t i = 0; i < step.supports.size() && !resumed; ++i) {

@@ -455,7 +455,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("assign.Ghost", "\"Steel\"") == "assign: no group \"Ghost\"");
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
-          == "supports[1]: says neither fixed, symmetry nor a displacement");
+          == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
     CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, flow, heat and thermal stress are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)

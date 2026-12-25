@@ -250,7 +250,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
         const int i = p[1].toInt();
         if (i >= 0 && i < int(study.setup.supports.size())) {
             const Support &s = study.setup.supports[i];
-            if (!s.fixed && !s.symmetry)
+            if (s.elastic)
+                out.push_back({"stiffness", "Stiffness", u.stress + "/" + u.length, *s.elastic, {}});
+            else if (!s.fixed && !s.symmetry)
                 xyz(s.displacement, u.length, "free");
         }
     } else if (p.value(0) == "step" && p.size() == 2) {
@@ -965,13 +967,16 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
     } else if (p.value(0) == "support" && p.size() == 2) {
         QJsonArray supports = setup.value("supports").toArray();
         const int i = p[1].toInt();
-        if (i < 0 || i >= supports.size() || !supports[i].toObject().contains("displacement"))
+        const QString has = i < 0 || i >= supports.size() ? QString()
+                            : supports[i].toObject().contains("displacement") ? QString("displacement")
+                            : supports[i].toObject().contains("elastic")      ? QString("elastic") : QString();
+        if (has.isEmpty())
             return fail("nothing to edit at " + key);
         QJsonObject s = supports[i].toObject();
-        const auto changed = apply(s.value("displacement").toObject(), {"x", "y", "z"});
+        const auto changed = apply(s.value(has).toObject(), has == "elastic" ? QStringList{"stiffness"} : QStringList{"x", "y", "z"});
         if (!changed)
             return {};
-        s["displacement"] = *changed;
+        s[has] = *changed;
         supports[i] = s;
         setup["supports"] = supports;
     } else if (p.value(0) == "material") {
@@ -2121,7 +2126,7 @@ QString listFor(const QJsonObject &entry, int step, QString *error, bool flow = 
             *error = "a flow step takes inlets, outlets and planes of symmetry, not supports or loads";
         return {};
     }
-    const bool support = entry.contains("fixed") || entry.contains("symmetry");
+    const bool support = entry.contains("fixed") || entry.contains("symmetry") || entry.contains("elastic");
     if (step >= 0)
         return support ? "supports" : "loads";
     for (const char *kind : {"force", "moment", "pressure", "gravity", "spin", "bolt"})

@@ -192,6 +192,8 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
     std::vector<Support> supports = setup.supports;
     supports.insert(supports.end(), step.supports.begin(), step.supports.end());
     for (const Support &s : supports) {
+        if (s.elastic)
+            return refuse(QString("group \"%1\" rests on an elastic support, which %2 here does not take; CalculiX does").arg(s.group, solver));
         Condition c;
         c.group = s.group;
         if (s.fixed)

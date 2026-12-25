@@ -1,0 +1,37 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Beam": {"solids": [1]},
+   "Middle": {"faces": [1]},
+   "Side": {"faces": [3]},
+   "Under": {"faces": [5]}
+  },
+  "materials": {
+   "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.85e-9}}
+  },
+  "assign": {"Beam": "Steel"},
+  "supports": [
+   {"group": "Middle", "symmetry": true},
+   {"group": "Side", "symmetry": true},
+   {"group": "Under", "elastic": {"stiffness": 11.2}}
+  ],
+  "steps": [
+   {
+    "name": "Pressed",
+    "kind": "static",
+    "loads": [{"group": "Middle", "force": {"z": -500}}],
+    "output": ["displacement", "stress"]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "beam.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 5, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "calculix"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "structural.static"}}
+ ]
+}

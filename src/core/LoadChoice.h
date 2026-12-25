@@ -34,6 +34,7 @@ struct LoadChoice {
         Fixed,     // a support: held in x, y and z
         Axes,      // a support: each direction free, held or moved
         Symmetry,  // a support: no movement across the face
+        Elastic,   // a support: the faces rest on something that gives
         Move,      // a step's given movement
         Force,     // a total force, spread over the faces by area
         Moment,    // a turning of the faces about their middle
@@ -52,7 +53,7 @@ struct LoadChoice {
     Direction direction;     // Move, Force, Moment (about it, by the right hand)
     Vec3 unit;               // Move, Force, Moment along a Normal or an Edge: the outward normal
                              // or the edge's own way, as measured on the geometry
-    double magnitude = 0;    // Move: a length; Force, Bolt: N; Moment: N times the length; Pressure: a stress;
+    double magnitude = 0;    // Elastic: a stress per length; Move: a length; Force, Bolt: N; Moment: N times the length; Pressure: a stress;
                              // Temperature: degrees C; HeatFlux; Film: the coefficient;
                              // Radiation: the emissivity
     bool total = true;       // HeatSource: the magnitude is the heat in all, else per volume

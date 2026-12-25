@@ -78,7 +78,10 @@ struct Support {
     QString group;
     bool fixed = false;
     bool symmetry = false;
-    Movement displacement;  // used when neither fixed nor symmetry
+    // Resting on something that gives, across the faces only and both ways: the
+    // pressure that moves them by one length (study spec 4.6).
+    std::optional<double> elastic;
+    Movement displacement;  // used when none of the others
 };
 
 // How much of a value there is at a time: (time in s, share) pairs, straight

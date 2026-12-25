@@ -2307,6 +2307,61 @@ private slots:
         QTRY_VERIFY(loads().empty());
     }
 
+    void a_beam_is_laid_on_an_elastic_bed()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/bed", from = QString(GF_EXAMPLES) + "/elastic-bed/";
+        QString error;
+        QVERIFY(QDir().mkpath(study) && QFile::copy(from + "study.json", study + "/study.json") && QFile::copy(from + "beam.step", study + "/beam.step"));
+        QFile::setPermissions(study + "/study.json", QFile::ReadOwner | QFile::WriteOwner);
+        QVERIFY2(gf::core::removeItem(study, "support:2", &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto picture = [&](const char *name) {
+            insidePanel(w);
+            if (screenshot.isEmpty())
+                return;
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-bed-" + name + ".png");
+        };
+        auto supports = [&] { return gf::core::readStudy(study, &error).setup.supports; };
+        // The end face, clicked: whichever face it is, the support is the same.
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 200, 1, 5));
+        auto *props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:elastic") && props->findChild<QToolButton *>("kind:elastic")->isVisible());
+        auto *place = props->findChild<QComboBox *>("place");
+        props->findChild<QToolButton *>("kind:force")->click();
+        QTRY_COMPARE(place->currentIndex(), 1);
+        // In a step it cannot be: from the start, and nothing else to choose.
+        props->findChild<QToolButton *>("kind:elastic")->click();
+        auto *stiffness = props->findChild<QLineEdit *>("magnitude");
+        QTRY_VERIFY(stiffness->isVisible() && !props->findChild<QToolButton *>("dir:x")->isVisible());
+        QVERIFY(place->currentIndex() == 0 && !place->isEnabled());
+        stiffness->selectAll();
+        QTest::keyClicks(stiffness, "0");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTest::qWait(100);
+        QCOMPARE(supports().size(), size_t(2));  // refused: it would hold nothing
+        stiffness->selectAll();
+        QTest::keyClicks(stiffness, "11.2");
+        picture("form");
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(supports().size(), size_t(3));
+        QCOMPARE(supports()[2].elastic.value_or(0), 11.2);
+        const QString title = "Elastic: " + supports()[2].group;
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY(findItem(tree, title));
+        QCOMPARE(findItem(tree, title)->text(1), QString("gives 11.2 MPa at 1 mm, across the faces"));
+        tree->setCurrentItem(findItem(tree, title));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:elastic") && props->findChild<QToolButton *>("kind:elastic")->isChecked());
+        QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("11.2"));
+        picture("laid");
+    }
+
     void a_shafts_end_is_turned_then_pulled_through_a_point()
     {
         QTemporaryDir dir;
