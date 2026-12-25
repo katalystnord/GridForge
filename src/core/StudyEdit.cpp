@@ -318,7 +318,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 return out;
             }
             if (st.kind == "frequency") {
-                out.push_back({"modes", "Modes", {}, double(st.modes), {}});
+                out.push_back({"modes", "Modes, the lowest", {}, double(st.modes), {}});
+                out.push_back({"from", "Keep those from", "Hz", st.lowestFrequency, "the lowest"});
+                out.push_back({"to", "Keep those up to", "Hz", st.highestFrequency, "the highest found"});
                 if (i > 0)
                     out.push_back({"preload", "Preload: the loads before it", {}, st.preload ? 1.0 : 0.0, {}, {"no", "yes"}});
                 return out;
@@ -796,6 +798,13 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 static const QStringList its{"from", "to", "damping", "modes", "points"};
                 if (!its.contains(name))
                     return fail(QString("%1 has no %2 to edit").arg(key, name));
+                if (value)
+                    step[name] = *value;
+                else
+                    step.remove(name);
+                continue;
+            }
+            if (frequency && (name == "from" || name == "to")) {
                 if (value)
                     step[name] = *value;
                 else

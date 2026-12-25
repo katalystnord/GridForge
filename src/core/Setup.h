@@ -217,6 +217,9 @@ struct AnalysisStep {
                     // (and mode shapes); a frequency step's 10 if not said, a
                     // frequency response's and a response over time's 20
     std::optional<ResponseRange> response;  // a frequency response's, always
+    // "frequency": only the modes from the one to the other, in Hz, among the
+    // `modes` lowest; either may be left out.
+    std::optional<double> lowestFrequency, highestFrequency;
     std::optional<double> damping;  // a response over time's, always: of every mode, a share of critical
     // "buckle", "frequency": the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.

@@ -1903,6 +1903,25 @@ private slots:
         QVERIFY(gf::core::readStudy(study, &error).setup.steps[1].preload);
         preloaded(0);
         QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes"));
+        // Only those in a range, and all of them again.
+        auto upTo = [&](const QString &hz) {
+            tree->setCurrentItem(findItem(tree, "Ring"));
+            props = w.findChild<QWidget *>("properties");
+            auto *to = props->findChild<QLineEdit *>("edit:to");
+            QVERIFY(to && props->findChild<QLineEdit *>("edit:from"));
+            to->setText(hz);
+            emit to->textEdited(hz);
+            insidePanel(w);
+            if (!hz.isEmpty() && !screenshot.isEmpty()) {
+                QTest::qWait(200);
+                w.grab().save(screenshot.chopped(4) + "-frequency-range.png");
+            }
+            clickLaidOut(props->findChild<QPushButton *>("apply"));
+        };
+        upTo("4000");
+        QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes, those up to 4000 Hz"));
+        upTo("");
+        QCOMPARE(findItem(tree, "Ring")->text(1), QString("natural frequencies, 6 modes"));
         QVERIFY2(gf::core::deleteStep(study, 0, &error), qPrintable(error));
         QVERIFY(w.openStudy(study));
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QAction *>("run")->isEnabled(), 60000);

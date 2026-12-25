@@ -120,6 +120,30 @@ std::vector<double> naturalFrequencies(const QString &dat, QString *error)
     return out;
 }
 
+std::vector<size_t> modesInRange(const std::vector<double> &found, const gf::core::AnalysisStep &step, QString *note)
+{
+    note->clear();
+    std::vector<size_t> all, in;
+    for (size_t k = 0; k < found.size(); ++k) {
+        all.push_back(k);
+        if (found[k] >= step.lowestFrequency.value_or(-1) && found[k] <= step.highestFrequency.value_or(HUGE_VAL))
+            in.push_back(k);
+    }
+    if (found.empty() || (!step.lowestFrequency && !step.highestFrequency))
+        return all;
+    auto hz = [](double f) { return QString::number(f, 'g', 6) + " Hz"; };
+    const QString range = (step.lowestFrequency ? "from " + hz(*step.lowestFrequency) : QString())
+                          + (step.lowestFrequency && step.highestFrequency ? " " : "") + (step.highestFrequency ? "up to " + hz(*step.highestFrequency) : QString());
+    const QString lowest = found.size() == 1 ? QString("the lowest mode") : QString("the %1 lowest modes").arg(found.size());
+    // Without an upper end there is always more above.
+    const bool short_ = found.back() < step.highestFrequency.value_or(in.empty() ? HUGE_VAL : 0);
+    if (short_)
+        *note = QString("%1 looked through end at %2: there may be more %3; ask for more modes").arg(lowest, hz(found.back()), range);
+    if (in.empty())
+        *note = (short_ ? *note + "; none so far" : "no natural frequency " + range) + ", so all those found are kept";
+    return in.empty() ? all : in;
+}
+
 std::vector<std::array<double, 3>> modeMasses(const QString &dat)
 {
     static const QRegularExpression blank("\\s+");

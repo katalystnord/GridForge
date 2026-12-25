@@ -1119,10 +1119,17 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(s.setup.steps.size() == 3 && s.setup.steps[2].kind == "frequency" && s.setup.steps[2].modes == 10
           && s.setup.steps[2].output == QStringList{"displacement"});
     const auto ringFields = editableFields(s, "step:2");
-    CHECK(ringFields.size() == 2 && ringFields[1].name == "preload" && ringFields[1].value == 0.0 && ringFields[0].name == "modes" && ringFields[0].value == 10.0);
+    CHECK(ringFields.size() == 4 && ringFields[3].name == "preload" && ringFields[3].value == 0.0 && ringFields[1].name == "from" && !ringFields[1].value && ringFields[0].name == "modes" && ringFields[0].value == 10.0);
     CHECK(editStudy(folder, "step:2", {{"modes", 4.0}}, &error) && readStudy(folder, &error).setup.steps[2].modes == 4);
     CHECK(editStudy(folder, "step:2", {{"preload", 1.0}}, &error) && readStudy(folder, &error).setup.steps[2].preload);
     CHECK(!editStudy(folder, "step:2", {{"initial", 1.0}}, &error) && error == "step:2 has no initial to edit");
+    // Both ends of its range at once, and one taken away again.
+    CHECK(editStudy(folder, "step:2", {{"from", 100.0}, {"to", 500.0}}, &error));
+    CHECK(editableFields(readStudy(folder, &error), "step:2")[2].value == 500.0);
+    CHECK(editStudy(folder, "step:2", {{"from", std::nullopt}}, &error));
+    s = readStudy(folder, &error);
+    CHECK(!s.setup.steps[2].lowestFrequency && s.setup.steps[2].highestFrequency == 500.0);
+    CHECK(!editStudy(folder, "step:1", {{"from", 1.0}}, &error) && error == "step:1 has no from to edit");
     CHECK(deleteStep(folder, 2, &error));
     // Refused as the study is read; a step not there.
     CHECK(!editStudy(folder, "step:1", {{"initial", -1.0}}, &error) && error.startsWith("setup.steps[1].increments"));

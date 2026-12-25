@@ -696,7 +696,9 @@ step; it takes no increments, no large displacements and no `replace`.
 With `"preload": true` (added 2026-12-25; not on the first step) the stress
 of the loads before it stays in it (ccx's `*STEP, PERTURBATION`), and a spin's pull
 turns with the part; its supports are then all given before it. Every material needs a
-density. A plastic material and a hyperfoam are refused: not checked yet.
+density. With `"from"` and `"to"` (Hz, either alone too; added 2026-12-25) only the modes in that range
+are kept, out of the `modes` lowest, by the numbers they have among those; with none in it, all.
+A plastic material and a hyperfoam are refused: not checked yet.
 Contact and tightened bolts need its preload, for without it ccx leaves the
 parts apart; mortar contact is refused, for ccx 2.23 stops at it. Its results are the modes, each one's time its frequency
 (the .frd's ICTYPE 2). A mode's size is arbitrary, and so is any stress

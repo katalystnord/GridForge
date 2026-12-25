@@ -526,6 +526,10 @@ endif()
 # walkthrough's shaken beam red with the last frequency shown first, ccx's halves
 # offered to color by, the plot on a plain scale, Move offered as a load, and the
 # von Mises stress of one half taken for the whole.
+# The modes in a range, the same day: red with the end of the search not said and with
+# none kept where none lies in it; test_calculix_adapter with the results or the report
+# not picked; test_setup with the range's ends the wrong way round let by; test_study
+# with an end not taken away.
 # Each mode's share of the mass, 2026-12-25: red with masses told for shares, the
 # participation factors read for them, and a .dat cut short told.
 add_executable(test_frequency_response test_frequency_response.cpp)

@@ -122,7 +122,7 @@ CASE(loads_with_tables_of_their_own_are_read)
     CHECK(refused({{"over time", QJsonValue()}}).contains("steps[0].over time: not given"));
     CHECK(refused({{"damping", QJsonValue()}}).contains("steps[0].damping: a share of critical damping, from 0"));
     CHECK(refused({{"damping", 1}}).contains("below 1 (2 % is 0.02)"));
-    CHECK(refused({{"from", 10}}).contains("only a frequency response step has it"));
+    CHECK(refused({{"from", 10}}).contains("only a frequency or a frequency response step has it"));
     CHECK(refused({{"increments", QJsonObject{{"initial", 0.1}}}}).contains("a response over time has none"));
     CHECK(refused({{"over time", QJsonObject{{"duration", 0.03}, {"time step", 0.0001}, {"starts from", "rest"}}}}).contains("starts from"));
     CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})

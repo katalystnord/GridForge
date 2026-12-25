@@ -313,7 +313,24 @@ int main(int argc, char *argv[])
             t.time -= over->duration;  // ccx's time runs on from the steady state's step
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
-    QStringList notes = gf::calculix::extrapolationNotes(results) + cavityNotes;
+    // Natural frequencies: those in the range asked for, each by the number it has
+    // from the lowest up. ccx could leave the others out itself, but then says
+    // neither how far it looked nor, with none left, anything at all.
+    std::vector<double> hertz;
+    std::vector<size_t> kept;
+    QStringList modeNotes;
+    if (setup.steps.back().kind == "frequency") {
+        QString why, note;
+        hertz = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
+        kept = gf::calculix::modesInRange(hertz, setup.steps.back(), &note);
+        if (!note.isEmpty())
+            modeNotes << note;
+        size_t mode = 0;
+        std::erase_if(results.points, [&](const gf::core::TimePoint &t) {
+            return !hertz.empty() && t.name.startsWith("mode ") && std::find(kept.begin(), kept.end(), mode++) == kept.end();
+        });
+    }
+    QStringList notes = gf::calculix::extrapolationNotes(results) + cavityNotes + modeNotes;
     // Heat over time: its table, and whether the mesh kept up with it.
     const gf::core::TimeTable warming = gf::calculix::heatOverTime(results, setup, solve.mesh);
     if (const QString beyond = gf::calculix::heatBeyondItsBounds(warming, setup); !beyond.isEmpty())
@@ -397,17 +414,14 @@ int main(int argc, char *argv[])
     // Natural frequencies: how much of the mass each mode moves.
     std::vector<std::array<double, 3>> masses;
     if (setup.steps.back().kind == "frequency") {
-        const QString dat = QString::fromLatin1(readAll(work.filePath("job.dat")));
-        QString why;
-        const std::vector<double> hertz = gf::calculix::naturalFrequencies(dat, &why);
-        masses = gf::calculix::modeMasses(dat);
-        if (masses.size() != hertz.size())
-            masses.clear();
+        const auto each = gf::calculix::modeMasses(QString::fromLatin1(readAll(work.filePath("job.dat"))));
         QJsonArray modes;
-        for (size_t k = 0; k < hertz.size(); ++k) {
+        for (size_t k : kept) {
             QJsonObject mode{{"mode", int(k) + 1}, {"frequency", hertz[k]}};
-            if (!masses.empty())
-                mode["share of mass"] = QJsonObject{{"x", masses[k][0]}, {"y", masses[k][1]}, {"z", masses[k][2]}};
+            if (each.size() == hertz.size()) {
+                masses.push_back(each[k]);
+                mode["share of mass"] = QJsonObject{{"x", each[k][0]}, {"y", each[k][1]}, {"z", each[k][2]}};
+            }
             modes.append(mode);
         }
         if (!modes.isEmpty())

@@ -348,6 +348,11 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == "frequency")
             detail = (st.modes == 1 ? QString("natural frequencies, 1 mode")
                                     : QString("natural frequencies, %1 modes").arg(st.modes))
+                     + (st.lowestFrequency && st.highestFrequency
+                            ? QString(", those from %1 to %2 Hz").arg(number(*st.lowestFrequency), number(*st.highestFrequency))
+                        : st.lowestFrequency  ? QString(", those from %1 Hz").arg(number(*st.lowestFrequency))
+                        : st.highestFrequency ? QString(", those up to %1 Hz").arg(number(*st.highestFrequency))
+                                              : QString())
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.response)
             detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping));

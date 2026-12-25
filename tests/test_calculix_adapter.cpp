@@ -369,6 +369,34 @@ CASE(a_frequency_run_lists_its_modes_in_hertz)
           && said.contains("the 6 modes together move 87 % of the mass along x, 87 % along y, 0 % along z"));
 }
 
+CASE(only_the_modes_in_the_range_are_kept_by_their_own_numbers)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-frequency", [](QJsonObject &setup) {
+        QJsonArray steps = setup["steps"].toArray();
+        QJsonObject step = steps[0].toObject();
+        step["from"] = 1000;
+        step["to"] = 5000;
+        steps[0] = step;
+        setup["steps"] = steps;
+    }, "ring", "column.step", 0));
+    const Run r = run(dir.path(), fake, {}, "column-frequency", "ring");
+    CHECK(r.exitCode == 0);
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject report = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonArray names = report["time point names"].toArray(), modes = report["modes"].toArray();
+    CHECK(names.size() == 4 && names[0] == "mode 3, 1296.702 Hz" && names[3] == "mode 6, 3569.305 Hz");
+    CHECK(modes.size() == 4 && modes[0]["mode"] == 3 && std::abs(modes[0]["frequency"].toDouble() - 1296.702) < 0.001
+          && std::abs(modes[0]["share of mass"]["x"].toDouble() - 0.19) < 0.005);
+    QStringList said, warned;
+    for (const QJsonObject &o : r.lines)
+        if (o["type"].toString() == "log")
+            (o["level"].toString() == "warning" ? warned : said) << o["text"].toString();
+    CHECK(said.contains("mode 3, 1296.702 Hz: moves 19 % of the mass along x") && !said.join('\n').contains("mode 1,"));
+    CHECK(warned.contains("the 6 lowest modes looked through end at 3569.3 Hz: there may be more from 1000 Hz up to 5000 Hz; ask for more modes"));
+}
+
 // The column's base at 120 C, its top at 40 by a film: 2000 mW through it
 // (by hand: 100 K over 200 / 50 + 1 / 1 on 100 mm2).
 CASE(a_heat_run_says_the_heat_through_each_held_face)

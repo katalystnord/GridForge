@@ -36,6 +36,11 @@ bool addCycle(vtkUnstructuredGrid *grid);
 // and *error saying why, for a file that has none.
 std::vector<double> naturalFrequencies(const QString &dat, QString *error);
 
+// Which of the modes found lie in the step's range, counted from 0. All of them
+// without a range, and where none does: `note` says so then, and where the modes
+// asked for end below the range's end, for ccx looks from the lowest up.
+std::vector<size_t> modesInRange(const std::vector<double> &found, const gf::core::AnalysisStep &step, QString *note);
+
 // How much of the part's mass each mode moves along x, y and z: ccx's effective
 // modal mass over its total, 0 to 1, a mode each, the lowest first. Empty where the
 // .dat has none, or not one for every mode.

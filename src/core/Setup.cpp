@@ -714,8 +714,9 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (ofModes(step) || ofModes(s.steps.front())))
             fault(where, QString("a %1 step is the only step of its set-up").arg(ofModes(step) ? step.kind : s.steps.front().kind));
         for (const char *key : {"from", "to", "points"})
-            if (!response && st.contains(key))
-                fault(where + "." + key, "only a frequency response step has it");
+            if (!response && st.contains(key) && (step.kind != "frequency" || QString(key) == "points"))
+                fault(where + "." + key, QString(key) == "points" ? "only a frequency response step has it"
+                                                                  : "only a frequency or a frequency response step has it");
         if (!response && !swings && st.contains("damping"))
             fault(where + ".damping", "only a frequency response or a response over time has it");
         if (swings) {
@@ -818,6 +819,17 @@ Setup read(const QJsonObject &o)
                              "before it");
         }
         if (frequency) {
+            // Which of the modes found to keep.
+            const std::pair<const char *, std::optional<double> *> ends[] = {{"from", &step.lowestFrequency}, {"to", &step.highestFrequency}};
+            for (const auto &[key, end] : ends) {
+                if (!st.contains(key))
+                    continue;
+                if (!st[key].isDouble() || !std::isfinite(st[key].toDouble()) || st[key].toDouble() <= 0)
+                    fault(where + "." + key, "not a frequency above 0, in Hz");
+                *end = st[key].toDouble();
+            }
+            if (step.lowestFrequency && step.highestFrequency && !(*step.highestFrequency > *step.lowestFrequency))
+                fault(where + ".to", QString("%1 Hz is not above the %2 Hz it starts from").arg(*step.highestFrequency).arg(*step.lowestFrequency));
             // ccx's *FREQUENCY (checked in 2.23): the supports hold, in the
             // step or before it; a load in either leaves every frequency as
             // it was, so one set here would be lost without a word.

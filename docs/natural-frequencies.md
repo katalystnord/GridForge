@@ -25,6 +25,13 @@ ROADMAP, Release 1.0, item 8. Done 2026-12-22.
 - Each mode is a time point named "mode 1, 209.2576 Hz"; the Job dock lists
   them all, a line each. The first that bends the part is shown first: a
   part held nowhere has up to six before it near 0 Hz.
+- **Keep those from / up to** (`"from"`, `"to"`, Hz; 2026-12-25): only the modes in that range,
+  each by its number from the lowest up. Ansys has it as "Limit Search to Range", and there too
+  the number of modes is [the most it finds](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/wb_sim/ds_options_modal.html).
+  ccx 2.23 finds the lowest modes asked for and then leaves out those outside the range, so 2 modes
+  from 1000 Hz up gave none at all on the column. GridForge has it find them all and picks
+  itself: the log says where the modes end if that is short of the range, and to ask for more;
+  with none in the range all those found are kept, and that is said.
 - How much of the part's mass each mode moves along x, y and z (its effective mass, ccx's), beside
   it in the Job dock and in results.json's `"modes"`; and all of them together (2026-12-25). It
   says which modes a shaking along one direction wakes, and whether enough were asked for: Ansys'
@@ -84,7 +91,6 @@ hand: beams with shear between clamped ends, by Ritz's method, and the torsion o
 
 ## Left out for now
 
-- A range of frequencies.
 - With a preload: supports given in the frequency step itself.
 - Plastic materials and hyperfoams: refused, not checked yet. Mortar contact stops ccx 2.23.
 - The legend gives a mode's displacement in mm, as it does for buckling,

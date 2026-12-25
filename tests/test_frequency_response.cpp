@@ -114,7 +114,7 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"displacement", QJsonObject{{"y", 1}}}}}}})
               .contains("steps[0].loads[0]: a frequency response takes a force, a moment, a pressure or gravity"));
     CHECK(refused({{"kind", "static"}, {"to", QJsonValue()}, {"damping", QJsonValue()}})
-              .contains("steps[0].from: only a frequency response step has it"));
+              .contains("steps[0].from: only a frequency or a frequency response step has it"));
     // Alone in its set-up, before or after.
     QJsonObject setup = example()["setup"].toObject();
     const QJsonValue shaken = setup["steps"].toArray()[0];
@@ -210,6 +210,31 @@ CASE(what_a_cycle_reaches_is_worked_out_from_its_two_halves)
     CHECK(std::abs(std::hypot(shape->GetComponent(0, 0), shape->GetComponent(0, 1), shape->GetComponent(0, 2)) / furthest - 1) < 1e-8);
     const double way = shape->GetComponent(1, 1) * other[1] < 0 ? -1 : 1;  // half a cycle apart is as good
     CHECK(std::abs(shape->GetComponent(1, 1) - way * other[1]) < 1e-4 && std::abs(shape->GetComponent(1, 2) - way * other[2]) < 1e-4);
+}
+
+CASE(the_modes_in_a_range_are_kept)
+{
+    const std::vector<double> found{209, 210, 1297, 3568};
+    gf::core::AnalysisStep step;
+    QString note;
+    auto kept = [&](std::optional<double> from, std::optional<double> to) {
+        step.lowestFrequency = from;
+        step.highestFrequency = to;
+        return modesInRange(found, step, &note);
+    };
+    using Modes = std::vector<size_t>;
+    CHECK(kept({}, {}) == Modes({0, 1, 2, 3}) && note.isEmpty());
+    CHECK(kept(210, 1300) == Modes({1, 2}) && note.isEmpty());  // its ends are in it
+    CHECK(kept(1000, {}) == Modes({2, 3}) && note.isEmpty());
+    CHECK(kept({}, 300) == Modes({0, 1}) && note.isEmpty());
+    // The modes asked for run out before the range does.
+    CHECK(kept(1000, 4000) == Modes({2, 3})
+          && note == "the 4 lowest modes looked through end at 3568 Hz: there may be more from 1000 Hz up to 4000 Hz; ask for more modes");
+    // None: all of them kept, and why said.
+    CHECK(kept(300, 1000) == Modes({0, 1, 2, 3}) && note == "no natural frequency from 300 Hz up to 1000 Hz, so all those found are kept");
+    CHECK(kept(5000, {}) == Modes({0, 1, 2, 3})
+          && note == "the 4 lowest modes looked through end at 3568 Hz: there may be more from 5000 Hz; ask for more modes; none so far, so all those found are kept");
+    CHECK(modesInRange({}, step, &note).empty() && note.isEmpty());
 }
 
 CASE(each_modes_share_of_the_mass_is_read_and_told)

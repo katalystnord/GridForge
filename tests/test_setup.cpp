@@ -659,6 +659,16 @@ CASE(a_frequency_step_is_read_and_checked)
         read(steps, &e);
         return e;
     };
+    // Only those in a range, either end of it alone too.
+    s = read(R"([{"name": "F", "kind": "frequency", "from": 100, "to": 500.5}])", &error);
+    CHECK(error.isEmpty() && s.steps[0].lowestFrequency == 100.0 && s.steps[0].highestFrequency == 500.5);
+    s = read(R"([{"name": "F", "kind": "frequency", "to": 500}])", &error);
+    CHECK(error.isEmpty() && !s.steps[0].lowestFrequency && s.steps[0].highestFrequency == 500.0);
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "from": 500, "to": 100}])") == "steps[0].to: 100 Hz is not above the 500 Hz it starts from");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "from": "100"}])") == "steps[0].from: not a frequency above 0, in Hz");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "from": 0}])") == "steps[0].from: not a frequency above 0, in Hz");
+    CHECK(refused(R"([{"name": "S", "kind": "static", "from": 100}])") == "steps[0].from: only a frequency or a frequency response step has it");
+    CHECK(refused(R"([{"name": "F", "kind": "frequency", "points": 5}])") == "steps[0].points: only a frequency response step has it");
     CHECK(refused(R"([{"name": "F", "kind": "frequency", "modes": 0}])")
           == "steps[0].modes: 0; a frequency step finds 1 or more modes, a whole number");
     // ccx leaves a load out of the frequencies (checked in 2.23), so one
