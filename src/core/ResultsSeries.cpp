@@ -30,6 +30,9 @@
 #include <vtkUnsignedCharArray.h>
 #include <vtkXMLUnstructuredGridWriter.h>
 
+#include <algorithm>
+#include <map>
+#include <numeric>
 #include <set>
 #include <unordered_map>
 
@@ -250,6 +253,17 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     // set's own name travels in its block as "set name", and is what
     // readers find it by.
     std::set<std::string> used[2];
+    // Sets of the same members share a block, and an element set of every cell
+    // is the model itself: the file's assembly is made of links, so each keeps
+    // its place and all its fields. Written apart, a part of one solid was in
+    // its file seven times over (its solid, its group and ccx's NALL and EALL;
+    // a beam shaken at 37 frequencies, 293 MB; 2026-12-25).
+    std::vector<QStringList> namesOf(1);                                 // each block's sets, the model's first
+    std::map<std::pair<bool, std::vector<vtkIdType>>, unsigned> blockOf;  // by kind and members
+    std::vector<vtkIdType> all(size_t(first->GetNumberOfCells()));
+    std::iota(all.begin(), all.end(), 0);
+    if (!all.empty())
+        blockOf[{false, all}] = 0;
     for (const NamedSet &set : series.sets) {
         int &parent = set.nodes ? nodeSets : elementSets;
         if (parent < 0)
@@ -258,9 +272,15 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         std::string name = base;
         for (int n = 2; !used[set.nodes].insert(name).second; ++n)
             name = base + "_" + std::to_string(n);
-        assembly->AddDataSetIndex(assembly->AddNode(name.c_str(), parent),
-                                  unsigned(meshes.size() + 1));
-        meshes.push_back(meshOf(set, first));
+        std::vector<vtkIdType> members = set.members;
+        std::sort(members.begin(), members.end());
+        const auto [at, fresh] = blockOf.try_emplace({set.nodes, std::move(members)}, unsigned(meshes.size() + 1));
+        if (fresh) {
+            meshes.push_back(meshOf(set, first));
+            namesOf.push_back({});
+        }
+        namesOf[at->second] << set.name;
+        assembly->AddDataSetIndex(assembly->AddNode(name.c_str(), parent), at->second);
     }
 
     // The time points are keyed by their times where those increase, as
@@ -311,20 +331,26 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         const vtkSmartPointer<vtkUnstructuredGrid> grid = singlePrecision(t.grid);
         auto model = vtkSmartPointer<vtkUnstructuredGrid>::New();
         model->ShallowCopy(grid);
-        model->SetFieldData(fields);
+        // The sets a block is, by their own names.
+        auto named = [&](size_t block) {
+            vtkNew<vtkFieldData> own;
+            own->ShallowCopy(fields);
+            if (!namesOf[block].isEmpty()) {
+                vtkNew<vtkStringArray> setName;
+                setName->SetName("set name");
+                for (const QString &each : namesOf[block])
+                    setName->InsertNextValue(each.toStdString());
+                own->AddArray(setName);
+            }
+            return vtkSmartPointer<vtkFieldData>(own);
+        };
+        model->SetFieldData(named(0));
 
         auto c = vtkSmartPointer<vtkPartitionedDataSetCollection>::New();
         c->SetNumberOfPartitionedDataSets(unsigned(meshes.size() + 1));
         c->SetPartition(0, 0, model);
-        for (size_t k = 0; k < meshes.size(); ++k) {
-            vtkNew<vtkFieldData> own;
-            own->ShallowCopy(fields);
-            vtkNew<vtkStringArray> setName;
-            setName->SetName("set name");
-            setName->InsertNextValue(series.sets[k].name.toStdString());
-            own->AddArray(setName);
-            c->SetPartition(unsigned(k + 1), 0, setGrid(meshes[k], grid, own));
-        }
+        for (size_t k = 0; k < meshes.size(); ++k)
+            c->SetPartition(unsigned(k + 1), 0, setGrid(meshes[k], grid, named(k + 1)));
         c->SetDataAssembly(assembly);
         source->times.push_back(increasing ? t.time : double(k + 1));
         source->collections.push_back(c);
@@ -417,10 +443,11 @@ vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *c, bool nodes, co
         if (!g)
             continue;
         if (auto *n = vtkStringArray::SafeDownCast(g->GetFieldData()->GetAbstractArray("set name"));
-            n && n->GetNumberOfValues() == 1) {
+            n && n->GetNumberOfValues() > 0) {
             named = true;
-            if (n->GetValue(0) == own)
-                return g;
+            for (vtkIdType v = 0; v < n->GetNumberOfValues(); ++v)
+                if (n->GetValue(v) == own)
+                    return g;
         } else if (!byNodeName && valid == a->GetNodeName(child)) {
             byNodeName = g;
         }

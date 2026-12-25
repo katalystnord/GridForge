@@ -50,7 +50,9 @@ QStringList writeVtuSeries(const ResultsSeries &series, const QString &dir, cons
 // or ElementSets (its cells), each with the point data and provenance.
 // A set's block is named as VTK allows (letters beyond ASCII and brackets
 // dropped, made unique) and carries the set's own name as the string
-// "set name" in its field data: find a set by that (setBlock).
+// "set name" in its field data: find a set by that (setBlock). Sets of the same
+// members are one block under each of their names, "set name" then listing them
+// all, and an element set of every element is the block Model.
 // Fields are stored in single precision (David, 2026-11-17), and the
 // provenance says so; ids and coordinates as they are.
 // False with *error set if it cannot.

@@ -528,6 +528,52 @@ CASE(a_series_is_written_as_one_vtkhdf_file_with_its_sets_as_blocks)
         CHECK(fieldStrings(g, "provenance") == s.provenance + QStringList{"stored: fields in single precision"});
 }
 
+// A part of one solid was in its file once for itself and again for its solid, its
+// group, and ccx's NALL and EALL, every field at every time: a beam shaken at 37
+// frequencies took 293 MB. Sets of the same members share a block, and a set of
+// every element is the model's; each keeps its place, its name and its fields.
+CASE(sets_of_the_same_members_are_stored_once_and_found_by_every_name)
+{
+    ResultsSeries s = withSets("bar-increments/bar.frd", "bar-increments/bar.inp");
+    vtkUnstructuredGrid *grid = s.points.front().grid;
+    gf::core::NamedSet nodes{QString::fromUtf8("The bar\xc3\xa5"), true, {}}, cells{QString::fromUtf8("The bar\xc3\xa5"), false, {}};
+    for (vtkIdType p = grid->GetNumberOfPoints(); p-- > 0;)
+        nodes.members.push_back(p);  // the same nodes, told in another order
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+        cells.members.push_back(c);
+    gf::core::NamedSet some{"Two", false, {1, 2}};
+    s.sets.push_back(nodes);
+    s.sets.push_back(cells);
+    s.sets.push_back(some);
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath("bar.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error) && error.isEmpty());
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName(qPrintable(path));
+    reader->UpdateInformation();
+    reader->UpdateTimeStep(0.75);
+    auto *c = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    CHECK(c && gf::core::missingFrom(c, s).isEmpty());
+    for (const char *name : {"NALL", "The bar\xc3\xa5"}) {
+        vtkUnstructuredGrid *g = gf::core::setBlock(c, true, QString::fromUtf8(name));
+        CHECK(g && g->GetNumberOfCells() == 20 && g->GetCellType(0) == VTK_VERTEX && value(g, "DISP", 20, 2) == double(0.075f));
+    }
+    for (const char *name : {"EALL", "The bar\xc3\xa5"}) {
+        vtkUnstructuredGrid *g = gf::core::setBlock(c, false, QString::fromUtf8(name));
+        CHECK(g && g->GetNumberOfCells() == 4 && misplacedCells(g) == 0 && value(g, "DISP", 20, 2) == double(0.075f));
+    }
+    vtkUnstructuredGrid *two = gf::core::setBlock(c, false, "Two");
+    CHECK(two && two->GetNumberOfCells() == 2);
+    CHECK(!gf::core::setBlock(c, true, "Two"));  // elements, not nodes
+    // One block each: the model, the whole's nodes, and what is less.
+    int whole = 0;
+    for (unsigned k = 0; c && k < c->GetNumberOfPartitionedDataSets(); ++k)
+        if (auto *g = vtkUnstructuredGrid::SafeDownCast(c->GetPartition(k, 0)); g && g->GetNumberOfPoints() == 20)
+            ++whole;
+    CHECK(whole == 2);
+}
+
 // A run's times need not increase: column-preload's static step ends at
 // time 1, then its buckling step's static solution is at 0 and each mode
 // at its factor, and a square column's two first modes share one. Keyed

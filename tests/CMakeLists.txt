@@ -2223,6 +2223,8 @@ target_link_libraries(test_stress PRIVATE gf_core)
 add_test(NAME derived_stresses_match_hand_answers COMMAND test_stress)
 
 # The hand-off to ParaView: .frd to VTK grids, then .vtu files and a .pvd.
+# NEGATIVE CHECK, 2026-12-25: sets_of_the_same_members_are_stored_once_and_
+# found_by_every_name red with a block to every set (5 copies of the whole).
 add_executable(test_results_handoff test_results_handoff.cpp)
 target_link_libraries(test_results_handoff PRIVATE gf_calculix)
 target_compile_definitions(test_results_handoff PRIVATE
