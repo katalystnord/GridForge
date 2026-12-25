@@ -1371,18 +1371,29 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
+    for (const AnalysisStep &st : before.setup.steps)
+        if (st.name == named && kind != "heat" && kind != "thermal stress" && !(response && !loadsSet(before.setup)))
+            return refuse(QString("there is a step named %1 already").arg(named));
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("a flow is the only step of its study");
-    if (!before.setup.steps.empty() && (isHeat(before.setup.steps.front()) || ofModes(before.setup.steps.front())))
+    if (!before.setup.steps.empty() && isHeat(before.setup.steps.front()))
         return refuse(QString("a %1 step is the only step of its study").arg(before.setup.steps.front().kind));
-    // Heat, a frequency response or a response over time is its study's one step: it takes the place of a first step
-    // nothing was set in, and never drops a load.
+    // What shakes the part comes last; a static step added then goes before it, and is its preload.
+    const bool under = !before.setup.steps.empty() && ofModes(before.setup.steps.back());
+    if (under && kind != "static")
+        return refuse(QString("a %1 step is the last step of its study").arg(before.setup.steps.back().kind));
+    const auto set = std::find_if(before.setup.steps.begin(), before.setup.steps.end(),
+                                  [](const AnalysisStep &st) { return !st.loads.empty() || !st.supports.empty(); });
+    const bool loaded = set != before.setup.steps.end();
+    if ((under || (response && loaded)) && (!before.setup.contacts.empty() || tightensBolts(before.setup)))
+        return refuse(QString("a %1 of a loaded part with contact or bolts is not to be had: CalculiX 2.23 adds its modes up wrong there")
+                          .arg(under ? before.setup.steps.back().kind : kind));
+    if (heat && loaded)
+        return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
+                              "lost; take them out first, or start another study").arg(kind, set->name));
+    // Heat is its study's one step, and so is what shakes a part with nothing set before it:
+    // it takes the place of a first step nothing was set in. After loads it follows them.
     if (heat || response) {
-        for (const AnalysisStep &st : before.setup.steps)
-            if (!st.loads.empty() || !st.supports.empty())
-                return refuse(QString("%1 is its study's only step, and step %2 has loads or supports, which would be "
-                                      "lost; take them out first, or start another study")
-                                  .arg(response ? "a " + kind : kind, st.name));
         return rewriteStudy(
             folder,
             [&](const QJsonObject &study, QString *) {
@@ -1403,15 +1414,18 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
                         step["to"] = 1000;
                     }
                 }
-                setup["steps"] = QJsonArray{step};
+                QJsonArray steps;
+                if (response && loaded) {
+                    step["preload"] = true;
+                    steps = setup.value("steps").toArray();
+                }
+                steps.append(step);
+                setup["steps"] = steps;
                 root["setup"] = setup;
                 return root;
             },
             error);
     }
-    for (const AnalysisStep &st : before.setup.steps)
-        if (st.name == named)
-            return refuse(QString("there is a step named %1 already").arg(named));
     return rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *) {
@@ -1428,7 +1442,14 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
                     step["preload"] = true;
             } else if (!steps.isEmpty() && steps.last().toObject().contains("output"))
                 step["output"] = steps.last().toObject()["output"];
-            steps.append(step);
+            if (under) {
+                QJsonObject shaken = steps.last().toObject();
+                shaken["preload"] = true;
+                steps.replace(steps.size() - 1, shaken);
+                steps.insert(steps.size() - 1, step);
+            } else {
+                steps.append(step);
+            }
             setup["steps"] = steps;
             root["setup"] = setup;
             return root;
@@ -1545,6 +1566,10 @@ bool deleteStep(const QString &folder, int index, QString *error)
                 return false;
             }
             steps.removeAt(index);
+            // Nothing before it any more, it has no preload.
+            QJsonObject first = steps.first().toObject();
+            first.remove("preload");
+            steps.replace(0, first);
             return true;
         },
         error);

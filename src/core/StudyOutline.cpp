@@ -374,9 +374,11 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                               : QString())
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.response)
-            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping)) + dampingWords(st);
+            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping)) + dampingWords(st)
+                     + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.kind == kResponseOverTime)
-            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping)) + dampingWords(st);
+            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping)) + dampingWords(st)
+                     + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (isHeat(st))
             detail = QString(st.overTime && st.overTime->fromSteady ? "%1, %2, from a steady state (%3 %4 before)" : "%1, %2, from %3 %4")
                          .arg(st.kind, st.overTime ? QString("over %1 s").arg(number(st.overTime->duration)) : QString("steady"), number(toCelsius(st.startTemperature)), QString::fromUtf8("\u00b0C"));

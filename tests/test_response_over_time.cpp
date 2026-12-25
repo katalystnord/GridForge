@@ -141,7 +141,7 @@ CASE(loads_with_tables_of_their_own_are_read)
     QJsonObject setup = example()["setup"].toObject();
     setup["steps"] = QJsonArray{setup["steps"].toArray()[0], QJsonObject{{"name", "Still"}, {"kind", "static"}}};
     gf::core::readSetup(setup, &error);
-    CHECK(error.contains("steps[1]: a response over time step is the only step of its set-up"));
+    CHECK(error.contains("steps[1]: a response over time step "));
 }
 
 CASE(the_steps_fit_between_the_times_kept)
@@ -323,8 +323,8 @@ CASE(a_study_is_knocked_and_its_loads_come_and_go)
         }
     CHECK(details.contains("response over 0.05 s, damping 0.01"));
     CHECK(details.join('\n').contains(", times a share that repeats every 0.01 s") && details.join('\n').contains(" mm/s2, times a share given up to 0.01 s"));
-    CHECK(!gf::core::addStep(study, "Still", &error, "static") && error == "a response over time step is the only step of its study");
-    CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("only step of its study"));
+    CHECK(!gf::core::addStep(study, "Rings", &error, "frequency") && error == "a response over time step is the last step of its study");
+    CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("is the last step of its study"));
 }
 
 // The beam by hand, 200 x 10 x 16 mm: Euler-Bernoulli's clamped-free modes, each

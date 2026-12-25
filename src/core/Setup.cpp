@@ -718,8 +718,11 @@ Setup read(const QJsonObject &o)
             fault(where, QString("a %1 step is the only step of its set-up")
                              .arg(heat || thermal ? step.kind : s.steps.front().kind));
         const bool response = step.kind == kFrequencyResponse, swings = step.kind == kResponseOverTime;
-        if (i > 0 && (ofModes(step) || ofModes(s.steps.front())))
-            fault(where, QString("a %1 step is the only step of its set-up").arg(ofModes(step) ? step.kind : s.steps.front().kind));
+        if (i > 0 && ofModes(s.steps.back()))
+            fault(where, QString("a %1 step is the last step").arg(s.steps.back().kind));
+        // About the part as the static steps before it leave it (4.12), never beside them.
+        if (i > 0 && ofModes(step) && !st["preload"].toBool())
+            fault(where, QString("a %1 step after others is about the part as their loads leave it: give it \"preload\": true").arg(step.kind));
         for (const char *key : {"from", "to", "points"})
             if (!response && st.contains(key) && (step.kind != "frequency" || QString(key) == "points"))
                 fault(where + "." + key, QString(key) == "points" ? "only a frequency response step has it"
@@ -824,13 +827,13 @@ Setup read(const QJsonObject &o)
             }
         }
         if (st.contains("preload")) {
-            if (!buckle && !frequency)
-                fault(where + ".preload", "only a buckling or a frequency step takes a preload");
+            if (!buckle && !frequency && !ofModes(step))
+                fault(where + ".preload", "only a buckling, a frequency or a frequency response step or a response over time takes a preload");
             step.preload = st["preload"].toBool();
             if (step.preload && i == 0)
                 fault(where + ".preload", QString("the loads of the steps before a %1 step; this one is the first")
                                               .arg(buckle ? QString("buckling") : step.kind));
-            if (step.preload && frequency && !st["supports"].toArray().isEmpty())
+            if (step.preload && !buckle && !st["supports"].toArray().isEmpty())
                 fault(where + ".supports", "a preloaded part held anew is not checked yet; give its supports before the loads");
         }
         if (buckle) {

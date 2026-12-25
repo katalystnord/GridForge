@@ -619,6 +619,23 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 
+# A loaded part shaken (study spec 4.12, 4.13).
+# NEGATIVE CHECKS, 2026-12-25: red with the modes taken of the part without its loads,
+# bolts and contact let through, the loads' own step and the modes left among the
+# results, a static step added after the shaking, and (walkthrough) the form left as
+# the first step's when another is chosen.
+add_executable(test_shaken_loaded test_shaken_loaded.cpp)
+target_link_libraries(test_shaken_loaded PRIVATE gf_mesh gf_calculix)
+target_compile_definitions(test_shaken_loaded PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples" GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_loaded_part_is_shaken_as_its_loads_leave_it COMMAND test_shaken_loaded)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_shaken_loaded gf-study gf-calculix)
+    add_test(NAME ccx_shakes_a_pulled_beam_as_by_hand
+        COMMAND test_shaken_loaded --solved $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-beam)
+    set_tests_properties(ccx_shakes_a_pulled_beam_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 8 TIMEOUT 600)
+endif()
+
 # Solids turning at a steady speed (study spec 4.6).
 # NEGATIVE CHECKS, 2026-12-25: red with the speed not squared (solved, too), an
 # earlier step's axis left spinning beside the new one, two spins let on one solid,

@@ -137,7 +137,8 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         m_place->addItem(tr("In step %1").arg(m_context.steps[i]), QString("step:%1").arg(i));
     const int at = m_place->findData(place);
     // An item's own place; a new one's follows what it is (below).
-    m_place->setCurrentIndex(m_context.editing && at >= 0 ? at : 0);
+    m_place->setCurrentIndex((m_context.editing || m_context.placed) && at >= 0 ? at : 0);
+    m_placeChosen = m_context.placed;
     m_place->setEnabled(!m_context.editing);  // moving an item between steps: not yet
     form->addRow(tr("Where"), m_place);
 
@@ -369,7 +370,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     form->addRow(buttons);
 
     // The start shown.
-    const bool fresh = !m_context.editing;
+    const bool fresh = !m_context.editing && !m_context.placed;
     if (!fresh)
         m_kinds->button(int(start.kind))->setChecked(true);
     m_reversed = start.direction.reversed;
@@ -423,7 +424,10 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         showKind();
         changed();
     });
-    connect(m_place, &QComboBox::activated, this, [this] { m_placeChosen = true; });
+    connect(m_place, &QComboBox::activated, this, [this] {
+        m_placeChosen = true;
+        emit placeChosen(this->place());
+    });
     connect(m_directions, &QButtonGroup::idClicked, this, [this](int d) {
         // An axis clicked again turns round (Altair Inspire's X, Y, Z).
         if (d == m_lastDirection && d >= X && d <= Z)
@@ -467,7 +471,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     connect(m_table, &ShareView::changed, this, &LoadForm::changed);
     connect(m_table, &ShareView::pasteRefused, this, &LoadForm::refused);
     connect(m_repeats, &QCheckBox::toggled, this, &LoadForm::changed);
-    m_apply->setEnabled(fresh && m_kinds->checkedId() >= 0);
+    m_apply->setEnabled(!m_context.editing && m_kinds->checkedId() >= 0);
     light(m_apply, m_apply->isEnabled());
 }
 

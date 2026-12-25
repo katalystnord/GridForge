@@ -88,5 +88,7 @@ QJsonObject entryOf(const LoadChoice &choice, QString *error);
 // The choice an entry stands for, to show it again. A bare displacement is
 // a step's movement, or with `support` a support given per direction.
 LoadChoice choiceOf(const QJsonObject &entry, bool support = false);
+// A choice taken along to another step, one that shakes the part or one that does not.
+LoadChoice carried(LoadChoice choice, bool shaken);
 
 } // namespace gf::core

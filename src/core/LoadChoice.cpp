@@ -263,6 +263,17 @@ QJsonObject entryOf(const LoadChoice &c, QString *error)
     return e;
 }
 
+LoadChoice carried(LoadChoice c, bool shaken)
+{
+    // Its group, kind, size and direction go along; its tables and its lag are of the step it leaves.
+    c.shares.clear();
+    c.byFrequency = c.repeats = false;
+    c.lag = 0;
+    if ((shaken && (c.kind == LoadChoice::Kind::Move || c.kind == LoadChoice::Kind::Bolt)) || (!shaken && c.kind == LoadChoice::Kind::Unbalance))
+        c.kind = LoadChoice::Kind::Force;
+    return c;
+}
+
 LoadChoice choiceOf(const QJsonObject &e, bool support)
 {
     LoadChoice c;

@@ -47,6 +47,7 @@ public:
     struct Context {
         QString length = "mm", force = "N", stress = "MPa";
         QStringList steps;  // the analysis steps' names
+        bool placed = false;  // its place was chosen by hand already
         // Heat's loads offered (a heat or a thermal stress step), and the
         // supports and forces with them (not in a heat step).
         bool heat = false, mechanical = true;
@@ -94,6 +95,7 @@ signals:
     void removeClicked();
     // Edge chosen: the window is to let an edge be picked in the view.
     void edgeWanted();
+    void placeChosen(const QString &place);  // by hand
 
 private:
     void showKind();

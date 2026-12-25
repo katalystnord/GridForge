@@ -69,7 +69,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         }
         if (kind->currentData().toString() == core::kFrequencyResponse) {
             about->setText(tr("Frequency response: how far the part swings, and its stress, when its loads come and go at each "
-                              "frequency of a range. The study's one step. Its loads are the most they reach; gravity is the "
+                              "frequency of a range. The study's last step: loads given in steps before it change how the part rings, "
+                              "and the swing is told by itself. Its loads are the most they reach; gravity is the "
                               "acceleration of what it stands on, shaken. Every material needs a density. Its damping "
                               "decides how high a resonance goes: it starts at 2 % of critical, so set your own in its "
                               "Properties."));
@@ -77,7 +78,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         }
         if (kind->currentData().toString() == core::kResponseOverTime) {
             about->setText(tr("Response over time: how the part swings from rest, and its stress, when its loads come and go as their "
-                              "tables say: a knock, a shock, a load let go. The study's one step. What it stands on is shaken by "
+                              "tables say: a knock, a shock, a load let go. The study's last step: loads given in steps before it change how "
+                              "the part rings, and the swing is told by itself. What it stands on is shaken by "
                               "an acceleration, added in its Properties. Every material needs a density. It is linear: the "
                               "movements are to be small, and nothing hits anything."));
             return;
@@ -112,7 +114,12 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         // A flow becomes the study's one step; any other goes after the last.
         const bool heat = k == "heat" || k == "thermal stress", swings = k == core::kResponseOverTime,
                    response = k == core::kFrequencyResponse || swings;
-        const QString key = QString("step:%1").arg(k == "flow" || heat || response ? 0 : m_context.names.size());
+        // Where it went: last, or before what shakes the part.
+        const std::vector<core::AnalysisStep> now = core::readStudy(m_context.folder, &error).setup.steps;
+        const auto it = std::find_if(now.begin(), now.end(), [&](const core::AnalysisStep &st) { return st.name == named; });
+        const qsizetype at = it == now.end() ? 0 : it - now.begin();
+        const bool alone = now.size() == 1;
+        const QString key = QString("step:%1").arg(at);
         if (k == "flow")
             emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
                            "to OpenFOAM. Pick the inlet's faces next.")
@@ -120,6 +127,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),
+                        key);
+        else if (response && !alone)
+            emit edited(tr("%1 follows the loads before it, %2 at 2 % damping: set your own in its Properties. Pick a face next, and "
+                           "give it the load that shakes it.").arg(named, swings ? tr("over 0.1 s") : tr("from 10 to 1000 Hz")),
                         key);
         else if (swings)
             emit edited(tr("%1 is the study's one step now, over 0.1 s at 2 % damping: set your own in its Properties. "
@@ -130,7 +141,9 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                            "Pick a face next, and give it the load that shakes it.").arg(named),
                         key);
         else
-            emit edited(tr("Step %1 added, after the last").arg(named), key);
+            emit edited(at + 1 < qsizetype(now.size()) ? tr("Step %1 added before %2, which now shakes the part as its loads leave it").arg(named, now.back().name)
+                                                       : tr("Step %1 added, after the last").arg(named),
+                        key);
     };
     connect(apply, &QPushButton::clicked, this, add);
     connect(name, &QLineEdit::returnPressed, this, add, Qt::QueuedConnection);  // the form goes with it

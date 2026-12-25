@@ -218,6 +218,19 @@ QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup)
                      gone.join(", ") + (gone.size() == 1 ? " has" : " have"))};
 }
 
+void keepWhatFollowsTheModes(FrdFile &frd)
+{
+    const auto last = std::find_if(frd.datasets.rbegin(), frd.datasets.rend(), [](const FrdDataset &d) { return d.analysisType == 2; });
+    frd.datasets.erase(frd.datasets.begin(), last.base());
+}
+
+void timesFromTheShaking(gf::core::ResultsSeries &series, const gf::core::OverTime &over)
+{
+    const gf::core::FittedSteps fitted = gf::core::fittedSteps(over);
+    for (size_t k = 0; k < series.points.size(); ++k)
+        series.points[k].time = std::min(double(k + 1) * fitted.perKept * fitted.length, over.duration);
+}
+
 gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
 {
     gf::core::TimeTable table;

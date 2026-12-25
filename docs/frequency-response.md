@@ -70,6 +70,23 @@ Abaqus takes loads in [this kind of step](https://ceae-server.colorado.edu/v2016
 by an amplitude of the frequency too. Levels given straight on a chart by powers of ten need
 rows close enough together: between two of them the straight line is another.
 
+### A part already loaded
+
+Static steps may come before the shaking: a part pulled or spun rings higher and swings less, one
+pressed lower and more. The step then has `"preload": true`, set by itself in the window, where a
+static step added to a shaken study goes before the shaking. What is told is the swing alone; the
+loads' own movement and stress come on top of it, and a note says so. Ansys calls it a
+[prestressed](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/ans_str/Hlp_G_STR3_OtherModal.html)
+analysis. The beam above, pulled along by 20 kN (125 MPa), against its equation with the pull in it:
+
+| | by hand | solved |
+|---|---|---|
+| its first natural frequency, 208.9 Hz without the pull | 295.8 Hz | 296.1 Hz |
+| 10 N across its end: the largest swing, 2.311 mm without the pull | 1.0573 mm | 1.0541 mm |
+| the shock of [response over time](response-over-time.md): how far its end goes | 0.0727 mm | 0.0725 mm |
+
+The first two are solved with a weight across the beam as well, 50 g: none of it is left in the swing.
+
 ### What a cycle reaches
 
 ccx gives two halves of each cycle, a quarter apart: DISP and DISPI, STRESS and STRESSI.
@@ -113,4 +130,9 @@ The second bending is lower as solved because a beam 10 mm thick also shears.
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
-- Contact, a preload, reactions, and a part held nowhere: refused, not checked yet.
+- Contact and bolts, loaded or not: refused, for CalculiX 2.23 adds the modes up wrong there. The
+  bolted joint of `examples/bolted-joint`, tightened and then shaken far below its first natural
+  frequency, must move by what a small steady pull of 20 N does, 0.0000269 mm at its edge: it moved a 55th
+  of that, or a million times that with the bolts held as in a static step. The modes themselves
+  are right: added up by hand they come to 0.0000260 mm with 30 of them, 0.0000264 with 100.
+- Reactions, and a part held nowhere: refused, not checked yet.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/LoadChoice.h"
 #include "core/ToolkitInstall.h"
 #include "core/MaterialLibrary.h"
 
@@ -240,7 +241,8 @@ private:
     QString groupForSolids(const std::vector<int> &solids) const;
     // The support and load form: for the picked faces (no key), or for the
     // item at `key` as study.json holds it.
-    void showLoadForm(const QString &key, const QJsonObject &entry);
+    // `placed`: the step chosen by hand for a new one, with what the form had till then.
+    void showLoadForm(const QString &key, const QJsonObject &entry, const QString &placed = {}, const core::LoadChoice *so = nullptr);
     void applyLoad(LoadForm *form, const QString &key);
     template<class Form> void wireBodyLoad(Form *form, const QString &key);
     void showGravityForm(const QString &key, const QJsonObject &entry);

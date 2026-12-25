@@ -637,7 +637,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", "preload": true, )") + load + "}]").constData())
           == "steps[0].preload: the loads of the steps before a buckling step; this one is the first");
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "static", "preload": true, )") + load + "}]").constData())
-          == "steps[0].preload: only a buckling or a frequency step takes a preload");
+          == "steps[0].preload: only a buckling, a frequency or a frequency response step or a response over time takes a preload");
 }
 
 CASE(a_frequency_step_is_read_and_checked)

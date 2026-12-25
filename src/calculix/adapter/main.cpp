@@ -218,7 +218,7 @@ int main(int argc, char *argv[])
     // Progress, from what ccx appends as it goes.
     // Each step by its own period (review 2026-11-28: all were taken as 1).
     std::vector<double> periods;
-    const std::optional<gf::core::OverTime> &over = setup.steps.front().overTime;
+    const std::optional<gf::core::OverTime> &over = setup.steps.back().overTime;
     if (over && over->fromSteady)
         periods.push_back(over->duration);  // the steady state it starts from
     for (const gf::core::AnalysisStep &step : setup.steps) {
@@ -301,9 +301,12 @@ int main(int argc, char *argv[])
     // The results, with the mesh's sets. Each part said as it starts: on a
     // long run they take a while, and the job must not sit silent.
     say({{"type", "log"}, {"level", "info"}, {"text", "ccx finished; reading its results (job.frd)"}});
-    const gf::calculix::FrdFile frd = gf::calculix::readFrd(work.filePath("job.frd"));
+    gf::calculix::FrdFile frd = gf::calculix::readFrd(work.filePath("job.frd"));
     if (!frd.ok())
         return refuse("job.frd: " + frd.error, 1);
+    const bool aboutLoaded = gf::core::ofModes(setup.steps.back()) && setup.steps.back().preload;
+    if (aboutLoaded)
+        gf::calculix::keepWhatFollowsTheModes(frd);
     gf::core::ResultsSeries results = gf::calculix::toSeries(frd, "job.frd", &error);
     if (!error.isEmpty())
         return refuse("job.frd: " + error, 1);
@@ -311,6 +314,8 @@ int main(int argc, char *argv[])
     if (over && over->fromSteady)
         for (gf::core::TimePoint &t : results.points)
             t.time -= over->duration;  // ccx's time runs on from the steady state's step
+    if (aboutLoaded && setup.steps.back().kind == gf::core::kResponseOverTime)
+        gf::calculix::timesFromTheShaking(results, *setup.steps.back().overTime);
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
     // Natural frequencies: those in the range asked for, each by the number it has
@@ -344,6 +349,9 @@ int main(int argc, char *argv[])
         natural = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
         if (!why.isEmpty())
             notes << "the natural frequencies are not told: job.dat: " + why;
+        if (aboutLoaded)
+            notes << "the loads before the shaking change how it swings; what is told is the swing alone, and the movement and stress "
+                     "they give the part come on top of it";
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
@@ -357,7 +365,7 @@ int main(int argc, char *argv[])
         notes << gf::calculix::boltNotes(setup, bolts, bolted);
     }
     QString untold;
-    const QJsonArray resting = gf::calculix::elasticReport(setup, solve.mesh, results, &untold);
+    const QJsonArray resting = aboutLoaded ? QJsonArray() : gf::calculix::elasticReport(setup, solve.mesh, results, &untold);
     if (!untold.isEmpty())
         notes << "what the elastic supports carry is not told: " + untold;
     notes << gf::calculix::elasticNotes(resting, setup.units);

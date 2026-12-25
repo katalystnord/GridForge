@@ -9,6 +9,7 @@
 // is a sum of squares in the components, so over the cycle it swings about a
 // mean at twice the frequency.
 
+#include "calculix/FrdReader.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
 #include "core/TimeTable.h"
@@ -54,6 +55,12 @@ QString modesTogether(const std::vector<std::array<double, 3>> &modes);
 // them have buckled it already: ccx gives such a mode 0 Hz, and an imaginary
 // part in its .dat. Empty where none has, or the step has no preload.
 QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup);
+
+// A loaded part shaken: ccx's file holds the loads' own step and the modes first, and
+// its time runs on from the loads'. Only what follows the modes is the swing, its times
+// counted from the shaking's start.
+void keepWhatFollowsTheModes(FrdFile &frd);
+void timesFromTheShaking(gf::core::ResultsSeries &series, const gf::core::OverTime &over);
 
 // The most any point moves, and the largest von Mises stress, at each frequency:
 // the frequencies first. Empty for results that are no frequency response.

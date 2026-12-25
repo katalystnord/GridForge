@@ -233,7 +233,7 @@ struct AnalysisStep {
     // A frequency response's and a response over time's: single modes, counted from
     // 1, with a damping of their own in place of the step's.
     std::map<int, double> dampingByMode;
-    // "buckle", "frequency": the loads of the steps before it as a preload (ccx's
+    // "buckle", "frequency" and those made of modes: the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;
     // "flow": its inlets, outlets and planes of symmetry (groups of

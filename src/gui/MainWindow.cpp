@@ -1834,7 +1834,9 @@ void MainWindow::updateNextStep()
         s.needsSupport = st.kind != "heat";
         s.hasLoad = core::hasHeat(st);
     }
-    s.shaken = !m_study.setup.steps.empty() && core::ofModes(m_study.setup.steps.front());
+    s.shaken = !m_study.setup.steps.empty() && core::ofModes(m_study.setup.steps.back());
+    if (s.shaken)
+        s.hasLoad = !m_study.setup.steps.back().loads.empty();
     for (const core::AnalysisStep &st : m_study.setup.steps)
         s.hasSupport = s.hasSupport || !st.supports.empty();
     s.meshed = !m_mesh.points.empty();
@@ -2943,7 +2945,7 @@ void MainWindow::applyFlow(FlowForm *form, const QString &key)
             Tone::Done);
 }
 
-void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
+void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, const QString &placed, const core::LoadChoice *so)
 {
     if (isFlow()) {
         showFlowForm(key, entry);
@@ -2971,16 +2973,26 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
     context.stress = metres ? "Pa" : "MPa";
     for (const core::AnalysisStep &st : m_study.setup.steps)
         context.steps << st.name;
+    // Where it is, or where a new one goes: the step chosen in the Steps
+    // dock, else the first.
+    QString place = QString("step:%1").arg(std::max(0, m_steps ? m_steps->currentColumn() : 0));
+    if (!placed.isEmpty())
+        place = placed;
+    else if (key.startsWith("support:"))
+        place = key.count(':') == 1 ? QString("supports") : "step:" + key.section(':', 1, 1);
+    else if (key.startsWith("load:"))
+        place = "step:" + key.section(':', 1, 1);
     if (!m_study.setup.steps.empty()) {
-        context.heat = core::isHeat(m_study.setup.steps.front());
-        context.mechanical = m_study.setup.steps.front().kind != "heat";
-        context.shaken = core::ofModes(m_study.setup.steps.front());
-        context.lags = m_study.setup.steps.front().kind == core::kFrequencyResponse;
-        context.shares = m_study.setup.steps.front().kind == core::kResponseOverTime;
-        if (const auto &r = m_study.setup.steps.front().response)
+        const core::AnalysisStep &into = m_study.setup.steps.at(std::min(size_t(std::max(0, place.section(':', 1, 1).toInt())), m_study.setup.steps.size() - 1));
+        context.heat = core::isHeat(into);
+        context.mechanical = into.kind != "heat";
+        context.shaken = core::ofModes(into);
+        context.lags = into.kind == core::kFrequencyResponse;
+        context.shares = into.kind == core::kResponseOverTime;
+        if (const auto &r = into.response)
             context.range = {r->from, r->to};
-        context.overTime = m_study.setup.steps.front().overTime.has_value();
-        for (const core::Load &l : m_study.setup.steps.front().loads)
+        context.overTime = into.overTime.has_value();
+        for (const core::Load &l : into.loads)
             if (!l.cavity.isEmpty() && !context.cavities.contains(l.cavity))
                 context.cavities << l.cavity;
     }
@@ -3005,16 +3017,19 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry)
         return core::Vec3{(*d)[0], (*d)[1], (*d)[2]};
     };
     context.editing = !key.isEmpty();
-    // Where it is, or where a new one goes: the step chosen in the Steps
-    // dock, else the first.
-    QString place = QString("step:%1").arg(std::max(0, m_steps ? m_steps->currentColumn() : 0));
-    if (key.startsWith("support:"))
-        place = key.count(':') == 1 ? QString("supports") : "step:" + key.section(':', 1, 1);
-    else if (key.startsWith("load:"))
-        place = "step:" + key.section(':', 1, 1);
-    const core::LoadChoice start = core::choiceOf(entry, key.startsWith("support:"));
-    auto *form = new LoadForm(context, start, place, m_properties);
+    context.placed = !placed.isEmpty();
+    auto *form = new LoadForm(context, so ? *so : core::choiceOf(entry, key.startsWith("support:")), place, m_properties);
     m_propertyForm->addRow(form);
+    // A load that shakes the part has other fields than one it stands under: the form
+    // is made again for the step chosen, with what was given.
+    connect(form, &LoadForm::placeChosen, this, [this, form, key, was = context.shaken](const QString &at) {
+        const bool now = at.startsWith("step:") && core::ofModes(m_study.setup.steps.at(size_t(at.section(':', 1, 1).toInt())));
+        if (now == was || !at.startsWith("step:"))
+            return;
+        const core::LoadChoice given = core::carried(form->choice(), now);
+        m_propertyForm->removeRow(form);
+        showLoadForm(key, {}, at, &given);
+    }, Qt::QueuedConnection);
     connect(form, &LoadForm::applyClicked, this, [this, form, key] { applyLoad(form, key); });
     connect(form, &LoadForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
     connect(form, &LoadForm::edgeWanted, this, [this, form] { startEdgePick(form); });

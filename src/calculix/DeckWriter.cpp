@@ -1070,8 +1070,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!largeName.isEmpty())
                 fault(QString("step %1: %4 with %2, which %3, cannot be: it is made of the part's modes, which "
                               "are linear").arg(step.name, largeName, largeWhy, what));
-            if (!setup.contacts.empty())
-                fault(QString("step %1: %2 with contact is not checked yet").arg(step.name, what));
+            // Checked, 2.23: a bolted joint's modes come out right, but shaken slowly it moves a
+            // 55th of what a steady load moves it, or a million times that with its bolts held.
+            if (!setup.contacts.empty() || gf::core::tightensBolts(setup))
+                fault(QString("step %1: %2 with contact or bolts cannot be trusted: CalculiX 2.23 adds the modes up wrong there")
+                          .arg(step.name, what));
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
                 if (m && !m->values.count("Density"))
@@ -1139,8 +1142,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         } else if (gf::core::ofModes(step)) {
             // The modes first, with what holds the part; how it swings at each
             // frequency, or over time, after, as a sum of them.
-            deck += QString("** step %1: the %2 lowest modes, for what follows to be made of\n*STEP\n*FREQUENCY, STORAGE=YES\n%2\n")
-                        .arg(step.name).arg(step.modes);
+            deck += QString("** step %1: the %2 lowest modes%3, for what follows to be made of\n*STEP%4\n*FREQUENCY, STORAGE=YES\n%2\n")
+                        .arg(step.name).arg(step.modes)
+                        .arg(step.preload ? " with the stress the loads before it leave" : "", step.preload ? ", PERTURBATION" : "");
         } else if (gf::core::isHeat(step)) {
             // Uncoupled: the temperatures first, then the stress they
             // cause. The same answers as coupled where the deformation does
@@ -1193,9 +1197,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             for (const auto &[mode, z] : step.dampingByMode)
                 own += QString("%1, %1, %2\n").arg(mode).arg(inpNumber(z));
             deck += QString("** step %1: the loads come and go %7, from %2 to %3 Hz; damping %4 of critical\n"
-                            "*STEP\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
+                            "*STEP%8\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
                         .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes)
-                        .arg(together ? "together" : "each by its own lag")
+                        .arg(together ? "together" : "each by its own lag", step.preload ? ", PERTURBATION" : "")
                     + own;
         }
         if (swings) {
@@ -1203,10 +1207,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const gf::core::FittedSteps fitted = gf::core::fittedSteps(t);
             deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + "*END STEP\n";
             moves.clear();
-            deck += QString("** step %1: from rest over %2 s, in steps of %3 s, the loads straight from one to the next; %4\n"
-                            "*STEP, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
+            deck += QString("** step %1: from %5 over %2 s, in steps of %3 s, the loads straight from one to the next; %4\n"
+                            "*STEP%6, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
                         .arg(step.name, inpNumber(t.duration), inpNumber(fitted.length),
-                             *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"));
+                             *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"),
+                             step.preload ? "standing still under the loads before it" : "rest", step.preload ? ", PERTURBATION" : "");
             // A mode on no line has none.
             if (*step.damping > 0 || !step.dampingByMode.empty())
                 deck += "*MODAL DAMPING\n";

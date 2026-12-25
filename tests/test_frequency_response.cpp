@@ -159,7 +159,8 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     for (const QJsonArray &steps : {QJsonArray{still, shaken}, QJsonArray{shaken, still}}) {
         setup["steps"] = steps;
         gf::core::readSetup(setup, &error);
-        CHECK(error.contains("steps[1]: a frequency response step is the only step of its set-up"));
+        CHECK(error.contains(steps[0] == shaken ? "steps[1]: a frequency response step is the last step"
+                                                : "steps[1]: a frequency response step after others is about the part as their loads leave it"));
     }
 }
 
@@ -295,7 +296,7 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
               .startsWith("step Shaken: Root is moved by 0.5; a frequency response takes supports that hold still"));
     CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "reaction"; })
           == "step Shaken: output \"reaction\"; a frequency response gives displacement and stress");
-    CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("with contact is not checked yet"));
+    CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("with contact or bolts cannot be trusted"));
 }
 
 CASE(what_a_cycle_reaches_is_worked_out_from_its_two_halves)
@@ -460,8 +461,8 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
     CHECK(gf::core::addStep(study, "Shaken", &error, gf::core::kFrequencyResponse) && error.isEmpty());
     gf::core::Study s = gf::core::readStudy(study, &error);
     CHECK(error.isEmpty() && s.setup.steps.size() == 1 && s.setup.steps[0].response && s.setup.steps[0].response->damping == 0.02);
-    CHECK(!gf::core::addStep(study, "Still", &error, "static")
-          && error == "a frequency response step is the only step of its study");
+    CHECK(!gf::core::addStep(study, "Bent", &error, "buckle")
+          && error == "a frequency response step is the last step of its study");
     const std::vector<gf::core::EditableField> fields = gf::core::editableFields(s, "step:0");
     QStringList names;
     for (const auto &f : fields)
@@ -518,7 +519,7 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
             said = said || child.detail.contains(", mode 3 0.1");
     CHECK(said);
     CHECK(gf::core::setDampingOfMode(study, 0, 3, std::nullopt, &error) && !gf::core::readStudy(study, &error).setupJson["steps"].toArray()[0].toObject().contains("damping by mode"));
-    CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("only step of its study"));
+    CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("is the last step of its study"));
 }
 
 // The beam by hand, 200 x 10 x 16 mm, 10 N across its end: Euler-Bernoulli's

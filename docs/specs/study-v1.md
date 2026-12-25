@@ -1087,8 +1087,9 @@ Checked by hand: `fixtures/calculix/column-heat`, `column-thermal-stress`,
 
 A step of kind `"frequency response"`: how far the part swings, and its stress, when
 its loads come and go as a sine at each frequency of a range (ccx's `*FREQUENCY,
-STORAGE=YES`, then `*STEADY STATE DYNAMICS` with `*MODAL DAMPING`). The only step of its
-set-up.
+STORAGE=YES`, then `*STEADY STATE DYNAMICS` with `*MODAL DAMPING`). The last step of its
+set-up; static steps may come before it, and it then has `"preload": true` and is about the part
+as their loads leave it, its results the swing alone.
 
 | field | meaning |
 |---|---|
@@ -1102,7 +1103,7 @@ set-up.
 | `output` | `displacement`, `stress` |
 
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
-Refused: contact, plastic materials, hyperfoams, nothing that holds the part.
+Refused: contact, bolts, plastic materials, hyperfoams, nothing that holds the part.
 
 Each frequency is a time point, its time the frequency in Hz. ccx's two halves of the
 cycle (`DISP`, `DISPI`, `STRESS`, `STRESSI`: at `DISP cos - DISPI sin`) are kept, and
@@ -1118,7 +1119,9 @@ A note is made when the modes do not reach one and a half times `to`.
 
 A step of kind `"response over time"`: how the part swings from rest, and its stress, when
 its loads come and go as their tables say (ccx's `*FREQUENCY, STORAGE=YES`, then `*MODAL
-DYNAMIC` with `*MODAL DAMPING`). The only step of its set-up. Linear: small movements, no
+DYNAMIC` with `*MODAL DAMPING`). The last step of its
+set-up; static steps may come before it, and it then has `"preload": true` and is about the part
+as their loads leave it, its results the swing alone. Linear: small movements, no
 contact.
 
 | field | meaning |
@@ -1138,7 +1141,7 @@ acts at once and stays. A table that turns and is back within one time step is r
 In any other kind of step a load's `over time` is refused.
 
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
-Refused: contact, plastic materials, hyperfoams, nothing that holds the part.
+Refused: contact, bolts, plastic materials, hyperfoams, nothing that holds the part.
 
 Where loads with different tables meet at a node or on a face, the deck has one table of
 their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displacement mm`,

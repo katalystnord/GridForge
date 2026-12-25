@@ -2544,6 +2544,92 @@ private slots:
         picture("solved");
     }
 
+    void a_shaken_beam_gets_a_pull_before_its_shaking()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.path() + "/beam";
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/shaken-beam/beam.step", 20, &error), qPrintable(error));
+        QVERIFY(gf::core::editStudy(study, "mesh:mesh", {{"throughWall", 0.0}}, &error));
+        QVERIFY(gf::core::addGroup(study, gf::core::Group{"Beam", {}, {1}, {}}, &error));
+        QVERIFY(gf::core::addFaceGroup(study, "Root", {1}, &error) && gf::core::addFaceGroup(study, "Tip", {2}, &error));
+        QVERIFY(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}, {"Density", 7.85e-9}}, {}, &error));
+        QVERIFY(gf::core::assignMaterial(study, "Beam", "Steel", &error));
+        QVERIFY(!gf::core::addItem(study, "supports", QJsonObject{{"group", "Root"}, {"fixed", true}}, &error).isEmpty());
+        QVERIFY2(gf::core::addStep(study, "Shaken", &error, gf::core::kFrequencyResponse), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto steps = [&] { return gf::core::readStudy(study, &error).setup.steps; };
+        // A static step added goes before it.
+        w.findChild<QAction *>("addStep")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        props->findChild<QLineEdit *>("stepName")->setText("Pull");
+        clickLaidOut(props->findChild<QPushButton *>("applyStep"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY(findItem(tree, "Pull"));
+        QCOMPARE(steps().size(), size_t(2));
+        QVERIFY(steps()[0].name == "Pull" && steps()[1].preload);
+        QCOMPARE(tree->currentItem()->text(0), QString("Pull"));
+        QCOMPARE(findItem(tree, "Shaken")->text(1), QString("frequency response, 10 to 1000 Hz, damping 0.02, preloaded by the steps before"));
+        // The pull, in its step, has no lag nor a table of the frequency.
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 200, 5, 8));
+        props = w.findChild<QWidget *>("properties");
+        auto choose = [&](const char *button) {
+            QTRY_VERIFY(props->findChild<QToolButton *>(button) && props->findChild<QToolButton *>(button)->isVisible());
+            props->findChild<QToolButton *>(button)->click();
+        };
+        choose("kind:force");
+        choose("dir:x");
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "20000");
+        QCOMPARE(props->findChild<QComboBox *>("place")->currentText(), QString("In step Pull"));
+        QVERIFY(!props->findChild<QLineEdit *>("lag")->isVisible() && !props->findChild<QComboBox *>("loadVaries")->isVisible());
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(steps()[0].loads.size(), size_t(1));
+        // The next step is said of the shaking, which has no load yet.
+        QTRY_VERIFY(w.findChild<QLabel *>("nextStep")->text().startsWith("Shake it: "));
+        // What shakes it: the other step chosen, the form gets both and keeps what was typed.
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 200, 5, 8));
+        choose("kind:force");
+        choose("dir:y");
+        QTest::keyClicks(props->findChild<QLineEdit *>("magnitude"), "10");
+        auto *place = props->findChild<QComboBox *>("place");
+        place->setCurrentText("In step Shaken");
+        emit place->activated(place->currentIndex());
+        QTRY_VERIFY(props->findChild<QLineEdit *>("lag") && props->findChild<QLineEdit *>("lag")->isVisible());
+        QTRY_COMPARE(props->findChildren<QComboBox *>("place").size(), 1);
+        QCOMPARE(props->findChild<QComboBox *>("place")->currentText(), QString("In step Shaken"));
+        QCOMPARE(props->findChild<QLineEdit *>("magnitude")->text(), QString("10"));
+        QVERIFY(props->findChild<QToolButton *>("kind:force")->isChecked() && props->findChild<QToolButton *>("dir:y")->isChecked());
+        QVERIFY(props->findChild<QToolButton *>("kind:unbalance")->isVisible() && !props->findChild<QToolButton *>("kind:move")->isVisible());
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-pulled-load.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_COMPARE(steps()[1].loads.size(), size_t(1));
+        QVERIFY(steps()[0].loads.size() == 1 && steps()[1].loads[0].vector.y.value_or(0) == 10);
+        QTRY_VERIFY(w.findChild<QLabel *>("nextStep")->text().startsWith("Mesh ready. Press Run"));
+        // Each edited by its own step's form.
+        QStringList lags;
+        for (const char *key : {"load:0:0", "load:1:0"}) {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole).toString() == key) {
+                    tree->setCurrentItem(*it);
+                    break;
+                }
+            QTRY_VERIFY(props->findChild<QPushButton *>("removeLoad"));
+            QTest::qWait(100);
+            lags << (props->findChild<QLineEdit *>("lag")->isVisible() ? "lag" : "none");
+        }
+        QCOMPARE(lags, QStringList({"none", "lag"}));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot);
+    }
+
     void a_beam_is_shaken_over_a_range_and_drawn_against_frequency()
     {
         stand_in_ccx(false);
