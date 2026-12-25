@@ -2161,6 +2161,9 @@ private slots:
                 const QString one = files.next(), to = study + one.mid(QString(GF_EXAMPLES).size() + 1 + int(strlen(from)));
                 QVERIFY(QDir().mkpath(QFileInfo(to).path()) && QFile::copy(one, to));
             }
+            // A coarse mesh: it has no part in this, and sanitized it took 77 s.
+            QString error;
+            QVERIFY2(gf::core::editStudy(study, "mesh:mesh", {{"maxSize", 8.0}, {"order", 1.0}}, &error), qPrintable(error));
             MainWindow w;
             w.show();
             QVERIFY(w.openStudy(study));

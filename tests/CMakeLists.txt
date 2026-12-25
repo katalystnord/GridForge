@@ -619,6 +619,10 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # The study case found QJsonObject's operator[] adding "method": null to
 # a pair (every later edit refused): red, fixed by value(). The
 # walkthrough red with Method not connected.
+# NEGATIVE CHECKS, 2026-12-25: nothing_in_the_properties_is_past_the_panels_
+# edge and the contact's walkthrough red with the forms as they were, 385 to
+# 494 wide in a panel of 266; nothing_in_the_properties_is_cut_off with the
+# rows' heights measured once.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:
