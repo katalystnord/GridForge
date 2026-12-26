@@ -12,6 +12,9 @@ its sides free, both of the engineering kind: over the block's first height and 
 above 0 in both columns, or below 0 in both. The terms are filled in, with how well they follow the
 curve; the curve is copied into the study.
 
+Without a window: `gf-study fit-foam pressed.csv` prints the terms, and `--study STUDY --name Foam` adds
+them to a study as the button does. `--poisson` and `--terms` as below.
+
 ## How others do it (looked at 2026-12-26)
 
 Abaqus fits its hyperfoam to test data

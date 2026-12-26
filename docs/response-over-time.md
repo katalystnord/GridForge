@@ -85,6 +85,9 @@ Euler-Bernoulli's first four modes, each followed in steps of a millionth of a s
 Dropped at 500 mm/s along its thin way as its root is stopped, and given half the shock above beside it:
 0.6094 mm by hand, 0.6094 mm solved, and never further apart than 0.024 mm at any time kept.
 
+Hung free and knocked at its end by 10 N in a tent of 1 ms, it flies off, turning: that end is 0.7548 mm away
+after 10 ms by hand, 0.7555 mm solved.
+
 The same 15 g held still would move the end 0.132 mm.
 
 ## Left out for now

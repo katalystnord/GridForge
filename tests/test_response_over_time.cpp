@@ -520,6 +520,42 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
         CHECK(d.rows() == 75 && top > 0.55 && std::abs(solvedTop / top - 1) < 0.015 && apart < 0.04 * top);
     }
 
+    // Hung free and knocked at its end, 10 N in a tent of 1 ms: it flies off and turns, 1/m and
+    // 3/m at the end, and swings, each free-free mode 2 there.
+    {
+        QJsonObject study = example(), setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+        setup.remove("supports");
+        step["over time"] = QJsonObject{{"duration", 0.01}, {"time step", 5e-5}, {"keep every", 5e-4}};
+        step["loads"] = QJsonArray{QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}},
+                                               {"over time", QJsonArray{QJsonArray{0, 0}, QJsonArray{5e-4, 1}, QJsonArray{1e-3, 0}}}}};
+        setup["steps"] = QJsonArray{step};
+        study["setup"] = setup;
+        CHECK(copyStudy(examples, out + "/free", study));
+        QJsonObject said;
+        const gf::core::TimeTable d = solved(gfStudy, out + "/free", &said);
+        const double mass = 7.85e-9 * 160 * 200, fine = 1e-6;
+        std::vector<std::array<double, 2>> parts{{1 + 3 / (1 + std::pow(10 / 200.0, 2)), 0}};
+        for (double b : {4.7300407, 7.8532046, 10.9956078, 14.1371655})
+            parts.push_back({4, std::pow(b / 200, 2) * std::sqrt(210000 * (16 * 1000 / 12.0) / (7.85e-9 * 160))});
+        std::vector<double> q(parts.size(), 0), v(parts.size(), 0), end{0};
+        for (int i = 0; i < 10000; ++i) {
+            const double t = (i + 0.5) * fine, push = 10 * std::max(0.0, t < 5e-4 ? t / 5e-4 : 2 - t / 5e-4) / mass;
+            double sum = 0;
+            for (size_t k = 0; k < parts.size(); ++k) {
+                v[k] += fine * (parts[k][0] * push - parts[k][1] * parts[k][1] * q[k] - 2 * 0.02 * parts[k][1] * v[k]);
+                sum += q[k] += fine * v[k];
+            }
+            end.push_back(sum);
+        }
+        CHECK(d.rows() == 20);
+        for (size_t k = 0; k < d.rows(); ++k) {
+            const double by = end[size_t(std::lround(d.columns[0][k] / fine))];
+            if (k == 1 || k == 9 || k == 19)
+                std::printf("free, knocked: %g s %g mm, by hand %g\n", d.columns[0][k], d.columns[1][k], by);
+            CHECK(std::abs(d.columns[1][k] / by - 1) < 0.01);
+        }
+    }
+
     // Two forces and two pressures on the same faces, each by its own table,
     // against the one that they add up to.
     const QJsonArray one = table({{0, 0}, {0.004, 1}, {0.01, 0}}), other = table({{0, 1}, {0.006, 0}});

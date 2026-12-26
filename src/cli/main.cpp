@@ -80,6 +80,8 @@
 #include "calculix/InpWriter.h"
 #include "core/Convergence.h"
 #include "core/FileWrite.h"
+#include "core/FoamFit.h"
+#include "core/TimeTable.h"
 #include "core/ReducedModel.h"
 #include "core/Refine.h"
 #include "core/StudyEdit.h"
@@ -2094,6 +2096,39 @@ int studyStatus(const QString &path)
 }
 
 // The toolkits a study brings with it allowed to run, each said.
+int fitFoamTo(const QString &path, const QString &poisson, const QString &terms, bool counted, const QString &study, const QString &name)
+{
+    auto refuse = [&](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    bool number = true, whole = true;
+    const double nu = poisson.toDouble(&number);
+    const int count = terms.toInt(&whole);
+    if (!number)
+        return refuse(QString("--poisson is a number, not %1").arg(poisson));
+    if (counted && (!whole || count < 1 || count > 3))
+        return refuse(QString("--terms is 1, 2 or 3, not %1").arg(terms));
+    if (study.isEmpty() != name.isEmpty())
+        return refuse("--study (the study to add the foam to) and --name (what to call it) go together");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return refuse(QString("%1: %2").arg(path, file.errorString()));
+    QString error;
+    const std::vector<std::array<double, 2>> rows = gf::core::readPairs(QString::fromUtf8(file.readAll()), &error);
+    const std::optional<gf::core::FoamFit> fit = rows.empty() ? std::nullopt : gf::core::fitFoam(rows, nu, count, &error);
+    if (!fit)
+        return refuse(QString("%1: %2").arg(path, error));
+    if (!study.isEmpty() && !gf::core::addFoamMaterial(study, name, fit->terms, &error, path, &*fit))
+        return refuse(error);
+    for (const gf::core::FoamTerm &t : fit->terms)
+        std::printf("mu %.7g, alpha %.7g, nu %.7g\n", t.mu, t.alpha, t.nu);
+    std::printf("%s\n", qPrintable(gf::core::foamFitWords(*fit)));
+    if (!study.isEmpty())
+        std::printf("added to %s as %s, with the curve\n", qPrintable(study), qPrintable(name));
+    return 0;
+}
+
 int trustStudy(const QString &path)
 {
     QString error;
@@ -2236,6 +2271,8 @@ int main(int argc, char *argv[])
                                      "--json for a program to read; of a .geo or .FCStd file, the "
                                      "dimensions it lets be set\n"
                                      "  set STUDY ITEM FIELD VALUE   one of those numbers set in study.json\n"
+                                     "  fit-foam TEST.csv  a foam's terms from its compression test: rows of strain "
+                                     "and stress; with --study and --name, added to that study with the curve\n"
                                      "  trust STUDY        a toolkit the study brings with it allowed to run "
                                      "(a program its maker chose), until it changes\n"
                                      "  size PART          the largest element suggested for a STEP or .brep, mm\n"
@@ -2340,8 +2377,15 @@ int main(int argc, char *argv[])
                                                      "hexahedra (Gmsh's, of blocks: --mesher gmsh).",
                                          "KIND");
     parser.addOption(elementsOpt);
-    const QCommandLineOption studyOpt("study", "mesh-worker: the study, whose own toolkits may mesh.", "DIR");
+    const QCommandLineOption studyOpt("study", "mesh-worker: the study, whose own toolkits may mesh. fit-foam: the study "
+                                               "the foam is added to, with --name.", "DIR");
     parser.addOption(studyOpt);
+    const QCommandLineOption poissonOpt("poisson", "fit-foam: how much the foam widens as it is pressed (0).", "NU", "0");
+    parser.addOption(poissonOpt);
+    const QCommandLineOption termsOpt("terms", "fit-foam: how many terms, 1 to 3 (as few as do).", "N", "0");
+    parser.addOption(termsOpt);
+    const QCommandLineOption nameOpt("name", "fit-foam: the material's name in --study.", "NAME");
+    parser.addOption(nameOpt);
     const QCommandLineOption recipeOpt("recipe", "mesh-worker: the mesh step's parameters, as study.json "
                                                  "keeps them (JSON).", "JSON");
     parser.addOption(recipeOpt);
@@ -2461,6 +2505,7 @@ int main(int argc, char *argv[])
             {"set", QStringList{}},
             {"size", QStringList{}},
             {"trust", QStringList{}},
+            {"fit-foam", QStringList{"poisson", "terms", "study", "name"}},
             {"sweep", out + QStringList{"jobs"}},
             {"predict", out + QStringList{"set"}},
             {"train", out},
@@ -2515,6 +2560,8 @@ int main(int argc, char *argv[])
             }
         return convergeStudy(args[1], parser.value(outOpt), parser.value(ratioOpt));
     }
+    if (args.size() == 2 && args[0] == "fit-foam")
+        return fitFoamTo(args[1], parser.value(poissonOpt), parser.value(termsOpt), parser.isSet(termsOpt), parser.value(studyOpt), parser.value(nameOpt));
     if (args.size() == 2 && args[0] == "trust")
         return trustStudy(args[1]);
     if (args.size() == 2 && args[0] == "size") {

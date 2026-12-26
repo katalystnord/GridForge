@@ -1577,6 +1577,19 @@ add_test(NAME cli_size_from_without_a_target_is_refused
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --size-from results.vtkhdf)
 set_tests_properties(cli_size_from_without_a_target_is_refused PROPERTIES
     PASS_REGULAR_EXPRESSION "--size-from \\(an earlier solve's results\\) and --target-error \\(in percent\\) go together")
+# NEGATIVE CHECK, 2026-12-26: a foam fitted without a window: red with the terms asked for not
+# passed on, and with one of --study and --name taken alone.
+add_test(NAME cli_fits_a_foam_to_its_compression_test
+    COMMAND gf-study fit-foam ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/foam-test/pressed.csv)
+set_tests_properties(cli_fits_a_foam_to_its_compression_test PROPERTIES
+    PASS_REGULAR_EXPRESSION "^mu 0\\.(5000|4999)[0-9]*, alpha (2|2\\.000[0-9]*|1\\.999[0-9]*), nu 0[\r\n]+1 term")
+add_test(NAME cli_fits_a_foam_by_as_many_terms_as_asked
+    COMMAND gf-study fit-foam ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/foam-test/pressed.csv --terms 2)
+set_tests_properties(cli_fits_a_foam_by_as_many_terms_as_asked PROPERTIES PASS_REGULAR_EXPRESSION "[\r\n]2 terms")
+add_test(NAME cli_a_fitted_foam_needs_a_name_in_its_study
+    COMMAND gf-study fit-foam ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/foam-test/pressed.csv --study somewhere)
+set_tests_properties(cli_a_fitted_foam_needs_a_name_in_its_study PROPERTIES
+    PASS_REGULAR_EXPRESSION "--study \\(the study to add the foam to\\) and --name \\(what to call it\\) go together")
 add_test(NAME cli_target_error_not_a_number_is_refused
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --size-from results.vtkhdf
             --target-error five)
