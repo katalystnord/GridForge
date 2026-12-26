@@ -66,6 +66,11 @@ void timesFromTheShaking(gf::core::ResultsSeries &series, const gf::core::OverTi
 // the frequencies first. Empty for results that are no frequency response.
 gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);
 
+// The largest acceleration any point goes through at each frequency, in g, as a gauge on the part
+// reads it: with that of what the part stands on, where gravity shakes it. Empty without
+// displacements, and where gravity acts on some solids alone, which is no shaken base.
+std::vector<double> largestAccelerations(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);
+
 // What a reader must be told before trusting it: too few modes found for the
 // range asked. Empty when there is nothing to say.
 QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step);

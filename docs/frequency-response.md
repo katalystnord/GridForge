@@ -29,7 +29,10 @@
 - Its loads are a force, a moment, a pressure, an unbalance or gravity, each the most it reaches, coming
   and going together unless one is set to lag. Gravity is a shaken base: the acceleration of what the part
   stands on, added by Shake what it stands on in the step's Properties. The movement is then told against the base.
-- Refused by name: no damping, no load, nothing that holds the part, a support that
+- **Largest acceleration**, in g (9.80665 m/s2), at each frequency: what a gauge on the part would read at the point that
+  feels most, with the base's own where the base is shaken, as [Ansys' absolute result](https://innovationspace.ansys.com/forum/forums/topic/base-excitation-absolute-result/)
+  has it. Not told where gravity acts on some of the solids alone.
+- Refused by name: no damping, no load, a support that
   is moved, a material without a density, plastic materials and hyperfoams, mortar contact.
 - The results are one time point per frequency, named "209.319 Hz". The first shown is
   the one the part moves most at.
@@ -200,6 +203,9 @@ The beam below on springs of 0.1 MPa/mm under all of it, 10 N evenly from above,
 | 20 Hz | 10.125 N | 10.125 N | 10.126 N | 10.126 N |
 | 179.6 Hz, its natural frequency | 100.00 N | 100.00 N | 100.50 N | 100.50 N |
 | 1000 Hz | 0.3334 N | 0.3334 N | 0.3816 N | 0.3816 N |
+
+Its floor shaken at 1 g instead, the beam feels 10.06 g at its natural frequency and 0.0382 g at 1000 Hz, by hand
+10.05 and 0.0382.
 
 What the modes leave out cannot be told from what the damping carries there, so no note says it.
 [Over time](response-over-time.md) only the springs' force is given.

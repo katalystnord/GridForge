@@ -373,6 +373,10 @@ int main(int argc, char *argv[])
         }
         if (!leftOut.isEmpty())
             notes << leftOut;
+        if (const std::vector<double> felt = gf::calculix::largestAccelerations(results, setup); !swings && !felt.empty() && felt.size() == shaken.rows()) {
+            shaken.heads << "largest acceleration g";
+            shaken.columns.push_back(felt);
+        }
     }
     std::vector<double> natural;
     if (gf::core::ofModes(setup.steps.back())) {

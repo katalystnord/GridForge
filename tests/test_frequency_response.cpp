@@ -567,6 +567,38 @@ CASE(what_goes_through_springs_is_told_with_the_dampings_share)
     CHECK(std::abs(table.columns[2][0] / most(thrown * 0.003, 10 + thrown * 0.001, thrown * 0.002) - 1) < 1e-4);
 }
 
+CASE(what_a_shaken_part_feels_counts_its_floors_own_acceleration)
+{
+    // 100 Hz; two points, one still, one moved by 0.01 mm and a quarter of a cycle later 0.02.
+    QString error;
+    gf::core::Setup setup = beam({}, &error);
+    gf::core::TimePoint t;
+    t.time = 100;
+    t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    for (const auto &[name, y] : {std::pair{"DISP", 0.01}, std::pair{"DISPI", 0.02}}) {
+        vtkNew<vtkDoubleArray> a;
+        a->SetName(name);
+        a->SetNumberOfComponents(3);
+        a->SetNumberOfTuples(2);
+        a->SetTuple3(0, 0, 0, 0), a->SetTuple3(1, 0, y, 0);
+        t.grid->GetPointData()->AddArray(a);
+    }
+    gf::core::ResultsSeries series;
+    series.points.push_back(t);
+    const double ww = std::pow(2 * std::numbers::pi * 100, 2), g = 9806.65;
+    CHECK(std::abs(largestAccelerations(series, setup).at(0) * g / (ww * std::hypot(0.01, 0.02)) - 1) < 1e-12);
+    // On a floor shaken along y by 1000 mm/s2, and by 1000 along y a quarter of a cycle behind.
+    gf::core::Load floor;
+    floor.kind = gf::core::Load::Kind::Gravity;
+    floor.vector.y = 1000;
+    setup.steps[0].loads = {floor};
+    CHECK(std::abs(largestAccelerations(series, setup).at(0) * g / std::hypot(ww * 0.01 + 1000, ww * 0.02) - 1) < 1e-12);
+    setup.steps[0].loads[0].lag = 90;
+    CHECK(std::abs(largestAccelerations(series, setup).at(0) * g / std::hypot(ww * 0.01, ww * 0.02 - 1000) - 1) < 1e-12);
+    setup.steps[0].loads[0].group = "Beam";
+    CHECK(largestAccelerations(series, setup).empty());
+}
+
 CASE(a_study_is_shaken_and_its_range_and_damping_edited)
 {
     QTemporaryDir dir;
@@ -808,8 +840,8 @@ int solveMounts(const QString &gfStudy, const QString &examples, const QString &
     CHECK(csv.open(QIODevice::ReadOnly));
     QString error;
     const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
-    CHECK(table.heads.mid(3) == QStringList({"force in Under N", "force passed on with damping N"}) && table.rows() > 20);
-    if (table.columns.size() != 5)
+    CHECK(table.heads.mid(3) == QStringList({"force in Under N", "force passed on with damping N", "largest acceleration g"}) && table.rows() > 20);
+    if (table.columns.size() != 6)
         return 1;
     const double mass = kDensity * kArea * kLength, stiff = 0.1 * 16 * kLength, own = std::sqrt(stiff / mass);
     double apart = 0, through = 0;
@@ -822,6 +854,26 @@ int solveMounts(const QString &gfStudy, const QString &examples, const QString &
     std::printf("on springs: %g N in them and %g N passed on at 1000 Hz; at the most %g and %g off the answer by hand\n", table.columns[3].back(),
                 table.columns[4].back(), apart, through);
     CHECK(apart < 1e-3 && through < 1e-3);
+    // What it stands on shaken at 1 g instead: what the beam itself feels, by the same measure.
+    step["loads"] = QJsonArray{QJsonObject{{"gravity", QJsonObject{{"y", 9806.65}}}}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    QFile again(out + "/steps/solve/runs/2/results/over-frequency.csv");
+    CHECK(again.open(QIODevice::ReadOnly));
+    const gf::core::TimeTable floor = gf::core::readTimeTable(QString::fromUtf8(again.readAll()), &error);
+    CHECK(floor.heads.last() == "largest acceleration g" && floor.rows() > 20);
+    double felt = 0, top = 0;
+    for (size_t k = 0; k < floor.rows() && floor.columns.size() == 6; ++k) {
+        const double r = 2 * std::numbers::pi * floor.columns[0][k] / own;
+        const double by = std::abs(std::complex<double>(1, 2 * 0.05 * r) / std::complex<double>(1 - r * r, 2 * 0.05 * r));
+        felt = std::max(felt, std::abs(floor.columns[5][k] / by - 1)), top = std::max(top, floor.columns[5][k]);
+    }
+    std::printf("its floor shaken at 1 g: it feels %g g at the most, %g g at 1000 Hz; at the most %g off the answer by hand\n", top, floor.columns.back().back(), felt);
+    CHECK(felt < 0.02);
     return failures;
 }
 
@@ -844,8 +896,8 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     const QJsonObject response = QJsonDocument::fromJson(report.readAll()).object()["response"].toObject();
     QString error;
     const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
-    CHECK(error.isEmpty() && table.columns.size() == 4 && table.rows() > 30);
-    if (table.columns.size() != 4 || table.rows() == 0)
+    CHECK(error.isEmpty() && table.columns.size() == 5 && table.rows() > 30);
+    if (table.columns.size() != 5 || table.rows() == 0)
         return 1;
     const QJsonArray rings = response["natural frequencies"].toArray();
     CHECK(rings.size() == 20);
@@ -871,7 +923,7 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     CHECK(held > 15);
     // What the root holds it with, by hand: the push and all the beam throws about. The
     // modes leave the same 0.7 N of the push out everywhere, and it is told.
-    CHECK(table.heads.last() == "force in Root N");
+    CHECK(table.heads.mid(3) == QStringList({"force in Root N", "largest acceleration g"}));
     const double carried = response["peaks"].toArray()[2].toObject()["most"].toDouble();
     std::printf("the root holds %g N at %g Hz, by hand %g\n", carried, response["peaks"].toArray()[2].toObject()["at"].toDouble(), rootByHand(naturalByHand(0), 0.02));
     CHECK(std::abs(carried / rootByHand(naturalByHand(0), 0.02) - 1) < 0.01);

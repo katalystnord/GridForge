@@ -1130,7 +1130,8 @@ No `increments`, `nonlinear geometry` or `replace`. Every material needs a densi
 `damping by mode` is refused beside a damping by mass and stiffness, which says it for every mode.
 Contact and bolts need the static step before it, stay as it leaves them, and need a ccx with
 GridForge's repairs (`ccx -v` says so); the adapter refuses another. Refused: mortar contact, plastic
-materials, hyperfoams, nothing that holds the part.
+materials, hyperfoams. A part held by nothing is taken (added 2026-12-26), but not with gravity, a preload or
+a damping by mass.
 
 Each frequency is a time point, its time the frequency in Hz. ccx's two halves of the
 cycle (`DISP`, `DISPI`, `STRESS`, `STRESSI`: at `DISP cos - DISPI sin`) are kept, and
@@ -1138,7 +1139,8 @@ GridForge adds `largest displacement in the cycle (derived)`, `largest von Mises
 the cycle (derived)` and `displacement furthest out (derived)`, the shape at the moment
 the point that moves most is furthest out. `results/over-frequency.csv`: a row a
 frequency, `frequency Hz`, `largest displacement mm`, `largest von Mises stress MPa` (m and
-Pa in m-N-s). results.json's `"response"`: `from`, `to`, `damping` (and `damping by mode` where given), `natural frequencies` (Hz,
+Pa in m-N-s), a `force in GROUP N` for each support with `reaction` asked for,
+`force passed on with damping N` where one is elastic, and `largest acceleration g` (the last three added 2026-12-26). results.json's `"response"`: `from`, `to`, `damping` (and `damping by mode` where given), `natural frequencies` (Hz,
 all found), `peaks` (`quantity`, `unit`, `most`, and the frequency it is `at`) and `table`.
 A note is made when the modes do not reach one and a half times `to`.
 
@@ -1173,7 +1175,8 @@ In any other kind of step a load's `over time` is refused.
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
 Contact and bolts need the static step before it, stay as it leaves them, and need a ccx with
 GridForge's repairs (`ccx -v` says so); the adapter refuses another. Refused: mortar contact, plastic
-materials, hyperfoams, nothing that holds the part.
+materials, hyperfoams. A part held by nothing is taken (added 2026-12-26), but not with gravity, a preload or
+a damping by mass.
 
 Where loads with different tables meet at a node or on a face, the deck has one table of
 their sum. `results/over-time.csv`: a row a time kept, `time s`, `largest displacement mm`,

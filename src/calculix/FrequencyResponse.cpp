@@ -260,6 +260,45 @@ gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const g
     return table;
 }
 
+std::vector<double> largestAccelerations(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
+{
+    if (setup.steps.empty() || !setup.steps.back().response)
+        return {};
+    const gf::core::AnalysisStep &step = setup.steps.back();
+    for (const gf::core::Load &l : step.loads)
+        if (l.kind == gf::core::Load::Kind::Gravity && !l.group.isEmpty())
+            return {};
+    const double g = setup.units == gf::core::Units::MillimetreNewtonSecond ? 9806.65 : 9.80665;
+    std::vector<double> out;
+    for (const gf::core::TimePoint &t : series.points) {
+        vtkDataArray *now = t.grid->GetPointData()->GetArray("DISP"), *later = t.grid->GetPointData()->GetArray("DISPI");
+        if (!now || !later)
+            return {};
+        // Gravity is the base's acceleration turned round; the part's own is w w times the
+        // movement, turned round too: the two add as they are.
+        const double w = 2 * std::numbers::pi * t.time;
+        std::array<double, 3> base[2] = {};
+        for (const gf::core::Load &l : step.loads)
+            if (l.kind == gf::core::Load::Kind::Gravity) {
+                const double share = l.share.points.empty() ? 1 : gf::core::valueAt(l.share.points, t.time), lag = l.lag * std::numbers::pi / 180;
+                const std::array<double, 3> v{l.vector.x.value_or(0), l.vector.y.value_or(0), l.vector.z.value_or(0)};
+                for (size_t d = 0; d < 3; ++d)
+                    base[0][d] += share * std::cos(lag) * v[d], base[1][d] -= share * std::sin(lag) * v[d];
+            }
+        double most = 0;
+        for (vtkIdType p = 0; p < now->GetNumberOfTuples(); ++p) {
+            double rr = 0, ii = 0, ri = 0;
+            for (int d = 0; d < 3; ++d) {
+                const double r = w * w * now->GetComponent(p, d) + base[0][size_t(d)], i = w * w * later->GetComponent(p, d) + base[1][size_t(d)];
+                rr += r * r, ii += i * i, ri += r * i;
+            }
+            most = std::max(most, largestInCycle(rr, ii, ri));
+        }
+        out.push_back(most / g);
+    }
+    return out;
+}
+
 gf::core::TimeTable swingTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
 {
     gf::core::TimeTable table;
