@@ -27,6 +27,10 @@ namespace gf::core {
 Convergence convergence(double coarse, double medium, double fine, double rCoarse, double rFine)
 {
     Convergence c;
+    if (!(std::min(rCoarse, rFine) >= kLeastRatio)) {
+        c.kind = Convergence::Kind::TooAlike;
+        return c;
+    }
     const double finer = medium - fine;      // f2 - f1
     const double coarser = coarse - medium;  // f3 - f2
     // Differences below what single precision results keep are none.
@@ -45,7 +49,10 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     c.ratio = finer / coarser;
     const double small = 0.005 * scale;
     const bool scattered = std::abs(finer) < small && std::abs(coarser) < small;
-    if (c.ratio <= -1 || c.ratio >= 1) {
+    const bool even = std::abs(rCoarse - rFine) <= 1e-12 * rFine;
+    // With unequal ratios a value that converges may move more at the larger
+    // one (1.3, then 1.5: first order gives 1.11); the order below says.
+    if (c.ratio <= -1 || (even && c.ratio >= 1)) {
         c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Diverging;
         return c;
     }
@@ -62,7 +69,7 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
         return c;
     }
     const double steps = coarser / finer;  // 1 / R, above 1
-    if (std::abs(rCoarse - rFine) <= 1e-12 * rFine) {
+    if (even) {
         c.order = std::log(steps) / std::log(rFine);
     } else {
         // f = f0 + C h^p for h = 1, rFine, rFine rCoarse: the steps' ratio
@@ -73,7 +80,9 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
         };
         double lo = 1e-9, hi = 10;
         if (steps <= stepsAt(lo)) {
-            c.kind = scattered ? Convergence::Kind::Scattered : Convergence::Kind::Climbing;
+            c.kind = scattered     ? Convergence::Kind::Scattered
+                     : steps <= 1 ? Convergence::Kind::Diverging
+                                  : Convergence::Kind::Climbing;
             return c;
         }
         if (steps >= stepsAt(hi)) {
@@ -97,6 +106,11 @@ Convergence convergence(double coarse, double medium, double fine, double rCoars
     const double rp = std::pow(rFine, c.order);
     c.extrapolated = fine + (fine - medium) / (rp - 1);
     c.band = 1.25 * std::abs(finer / fine) / (rp - 1);
+    c.held = c.order > kMostOrder;
+    if (c.held) {
+        c.extrapolated = fine + (fine - medium) / (rFine * rFine - 1);
+        c.band = 3 * std::abs(finer / fine) / (rFine * rFine - 1);
+    }
     return c;
 }
 
@@ -115,6 +129,12 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     const QString finestTwo = pct(std::abs((medium - fine) / fine));
     const Convergence c = convergence(coarse, medium, fine, rCoarse, rFine);
     switch (c.kind) {
+    case Convergence::Kind::TooAlike:
+        return head + QString("the check cannot tell: the three meshes are too alike (element sizes' ratios %1 and %2, "
+                              "where %3 is the least). Something other than the largest element sets their sizes, as "
+                              "wall layers and a solve's own error do")
+                          .arg(QString::number(rCoarse, 'f', 2), QString::number(rFine, 'f', 2))
+                          .arg(kLeastRatio);
     case Convergence::Kind::Unchanged:
         return head + "the same on all three meshes";
     case Convergence::Kind::Scattered:
@@ -152,6 +172,11 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     case Convergence::Kind::Converging:
         if (std::isinf(c.order))
             return head + "converged: the medium and finest meshes agree";
+        if (c.held)
+            return head + QString("it moves less with each finer mesh %1, but faster than the elements converge (order "
+                                  "%2), so the rate is not to be trusted: taken as order 2, the finest mesh is within "
+                                  "%3 of the answer (grid convergence index, factor of safety 3)")
+                              .arg(three, QString::number(c.order, 'f', 1), pct(c.band));
         return head + QString("converging (order %1), %2 %3 at zero element size, the finest mesh within %4 of it "
                               "(grid convergence index)")
                           .arg(QString::number(c.order, 'f', 1), v(c.extrapolated), unit, pct(c.band));
@@ -205,10 +230,12 @@ ResultPeaks resultPeaks(const QString &path)
         break;
     }
     if (vtkDataArray *m = pd->GetArray("von Mises stress (derived)"))
-        peaks.vonMises = m->GetRange(0)[1];
+        if (const double most = m->GetRange(0)[1]; m->GetRange(0)[0] <= most)  // else NaN throughout: its step gave none
+            peaks.vonMises = most;
     if (vtkDataArray *t = pd->GetArray("NDTEMP")) {
         const double *range = t->GetRange(0);
-        peaks.temperatures = range[1] - range[0];
+        if (range[0] <= range[1])
+            peaks.temperatures = range[1] - range[0];
     }
     return peaks;
 }

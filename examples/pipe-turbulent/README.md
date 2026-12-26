@@ -63,7 +63,36 @@ takes a second, and finds the same. At Re = 100,000:
 
 At y+ 1 the model is not at fault, but the cells closest to the wall:
 omega rises there as one over the distance squared, too steeply for them.
-So GridForge warns from y+ 0.2 to 30, and over 300.
+With the wall's cell held on the exact curve, the three above it come out
+58, 50 and 39 % too high (growth 1.2), and that much omega damps the
+turbulence. So GridForge warns from y+ 0.2 to 30, and over 300.
+
+### Would another value at the wall mend it?
+
+Up to y+ 1, yes; from 3, no. `wall-value.py` solves a thin wedge of the
+settled flow in OpenFOAM 14, the value omegaWallFunction holds at the wall
+multiplied by a factor (2026-12-24; growth 1.2, friction against Prandtl's
+law):
+
+| Re | y+ | as OpenFOAM has it | halved |
+|---|---|---|---|
+| 100,000 | 0.2 | 0.5 % low | 0.8 % high |
+| 100,000 | 0.5 | 3.5 % low | 0.5 % low |
+| 100,000 | 1 | 6.4 % low | 0.7 % low |
+| 100,000 | 2 | 7.8 % low | 2.8 % high |
+| 100,000 | 3 | 7.4 % low | 17 % high |
+| 500,000 | 1 | 6.2 % low | 1.2 % low |
+| 500,000 | 3 | 7.2 % low | 14 % high |
+| 10,000 | 1 | 2.7 % low | 4.2 % high |
+
+At Re 10,000 as OpenFOAM has it, y+ 0.2 gives 3.9 % high, so there the halved
+value is nearer the model's own answer, not nearer Prandtl's. Growths of 1.1
+and 1.3 give the same picture. The wall function's `blended` switch does
+not help from y+ 3 to 12.
+
+GridForge leaves the value as OpenFOAM has it: a mesh's y+ is known only
+once the flow is solved, and at y+ 3 the change does more harm than it mends
+at 1.
 
 These are figures for a straight pipe. Where a flow comes away from the
 wall, as behind a bluff body, a wall law is less to be trusted, and nothing

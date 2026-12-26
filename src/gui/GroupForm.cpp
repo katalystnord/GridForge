@@ -1,4 +1,5 @@
 #include "gui/GroupForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "gui/Icon.h"
 #include "gui/Tone.h"
@@ -34,8 +35,9 @@ GroupForm::GroupForm(const Context &context, QWidget *parent)
 {
     const QString group = context.group;
     const QString selectThis = "group:" + group;
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
 
     // Its name changed (followed wherever the study uses it), or the group
     // deleted if nothing does.
@@ -62,6 +64,7 @@ GroupForm::GroupForm(const Context &context, QWidget *parent)
         auto *finer = new QLineEdit(context.finer > 0 ? QString::number(context.finer) : QString(), this);
         finer->setObjectName(QStringLiteral("finerMesh"));
         finer->setPlaceholderText(tr("as the rest of the mesh"));
+        finer->setMinimumWidth(60);
         finer->setToolTip(tr("The largest element on this group's faces, finer than the rest of the mesh"));
         auto *finerRow = new QWidget(this);
         auto *finerLayout = new QHBoxLayout(finerRow);

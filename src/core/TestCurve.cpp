@@ -3,6 +3,7 @@
 #include "core/ResultsSeries.h"
 
 #include "core/Study.h"
+#include "core/FileWrite.h"
 
 #include <QDir>
 #include <QJsonArray>
@@ -145,6 +146,8 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
             return fail("the results hold no displacements");
         if (!rf)
             return fail("the results hold no reactions; ask the step for its \"reaction\" output");
+        if (rf->GetNumberOfTuples() > 0 && std::isnan(rf->GetComponent(0, 0)))
+            return fail(QString("time point %1 of the results holds no reactions; ask every step for its \"reaction\" output").arg(k + 1));
         if (k == 0) {
             // The gauge points found once, in the part as it was made.
             const std::array<double, 3> *at[2] = {&a, &b};
@@ -290,7 +293,7 @@ ComparisonRun runComparison(const Study &study, const StudyStep &step, const QSt
     const QString folder = QDir(study.folder).filePath(QString("steps/%1/runs/%2").arg(step.id).arg(run));
     QDir().mkpath(folder);
     QSaveFile csv(QDir(folder).filePath("compare.csv"));
-    if (!csv.open(QIODevice::WriteOnly) || csv.write(comparisonCsv(out.measured, out.predicted, out.comparison)) < 0
+    if (!csv.open(QIODevice::WriteOnly) || !gf::core::writeAll(csv, comparisonCsv(out.measured, out.predicted, out.comparison))
         || !csv.commit())
         return fail("cannot write " + csv.fileName());
     out.csv = csv.fileName();

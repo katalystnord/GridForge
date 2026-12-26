@@ -18,6 +18,7 @@
 #include <QTemporaryDir>
 
 #include <cstdio>
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -143,6 +144,18 @@ CASE(a_curve_in_megapascals_is_put_in_the_studys_units)
     // none stated: taken as the study's
     const PlasticCurve bare{{{250e6, 0}}, {}};
     CHECK(inStudyUnits(bare, Units::MetreNewtonSecond).points == bare.points);
+}
+
+CASE(a_curve_that_states_gigapascals_is_converted)
+{
+    // Taken for MPa, a part yielded at 0.3 for 300 (review 2026-12-26).
+    for (const auto &[unit, one] :
+         std::vector<std::pair<const char *, double>>{{"GPa", 1000}, {"kPa", 0.001}, {"N/mm^2", 1}, {"ksi", 6.894757293168361}}) {
+        const PlasticCurve c{{{2, 0}, {3, 0.1}}, {QString("Units: %1").arg(unit)}};
+        const PlasticCurve mm = inStudyUnits(c, Units::MillimetreNewtonSecond), m = inStudyUnits(c, Units::MetreNewtonSecond);
+        CHECK(std::abs(mm.points[0].stress / (2 * one) - 1) < 1e-12);
+        CHECK(std::abs(m.points[1].stress / (3e6 * one) - 1) < 1e-12);
+    }
 }
 
 CASE(a_written_block_reads_back_the_same)

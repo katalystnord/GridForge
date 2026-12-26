@@ -40,6 +40,7 @@ cmake --build "$build" --parallel "${GF_BUILD_JOBS:-12}"
 
 say ""
 say "=== GridForge test suite ==="
+. "$here/tools/test-temp.sh"
 status=0
 ( cd "$build" && ctest --output-on-failure ) || status=$?
 

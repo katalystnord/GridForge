@@ -1,6 +1,6 @@
 #pragma once
 
-// Toolkits (docs/specs/toolkits-v1.md, DRAFT): what does a stage of a study
+// Toolkits (docs/specs/toolkits-v1.md): what does a stage of a study
 // (mesh, solve, derive). Each is a folder with a toolkit.json and a command;
 // the application talks to it through a job folder only, whatever its
 // language or licence. The shipped CalculiX and OpenFOAM toolkits use the
@@ -57,6 +57,8 @@ struct Toolkit {
     std::vector<ToolkitRequirement> requirements;  // "requires" in the manifest
     std::vector<ToolkitInstall> installs;          // "install" in the manifest
     QStringList notices;  // to be shown wherever the toolkit is described
+    QString contents;     // a study's own: what it holds (core/ToolkitTrust), so its steps are made again when that changes
+    bool held = false;    // a study's own, not allowed yet: none of its programs started (core/ToolkitTrust)
 };
 
 // Whether a toolkit can do a stage of a kind with the features a study

@@ -48,6 +48,7 @@
 #include <QStandardPaths>
 
 #include "core/Signals.h"
+#include "core/FileWrite.h"
 
 #include <csignal>
 #include <cstdio>
@@ -73,7 +74,7 @@ int refuse(const QString &why, int code)
 bool writeText(const QString &path, const QString &text)
 {
     QSaveFile f(path);
-    return f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit();
+    return f.open(QIODevice::WriteOnly) && gf::core::writeAll(f, text.toUtf8()) && f.commit();
 }
 
 QByteArray readAll(const QString &path)
@@ -224,7 +225,8 @@ int main(int argc, char *argv[])
     const gf::calculix::InpSets sets = gf::calculix::readInpSets(work.filePath("mesh.inp"));
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
-    const QStringList notes = gf::calculix::extrapolationNotes(results);
+    const QStringList beware = gf::calculix::extrapolationNotes(results);
+    const QStringList notes = beware + gf::calculix::readingNotes(results, setup);
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     results.provenance << QString("toolkit: gf-calculix (%1 %2, build %3)")
@@ -260,6 +262,7 @@ int main(int argc, char *argv[])
                              {"deck", "work/job.inp"},
                              {"time points", times},
                              {"notes", QJsonArray::fromStringList(notes)},
+                             {"warnings", QJsonArray::fromStringList(beware)},
                              {"provenance", provenance}};
     if (anyName)
         report["time point names"] = names;
@@ -284,7 +287,7 @@ int main(int argc, char *argv[])
     for (const gf::calculix::HeldHeat &h : held)
         say({{"type", "log"}, {"level", "info"}, {"text", gf::calculix::heldHeatWords(h, setup.units)}});
     for (const QString &note : notes)
-        say({{"type", "log"}, {"level", "warning"}, {"text", note}});
+        say({{"type", "log"}, {"level", beware.contains(note) ? "warning" : "info"}, {"text", note}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
     return 0;
 }

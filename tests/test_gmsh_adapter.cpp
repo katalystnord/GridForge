@@ -20,6 +20,7 @@
 #include <vtkUnstructuredGrid.h>
 
 #include <cmath>
+#include <map>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -163,6 +164,38 @@ CASE(gmsh_meshes_a_studys_regions_at_their_own_size)
                                 "(10, 20, 4) at 1"));
 }
 
+// As fine round a hole as GridForge's own mesher, half its radius: with no
+// size from the curve the edge had 7 nodes, and the peak stress there was
+// the mesh's (review 2026-12-26).
+// No thin walls, whose own sizes hid it.
+CASE(gmsh_meshes_a_hole_as_fine_as_gridforge)
+{
+    std::map<QString, int> round;
+    for (const char *mesher : {"gmsh", "netgen"}) {
+        QTemporaryDir dir;
+        const QString out = QDir(dir.path()).filePath("mesh.vtu");
+        QProcess worker;
+        worker.start(GF_STUDY, {"mesh-worker", QString(GF_FIXTURES) + "/step/boxhole.step", "--recipe",
+                                QString(R"({"maxSize": 5, "order": 1, "throughWall": 0%1})")
+                                    .arg(QString(mesher) == "gmsh" ? R"(, "toolkit": "gmsh")" : ""),
+                                "-o", out});
+        CHECK(worker.waitForFinished(300000) && worker.exitCode() == 0);
+        QString error;
+        const gf::core::ResultsSeries s = gf::core::readMeshFile(out, &error);
+        CHECK(!s.points.empty());
+        if (s.points.empty())
+            return;
+        vtkUnstructuredGrid *g = s.points.front().grid;
+        for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+            double x[3];
+            g->GetPoint(p, x);
+            round[mesher] += std::abs(std::hypot(x[0] - 5, x[1] - 10) - 2) < 1e-6 && std::abs(x[2]) < 1e-6;
+        }
+    }
+    std::printf("  (round the hole: Gmsh %d nodes, GridForge %d)\n", round["gmsh"], round["netgen"]);
+    CHECK(round["gmsh"] >= 12 && std::abs(round["gmsh"] - round["netgen"]) <= 2);
+}
+
 // Review 2026-11-28: a Stop that came as Gmsh's last run ended was lost;
 // gf-gmsh named and wrote the mesh, and ended 0 with it offered.
 CASE(a_cancel_as_gmsh_ends_is_a_cancel_and_offers_no_mesh)
@@ -209,7 +242,7 @@ int main()
 {
     if (!gmshHere()) {
         std::printf("SKIP Gmsh is not installed\n");
-        return 0;
+        return 77;  // ctest's word for not run (SKIP_RETURN_CODE)
     }
     for (auto &[name, run] : cases()) {
         const int before = failures;

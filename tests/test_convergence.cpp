@@ -88,8 +88,25 @@ void a_flows_values_are_its_drop_and_the_forces_on_its_walls()
     CHECK(gf::core::flowValues({}, &error).empty() && !error.isEmpty());
 }
 
+// Meshes all but the same tell nothing: neither that a value settles (three
+// equal ones were "the same on all three meshes") nor that it does not.
+static void meshes_too_alike_give_no_verdict()
+{
+    for (const auto &[coarse, medium, fine] : {std::array{5.0, 5.0, 5.0}, std::array{0.054778, 0.054806, 0.054431},
+                                              std::array{12.25, 11.5, 11.0}}) {
+        const Convergence c = convergence(coarse, medium, fine, 1.0, 1.038);
+        CHECK(c.kind == Convergence::Kind::TooAlike && !c.settles());
+    }
+    CHECK(convergence(5, 5, 5, 1.5, 1.05).kind == Convergence::Kind::TooAlike);
+    CHECK(convergence(5, 5, 5, 1.1, 1.1).kind == Convergence::Kind::Unchanged);
+    const QString words = gf::core::convergenceWords("pressure drop", "MPa", 5, 5, 5, 1.0, 1.038, true);
+    std::printf("  (%s)\n", qPrintable(words));
+    CHECK(words.contains("cannot tell") && words.contains("1.00 and 1.04") && !words.contains("same on all"));
+}
+
 int main()
 {
+    meshes_too_alike_give_no_verdict();
     a_study_is_made_finer_with_its_wall_layers();
     a_flows_values_are_its_drop_and_the_forces_on_its_walls();
     // Converging: order 2, 10 at zero size; R = 2.5 / 5.625; the band
@@ -139,6 +156,25 @@ int main()
                  "(100, 150, 199 N; order 0.0, under 0.5). The meshes are still too coarse to tell where it settles: "
                  "start from a finer one");
         CHECK(convergenceWords("peak von Mises stress", "MPa", 100, 150, 199, 1.5, 1.5).contains("round the corner"));
+    }
+    // Faster than the elements can: a chance of three values, not a rate.
+    // A plate's hole at order 7.3 was "within 1.1 %" of an answer 11.5 % away
+    // (review 2026-12-26): the band is order 2's, times 3 for 1.25, and above
+    // 5 % it does not settle.
+    {
+        const double r = std::pow(1.5, 7.3);
+        const Convergence fast = convergence(100, 100 + 6 * r, 106 + 6 * r, 1.5, 1.5);
+        CHECK(fast.kind == Convergence::Kind::Converging && fast.held && near(fast.order, 7.3));
+        CHECK(near(fast.band, 3 * (6 / (106 + 6 * r)) / 1.25));
+        CHECK(fast.band > 0.05 && !fast.settles());
+        CHECK(convergenceWords("stress", "MPa", 100, 100 + 6 * r, 106 + 6 * r, 1.5, 1.5).contains("faster than the elements"));
+        CHECK(!c.held && c.settles());
+    }
+    // Meshes 1.3 and then 1.5 apart: first order moves it more the second
+    // time (10 + h at h = 1.95, 1.5, 1), and it converges all the same.
+    {
+        const Convergence uneven = convergence(11.95, 11.5, 11, 1.3, 1.5);
+        CHECK(uneven.kind == Convergence::Kind::Converging && std::abs(uneven.order - 1) < 1e-9);
     }
     // An order above 10, which no element gives: said, not extrapolated.
     CHECK(convergence(10, 10.9, 11, 1.1, 2).kind == Convergence::Kind::Irregular);

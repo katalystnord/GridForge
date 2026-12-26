@@ -16,13 +16,18 @@ namespace gf::gui {
 inline const QColor ember{226, 92, 29};
 // What is selected or chosen: ember at about a fifth over white, read
 // with dark text (David, 2026-12-12: soften the selection). Full ember is
-// kept for the banner, the line under the selected tab and Apply.
+// kept for the line under the selected tab and Apply.
 inline const QColor emberTint{249, 220, 205};
 
 class Style : public QProxyStyle
 {
 public:
     Style();
+    using QProxyStyle::polish;
+    // Every label is plain text unless it says otherwise. Qt guesses, and a
+    // name from a study or a model ("<img src=...>") was drawn as HTML
+    // (review 2026-12-26).
+    void polish(QWidget *widget) override;
     void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
                      const QWidget *widget = nullptr) const override;
 };

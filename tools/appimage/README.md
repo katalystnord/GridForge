@@ -16,6 +16,7 @@ usr/bin/GridForge, gf-study
 usr/lib/gridforge/toolkits/calculix/  toolkit.json, gf-calculix, ccx
 usr/share/doc/gridforge/                LICENSE, NOTICE, README.md
 usr/share/doc/ccx/                      gpl-2.0.txt, LOGBOOK, README.INSTALL
+usr/share/doc/<package>/copyright        each library's own, from Ubuntu
 usr/lib/                                Qt, VTK, OpenCASCADE, Netgen, ARPACK, ...
 ```
 
@@ -34,7 +35,11 @@ Beside the AppImage on the release page, also:
   `tools/build-ccx.sh` fetched them (`build-ccx/downloads/`; their SHA-256
   are in the script): the source of the ccx it carries, which ccx's
   licence (GPL-2.0, section 3(a)) asks to accompany it;
-- `tools/build-ccx.sh` itself, which says how that source was built.
+- `tools/build-ccx.sh` and `tools/ccx-make.sh`, which say how that source
+  was built;
+- `GridForge-<version>-linux-library-sources.tar`, from
+  `library-sources.sh`: the source packages of the GPL and LGPL libraries
+  the AppImage carries from Ubuntu, in the versions it carries.
 
 First built 2026-11-18: 110 MB, GridForge 0.0.1, on Ubuntu 26.04; its
 window opened on a private X server, and the box solved by its ccx.

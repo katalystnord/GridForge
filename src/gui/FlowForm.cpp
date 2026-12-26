@@ -1,4 +1,5 @@
 #include "gui/FlowForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "gui/Style.h"
 #include "gui/WrapLayout.h"
@@ -27,7 +28,7 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
                       .arg(ember.green())
                       .arg(ember.blue())
                       .arg(emberTint.name()));
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
 
     m_kinds = new QButtonGroup(this);
@@ -104,6 +105,22 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
     }
     connect(m_kinds, &QButtonGroup::idClicked, this, &FlowForm::showKind);
     showKind();
+}
+
+void FlowForm::takeFrom(const FlowForm &other)
+{
+    if (QAbstractButton *b = m_kinds->button(other.m_kinds->checkedId()))
+        b->setChecked(true);
+    m_value->setText(other.m_value->text());
+    m_value->setModified(other.m_value->isModified());
+    m_intensity->setText(other.m_intensity->text());
+    m_intensity->setModified(other.m_intensity->isModified());
+    showKind();
+}
+
+bool FlowForm::pending() const
+{
+    return m_kinds->checkedId() != m_start.kind || m_value->isModified() || m_intensity->isModified();
 }
 
 void FlowForm::showKind()

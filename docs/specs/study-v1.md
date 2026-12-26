@@ -108,7 +108,9 @@ that ran out of iterations is refused: what it lacks would be taken for
 the mesh's. The study itself is not touched.
 A heat step is compared by how far apart its temperatures are and by the
 heat through each held face. A value whose moves are both under 0.5 % with no
-steady trend is said to scatter, not to grow (2026-12-23). From the window,
+steady trend is said to scatter, not to grow (2026-12-23). Meshes whose
+element sizes differ by less than 1.1 give no verdict: it says that it cannot
+tell (2026-12-24). From the window,
 Run, Check Against the Mesh, kept in `<study>-mesh-check` beside the study,
 with a fingerprint of the study it was made from: once the study or a file
 it names is changed, the verdict is shown as made before.
@@ -187,8 +189,24 @@ A thin wall is a face at least four times as wide (the root of its area)
 as the wall behind it is thick, measured from the face along its inward
 normal to the face opposite. Such a face, and the solid behind it, is
 meshed at its thickness over `throughWall` + 1: at half the thickness, a
-tetrahedron still spans the wall (measured on a 1.5 mm plate). The mesh's
-provenance names every face made finer.
+tetrahedron still spans the wall (measured on a 1.5 mm plate). A face
+larger than 20000 squares of that size, whose wall is thicker than 1.25 times
+its thinnest spot over most of its area, is made fine piece by piece instead,
+each by its own thickness (added 2026-12-26: the outside of an engine block is
+one face, thin only beside the bolt holes). The mesh's provenance names every face made finer, with its
+thinnest spot.
+
+A curved edge running close to another edge of the same face (the ring of a
+shaft's shoulder) is cut into pieces short enough that none reaches the edge
+beside it: at most sqrt(2 R g) for a radius R and a gap g, 1.4 mm for a
+shoulder of 0.1 mm on a 21 mm shaft (added 2026-12-24; such a face could not
+be meshed before at the usual sizes). The triangles across the gap are long and
+thin, as with a
+[proximity gap factor](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_msh/msh_Num_Cells_Gap_SF.html)
+under 1 in Ansys, or a
+[resolution of narrow regions](https://doc.comsol.com/6.3/doc/com.comsol.help.comsol/comsol_ref_mesh.24.86.html)
+under 1 in COMSOL; elements as small as the gap would be millions. The
+provenance says how many faces, how narrow and what size.
 
 ### 2.2 Out of date, and running again
 
@@ -616,12 +634,15 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent |
 | `preload` | a buckling step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), its factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
-| `increments` | initial, period, smallest, largest; absent: the solver's defaults |
+| `increments` | `initial`, `period`, `min`, `max`, times; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
 | `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
-A word in a step that this table does not have is refused, as is a list
+A word that this specification does not have is refused, in a step and
+everywhere else in the set-up and in a mesh step's parameters (added
+2026-12-26: `support` for `supports` left the part without supports), and so
+is a value of another kind, as a force given as a number. So is a list
 (`loads`, `supports`, ...) written without its brackets: such a load was
 dropped without a word before 2026-12-23.
 

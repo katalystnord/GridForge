@@ -211,6 +211,66 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
     if (!out.walls.isEmpty())
         out.said << QString("every other face a wall, the fluid still on it (%1)").arg(out.walls.join(", "));
 
+    // The Reynolds number: of an inlet its walls touch, by its hydraulic
+    // diameter; where they touch none, of the walls as a body in the stream.
+    {
+        using Edge = std::pair<int, int>;
+        std::set<Edge> wallEdges;
+        std::array<double, 3> low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
+        auto edges = [&](const QString &patch, auto &&each) {
+            for (const gf::core::PolyPatch &x : mesh.patches)
+                if (x.name == patch)
+                    for (int f = x.start; f < x.start + x.size; ++f)
+                        for (size_t n = 0; n < mesh.faces[size_t(f)].size(); ++n) {
+                            const std::vector<int> &loop = mesh.faces[size_t(f)];
+                            each(loop, n, Edge(std::minmax(loop[n], loop[(n + 1) % loop.size()])));
+                        }
+        };
+        for (const QString &wall : out.walls)
+            edges(wall, [&](const std::vector<int> &loop, size_t n, const Edge &e) {
+                wallEdges.insert(e);
+                for (int d = 0; d < 3; ++d) {
+                    low[d] = std::min(low[d], mesh.points[size_t(loop[n])][d]);
+                    high[d] = std::max(high[d], mesh.points[size_t(loop[n])][d]);
+                }
+            });
+        bool touched = false;
+        double fastest = 0;
+        for (const gf::core::Inlet &in : step.inlets) {
+            double area = 0, wetted = 0;
+            for (int f : setup.group(in.group)->faces)
+                edges(patchOf(f), [&](const std::vector<int> &loop, size_t n, const Edge &e) {
+                    const std::array<double, 3> &a = mesh.points[size_t(e.first)], &b = mesh.points[size_t(e.second)];
+                    if (wallEdges.count(e))
+                        wetted += std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+                    if (n == 0 || n + 1 >= loop.size())
+                        return;
+                    const std::array<double, 3> &o = mesh.points[size_t(loop[0])], &p = mesh.points[size_t(loop[n])],
+                                                &q = mesh.points[size_t(loop[n + 1])];
+                    std::array<double, 3> c;
+                    for (int d = 0; d < 3; ++d) {
+                        const int i = (d + 1) % 3, j = (d + 2) % 3;
+                        c[d] = (p[i] - o[i]) * (q[j] - o[j]) - (p[j] - o[j]) * (q[i] - o[i]);
+                    }
+                    area += 0.5 * std::hypot(c[0], c[1], c[2]);
+                });
+            fastest = std::max(fastest, in.speed * toMetres);
+            if (wetted > 0) {
+                touched = true;
+                out.reynolds = std::max(out.reynolds, in.speed * toMetres * 4 * area / wetted * toMetres / nuSi);
+            }
+        }
+        if (!touched && !out.walls.isEmpty()) {
+            out.body = true;
+            out.reynolds = fastest * std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]}) * toMetres / nuSi;
+        }
+        if (out.reynolds > 0)
+            out.said << QString("Reynolds number about %1, by %2")
+                            .arg(QString::number(out.reynolds, 'g', 3),
+                                 out.body ? QString("the largest extent of the walls in the stream")
+                                          : QString("the inlet's hydraulic diameter"));
+    }
+
     // The force on each group whose faces are all walls. A face with no
     // patch has no fluid on it (a block's underside, on the ground): no
     // force there, and none lost for the rest.
@@ -262,7 +322,7 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
         foamHeader("dictionary", "constant", properties)
         + QString("// Fluid \"%1\"; its density, %2 kg/m^3, is GridForge's, not the solver's.\n"
                   "%4\nnu              %3;\n")
-              .arg(fluid->name, foamNumber(out.density), foamNumber(*nu * toSquareMetres),
+              .arg(gf::core::oneLine(fluid->name), foamNumber(out.density), foamNumber(*nu * toSquareMetres),
                    openCfd ? "transportModel  Newtonian;" : "viscosityModel  constant;");
     const QString transport = openCfd ? "turbulenceProperties" : "momentumTransport";
     out.files["constant/" + transport] =
@@ -340,6 +400,29 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
                    turbulent ? "0.5" : "0.9", turbulent ? "0.7" : "0.9");
     error->clear();
     return out;
+}
+
+QString reynoldsWords(const FlowCase &flow)
+{
+    if (!flow.turbulence.isEmpty() || !(flow.reynolds > (flow.body ? kLaminarBody : kLaminarChannel)))
+        return {};
+    return QString("solved as laminar at a Reynolds number of about %1, where %2. The pressure drop and the friction can be "
+                   "many times too small: choose the turbulence model in the flow step's Properties")
+        .arg(QString::number(flow.reynolds, 'g', 3),
+             flow.body ? QString("the stream behind a body sheds eddies (from about %1 for a sphere, less for a cylinder)")
+                             .arg(kLaminarBody)
+                       : QString("a pipe's flow turns turbulent (from about %1)").arg(kLaminarChannel));
+}
+
+QString speedWords(const FlowCase &flow, double fastest)
+{
+    // A gas, told by its density. Mach 0.3 in air is about 100 m/s, where
+    // its density has changed by some 5 %.
+    if (flow.density >= 50 || !(fastest > 100))
+        return {};
+    return QString("the fluid reaches %1 m/s, and it is solved as incompressible: a gas changes its density by more than about "
+                   "5 % above Mach 0.3 (about 100 m/s in air), which is left out here")
+        .arg(QString::number(fastest, 'g', 3));
 }
 
 std::vector<std::pair<double, double>> surfaceValues(const QByteArray &text)

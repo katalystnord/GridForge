@@ -1,6 +1,8 @@
 #include "calculix/InpWriter.h"
 
 #include "core/ApplicationInfo.h"
+#include "core/Setup.h"
+#include "core/FileWrite.h"
 
 #include <QRegularExpression>
 
@@ -108,8 +110,11 @@ const std::vector<int> *ccxOrder(int vtkCellType)
 QString inpName(const QString &name)
 {
     QString out = name;
-    out.replace(' ', '_');
-    out.replace(',', '_');
+    // A star begins a keyword or a comment: the support of a group "*clamp"
+    // was a keyword ccx did not know, and held nothing (review 2026-12-26).
+    for (QChar &c : out)
+        if (c == ' ' || c == ',' || c == '*' || c == '"' || c.category() == QChar::Other_Control)
+            c = '_';
     // ccx reads a set's name as a number first, by its first ten letters:
     // a group "7" was node 7 (review 2026-12-23).
     static const QRegularExpression number("^[+-]?[0-9]+$");
@@ -190,14 +195,14 @@ QString meshInp(const gf::core::ResultsSeries &mesh, QString *error)
                 .arg(gf::core::applicationName(), gf::core::applicationVersion(),
                      gf::core::applicationBuild());
     for (const QString &line : mesh.provenance)
-        text += "** " + line + "\n";
+        text += "** " + gf::core::oneLine(line) + "\n";
     QStringList renamed;
     for (const gf::core::NamedSet &set : mesh.sets)
         if (inpName(set.name) != set.name && !renamed.contains(set.name))
             renamed << set.name;
     for (const QString &name : renamed)
         text += QString("** the set \"%1\" is written as %2: a CalculiX set name has no spaces or commas\n")
-                    .arg(name, inpName(name));
+                    .arg(gf::core::oneLine(name), inpName(name));
 
     text += "*NODE, NSET=NALL\n";
     for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
@@ -242,7 +247,7 @@ bool writeMeshInp(const gf::core::ResultsSeries &mesh, const QString &path, QStr
     if (text.isEmpty())
         return false;
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(text.toUtf8()) < 0 || !file.commit()) {
+    if (!file.open(QIODevice::WriteOnly) || !gf::core::writeAll(file, text.toUtf8()) || !file.commit()) {
         if (error)
             *error = QString("cannot write %1").arg(path);
         return false;

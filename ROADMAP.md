@@ -19,7 +19,7 @@ findings come before new work.
   `gf-study`), test regime, hook, CI. Done in the skeleton commit.
 - CLAUDE.md with tenets (settled by David, 2026-11-17).
 - Written specs, reviewed by David before code: toolkits (v1, drafted
-  2026-11-14), the study file (v1) and
+  2026-11-14, approved 2026-12-24), the study file (v1) and
   the results hand-off (v1: what a VTKHDF/.pvd from us holds).
 - The name: GridForge (David, 2026-11-15); trademark check done
   2026-11-16, clear in the EU, Sweden and WIPO.
@@ -330,8 +330,9 @@ or on opening a study with runs, the latest run in the Results tab,
 coloured by plastic strain or von Mises stress (vectors as magnitudes)
 with ParaView's Cool to Warm and a legend; the increment buttons step
 through it; Open in ParaView hands the file over (paraview on PATH, else
-its Flatpak). The identity layer (David, 2026-11-17): the next-step banner
-in ember orange, ember selections, a graphite view. Editing in
+its Flatpak). The identity layer (David, 2026-11-17): the next step
+said (in a banner first, in the status bar since 2026-12-25), ember
+selections, a graphite view. Editing in
 Properties (core/StudyEdit): the mesh's size and order, loads and
 displacement supports, material values given in the study; Apply (lit in
 ember) writes study.json after the same checks as reading it, Reset
@@ -362,8 +363,8 @@ where a direction came from (study spec 4.6). Each is drawn on the model
 for the step chosen: cones per held direction, arrows in true
 directions, coloured by kind, the selected one in ember.
 
-- Model tree (geometry, mesh, materials, steps, results), the banner-led
-  next step (as in TenSense), the generated deck shown.
+- Model tree (geometry, mesh, materials, steps, results), the next
+  step in the status bar, the generated deck shown.
 - Geometry in: `.brep` + the group file from a FreeCAD macro we ship
   (`docs/specs/groups-v1.md`; built 2026-11-18: File, New Study from
   Geometry, and Study, Add Groups From FreeCAD);
@@ -374,7 +375,7 @@ directions, coloured by kind, the selected one in ember.
 - Run monitor that never blocks; quick look (deformed shape, contours);
   "Open in ParaView" by handing over the file.
 - Exit: walkthrough test from a FreeCAD export to a ParaView file using
-  only on-screen guidance (written 2026-11-18: the banner leads through
+  only on-screen guidance (written 2026-11-18: the next step leads through
   groups, material, support and load to Run; the study the window made
   then solved by the real ccx 2.23, its reaction balancing the load); AppImage (built 2026-11-18, ccx 2.23 inside:
   `tools/appimage/`); .deb packages for Ubuntu 26.04 (gridforge and
@@ -627,7 +628,9 @@ In priority order:
    A turbulence model is in since 2026-12-23: k-omega SST with Spalding's
    wall law, `examples/pipe-turbulent` within 3 % of Prandtl's law at Re
    1e5, each run's y+ said and judged. Left there: resolving the flow at
-   the wall, where y+ 1 comes out 8 % low (omega's cells closest to it). The
+   the wall, where y+ 1 comes out 8 % low (omega's cells closest to it; the
+   cause and a remedy that holds only up to y+ 1 are in that example's
+   README, 2026-12-24). The
    residuals are drawn in the Job panel as they come (2026-12-22: each
    on a log scale against the iteration, its target dashed, as
    foamMonitor -l, Fluent and FreeCAD's CfdOF draw them), CalculiX's
@@ -761,6 +764,6 @@ studies.
 
 | When | Need |
 |---|---|
-| Phase 0 | Tenets settled 2026-11-17. Approve the three specs (toolkits, drafted; study file approved 2026-11-17: the study as a graph of steps, and its set-up; results hand-off, to write). Lives at github.com/katalystnord/GridForge, public (2026-11-17). |
+| Phase 0 | Tenets settled 2026-11-17. Approve the three specs (toolkits approved 2026-12-24; study file approved 2026-11-17: the study as a graph of steps, and its set-up; results hand-off, to write). Lives at github.com/katalystnord/GridForge, public (2026-11-17). |
 | Phase 1 | Whether the test suite may use FreeCAD's Flatpak ccx (as TenSense's FreeCAD test does) or a system ccx (`calculix-ccx` 2.21 in Ubuntu; needs installing). |
 | Phase 3 | Decided 2026-11-18 (David): the AppImage bundles ccx 2.23, built from its released source (`tools/build-ccx.sh`), its source on the release page; Gmsh no longer applies (Netgen is linked). Built: `tools/appimage/`. |

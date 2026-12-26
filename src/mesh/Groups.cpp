@@ -3,8 +3,10 @@
 #include "mesh/Surface.h"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <set>
+#include <vector>
 
 namespace gf::mesh {
 
@@ -117,7 +119,17 @@ bool addGroupSets(gf::core::ResultsSeries &mesh, const gf::core::Setup &setup, Q
                 *error = changed;
             return false;
         }
-        std::set<vtkIdType> nodes, elements;
+        // Lists sorted once, not trees: a solid's half million nodes took
+        // most of an Apply's hold on the window (2026-12-24).
+        std::vector<vtkIdType> nodes, elements;
+        auto take = [](std::vector<vtkIdType> &all, const std::vector<vtkIdType> &more) {
+            all.insert(all.end(), more.begin(), more.end());
+        };
+        auto once = [](std::vector<vtkIdType> &all) {
+            if (!std::is_sorted(all.begin(), all.end()))
+                std::sort(all.begin(), all.end());
+            all.erase(std::unique(all.begin(), all.end()), all.end());
+        };
         for (int f : group.faces) {
             if (f > faces) {
                 if (error)
@@ -125,7 +137,7 @@ bool addGroupSets(gf::core::ResultsSeries &mesh, const gf::core::Setup &setup, Q
                 return false;
             }
             const gf::core::NamedSet *s = find(mesh, QString("Face%1").arg(f), true);
-            nodes.insert(s->members.begin(), s->members.end());
+            take(nodes, s->members);
         }
         for (int v : group.solids) {
             if (v > solids) {
@@ -135,15 +147,17 @@ bool addGroupSets(gf::core::ResultsSeries &mesh, const gf::core::Setup &setup, Q
             }
             const gf::core::NamedSet *n = find(mesh, QString("Solid%1").arg(v), true);
             const gf::core::NamedSet *e = find(mesh, QString("Solid%1").arg(v), false);
-            nodes.insert(n->members.begin(), n->members.end());
+            take(nodes, n->members);
             if (e)
-                elements.insert(e->members.begin(), e->members.end());
+                take(elements, e->members);
         }
-        added.push_back({group.name, true, {nodes.begin(), nodes.end()}});
+        once(nodes);
+        once(elements);
+        added.push_back({group.name, true, std::move(nodes)});
         if (!group.solids.empty())
-            added.push_back({group.name, false, {elements.begin(), elements.end()}});
+            added.push_back({group.name, false, std::move(elements)});
     }
-    mesh.sets.insert(mesh.sets.end(), added.begin(), added.end());
+    mesh.sets.insert(mesh.sets.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
     if (error)
         error->clear();
     return true;

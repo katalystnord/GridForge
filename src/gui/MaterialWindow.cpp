@@ -114,6 +114,7 @@ MaterialWindow::MaterialWindow(const Context &context, QWidget *parent)
     auto *cardPage = new QWidget(m_tabs);
     auto *cardLayout = new QVBoxLayout(cardPage);
     m_about = new QLabel(cardPage);
+    m_about->setTextFormat(Qt::RichText);  // its own words, each value escaped
     m_about->setObjectName(QStringLiteral("materialAbout"));
     m_about->setWordWrap(true);  // the card's path in full, never cut short
     m_about->setTextInteractionFlags(Qt::TextSelectableByMouse);

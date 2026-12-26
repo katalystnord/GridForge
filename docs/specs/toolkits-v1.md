@@ -1,6 +1,16 @@
 # Toolkits, version 1
 
-**Status: DRAFT, for David's review (2026-11-14; updated 2026-11-16).**
+**Status: version 1, approved by David, 2026-12-24** (drafted 2026-11-14).
+
+What version 1 promises: sections 2 to 5, to a toolkit whose manifest says
+`"version": "1.0"`. What such a toolkit relies on there keeps its meaning
+through every 1.x: names may be added, none taken away or given another
+meaning, and a change that would break a toolkit is version 2. A manifest of
+another major version is refused, with the reason.
+
+Not promised: what a section marks "not read yet" or "not built yet";
+surrogates (section 6) and Python (section 7), which are plans; and
+sections 8 to 10, which say where the work stands.
 
 David, 2026-11-14: OpenFOAM® and CalculiX are toolkits the user selects,
 and more will follow: Python, and AI models (for example an ANN that
@@ -53,16 +63,16 @@ Each toolkit is a folder holding `toolkit.json`:
   "version": "1.0",
   "id": "calculix",
   "name": "CalculiX",
-  "toolkit_version": "0.1.0",
+  "toolkit_version": "1.0.0",
   "licence": "GPL-2.0-only (ccx); the adapter LGPL-2.1-or-later",
   "homepage": "http://www.calculix.de/",
   "stages": [
     {
       "stage": "solve",
-      "kinds": ["structural.static", "structural.modal"],
+      "kinds": ["structural.static"],
       "features": ["plasticity", "contact", "large-deformation", "multi-step"],
       "trust": "solved",
-      "parameters": "solve-parameters.schema.json"
+      "repeatable": true
     }
   ],
   "command": ["gf-calculix", "{job}"],
@@ -86,9 +96,9 @@ Each toolkit is a folder holding `toolkit.json`:
   the same outputs, byte for byte (study spec 2.3); absent, not taken
   to. Gmsh's is (one thread, checked 2026-11-28); CalculiX's solve is
   (ccx 2.23, its results' HDF5 object times cleared, 2026-12-10).
-- **`parameters`** (not read yet): a JSON Schema for the stage's own settings. The window
-  draws its panel from it (as ElmerGUI and su2gui do), so a new toolkit
-  needs no new window code.
+- **`parameters`** (not read yet): a JSON Schema for the stage's own settings,
+  for the window to draw its panel from (as ElmerGUI and su2gui do), so that
+  a new toolkit needs no new window code.
 - **`command`**: the program and its arguments; `{job}` is replaced by the
   job folder's path. Relative to the toolkit's folder unless on PATH.
   The program is named without an extension, as on PATH: on Windows it
@@ -128,9 +138,26 @@ Each toolkit is a folder holding `toolkit.json`:
   (OpenFOAM's: OpenCFD's Disclaimer and Acknowledgement).
 
 Where toolkits are found, in order: shipped with the application; the
-user's folder (`~/.local/share/<app>/toolkits/`); a study's own
-`toolkits/` folder. The same id found twice: the later one is used, and
-the window says so.
+user's folder (`~/.local/share/GridForge/toolkits/`; on Windows
+`%LOCALAPPDATA%\GridForge\toolkits`); a study's own `toolkits/` folder.
+The same id found twice: the later one is used, and that is said at a run,
+as is why a `toolkit.json` that cannot be read is left out.
+Not built yet: a mesh step by a toolkit of the user's or the study's own;
+the shipped ones mesh.
+
+A study's own toolkit is a program that came with the study. None of its
+programs is started, not even to ask a version, until the user has allowed
+it: the window asks before a run (Trust and Run), `gf-study trust STUDY`
+does it from the command line. It is allowed by what its folder holds, so
+a copy of the study is not asked about again and a changed toolkit is
+(David, 2026-12-24, as VS Code, Blender and Revit ask). The shipped ones
+and the user's own folder are not asked about.
+
+A parameter study's Gmsh script is asked about the same way (since
+2026-12-26), as Gmsh's language can run any program (`SystemCall`): the
+window asks before it runs, `gf-study trust PLAN.json` allows it from the
+command line, by what the script and the files it includes hold. A file
+that a script opens in another way is not covered.
 
 ## 4. The job folder
 
@@ -178,15 +205,25 @@ numbers the geometry its own way finds its entities among GridForge's by
 these measures and refuses what it cannot find, never guessing
 (src/gmsh/GmshJob.h).
 
-Results come back as **VTKHDF** (or `.vtu` + `.pvd`) with
+A solve's results come back as **VTKHDF**, in `results/results.vtkhdf`, with
 `results/results.json`: the toolkit and its version, the solver and its
 version, `trust`, what was converted or derived, and the time points
 (`"time points"`: VTK 9.5's reader reports none for a file of one), and,
 where a time alone does not say what a time point is, its name beside it
 (`"time point names"`, one per time point, added 2026-11-27: "buckling
-mode 1, factor 10813.54"). A toolkit whose
-solver writes ParaView-readable files already (OpenFOAM) may point at
-them instead of copying.
+mode 1, factor 10813.54"). Not built yet: a toolkit whose solver writes
+ParaView-readable files already (OpenFOAM) pointing at them instead of
+copying.
+
+What the maker of the results wants said goes in `"notes"`, and those of
+them that the reader must beware of also in `"warnings"` (since
+2026-12-26): the window writes the first in gray and the second in amber,
+and all in amber where there is no `"warnings"`.
+
+Values are single precision, save a field whose small differences ride on
+a large value, as a flow's pressure does on its outlet's: 20 MPa and a
+drop of 5 Pa is one number in single precision. The OpenFOAM toolkit
+writes `pressure` in double precision.
 
 ## 5. While it runs
 
@@ -204,22 +241,25 @@ A `metric` may carry a `target`, the value its solver works down to (a
 residual's control, as OpenFOAM's SIMPLE has): the window plots each
 metric's values in the Job dock as they come, on a log scale against the
 iteration, the target dashed, and the log says it (", to 1e-05"). Added
-2026-12-22, while this spec is a draft.
+2026-12-22.
 
 A `file` line without a `role` names the results. With `"role": "deck"`
 it names the solver's input deck, said as soon as it is written (before
 the solver runs, so a failed solve still shows it); the window shows it
 read-only in its Deck dock. `results.json` names it too (`"deck"`), for a
-study opened later. Added 2026-11-17, while this spec is a draft.
+study opened later. Added 2026-11-17.
 
 Anything else on standard output or error is kept as the log. Exit code 0
-is success. The application can stop it at any time (SIGTERM, then
-SIGKILL), and the window never waits on it. On SIGTERM a toolkit stops
+is success. The application can stop it at any time, and the window never
+waits on it. On Linux and macOS it sends SIGTERM, then SIGKILL if the
+toolkit has not ended in ten seconds; Windows cannot ask a console program
+to stop, so there the toolkit is ended, and all it started with it, and its
+files stay as they were. On SIGTERM a toolkit stops
 its own solver, keeps its work files, writes no results, says where it
 had got to, and exits with 3 (cancelled). A toolkit running its solver
 in a sandbox (a Flatpak) makes sure the sandbox stops too.
 
-## 6. Surrogates (AI models)
+## 6. Surrogates (AI models): a plan, not promised in version 1
 
 David, 2026-11-16: small ANN models for FEM- and CFD-like calculations
 come next after the solvers. A trained network that stands in for a
@@ -244,7 +284,7 @@ mean, a few shapes and a Gaussian process needs no runtime, so GridForge
 reads it itself (core/ReducedModel) and `gf-study predict` runs it, in a
 process of its own. It leaves the `results.json` said above.
 
-## 7. Python: full access, optional
+## 7. Python, full access, optional: a plan, not promised in version 1
 
 David, 2026-11-16: Python is a first-class way to script GridForge, with
 full access to the program, but optional and installed as a toolkit.
@@ -276,9 +316,9 @@ settled.)
 
 | Toolkit | Stages | Kinds | Notes |
 |---|---|---|---|
-| CalculiX | solve | structural.static, structural.modal; later structural.dynamic, thermal | ccx GPL-2.0-only, run as a process |
+| CalculiX | solve | structural.static | ccx GPL-2.0-only, run as a process |
 | Gmsh | mesh | tetrahedral and hexahedral solid meshes | GPL-2.0-or-later, run as a process; built 2026-11-28 (gf-gmsh): tetrahedra of any solid, hexahedra of blocks (transfinite), linear or quadratic |
-| OpenFOAM® | mesh, solve | structural.static (2026-12-12), fluid.incompressible.steady (2026-12-13, laminar); .transient later | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
+| OpenFOAM® | solve | structural.static (2026-12-12), fluid.incompressible.steady (2026-12-13) | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
 
 ## 9. In code so far (2026-11-14)
 
@@ -300,6 +340,4 @@ solver for a fluid.incompressible.steady one, laminar). Not yet: parameter schem
 2. The surrogate: should the application also help make one (run a
    parameter study with CalculiX, collect the training set), or only run
    one made elsewhere?
-3. Should installing a toolkit from outside (a folder someone sends) ask
-   the user to confirm its command before its first run? It runs a
-   program of its own choosing.
+3. (Settled 2026-12-24: a study's own toolkit is asked about, section 3.)

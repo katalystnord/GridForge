@@ -58,6 +58,10 @@ the cases beside it, and they are said to be old once the study is changed.
   geometry of the input step named by `geometry`. The script declares it
   with `DefineConstant[ r = 2.5 ];`, or Gmsh would not take it from
   outside; a script that does not is refused.
+  A Gmsh script can also run any program, so the first time the window
+  asks (Trust and Run), and `gf-study sweep` refuses until
+  `gf-study trust PLAN.json` allows it: once, until the script changes.
+  Files a script reads by itself are not looked at.
 - Its values: `values`, or `from`, `to` and `steps` (how many, evenly).
 - `cases`: `"all"`, every combination (the default); `"listed"`, the first
   values together, then the second; or `{"sample": 100, "seed": 1}`, a
@@ -113,7 +117,7 @@ Every prediction is kept, in `<study>-prediction/1`, `2`, and so on.
 Without a window: `gf-study predict MODEL --set NAME=VALUE -o DIR`.
 
 - A prediction is said to be one wherever it is shown: over the part in
-  the view, in the banner, the dock, the study tree and its files.
+  the view, in the status bar, the dock, the study tree and its files.
 - Outside the range it was trained over it answers, says so, and gives no
   give or take. (Ansys SimAI and Altair PhysicsAI show a
   [confidence](https://ansyshelp.ansys.com/public/Views/Secured/SimAI/v000/en/SimAI_ug/SimAI_ug/C_UG_SAI_confidence_score.html)

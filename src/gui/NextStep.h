@@ -1,6 +1,6 @@
 #pragma once
 
-// The banner's one next step (as TenSense's): what the window is doing, or
+// The one next step, in the status bar: what the window is doing, or
 // what the user does next. Pure, so each state is tested without a window.
 
 #include <QString>

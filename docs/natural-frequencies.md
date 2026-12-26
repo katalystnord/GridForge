@@ -19,7 +19,7 @@ ROADMAP, Release 1.0, item 8. Done 2026-12-22.
 
 - Add Step offers **Natural frequencies**; 10 modes to start with, as
   FreeCAD. It is the last step and takes no load, so no load is asked for
-  (the banner, the checklist).
+  (the status bar, the checklist).
 - A material without a density is refused by name before ccx runs, and the
   material window lists the density as needed.
 - Each mode is a time point named "mode 1, 209.2576 Hz"; the Job dock lists

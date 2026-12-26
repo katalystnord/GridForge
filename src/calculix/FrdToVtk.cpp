@@ -13,8 +13,9 @@
 #include <vtkPoints.h>
 #include <vtkStringArray.h>
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -341,6 +342,32 @@ QStringList extrapolationNotes(const gf::core::ResultsSeries &series)
                 .arg(timePoints)
                 .arg(series.points.size())
                 .arg(least, 0, 'g', 2)};
+}
+
+QStringList readingNotes(const gf::core::ResultsSeries &series, const gf::core::Setup &setup)
+{
+    auto has = [&](const char *name) {
+        return std::any_of(series.points.begin(), series.points.end(), [&](const gf::core::TimePoint &t) {
+            return t.grid && t.grid->GetPointData()->GetArray(name);
+        });
+    };
+    using Kind = gf::core::Load::Kind;
+    QStringList notes;
+    const bool loaded = std::any_of(setup.steps.begin(), setup.steps.end(), [](const gf::core::AnalysisStep &s) {
+        return std::any_of(s.loads.begin(), s.loads.end(), [](const gf::core::Load &l) {
+            return l.kind == Kind::Force || l.kind == Kind::Pressure || l.kind == Kind::Gravity;
+        });
+    });
+    if (loaded && has("FORC"))
+        notes << "a reaction at a held node that a load acts on as well is less that load: ccx gives what is left "
+                 "there, so the sum over a support can fall short of the loads";
+    std::set<QString> materials;
+    for (const auto &[group, material] : setup.assign)
+        materials.insert(material);
+    if (materials.size() > 1 && has("STRESS"))
+        notes << "where two materials meet, a node's stress is the average of both sides; each side's own is higher "
+                 "or lower";
+    return notes;
 }
 
 } // namespace gf::calculix

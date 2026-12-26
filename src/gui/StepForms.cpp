@@ -1,4 +1,6 @@
 #include "gui/StepForms.h"
+#include "gui/MeasuredForm.h"
+#include "gui/WrapLayout.h"
 
 #include "core/StudyEdit.h"
 #include "gui/Icon.h"
@@ -26,7 +28,7 @@ QString proposedStepName(const QStringList &names)
 NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A name not taken, to keep or change.
     auto *name = new QLineEdit(proposedStepName(context.names), this);
@@ -113,15 +115,14 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
     const int index = context.index, count = context.count;
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A step renamed, moved among the others, or deleted with its loads.
     auto *name = new QLineEdit(context.name, this);
     name->setObjectName(QStringLiteral("stepRename"));
     form->addRow(tr("New name"), name);
     auto *buttons = new QWidget(this);
-    auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
+    auto *row = new WrapLayout(buttons);  // in one line they pushed the form past the panel's edge
     auto *rename = new QPushButton(icon("pqApply"), tr("Rename"), buttons);
     rename->setObjectName(QStringLiteral("renameStep"));
     auto *up = new QPushButton(style()->standardIcon(QStyle::SP_ArrowUp), tr("Earlier"), buttons);
@@ -140,7 +141,6 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
     row->addWidget(up);
     row->addWidget(down);
     row->addWidget(remove);
-    row->addStretch();
     form->addRow(buttons);
 
     auto doRename = [this, name] {

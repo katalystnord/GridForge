@@ -53,6 +53,10 @@ Study read(const QString &path)
 {
     const QFileInfo info(path);
     const QString file = info.isDir() ? QDir(path).filePath("study.json") : path;
+    // A study is its folder, and its file has one name: given another, the
+    // mesh check and refining went on with study.json (review 2026-12-26).
+    if (info.isFile() && info.fileName() != "study.json")
+        fault(QString("%1 is not a study's file, which is study.json in the study's folder").arg(path));
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly))
         fault("no study.json in " + (info.isDir() ? path : info.absolutePath()));
@@ -109,6 +113,9 @@ Study fromJson(const QJsonObject &o, const QString &folder)
         const QJsonObject inputs = s["inputs"].toObject();
         for (auto it = inputs.begin(); it != inputs.end(); ++it) {
             const QString at = QString("%1.inputs.%2").arg(where, it.key());
+            // It names a folder in a derive step's job.
+            if (!name.match(it.key()).hasMatch())
+                fault(QString("%1.inputs: \"%2\" is a name of letters, digits, - and _").arg(where, it.key()));
             QStringList links;
             if (it.value().isArray())
                 for (const QJsonValue &v : it.value().toArray())

@@ -153,6 +153,23 @@ Sweep readSweep(const QJsonObject &plan, QString *error)
     }
 }
 
+QStringList planScripts(const QString &planPath, QString *error)
+{
+    QFile file(planPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = "cannot read " + planPath;
+        return {};
+    }
+    const Sweep sweep = readSweep(QJsonDocument::fromJson(file.readAll()).object(), error);
+    QStringList scripts;
+    if (error->isEmpty())
+        for (const SweepParameter &p : sweep.parameters)
+            if (const QString s = QFileInfo(planPath).absoluteDir().absoluteFilePath(p.script);
+                !p.script.isEmpty() && !scripts.contains(s))
+                scripts << s;
+    return scripts;
+}
+
 std::vector<std::vector<double>> sweepCases(const Sweep &sweep)
 {
     std::vector<std::vector<double>> out;
@@ -371,6 +388,12 @@ bool readValues(const QString &typed, bool sampled, SweepParameter *into, QStrin
     }
     if (sampled)
         return fail("sampled cases take a range: 1000 to 3000");
+    // "0,5" is a half in most of Europe, and was solved at 0 and at 5
+    // (review 2026-12-26).
+    static const QRegularExpression either("\\d,\\d\\S*");
+    if (const auto m = either.match(typed); m.hasMatch())
+        return fail(QString("\"%1\" can be one number or two: write a decimal with a point (0.5), and a space after each "
+                            "comma between values (1, 2)").arg(typed.trimmed()));
     static const QRegularExpression between("[,;\\s]+");
     for (const QString &v : typed.split(between, Qt::SkipEmptyParts)) {
         bool ok = false;

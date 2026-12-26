@@ -439,7 +439,11 @@ QString meshScript(const QString &brep, const Matching &matching, const QJsonObj
         "Mesh.MeshSizeMin = 0",
         "Mesh.MeshSizeFactor = 1",
         "Mesh.MeshSizeFromPoints = 0",
-        "Mesh.MeshSizeFromCurvature = 0",
+        // As fine round a curve as GridForge's own mesher (half its radius,
+        // 4 pi elements to a turn): with none, a hole's edge had 7 nodes for
+        // 12, and its peak stress was the mesh's (review 2026-12-26). A grid
+        // of hexahedra takes its sizes from its curves alone.
+        QString("Mesh.MeshSizeFromCurvature = %1").arg(elements == "hexahedra" ? 0 : qRound(4 * M_PI * finer)),
         "Mesh.MeshSizeExtendFromBoundary = 1",
         "Mesh.Algorithm = 6",
         "Mesh.Algorithm3D = 1",

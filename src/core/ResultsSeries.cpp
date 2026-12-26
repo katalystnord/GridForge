@@ -1,6 +1,10 @@
 #include "core/ResultsSeries.h"
 #include "core/Hdf5.h"
+#include "core/FileWrite.h"
 
+#include <algorithm>
+#include <cmath>
+#include <string>
 #include <QDir>
 #include <QSaveFile>
 
@@ -23,6 +27,7 @@
 #include <vtkObjectFactory.h>
 #include <vtkPartitionedDataSetCollection.h>
 #include <vtkPartitionedDataSetCollectionAlgorithm.h>
+#include <vtkDataSetAttributes.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
@@ -30,6 +35,8 @@
 #include <vtkUnsignedCharArray.h>
 #include <vtkXMLUnstructuredGridWriter.h>
 
+#include <limits>
+#include <map>
 #include <set>
 #include <unordered_map>
 
@@ -81,7 +88,7 @@ QStringList writeVtuSeries(const ResultsSeries &series, const QString &dir, cons
 
     const QString path = QDir(dir).filePath(base + ".pvd");
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(pvd.toUtf8()) < 0 || !file.commit()) {
+    if (!file.open(QIODevice::WriteOnly) || !gf::core::writeAll(file, pvd.toUtf8()) || !file.commit()) {
         *error = QString("cannot write %1: %2").arg(path, file.errorString());
         return {};
     }
@@ -203,7 +210,8 @@ vtkSmartPointer<vtkUnstructuredGrid> setGrid(const SetMesh &m, vtkUnstructuredGr
 // The grid with its double fields as single-precision copies (the ids and
 // the points stay as they are). Solver results are not more precise than
 // that: ccx's .frd keeps six digits, its binary form is single precision.
-vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g)
+// `kept` stay double: singles would lose their differences.
+vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g, const std::set<std::string> &kept)
 {
     auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
     out->ShallowCopy(g);
@@ -211,7 +219,7 @@ vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g)
                                        static_cast<vtkDataSetAttributes *>(out->GetCellData())}) {
         for (int a = data->GetNumberOfArrays() - 1; a >= 0; --a) {
             vtkDataArray *d = data->GetArray(a);
-            if (!d || d->GetDataType() != VTK_DOUBLE)
+            if (!d || d->GetDataType() != VTK_DOUBLE || (d->GetName() && kept.count(d->GetName())))
                 continue;
             vtkNew<vtkFloatArray> f;
             f->DeepCopy(d);  // converts each value, keeps the name and component names
@@ -220,6 +228,57 @@ vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g)
         }
     }
     return out;
+}
+
+// A field some time points have and others lack (a step not asked for the
+// reactions the one before it gave): there too, as NaN, "no value". VTK's
+// writer keeps one place in the file per field, and its reader gave a time
+// point that had none the values of an earlier one, without a word the user
+// sees (2026-12-25). Whole numbers have no NaN: -1. The lines say which.
+QStringList fillHoles(std::vector<vtkSmartPointer<vtkUnstructuredGrid>> &grids)
+{
+    QStringList said;
+    for (const int cells : {0, 1}) {
+        auto data = [&](size_t k) -> vtkDataSetAttributes * {
+            return cells ? static_cast<vtkDataSetAttributes *>(grids[k]->GetCellData()) : grids[k]->GetPointData();
+        };
+        std::map<std::string, vtkSmartPointer<vtkDataArray>> fields;
+        for (size_t k = 0; k < grids.size(); ++k)
+            for (int a = 0; a < data(k)->GetNumberOfArrays(); ++a)
+                if (vtkDataArray *d = data(k)->GetArray(a); d && d->GetName())
+                    fields.try_emplace(d->GetName(), d);
+        for (const auto &[name, like] : fields) {
+            std::vector<size_t> lacking;
+            for (size_t k = 0; k < grids.size(); ++k)
+                if (!data(k)->GetArray(name.c_str()))
+                    lacking.push_back(k);
+            if (lacking.empty())
+                continue;
+            const vtkIdType rows = cells ? grids[lacking[0]]->GetNumberOfCells() : grids[lacking[0]]->GetNumberOfPoints();
+            auto none = vtkSmartPointer<vtkDataArray>::Take(like->NewInstance());
+            none->SetName(name.c_str());
+            none->SetNumberOfComponents(like->GetNumberOfComponents());
+            for (int c = 0; c < like->GetNumberOfComponents(); ++c)
+                if (like->GetComponentName(c))
+                    none->SetComponentName(c, like->GetComponentName(c));
+            none->SetNumberOfTuples(rows);
+            const bool real = like->GetDataType() == VTK_FLOAT || like->GetDataType() == VTK_DOUBLE;
+            none->Fill(real ? std::numeric_limits<double>::quiet_NaN() : -1);
+            QStringList at;
+            for (size_t n = 0; n < lacking.size(); ++n) {
+                data(lacking[n])->AddArray(none);
+                const size_t from = lacking[n];
+                while (n + 1 < lacking.size() && lacking[n + 1] == lacking[n] + 1)
+                    data(lacking[++n])->AddArray(none);
+                at << (lacking[n] == from ? QString::number(from + 1) : QString("%1 to %2").arg(from + 1).arg(lacking[n] + 1));
+            }
+            said << QString("stored: no %1 at time point %2 of %3 (%4 there): not among what its step gave")
+                        .arg(QString::fromStdString(name), at.join(", "))
+                        .arg(grids.size())
+                        .arg(real ? "NaN" : "-1");
+        }
+    }
+    return said;
 }
 
 } // namespace
@@ -285,6 +344,11 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
                     .arg(series.points.size());
     }
 
+    std::vector<vtkSmartPointer<vtkUnstructuredGrid>> grids;
+    for (const TimePoint &t : series.points)
+        grids.push_back(singlePrecision(t.grid, series.precise));
+    const QStringList holes = fillHoles(grids);
+
     vtkNew<SeriesSource> source;
     for (size_t k = 0; k < series.points.size(); ++k) {
         const TimePoint &t = series.points[k];
@@ -296,6 +360,8 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         provenance->InsertNextValue("stored: fields in single precision");
         if (!keyed.isEmpty())
             provenance->InsertNextValue(keyed.toStdString());
+        for (const QString &line : holes)
+            provenance->InsertNextValue(line.toStdString());
         vtkNew<vtkFieldData> fields;
         fields->DeepCopy(t.grid->GetFieldData());
         fields->AddArray(provenance);
@@ -308,7 +374,7 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
         name->InsertNextValue(t.name.toStdString());
         fields->AddArray(name);
 
-        const vtkSmartPointer<vtkUnstructuredGrid> grid = singlePrecision(t.grid);
+        const vtkSmartPointer<vtkUnstructuredGrid> grid = grids[k];
         auto model = vtkSmartPointer<vtkUnstructuredGrid>::New();
         model->ShallowCopy(grid);
         model->SetFieldData(fields);
@@ -366,10 +432,13 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     if (written) {
         QString why;
         if (!clearObjectTimes(part, &why)) {
-            failure = "its times could not be cleared: " + why;
+            failure = "it is not whole, is the disk full? " + why;
             written = false;
         }
     }
+    // Whole, as HDF5 could read all of it: VTK's writer says it wrote a file
+    // whose last part never reached a full disk.
+    const bool whole = written;
     // Read back, its first time point: HDF5 may refuse part of a file
     // without VTK's writer saying so (2026-12-08: a set's link refused,
     // the file said written).
@@ -390,7 +459,10 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     }
     // What VTK's reader left open closed (core/Hdf5): open, the file
     // could not be moved into place on Windows.
-    closeLeftOpen(part);
+    // Not of a file that is not whole: walking through what HDF5 left open of
+    // it is a crash (review 2026-12-26).
+    if (whole)
+        closeLeftOpen(part);
     if (!written || (QFile::exists(path) && !QFile::remove(path)) || !QFile::rename(part, path)) {
         QFile::remove(part);
         *error = QString("cannot write %1%2").arg(path, failure.isEmpty() ? "" : ": " + failure.trimmed());

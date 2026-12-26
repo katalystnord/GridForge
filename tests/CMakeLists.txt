@@ -500,6 +500,10 @@ add_test(NAME the_calculix_adapter_runs_a_job COMMAND test_calculix_adapter)
 # The study case found QJsonObject's operator[] adding "method": null to
 # a pair (every later edit refused): red, fixed by value(). The
 # walkthrough red with Method not connected.
+# NEGATIVE CHECKS, 2026-12-25: nothing_in_the_properties_is_past_the_panels_
+# edge and the contact's walkthrough red with the forms as they were, 385 to
+# 494 wide in a panel of 266; nothing_in_the_properties_is_cut_off with the
+# rows' heights measured once.
 # NEGATIVE CHECKS, 2026-11-17, cancel: both cases written first, red (the
 # adapter and gf-study killed outright). Then each rule broken: the
 # adapter ignoring SIGTERM: red; gf-study not passing the cancel on:
@@ -830,6 +834,7 @@ target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURREN
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
 add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+set_tests_properties(gmshs_own_settings_do_not_reach_the_mesh PROPERTIES SKIP_RETURN_CODE 77)
 # NEGATIVE CHECK, 2026-12-11, hexahedra's shape (quality 1.2): test_mesh_
 # quality's a_hexahedrons_shape_is_measured_by_its_corners red with the
 # measure stubbed to a cube's (6 checks).
@@ -942,11 +947,31 @@ target_link_libraries(test_mesher PRIVATE gf_mesh)
 target_compile_definitions(test_mesher PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
+# NEGATIVE CHECK, 2026-12-26: a_wall_thin_on_one_side_is_made_fine_on_that_side_only:
+# gf-study built from the code before (515f387) made 529506 elements of the
+# same tube at the same recipe, over the case's 120000; 54771 after. The test
+# itself was not built against the code before.
 # NEGATIVE CHECK, 2026-12-10: a_solid_can_be_meshed_finer_than_the_rest red
 # on the fork without its two fixes to a solid's size (MaxHDomain counting
 # from 0; one domain not given it): the box asked 2 at 10, 3636 tetrahedra
 # against 4729 at 2 throughout; the last of two boxes 4201 against 4745.
 # Green with them: 4660 and 4559. Its recipe fields red before they were.
+
+# NEGATIVE CHECKS, 2026-12-24, found by meshing a thousand made parts:
+# a_shafts_small_shoulder_is_meshed red at 8, 6 and 4 without measureNarrow
+# ("face 3 could not be covered with triangles"); a face 0.0001 mm wide ended
+# the program in Netgen's volume meshing ("double free or corruption"), which
+# went on though the face was uncovered: a_sliver_of_a_face_is_said_and_
+# never_ends_the_program.
+
+# NEGATIVE CHECK, 2026-12-24: a_round_part_made_finer_is_finer red while
+# Netgen's curvature safety was 2 whatever `finer` said (a ball: 106 elements
+# at 1 and at 1.5). test_convergence's meshes_too_alike_give_no_verdict
+# written with it: three equal values on one mesh had been "the same on all
+# three meshes", and settled.
+# NEGATIVE CHECK, 2026-12-24: a_folded_element_is_mended_with_those_around_it
+# red with Netgen at 9da790fb, which mended each folded element on its own
+# ("1 still folded"). Found by meshing 600 made round parts: 7 had one.
 
 # Our Netgen fork's RepairSecondOrder on quadratic tetrahedra made by hand
 # and folded on purpose: the same on every machine, where whether a
@@ -1153,6 +1178,19 @@ add_test(NAME cli_through_wall_0_leaves_a_thin_wall_alone
 set_tests_properties(cli_through_wall_0_leaves_a_thin_wall_alone PROPERTIES
     PASS_REGULAR_EXPRESSION "recipe: largest element 5, order 1, no elements added through thin walls"
     FAIL_REGULAR_EXPRESSION "thin walls:")
+# A long thin part's walls are measured with as many points as they need: a
+# meter of pipe took 20 GB and gave no mesh (review 2026-12-26).
+add_test(NAME cli_a_long_rod_asks_for_few_size_points
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/rod.step --size 10
+            -o ${CMAKE_CURRENT_BINARY_DIR}/rod-out)
+set_tests_properties(cli_a_long_rod_asks_for_few_size_points PROPERTIES ENVIRONMENT "GF_MESH_TRACE=1"
+    PASS_REGULAR_EXPRESSION "trace: walls 3 faces, [0-9][0-9]?[0-9]?[0-9]?[0-9]? points")
+# A size a thousand times too small is said, not begun (review 2026-12-26).
+add_test(NAME cli_refuses_a_mesh_of_billions
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 0.02
+            -o ${CMAKE_CURRENT_BINARY_DIR}/billions-out)
+set_tests_properties(cli_refuses_a_mesh_of_billions PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "box\\.step asks for about [0-9]+ million elements, more than GridForge begins \\(50 million\\): the largest element, 0\\.02, is too small")
 # GF_MESH_TRACE: a fingerprint after each of the mesher's stages, to find
 # where two machines' meshes of the same study part.
 # (Without GF_MESH_TRACE no trace line is written: the test red.)
@@ -1522,11 +1560,29 @@ add_test(NAME cli_says_each_steps_state_before_a_run
 set_tests_properties(cli_says_each_steps_state_before_a_run PROPERTIES
     FIXTURES_REQUIRED branch_study_copy
     PASS_REGULAR_EXPRESSION "^mesh: not run yet\ncoarse: not run yet\nsolve: runs after mesh\nsolve-coarse: runs after coarse\nsizes: runs after solve, solve-coarse\n$")
+# The study's own toolkit does not run until it is allowed (core/
+# ToolkitTrust), by gf-study trust; the shipped ones run.
+# NEGATIVE CHECK, 2026-12-24: before it, opening a study (gf-study status)
+# ran /usr/bin/touch, which its toolkit.json named as a requirement's
+# place with the file to make as the version's arguments.
+set(GF_BRANCH_TRUST GF_TRUSTED_TOOLKITS=${CMAKE_CURRENT_BINARY_DIR}/branch-study/trusted.json)
+add_test(NAME cli_does_not_run_a_studys_own_toolkit_unasked
+    COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --again sizes)
+set_tests_properties(cli_does_not_run_a_studys_own_toolkit_unasked PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_runs_a_studys_branches_derived_sizes
+    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};GF_TRUSTED_TOOLKITS=${CMAKE_CURRENT_BINARY_DIR}/branch-study/none.json"
+    PASS_REGULAR_EXPRESSION "gf-study: sizes: the study brings its own toolkit, Byte count \\([^\n]*\\), and it has not been allowed to run: gf-study trust STUDY allows it")
+add_test(NAME cli_allows_a_studys_own_toolkit
+    COMMAND gf-study trust ${CMAKE_CURRENT_BINARY_DIR}/branch-study)
+set_tests_properties(cli_allows_a_studys_own_toolkit PROPERTIES
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
+    ENVIRONMENT "${GF_BRANCH_TRUST}"
+    PASS_REGULAR_EXPRESSION "^allowed to run, until it changes: Byte count \\([^\n]*bytecount\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both
     COMMAND gf-study run ${CMAKE_CURRENT_BINARY_DIR}/branch-study --jobs 2)
 set_tests_properties(cli_runs_a_studys_branches_at_the_same_time_and_derives_from_both PROPERTIES
-    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_says_each_steps_state_before_a_run
-    ENVIRONMENT "GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
+    FIXTURES_REQUIRED branch_study_copy DEPENDS cli_allows_a_studys_own_toolkit
+    ENVIRONMENT "${GF_BRANCH_TRUST};GF_CCX=${GF_FAKE_CCX};FAKE_CCX_FROM=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-force;FAKE_CCX_JOB=force;FAKE_CCX_RENDEZVOUS=${CMAKE_CURRENT_BINARY_DIR}/branch-rendezvous"
     PASS_REGULAR_EXPRESSION "sizes: run 1, deriving with Byte count \\(derive\\.count\\)\n.*sizes: run 1 made steps/sizes/runs/1/results/sizes\\.csv \\(derived\\)\n$")
 add_test(NAME cli_runs_a_studys_branches_derived_sizes
     COMMAND ${CMAKE_COMMAND} -E cat ${CMAKE_CURRENT_BINARY_DIR}/branch-study/steps/sizes/runs/1/results/sizes.csv)
@@ -1554,10 +1610,15 @@ set_tests_properties(cli_runs_a_studys_branches_derived_sizes PROPERTIES
 # still the first solve's, not refine-1-solve's); with Stop not reaching
 # gf-study refine, stop_ends_a_refine_and_leaves_nothing_running red.
 
-# The banner's next step for each state of the window.
+# The status bar's next step for each state of the window (a banner's until 2026-12-25).
+# NEGATIVE CHECKS, 2026-12-25, in the walkthrough: gridforge_is_told_from_paraview_at_a_
+# glance red with the sentence over the view again; a_study_that_cannot_be_read_is_said_in_
+# messages red with messages that stay; the case of a study changed after its solve red
+# with the warning kept out of Messages; a_load_opened_while_meshing_finds_its_direction_
+# once_meshed red with the form not told of the mesh, and with the mesh there was kept.
 add_executable(test_next_step test_next_step.cpp)
 target_link_libraries(test_next_step PRIVATE gf_gui)
-add_test(NAME the_banner_says_the_one_next_step COMMAND test_next_step)
+add_test(NAME the_status_bar_says_the_one_next_step COMMAND test_next_step)
 # The camera outside the part however long it is along the view: the fit
 # before, stepping nearer the part's middle, went inside a plate seen end
 # on (2026-12-23, found by walking the first study).
@@ -1633,6 +1694,12 @@ add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
+# NEGATIVE CHECK, 2026-12-26: a_time_without_displacements_... red with the part moved by
+# the values it has none of (it was drawn nowhere).
+# NEGATIVE CHECK, 2026-12-25, a field only some steps gave: test_results_file's
+# a_field_its_step_did_not_give_... red with the holes left to VTK (a step
+# showing an earlier one's reactions; a field from a later step not read at
+# all), and the walkthrough's a_step_not_asked_for_a_field_... with it.
 # NEGATIVE CHECK, 2026-12-22, a flow's slice and arrows: test_results_file's
 # two flow cases red against stubs (12 checks), then the outline round a
 # sliced part red before it was made; test_results_view's two slice cases
@@ -1652,9 +1719,10 @@ add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
 
 # --- Walkthrough: the real window (layout A) --------------------------------
 add_executable(test_main_window_walkthrough test_main_window_walkthrough.cpp)
-target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui Qt6::Test)
+target_link_libraries(test_main_window_walkthrough PRIVATE gf_gui gf_calculix Qt6::Test)
 target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples"
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
 add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh)
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
@@ -1677,16 +1745,24 @@ if(GF_XVFB_RUN)
     # material red.
     # "Give it" doing nothing: a_card_picked_and_overridden_reaches_the_
     # deck red (the box's solid section kept Steel).
-    add_test(NAME the_window_is_walked_through
+    # In three parts at once (2026-12-25: in one it ran past its 300 s on a busy
+    # computer). Each looks for a free X server from its own number on, so that two do
+    # not take the same one.
+    foreach(part 1 2 3)
+        math(EXPR gf_server "100 + 50 * ${part}")
+        add_test(NAME the_window_is_walked_through_${part}
+                 COMMAND ${GF_XVFB_RUN} -a -n ${gf_server} -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough> --part ${part}/3)
+    endforeach()
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran
 # "sleep 60" (pgrep found it, exit code 0), twice; green beside the same
 # loop once the stand-in waits 60.<the test's process id> seconds and only
 # that is looked for. A leftover wait of that form is still found.
-             COMMAND ${GF_XVFB_RUN} -a -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough>)
 else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
-    add_test(NAME the_window_is_walked_through COMMAND test_main_window_walkthrough)
+    foreach(part 1 2 3)
+        add_test(NAME the_window_is_walked_through_${part} COMMAND test_main_window_walkthrough --part ${part}/3)
+    endforeach()
 endif()
 # GridForge.app's signing order (tools/macos/fix-bundle.py), on every
 # platform with a Python: no Mac needed.
@@ -1701,6 +1777,10 @@ endif()
 # the_view_gets_most_of_the_window and a_flows_slice_and_arrows_are_shown_
 # and_moved red with it still shown over Results (on macOS's Intel runner
 # it was cut to 213 pixels there).
+# NEGATIVE CHECK, 2026-12-24, the study's own solver from the window:
+# run_solves_with_a_studys_own_solver_and_derives_from_it red while Run
+# looked among the shipped toolkits only and passed derive steps over;
+# red again until a toolkit.json that cannot be read was said.
 # NEGATIVE CHECK, 2026-12-10, a study run from the window: a_study_meshed_
 # again_by_its_error_runs_from_the_window red with the rest of the study
 # not run after the first solve, and red with an up-to-date mesh made
@@ -1862,6 +1942,9 @@ endif()
 # named for theirs. With SIGINT not caught by the adapter, ctrl_c_reaching_
 # the_adapter_is_a_cancel red; with the old results left, an_earlier_solves_
 # results_are_not_left_in_the_job red.
+# NEGATIVE CHECK, 2026-12-24: fixtures/damaged. Each file ended or hung
+# the program built before the checks (gf-study mesh, and suggestedSize
+# called as the window did).
 # NEGATIVE CHECK, 2026-12-24: bends_with_sharp_inner_edges_are_sound_with_
 # layers red on the code before (elbow, tee and mitre each with face
 # pyramids turned inside out).
@@ -1890,15 +1973,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(gf_walkthrough_timeout 300)
     endif()
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)
 else()
     # macOS: 174 s on CI's Apple silicon runner; the Intel runner had done
     # 46 of the 78 cases, all passing, at 300 s (2026-12-22), so Windows's 1200.
-    set_tests_properties(the_window_is_walked_through PROPERTIES TIMEOUT 1200)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)
 endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_
@@ -2039,6 +2122,17 @@ add_test(NAME results_reach_paraview_as_ccx_wrote_them COMMAND test_results_hand
 
 # gf-study convert: a .frd in, one .vtkhdf out with the sets of the deck
 # beside it (or, with --pvd, a .vtu series), said on the terminal.
+# A full disk, stood in for by a limit on a file's size (ulimit -f, in
+# blocks of 512 bytes): said, with nothing half written left (review 2026-12-26).
+if(UNIX)
+    foreach(blocks 4 100 400)
+        add_test(NAME cli_says_a_full_disk_at_${blocks}_blocks
+            COMMAND sh -c "trap '' XFSZ; rm -f \"$2\"/*; ulimit -f ${blocks}; \"$0\" convert \"$1\" -o \"$2/\" >/dev/null 2>&1; echo \"exit $?\"; ls \"$2\" | wc -l"
+                    $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/bar-tension/bar.frd
+                    ${CMAKE_CURRENT_BINARY_DIR}/full-${blocks})
+        set_tests_properties(cli_says_a_full_disk_at_${blocks}_blocks PROPERTIES PASS_REGULAR_EXPRESSION "exit 1[\r\n]+ *0")
+    endforeach()
+endif()
 add_test(NAME cli_converts_a_frd_to_vtkhdf_with_the_decks_sets
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/bar-increments/bar.frd
             -o ${CMAKE_CURRENT_BINARY_DIR}/convert-out)
@@ -2480,6 +2574,11 @@ add_test(NAME the_build_reported_is_the_source_built
 # returning false unasked (all three cases); its "ignores the ask" case was
 # also red once against the real one, the stand-in asked before it had set
 # itself to ignore it, so it now says "ready" first and the test waits.
+# NEGATIVE CHECK, 2026-12-24, test_process_tree: what_a_program_started red with
+# the program ended alone, as the window ended gf-study status; two such were
+# found waiting, one for 100 minutes.
+# Green at first without the fix: the second stand-in ended of itself,
+# writing to the first one's closed pipe.
 # NEGATIVE CHECK, 2026-12-15, test_results_view: red before gui/ResultsView
 # existed (it did not build); its first frame case was then wrong itself
 # (a displacement big enough to show the outline at true scale), mended
@@ -2523,3 +2622,39 @@ add_test(NAME the_build_reported_is_the_source_built
 # the hot tube's 0.1 % scatter called a sharp corner's growth, seen with
 # the real ccx before it was mended (test_convergence holds it). The
 # fingerprint not compared: test_convergence red.
+# NEGATIVE CHECKS, 2026-12-26, the review before 1.0 (docs/review/2026-12-26.md),
+# each fix taken out and put back, its test red: a plan's Gmsh script run
+# without being allowed, a link to the study's folder taken for another
+# folder, and a check written into somebody's own folder, test_sweep_run; a
+# program a toolkit only requires left out of what is allowed, and a
+# toolkit's contents left out of the fingerprint, test_toolkits; an order
+# above 2 believed, and unequal ratios with R over 1 called diverging,
+# test_convergence; a part that is not held solved, an old gravity kept beside
+# a new one, and other groups' pressures dropped, test_deck_writer; a sliver
+# cut k by k, cli_a_long_rod_asks_for_few_size_points; a pressure written in
+# single precision, test_results_handoff; the Reynolds number by A / P,
+# test_openfoam_flow; Run going on without what is typed, no run recorded
+# after the mesh was made again, a load's form wiped by one more face, a
+# material put on solid 1 alone, the mesh made again for a material, and Open
+# in ParaView in no menu, the walkthrough; the rest of a group left without
+# its material, test_study.
+
+# The man page is what gf-study --help says (tools/make-man.py makes it).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND AND UNIX)
+    add_test(NAME the_man_page_says_what_help_says
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make-man.py $<TARGET_FILE:gf-study> --check)
+endif()
+
+# NEGATIVE CHECKS, 2026-12-26, the same review's second group, each fix taken
+# out and put back, its test red: a write judged by "not below 0",
+# test_file_write; what HDF5 left open of a file cut short walked through
+# (a crash), cli_says_a_full_disk_at_4_blocks and its like; labels left to
+# guess whether they are HTML, the close not asked about, the first
+# ParaView folder taken for the newest, the study read again over a new
+# item's form, and that form not left by a click, the walkthrough; no size
+# from the curve for Gmsh, test_gmsh_adapter (green at first: the thin wall
+# beside the hole had made it fine; now without walls); a loose face kept,
+# test_mesher; an inside face passed over, test_deck_writer; "0,5" read as two
+# values, test_sweep; no word on reactions, test_results_handoff. The mesh of
+# billions ran its minute out before its limit.

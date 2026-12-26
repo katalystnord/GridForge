@@ -334,7 +334,7 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
                   "kappa\n{\n    type            uniform;\n    value           60.5;\n}\n\n"
                   "alphav\n{\n    type            uniform;\n    value           1.1e-05;\n}\n\n"
                   "planeStress     no;\nthermalStress   no;\n")
-              .arg(material->name, density ? QString() : QString(" (none given: 1)"),
+              .arg(gf::core::oneLine(material->name), density ? QString() : QString(" (none given: 1)"),
                    foamNumber(density ? *density * toKilogramsPerCubicMetre : 1), foamNumber(*poisson),
                    foamNumber(*youngs * toPascals));
     // One step, corrected until the displacement's initial residual is

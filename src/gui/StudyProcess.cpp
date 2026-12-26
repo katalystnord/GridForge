@@ -104,7 +104,7 @@ StatusQuery::~StatusQuery()
 {
     if (m_process) {
         m_process->disconnect(this);
-        m_process->kill();
+        core::endWithItsOwn(*m_process);
         m_process->waitForFinished(2000);
     }
 }
@@ -140,7 +140,7 @@ void StatusQuery::ask(const QString &program, const QString &folder)
         if (e == QProcess::FailedToStart && m_process)
             emit m_process->finished(-1, QProcess::CrashExit);
     });
-    core::endsWithThisProcess(*m_process);
+    core::inItsOwnGroup(*m_process);
     m_process->start(program, {"status", folder}, QIODevice::ReadOnly | QIODevice::Text);  // "\r\n" read as "\n"
 }
 

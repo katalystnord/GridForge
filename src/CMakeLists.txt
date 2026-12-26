@@ -7,6 +7,7 @@
 add_library(gf_core STATIC
     core/ApplicationInfo.cpp
     core/Toolkit.cpp
+    core/ToolkitTrust.cpp
     core/Signals.cpp
     core/ProcessTree.cpp
     core/FileWrite.cpp

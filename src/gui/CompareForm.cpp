@@ -1,4 +1,5 @@
 #include "gui/CompareForm.h"
+#include "gui/MeasuredForm.h"
 
 #include "core/StudyEdit.h"
 #include "gui/Icon.h"
@@ -19,7 +20,7 @@ CompareForm::CompareForm(const Context &context, QWidget *parent)
     : QWidget(parent), m_context(context)
 {
     const bool kept = !context.id.isEmpty();
-    auto *form = new QFormLayout(this);
+    auto *form = new MeasuredForm(this);
     form->setContentsMargins(0, 0, 0, 0);
     auto *fileRow = new QWidget(this);
     auto *fileLayout = new QHBoxLayout(fileRow);

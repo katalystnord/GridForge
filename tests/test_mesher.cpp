@@ -17,6 +17,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <vtkMath.h>
+#include <vtkGenericCell.h>
 #include <vtkFieldData.h>
 #include <vtkStringArray.h>
 
@@ -617,6 +619,53 @@ CASE(faces_that_meet_in_a_wedge_are_no_thin_wall)
         CHECK(grid(roller)->GetNumberOfCells() < 60000);
 }
 
+// A wall is made fine where it is thin, not all over the face it is part of:
+// the outside of FreeCAD's engine block is one face, a millimetre thin beside
+// the bolt holes and thick elsewhere, and had no mesh in ten minutes (seen
+// 2026-12-26). Here a tube bored off its middle, 1 mm thick on one side and 9
+// on the other: 529506 elements when both its round faces were cut for the
+// thin side all the way round.
+CASE(a_wall_thin_on_one_side_is_made_fine_on_that_side_only)
+{
+    QString error;
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/eccentric-tube.step", {6, 1}, &error);
+    CHECK(error.isEmpty() && grid(s));
+    if (!grid(s))
+        return;
+    vtkUnstructuredGrid *g = grid(s);
+    std::printf("  (eccentric tube: %lld elements)\n", static_cast<long long>(g->GetNumberOfCells()));
+    CHECK(g->GetNumberOfCells() < 120000);
+    // Still elements through the thin side: nodes inside it, between the
+    // bore (15 about x = 4) and the outside (20 about x = 0), where the wall
+    // is under 1.2 thick.
+    long inside = 0;
+    for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
+        const double *p = g->GetPoint(i);
+        const double out = std::hypot(p[0], p[1]), bore = std::hypot(p[0] - 4, p[1]);
+        inside += p[0] > 19 && out < 19.9 && bore > 15.1 && p[2] > 1 && p[2] < 29 ? 1 : 0;
+    }
+    std::printf("  (%ld nodes inside the thin side)\n", inside);
+    CHECK(inside > 50);
+}
+
+// A face beside the solids, in none of them (a sketch's), is left out and
+// said, beside one solid as beside two, joined or apart: it was refused as
+// a surface that does not close, or dropped with no word (review 2026-12-26).
+CASE(a_loose_face_beside_the_solids_is_left_out_and_said)
+{
+    for (const char *name : {"loose-face-one", "loose-face-two"})
+        for (const bool apart : {false, true}) {
+            QString error;
+            Recipe recipe{5, 1};
+            recipe.apart = apart;
+            const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/" + name + ".step", recipe, &error);
+            CHECK(error.isEmpty() && grid(s) && grid(s)->GetNumberOfCells() > 50);
+            CHECK(s.provenance.contains(QString("left out: 1 face of %1.step in no solid").arg(name)));
+            if (!error.isEmpty())
+                std::printf("  (%s)\n", qPrintable(error));
+        }
+}
+
 CASE(a_cone_that_comes_to_a_point_says_why_it_is_not_meshed)
 {
     QString error;
@@ -1030,6 +1079,30 @@ CASE(a_recipe_made_finer_divides_every_size_it_makes)
     // From study.json's parameters too.
     CHECK(recipeFrom(QJsonObject{{"maxSize", 3}, {"finer", 1.5}}).finer == 1.5);
     CHECK(recipeFrom(QJsonObject{{"maxSize", 3}}).finer == 1);
+}
+
+// Round parts too: Netgen's own size on a curved face, half its radius,
+// stayed as it was, so a convergence check's first two meshes of a pipe were
+// as good as one (3462 and 3916 elements), and of a ball were one (106 both).
+CASE(a_round_part_made_finer_is_finer)
+{
+    for (const char *file : {"pipe.step", "ball.step"}) {
+        double before = 0;
+        for (double finer : {1.0, 1.5, 2.25}) {
+            Recipe r{8, 1};
+            r.finer = finer;
+            QString error;
+            const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/" + file, r, &error);
+            CHECK(grid(s));
+            if (!grid(s))
+                break;
+            const double elements = double(grid(s)->GetNumberOfCells());
+            std::printf("  (%s, finer %g: %g elements)\n", file, finer, elements);
+            // The element sizes' ratio, 1.5 if evenly refined.
+            CHECK(before == 0 || std::cbrt(elements / before) > 1.2);
+            before = elements;
+        }
+    }
 }
 
 // A finer size on chosen faces (a group's, study.json's "refine"): the
@@ -1532,6 +1605,93 @@ CASE(another_mesher_is_handed_touching_solids_joined_or_apart_as_asked)
     // Overlapping solids are refused as gf_mesh refuses them.
     CHECK(mesherGeometry("overlapping.step", false, &error).isEmpty());
     CHECK(error.contains("overlap"));
+}
+
+// A shaft's shoulder of 0.1 mm: Netgen's straight pieces crossed the ring.
+CASE(a_shafts_small_shoulder_is_meshed)
+{
+    const double exact = 23784.53;  // pi (10.5^2 33 + 10.6^2 35)
+    for (double size : {8.0, 6.0, 4.0, 2.0}) {
+        const ResultsSeries s = mesh("shoulder.step", size, 2);
+        vtkUnstructuredGrid *g = grid(s);
+        CHECK(g);
+        if (!g)
+            continue;
+        // By its corners, so under the round part's own: 2.9 % at 8 mm.
+        CHECK(enclosedVolume(g) < exact && relative(enclosedVolume(g), exact) < 0.03);
+        CHECK(g->GetNumberOfCells() < 60000);  // not elements as small as the step
+        CHECK(!s.provenance.filter("narrow faces: 1 face, 0.1 across").isEmpty());
+    }
+    // A shape with none says nothing, and is meshed as it was.
+    CHECK(mesh("dogbone.step", 2, 1).provenance.filter("narrow faces").isEmpty());
+}
+
+// A coarse round end: putting one folded element's sides straight folds the
+// one beside it, so it was left folded, and CalculiX refuses such a mesh.
+// 7 of 600 made parts had one (2026-12-24). Each element's Jacobian is
+// reckoned here at the points CalculiX takes it at (C3D10's four).
+CASE(a_folded_element_is_mended_with_those_around_it)
+{
+    Recipe r{10, 2};
+    r.throughWall = 0;
+    QString error;
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/dome.step", r, &error);
+    vtkUnstructuredGrid *g = grid(s);
+    CHECK(g && error.isEmpty());
+    if (!g)
+        return;
+    std::printf("  (%s)\n", qPrintable(s.provenance.filter("second order").join('\n')));
+    CHECK(s.provenance.filter("still folded").isEmpty());
+    int folded = 0;
+    const double a = 0.1381966011250105, b = 0.5854101966249685;
+    vtkNew<vtkGenericCell> cell;
+    for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+        g->GetCell(c, cell);
+        for (const auto &at : {std::array{a, a, a}, std::array{b, a, a}, std::array{a, b, a}, std::array{a, a, b}}) {
+            double d[30], J[3][3] = {};
+            cell->InterpolateDerivs(at.data(), d);
+            for (int k = 0; k < 10; ++k)
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        J[i][j] += d[10 * i + k] * cell->GetPoints()->GetPoint(k)[j];
+            folded += vtkMath::Determinant3x3(J) <= 0;
+        }
+    }
+    CHECK(folded == 0);
+}
+
+// A step of 0.0001 mm: Netgen could not cover its sides, went on to the
+// volume and ended the program. Said, with what it most likely is.
+CASE(a_sliver_of_a_face_is_said_and_never_ends_the_program)
+{
+    for (double size : {8.0, 6.0, 4.0}) {
+        QString error;
+        CHECK(!grid(mesh("sliver.step", size, 1, &error)));
+        std::printf("  (%s)\n", qPrintable(error));
+        CHECK(error.contains("could not be covered with triangles; only 0.0001 across at the narrowest"));
+    }
+}
+
+// Damaged files (fixtures/damaged): said, where each ended the program.
+CASE(a_damaged_file_is_said_and_never_ends_the_program)
+{
+    const std::vector<std::pair<const char *, const char *>> files = {
+        {"missing-direction.step", "is damaged: #"},   {"curve-of-another-kind.step", "is damaged: #"},
+        {"wrong-reference.step", "is damaged: #"},     {"index-past-the-end.brep", "OpenCASCADE"},
+        {"edge-without-curve.brep", "has no curve"},
+    };
+    for (const auto &[name, words] : files) {
+        const QString path = QString(GF_FIXTURES "/damaged/") + name;
+        gf::mesh::Recipe recipe;
+        recipe.maxSize = 20;
+        QString error;
+        gf::mesh::meshStep(path, recipe, &error);
+        std::printf("  (%s)\n", qPrintable(error));
+        CHECK(error.contains(name) && error.contains(words));
+        CHECK(gf::mesh::suggestedSize(path, &error) == 0 && error.contains(name));
+        QTemporaryDir out;
+        CHECK(!gf::mesh::writeMesherGeometry(path, recipe, out.path(), &error) && error.contains(name));
+    }
 }
 
 int main()
