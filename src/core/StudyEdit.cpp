@@ -1461,9 +1461,7 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
                 QJsonObject step{{"name", named}, {"kind", kind}, {"output", output}};
                 if (response) {
                     // To be made one's own in its Properties, as the window says.
-                    step["output"] = QJsonArray{"displacement", "stress"};
-                    if (kind == kFrequencyResponse)
-                        step["output"] = QJsonArray{"displacement", "reaction", "stress"};
+                    step["output"] = QJsonArray{"displacement", "reaction", "stress"};
                     step["damping"] = 0.02;
                     if (swings) {
                         step["over time"] = QJsonObject{{"duration", 0.1}, {"time step", 0.0001}, {"keep every", 0.001}};

@@ -94,8 +94,9 @@ QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
 // and in how many elements, from the movement (so whatever the step was asked to give).
 QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results);
 
-// What each group held still pushes the part with, in a frequency response that gives
-// reactions: the most in the cycle, a row a frequency as responseTable's. *note says where
+// What each group held still pushes the part with, in a frequency response or a response
+// over time that gives reactions: the most in the cycle, a row a frequency as responseTable's, or how
+// much at each time as swingTable's. *note says where
 // the modes leave out a part of the load: ccx's reactions are the modes' alone, and what
 // the higher ones would have carried straight through is missing at every frequency alike.
 // It is told from the balance of what is pushed, moved and held, where the loads are

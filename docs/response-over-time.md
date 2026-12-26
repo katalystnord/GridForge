@@ -49,6 +49,14 @@ by a table of its own (`SUM1`, ...). Held in a test to the one load they add up 
   fall between them.
 - When the part has moved furthest at the very end: it may go further after.
 
+### What holds the part
+
+With `reaction` among the output, as Add Step sets it, how much each support holds at each time, as for [a frequency
+response](frequency-response.md#what-holds-the-part) and with the same warning: the modes leave a part
+of the push out. To find how much, GridForge weighs the balance of forces over the whole time by a curve that begins
+and ends smoothly at 0; the mass's part then needs only how far it is out, not its acceleration, which ccx
+does not give.
+
 ## Held to the answer by hand
 
 A steel beam 200 x 10 x 16 mm, fixed at one end, its base given half a sine of 15 g over
@@ -59,6 +67,7 @@ Euler-Bernoulli's first four modes, each followed in steps of a millionth of a s
 |---|---|---|
 | the end's largest movement | 0.1495 mm | 0.1486 mm |
 | the largest stress at the root | 15.20 MPa | 15.40 MPa |
+| the most the root holds | 38.5 N | 36.9 N, and told: 1.6 N left out |
 | furthest apart at any time kept, movement | | 0.0013 mm |
 | furthest apart at any time kept, stress | | 0.22 MPa |
 
@@ -71,5 +80,4 @@ The same 15 g held still would move the end 0.132 mm.
 - Parts that come together or part while they swing: contact and bolts stay as the loads before it
   leave them ([bolted, or in contact](frequency-response.md#bolted-or-in-contact)). What hits is an
   [impact](impact.md). Plastic materials and large movements want one too.
-- A part held nowhere, supports that move, reactions: refused, not checked yet.
-- A damping by the mass and the stiffness.
+- A part held nowhere, supports that move: refused, not checked yet.

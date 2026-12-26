@@ -19,6 +19,7 @@
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 
+#include <vtkSmartPointer.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -182,7 +183,7 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     CHECK(error.isEmpty());
     CHECK(deck.contains("*STEP\n*FREQUENCY, STORAGE=YES\n20\n*END STEP\n"));
     CHECK(deck.contains("*STEP, INC=1000000\n*MODAL DYNAMIC\n1e-04, 0.03\n*MODAL DAMPING\n1, 20, 0.02\n*DLOAD, AMPLITUDE=L1\nEALL, GRAV, 147150, 0, 1, 0\n"));
-    CHECK(deck.endsWith("*NODE FILE, FREQUENCY=4\nU\n*EL FILE, FREQUENCY=4\nS\n*END STEP\n"));
+    CHECK(deck.endsWith("*NODE FILE, FREQUENCY=4\nU, RF\n*EL FILE, FREQUENCY=4\nS\n*END STEP\n"));
     CHECK(under(deck, "*AMPLITUDE, NAME=L1").size() == 21 && deck.indexOf("*AMPLITUDE") < deck.indexOf("*STEP"));
     // No damping, and a load that acts at once and stays: no card, no table.
     deck = analysisInp(beam({{"damping", 0}, {"loads", QJsonArray{push(10)}}}, &error), mesh, "mesh.inp", &error);
@@ -236,8 +237,8 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
           == "step Shock: a response over time needs the mass, but material Steel has no Density");
     CHECK(refused([](gf::core::Setup &t) { t.supports.clear(); })
           == "step Shock: a response over time of a part held nowhere is not checked yet");
-    CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "reaction"; })
-          == "step Shock: output \"reaction\"; a response over time gives displacement and stress");
+    CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "strain"; })
+          == "step Shock: output \"strain\"; a response over time gives displacement, reaction and stress");
 }
 
 CASE(what_is_said_of_its_largest)
@@ -330,12 +331,64 @@ CASE(a_study_is_knocked_and_its_loads_come_and_go)
     CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("is the last step of its study"));
 }
 
+CASE(what_the_modes_leave_out_over_time_is_found_without_an_acceleration)
+{
+    // Moved whole along y as a sine, too slow to even itself out, 0.7 of a swing in 0.03 s, sixty times kept: its mass, 32000 mm3
+    // of steel, times its acceleration is the push of 10 N and what holds it together.
+    QString error;
+    gf::core::Setup setup = beam({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}}}}, &error);
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/shocked-beam/beam.step", gf::mesh::Recipe{8, 2}, &error);
+    gf::mesh::addGroupSets(mesh, setup, &error);
+    CHECK(error.isEmpty());
+    std::vector<vtkIdType> root;
+    for (const gf::core::NamedSet &s : mesh.sets)
+        if (s.nodes && s.name == "Root")
+            root = s.members;
+    CHECK(!root.empty());
+    const double w = 2 * std::numbers::pi * 0.7 / 0.03, mass = 7.85e-9 * 32000;
+    auto told = [&](double short_, int kept) {
+        gf::core::ResultsSeries out;
+        for (int k = 1; k <= kept; ++k) {
+            gf::core::TimePoint t;
+            t.time = 0.03 * k / kept;
+            t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+            t.grid->DeepCopy(mesh.points.front().grid);
+            const vtkIdType n = t.grid->GetNumberOfPoints();
+            const double u = std::sin(w * t.time), held = -w * w * u * mass - (10 - short_);
+            for (const char *name : {"DISP", "FORC"}) {
+                vtkNew<vtkDoubleArray> a;
+                a->SetName(name);
+                a->SetNumberOfComponents(3);
+                a->SetNumberOfTuples(n);
+                a->Fill(0);
+                if (*name == 'D')
+                    for (vtkIdType p = 0; p < n; ++p)
+                        a->SetComponent(p, 1, u);
+                else
+                    for (vtkIdType p : root)
+                        a->SetComponent(p, 1, held / double(root.size()));
+                t.grid->GetPointData()->AddArray(a);
+            }
+            out.points.push_back(t);
+        }
+        QString note;
+        const gf::core::TimeTable table = supportForces(setup, mesh, out, &note);
+        CHECK(table.heads == QStringList({"time s", "force in Root N"}) && int(table.rows()) == kept);
+        CHECK(std::abs(table.columns[1][0] - std::abs(-w * w * std::sin(w * 0.03 / kept) * mass - (10 - short_))) < 1e-6);
+        return note;
+    };
+    CHECK(told(0, 60).isEmpty());
+    CHECK(told(1.5, 60).startsWith("the 20 modes leave out 1.5 N of the 10 N that push the part, so the forces in what holds it may be off by as much while"));
+    CHECK(told(1.5, 5).isEmpty());  // too few times to weigh
+}
+
 // The beam by hand, 200 x 10 x 16 mm: Euler-Bernoulli's clamped-free modes, each
 // one mass on one spring, stepped through the pull on every bit of it in steps far
 // finer than any swing.
 constexpr double kLength = 200, kArea = 160, kInertia = 16 * 1000 / 12.0, kYoung = 210000, kDensity = 7.85e-9;
 struct Moment {
     double tip = 0, root = 0;  // mm; MPa
+    double held = 0;           // N at the root: the pull on all of it, less what speeds it up
 };
 std::vector<Moment> byHand(const gf::core::ShareOverTime &share, double pull, double damping, double until, double dt)
 {
@@ -347,11 +400,12 @@ std::vector<Moment> byHand(const gf::core::ShareOverTime &share, double pull, do
         const double tip = n % 2 == 0 ? 2 : -2, bend = kYoung * 5 * 2 * std::pow(b / kLength, 2);  // the shape's mean square is 1
         double q = 0, v = 0;
         for (size_t k = 1; k < out.size(); ++k) {
-            const double a = pull * gf::core::valueOverTime(share, double(k - 1) * dt, 1) * 2 * sigma / b;
+            const double now = pull * gf::core::valueOverTime(share, double(k - 1) * dt, 1), a = now * 2 * sigma / b;
             v += dt * (a - 2 * damping * w * v - w * w * q);
             q += dt * v;
             out[k].tip += tip * q;
             out[k].root += bend * q;
+            out[k].held += kDensity * kArea * kLength * ((n == 0 ? now : 0) - 2 * sigma / b * (a - 2 * damping * w * v - w * w * q));
         }
     }
     return out;
@@ -387,21 +441,25 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     QJsonObject report;
     CHECK(copyStudy(examples, out + "/shock", example()));
     gf::core::TimeTable t = solved(gfStudy, out + "/shock", &report);
-    CHECK(t.columns.size() == 3 && t.rows() == 75);
-    if (t.columns.size() != 3 || t.rows() != 75)
+    CHECK(t.columns.size() == 4 && t.rows() == 75);
+    if (t.columns.size() != 4 || t.rows() != 75)
         return 1;
-    CHECK(std::abs(t.columns[0].back() - 0.03) < 1e-9 && report["notes"].toArray().isEmpty());
+    CHECK(std::abs(t.columns[0].back() - 0.03) < 1e-9 && report["notes"].toArray().size() == 1);
+    std::printf("told: %s\n", qPrintable(report["notes"].toArray()[0].toString()));
     QString error;
     const gf::core::Setup s = beam({}, &error);
     constexpr double dt = 1e-6;
     const std::vector<Moment> hand = byHand(s.steps[0].loads[0].share, 147150, 0.02, 0.03, dt);
-    double most = 0, worst = 0, off = 0, offStress = 0;
+    double most = 0, worst = 0, off = 0, offStress = 0, held = 0, offHeld = 0;
     for (size_t k = 0; k < t.rows(); ++k) {
         const Moment &h = hand[size_t(std::lround(t.columns[0][k] / dt))];
         most = std::max(most, std::abs(h.tip));
         worst = std::max(worst, std::abs(h.root));
         off = std::max(off, std::abs(t.columns[1][k] - std::abs(h.tip)));
         offStress = std::max(offStress, std::abs(t.columns[2][k] - std::abs(h.root)));
+        held = std::max(held, std::abs(h.held));
+        offHeld = std::max(offHeld, std::abs(t.columns[3][k] - std::abs(h.held)));
+        std::printf("the root holds %8.3f N, by hand %8.3f; ", t.columns[3][k], std::abs(h.held));
         std::printf("%8.4g s %10.5f mm, by hand %10.5f; %9.4f MPa, by hand %9.4f\n", t.columns[0][k], t.columns[1][k], std::abs(h.tip),
                     t.columns[2][k], std::abs(h.root));
     }
@@ -410,6 +468,11 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
                 peaks[0]["most"].toDouble(), most, off, peaks[1]["most"].toDouble(), worst, offStress);
     CHECK(std::abs(peaks[0]["most"].toDouble() / most - 1) < 0.01 && off < 0.02 * most);
     CHECK(std::abs(peaks[1]["most"].toDouble() / worst - 1) < 0.05 && offStress < 0.08 * worst);
+    std::printf("the root holds %g N at the most, by hand %g, never further off than %g\n", peaks[2]["most"].toDouble(), held, offHeld);
+    CHECK(peaks[2]["quantity"] == "force in Root");
+    // Short of it by what the 20 modes leave out, which is told: 1.6 N of the 36.9 N.
+    CHECK(held - peaks[2]["most"].toDouble() > 1.4 && held - peaks[2]["most"].toDouble() < 1.8 && offHeld < 1.8);
+    CHECK(report["notes"].toArray()[0].toString().startsWith("the 20 modes leave out 1.6 N of the 36.9 N that push the part"));
 
     // Two forces and two pressures on the same faces, each by its own table,
     // against the one that they add up to.

@@ -1159,7 +1159,7 @@ contact as it was.
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `loads` | `force`, `pressure` or `gravity` (the acceleration of what the part stands on, the movement then told against that) |
 | `supports` | hold still; one that moves is refused |
-| `output` | `displacement`, `stress` |
+| `output` | `displacement`, `stress`, `reaction` (added 2026-12-26: a column `force in Root N` for each group held, how much at each time) |
 
 A load may have `"over time": [[0, 0], [0.005, 1], [0.01, 0]]`: the share of it at each
 time in seconds, the first at 0, straight between them and held after the last; below 0

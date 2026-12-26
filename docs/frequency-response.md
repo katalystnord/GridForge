@@ -188,5 +188,5 @@ The second bending is lower as solved because a beam 10 mm thick also shears.
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
 - A part shaken by its supports. (With contact it would need more of ccx's file than is in it.)
-- A part held nowhere: refused, not checked yet. Reactions in a [response over time](response-over-time.md).
+- A part held nowhere: refused, not checked yet.
 - The share of the load the modes leave out is told, not made up for, as Ansys' residual vectors do.
