@@ -73,11 +73,11 @@ Depends: ${shlibs:Depends},
          ${misc:Depends},
          gridforge (= ${binary:Version})
 Description: OpenFOAM toolkit for the GridForge workbench
- Lets GridForge solve linear elastic structural studies by finite volumes
- with OpenFOAM's solid solver (solidDisplacement), on the polyhedral dual
- of its mesh: the toolkit's manifest and its adapter. OpenFOAM itself is
- not in this package: install it from the OpenFOAM Foundation's packages
- for Ubuntu; it is run as a separate program.
+ Lets GridForge solve steady flows with OpenFOAM, laminar or turbulent, by
+ the OpenFOAM Foundation's version 14 or OpenCFD's v2512, and linear elastic
+ structural studies with the Foundation's solid solver: the toolkit's
+ manifest and its adapter. OpenFOAM itself is not in this package: install
+ it from either one's packages for Ubuntu; it is run as a separate program.
  .
  This offering is not approved or endorsed by OpenCFD Limited, producer
  and distributor of the OpenFOAM software via www.openfoam.com, and owner

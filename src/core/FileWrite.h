@@ -12,9 +12,22 @@
 #include <QByteArray>
 #include <QString>
 
+class QIODevice;
+
 namespace gf::core {
+
+// All of the bytes written. On a full disk QSaveFile writes some of them, and
+// its commit() still says yes (tried 2026-12-26): the size is what tells.
+bool writeAll(QIODevice &file, const QByteArray &bytes);
 
 // False with *error naming the file and what the system said.
 bool replaceFile(const QString &path, const QByteArray &bytes, QString *error = nullptr);
+
+// Whether `path` is `folder` or in it, links followed, and by names as the
+// system compares them (Windows and macOS: not by case). Neither need be
+// there yet. By the paths' text alone a folder reached through a link was
+// another one, and a mesh check written there removed the study's own
+// geometry (review 2026-12-26).
+bool liesIn(const QString &path, const QString &folder);
 
 } // namespace gf::core

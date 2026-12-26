@@ -102,6 +102,92 @@ QString errorWith(const QString &path, const char *value)
 
 } // namespace
 
+// What the reader does not know is refused, everywhere, and so is a value of
+// another kind: each of these was passed over, and the part solved without it
+// (review 2026-12-26).
+CASE(a_word_or_a_value_misread_is_refused_and_not_passed_over)
+{
+    auto changed = [](const std::function<void(QJsonObject &)> &change) {
+        QJsonObject o = json(example);
+        change(o);
+        QString error;
+        readSetup(o, &error);
+        return error;
+    };
+    auto load = [&](const char *text) {
+        return changed([&](QJsonObject &o) {
+            o["steps"] = QJsonArray{QJsonObject{{"name", "Pull"}, {"loads", QJsonArray{json(text)}}}};
+        });
+    };
+    CHECK(changed([](QJsonObject &o) { o["support"] = o.take("supports"); }).startsWith("support: not a word here"));
+    CHECK(changed([](QJsonObject &o) { o["contacts"] = QJsonArray(); }).startsWith("contacts: not a word here"));
+    const char *movement = ": an object of x, y and z, one or more of them, as {\"y\": -1000}";
+    for (const char *wrong : {"2500", "[0, 2500, 0]", "\"2500\"", "{}"})
+        CHECK(load(qPrintable(QString(R"({"group": "Pulled", "force": %1})").arg(wrong)))
+              == QString("steps[0].loads[0].force") + movement);
+    CHECK(load(R"({"group": "Pulled", "displacement": 0.01})") == QString("steps[0].loads[0].displacement") + movement);
+    CHECK(load(R"({"group": "Pulled", "pressure": 1, "presure": 2})").startsWith("steps[0].loads[0].presure: not a word"));
+    CHECK(changed([](QJsonObject &o) {
+              o["supports"] = QJsonArray{json(R"({"group": "Back", "fixed": "true"})")};
+          }) == "supports[0].fixed: true or false");
+    CHECK(changed([](QJsonObject &o) {
+              o["supports"] = QJsonArray{json(R"({"group": "Back", "fixed": true, "displacement": {"x": 1}})")};
+          }) == "supports[0]: says more than one of fixed, symmetry and a displacement");
+    CHECK(changed([](QJsonObject &o) {
+              o["materials"] = json(R"({"Steel": {"values": {"YoungsModulus": 1}, "Plastic": "a.txt"}})");
+          }).startsWith("materials.Steel.Plastic: not a word here"));
+    auto step = [&](const char *key, const QJsonValue &value) {
+        return changed([&](QJsonObject &o) {
+            QJsonObject s = o["steps"].toArray()[0].toObject();
+            s[key] = value;
+            o["steps"] = QJsonArray{s};
+        });
+    };
+    CHECK(step("nonlinear geometry", "true") == "steps[0].nonlinear geometry: true or false");
+    CHECK(step("replace", 1) == "steps[0].replace: true or false");
+    CHECK(step("increments", QJsonObject{{"smallest", 0.1}}).startsWith("steps[0].increments.smallest: not a word here"));
+}
+
+// A name with a line end in it left the comment it was written in, and what
+// followed was the solver's own input; OpenFOAM's can run programs.
+CASE(a_name_is_one_line_of_text)
+{
+    QString error;
+    for (const char *end : {"\n", "\r", "\v", "\u2028"}) {
+        QJsonObject o = json(example);
+        o["materials"] = QJsonObject{{QString("Steel") + end + "x", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 1}}}}}};
+        o["assign"] = QJsonObject();
+        readSetup(o, &error);
+        CHECK(error.startsWith("materials: a name is one line of text"));
+        o = json(example);
+        o["groups"] = QJsonObject{{QString("Back") + end, QJsonObject{{"faces", QJsonArray{1}}}}};
+        readSetup(o, &error);
+        CHECK(error.startsWith("groups: a name is one line of text"));
+        o = json(example);
+        QJsonObject s = o["steps"].toArray()[0].toObject();
+        s["name"] = QString("Pull") + end + "*INCLUDE";
+        o["steps"] = QJsonArray{s};
+        readSetup(o, &error);
+        CHECK(error.startsWith("steps[0].name: a name is one line of text"));
+    }
+    CHECK(oneLine("a\nb\tc") == "a b c");
+}
+
+CASE(a_mesh_steps_words_are_its_own_and_its_numbers_numbers)
+{
+    const Setup s = readSetup(json(example), nullptr);
+    QString error;
+    for (const char *wrong : {R"({"maxSize": 5, "Order": 2})", R"({"maxSize": 5, "refin": {"Pulled": 1}})",
+                              R"({"maxSize": 5, "refine": ["Pulled", 1]})", R"({"maxSize": 5, "finer": "2"})",
+                              R"({"maxSize": "5"})", R"({"maxSize": 5, "apart": "yes"})", R"({"maxSize": -5})"}) {
+        CHECK(meshParameters(json(wrong), s, &error).isEmpty());
+        CHECK(!error.isEmpty());
+        if (error.isEmpty())
+            std::printf("  (%s)\n", wrong);
+    }
+    CHECK(!meshParameters(json(R"({"maxSize": 5, "order": 2, "finer": 1.5})"), s, &error).isEmpty() && error.isEmpty());
+}
+
 CASE(the_specs_example_is_read_as_written)
 {
     QString error;

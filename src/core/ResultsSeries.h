@@ -11,6 +11,8 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnstructuredGrid.h>
 
+#include <string>
+#include <set>
 #include <vector>
 
 class vtkPartitionedDataSetCollection;
@@ -38,6 +40,10 @@ struct ResultsSeries {
     std::vector<TimePoint> points;
     std::vector<NamedSet> sets;
     QStringList provenance;  // "solver: CalculiX Version 2.23", ...; written into every file
+    // Fields written in double precision, by name: a flow's pressure, whose
+    // fall of a pascal from 20 MPa singles (2 Pa apart there) made the same
+    // everywhere (review 2026-12-26).
+    std::set<std::string> precise;
 };
 
 // Writes <dir>/<base>.pvd and one <dir>/<base>_NNNN.vtu per time point.

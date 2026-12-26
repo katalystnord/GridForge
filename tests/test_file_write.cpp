@@ -75,6 +75,19 @@ CASE(a_file_being_read_is_replaced_once_its_reader_lets_go)
     CHECK(contents(path) == "after");
 }
 
+// A full disk takes part of what is written, and QSaveFile's commit() still
+// says yes: a study cut short in the middle was "written" (review 2026-12-26).
+CASE(a_write_that_a_full_disk_cuts_short_is_no_write)
+{
+    struct Full : QIODevice {
+        qint64 readData(char *, qint64) override { return -1; }
+        qint64 writeData(const char *, qint64 n) override { return std::min<qint64>(n, 4096); }
+    } disk;
+    CHECK(disk.open(QIODevice::WriteOnly));
+    CHECK(writeAll(disk, QByteArray(1000, 'x')));
+    CHECK(!writeAll(disk, QByteArray(100000, 'x')));
+}
+
 CASE(a_file_that_cannot_be_written_says_where_and_why)
 {
     QTemporaryDir dir;

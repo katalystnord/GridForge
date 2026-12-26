@@ -152,7 +152,11 @@ public:
 
     // The command that opens a file in ParaView: paraview where it is on
     // PATH, else ParaView's Flatpak (sharing the file's folder), else none.
-    static QStringList paraviewCommand(const QString &file, bool paraviewOnPath, bool flatpak);
+    // `paraview`: the program found, or empty.
+    static QStringList paraviewCommand(const QString &file, const QString &paraview, bool flatpak);
+    // ParaView's program on PATH, else in a folder its Windows installer makes
+    // ("ParaView 6.0.1") in one of `installs`, the newest; empty where there is none.
+    static QString paraviewProgram(const QStringList &installs);
 
     // Where the colour legend's box starts, as a fraction of the view's
     // width: at 0.86, or further left so its title (which VTK centres over
@@ -192,6 +196,7 @@ signals:
 protected:
     // A click in the view (pressed and let go without moving) picks a face.
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     static void describeMesh(MeshDone &done);
@@ -262,6 +267,11 @@ private:
         QStringList notes;
     };
     Typed typed() const;
+    // Whether Properties holds values Apply would write, and, if so, that
+    // said: nothing runs on a study without them (Run, Refine, the checks).
+    bool unapplied();
+    bool meshIsLatest() const;  // the mesh shown is the mesh step's latest run's
+    QString m_placeWhenMeshed;  // a first material, to go on every solid once they are known
     void typeAgain(const Typed &t);
     // A Properties form's edits said, and the study opened again at the
     // row the form names (gui/GroupForm, ContactForm, StepForms).
@@ -350,6 +360,9 @@ private:
         QString folder;
     };
     void onRunPrepared();
+    // study.json changed while something new was being filled in: read again
+    // when that is added or left.
+    bool m_readAgain = false;
     bool jobRunning() const { return m_preparing || m_runner.running(); }
     QFutureWatcher<RunReady> m_prepareWatch;
     bool m_preparing = false, m_prepareStopped = false;
@@ -399,6 +412,8 @@ private:
     void startStudyProcess(const QStringList &arguments);
     double suggestedSize(const QString &geometry, QString *error);
     bool allowOwnToolkits(const QString &studyFolder);
+    bool allowScripts(const QString &plan);  // a parameter study's Gmsh scripts
+    bool askTrust(const QString &title, const QString &text, const QString &detail);
     // The step chosen under Runs; empty when the current item is not one.
     QString chosenRun() const;
     void onRestFinished(int exitCode);
@@ -437,6 +452,9 @@ private:
     bool jobIsThisStudys() const;
     // Properties holds a form (something to type, choose or tick), not only words.
     bool propertiesTakeInput() const;
+    // Properties holds a form for something the study has not yet: a material,
+    // or a load or a group on the picked faces.
+    bool fillingInNew() const;
     QString m_runFolder;
     QString m_meshProblem, m_progressText;
     QString m_changedGroup;  // the first group whose faces changed, if any

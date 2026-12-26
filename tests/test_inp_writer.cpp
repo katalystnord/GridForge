@@ -216,6 +216,8 @@ CASE(a_set_name_ccx_cannot_take_is_written_with_underscores_and_said)
     CHECK(inpName("Fixed end") == "Fixed_end");
     CHECK(inpName("a,b c") == "a_b_c");
     CHECK(inpName("Back") == "Back");
+    // A star would begin a keyword: the support named so held nothing.
+    CHECK(inpName("*clamp") == "_clamp" && inpName("a\"b") == "a_b");
     ResultsSeries s = threeTets();
     s.sets.push_back({"Fixed end", true, {0}});
     QString error;

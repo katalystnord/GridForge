@@ -41,6 +41,7 @@
 #include "mesh/GroupsFile.h"
 #include "mesh/Mesher.h"
 #include "mesh/Quality.h"
+#include "core/FileWrite.h"
 
 #include <QAction>
 #include <QApplication>
@@ -48,6 +49,8 @@
 #include <QAbstractButton>
 #include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDir>
 #include <QDockWidget>
 #include <QSaveFile>
@@ -61,7 +64,10 @@
 #include <QPushButton>
 #include <QInputDialog>
 #include <QEventLoop>
+#include <QCloseEvent>
 #include <QMessageBox>
+#include <QRegularExpression>
+#include <QVersionNumber>
 #include <QProgressDialog>
 #include <QMenu>
 #include <QMenuBar>
@@ -88,6 +94,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <tuple>
+#include <memory>
 #include <array>
 #include <set>
 #include <QStatusBar>
@@ -414,7 +423,14 @@ void MainWindow::buildDocks()
     // in the second column, hidden.
     m_tree->setColumnHidden(1, true);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
+    auto chosen = [this](QTreeWidgetItem *now) {
+        if (now && m_readAgain) {
+            m_readAgain = false;
+            QTimer::singleShot(0, this, [this, folder = m_study.folder, key = now->data(0, Qt::UserRole).toString()] {
+                if (m_study.folder == folder && openStudy(folder) && !key.isEmpty())
+                    selectKey(key);
+            });
+        }
         showProperties(now);
         updateActions();  // Run Again: on a step under Runs
         // A step's support or load shown in its step, lit in ember.
@@ -425,6 +441,13 @@ void MainWindow::buildDocks()
             m_step->setCurrentIndex(parts[1].toInt());  // redraws
         else
             refreshMarkers();
+    };
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, chosen);
+    // The item that is chosen already, clicked: back to it from a form that
+    // adds something, which a click on it did not leave.
+    connect(m_tree, &QTreeWidget::itemClicked, this, [this, chosen](QTreeWidgetItem *item) {
+        if (item == m_tree->currentItem() && fillingInNew())
+            chosen(item);
     });
 
     // A step under Runs: Run Again, from its own menu too.
@@ -620,10 +643,21 @@ void MainWindow::buildActions()
     m_compareTest->setObjectName(QStringLiteral("compareTest"));
     m_compareTest->setToolTip(tr("A test's curve, as TenSense analysed it, beside the run's"));
     connect(m_compareTest, &QAction::triggered, this, [this] { showCompareForm(); });
-    menuBar()->addMenu(tr("&Mesh"));
     QMenu *run = menuBar()->addMenu(tr("&Run"));
-    menuBar()->addMenu(tr("R&esults"));
-    menuBar()->addMenu(tr("&Help"));
+    QMenu *resultsMenu = menuBar()->addMenu(tr("R&esults"));
+    resultsMenu->setObjectName(QStringLiteral("resultsMenu"));
+    QMenu *help = menuBar()->addMenu(tr("&Help"));
+    help->setObjectName(QStringLiteral("helpMenu"));
+    for (const auto &[name, text, page] :
+         {std::tuple{"helpFirstStudy", tr("&Your First Study"), "docs/first-study.md"},
+          std::tuple{"helpExamples", tr("&Examples"), "examples"},
+          std::tuple{"helpReadme", tr("GridForge on the &Web"), "README.md"}}) {
+        QAction *a = help->addAction(text);
+        a->setObjectName(QLatin1String(name));
+        const QString url = QStringLiteral("https://github.com/katalystnord/GridForge/blob/main/") + QLatin1String(page);
+        a->setToolTip(url);
+        connect(a, &QAction::triggered, this, [url] { QDesktopServices::openUrl(QUrl(url)); });
+    }
 
     QToolBar *main = addToolBar(tr("Main"));
     main->setObjectName(QStringLiteral("mainToolbar"));
@@ -642,7 +676,7 @@ void MainWindow::buildActions()
     m_runAgain->setToolTip(tr("Run the step chosen under Runs again, though it is up to date, and what then "
                               "comes after it (gf-study run --again)"));
     connect(m_runAgain, &QAction::triggered, this, [this] {
-        if (const QString id = chosenRun(); !id.isEmpty())
+        if (const QString id = chosenRun(); !id.isEmpty() && !unapplied())
             runRest({id});
     });
     m_refine = run->addAction(tr("Re&fine by Error..."));
@@ -652,6 +686,8 @@ void MainWindow::buildActions()
                             "(gf-study refine)"));
     m_refineTip = m_refine->toolTip();
     connect(m_refine, &QAction::triggered, this, [this] {
+        if (unapplied())
+            return;
         QInputDialog d(this);
         d.setObjectName(QStringLiteral("refineTarget"));
         d.setWindowTitle(tr("Refine by Error"));
@@ -668,6 +704,8 @@ void MainWindow::buildActions()
     m_checkMesh->setToolTip(tr("Solve the study on three meshes, each finer, and say how far its results can be "
                                "trusted against the mesh; the study itself is not touched (gf-study converge)"));
     connect(m_checkMesh, &QAction::triggered, this, [this] {
+        if (unapplied())
+            return;
         // What it costs, before it starts: sizes over 1.5 twice, so 1.5^6
         // times the elements.
         double elements = 0;
@@ -885,13 +923,16 @@ void MainWindow::buildActions()
     m_openParaView = results->addAction(icon("pqOpen"), tr("Open in ParaView"));
     m_openParaView->setObjectName(QStringLiteral("openInParaView"));
     m_openParaView->setToolTip(tr("Hand the results file to ParaView, for everything beyond a quick look"));
+    resultsMenu->addAction(m_openParaView);
+    resultsMenu->addSeparator();
+    resultsMenu->addActions(m_vcr);
     connect(m_openParaView, &QAction::triggered, this, [this] {
         const QStringList cmd =
-            paraviewCommand(m_results->path(), !QStandardPaths::findExecutable("paraview").isEmpty(),
+            paraviewCommand(m_results->path(), paraviewProgram({qEnvironmentVariable("ProgramFiles")}),
                             !QStandardPaths::findExecutable("flatpak").isEmpty()
                                 && QProcess::execute("flatpak", {"info", "org.paraview.ParaView"}) == 0);
         if (cmd.isEmpty())
-            say(tr("ParaView was not found (neither paraview on PATH nor its Flatpak)"), Tone::Problem);
+            say(tr("ParaView was not found: not on PATH, not where its installer puts it, and no Flatpak of it"), Tone::Problem);
         else {
             // ParaView stays open when GridForge closes.
             QProcess paraview;
@@ -993,6 +1034,7 @@ bool MainWindow::openStudy(const QString &path)
         say(tr("Cannot open the study: %1").arg(error), Tone::Problem);
         return false;
     }
+    m_readAgain = false;
     // The mesh is kept when nothing it is made from changed (an edited load,
     // say): the same folder, geometry, mesh recipe and groups.
     auto meshInputs = [](const core::Study &s) {
@@ -1013,7 +1055,9 @@ bool MainWindow::openStudy(const QString &path)
         return o;
     };
     const QJsonObject madeFrom = meshInputs(study);
-    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && madeFrom == m_meshInputs;
+    const bool keepMesh = !m_mesh.points.empty() && !m_meshPending && madeFrom == m_meshInputs && meshIsLatest();
+    // Being made still, from the same: gone on with, not begun again.
+    const bool keepMeshing = m_meshPending && m_meshRun.running() && madeFrom == m_meshInputs;
     m_meshInputs = madeFrom;
     core::ResultsSeries keptMesh = std::move(m_mesh);
     const bool sameStudy = study.folder == m_study.folder;
@@ -1161,7 +1205,13 @@ bool MainWindow::openStudy(const QString &path)
         showLayer(m_layouts->currentIndex());
     } else {
         m_information->clear();  // the last mesh's
-        startMeshing();
+        if (keepMeshing) {
+            m_meshOpening = m_opening;
+            m_meshSetup = m_study.setup;
+            updateActions();
+        } else {
+            startMeshing();
+        }
     }
     if (jobRunning() && jobIsThisStudys())
         setJobState(tr("running (run %1)").arg(m_jobRun));  // m_solveStep: set by run()
@@ -1648,6 +1698,15 @@ void MainWindow::meshArrived(const MeshDone &done)
     }
     updateActions();
     emit meshReady();
+    if (const QString material = std::exchange(m_placeWhenMeshed, {});
+        !material.isEmpty() && m_study.setup.material(material) && m_study.setup.assign.empty()) {
+        // What was selected and typed meanwhile stays.
+        const QString key = selectedKey();
+        const Typed rest = typed();
+        placeNewMaterial(material);
+        if (!key.isEmpty() && selectKey(key))
+            typeAgain(rest);
+    }
 }
 
 QString MainWindow::selectedKey() const
@@ -1720,6 +1779,27 @@ MainWindow::Typed MainWindow::typed() const
         }
     }
     return t;
+}
+
+bool MainWindow::unapplied()
+{
+    const Typed t = typed();
+    const auto *load = m_properties->findChild<LoadForm *>();
+    const auto *flow = m_properties->findChild<FlowForm *>();
+    if (t.lines.empty() && t.choices.empty() && !t.plastic && !(load && load->pending()) && !(flow && flow->pending()))
+        return false;
+    // Solved without them, the old values' answer was taken for the new
+    // ones' (review 2026-12-26).
+    say(tr("Not run: Properties holds values that are not applied yet. Press its button to apply them, or choose another "
+           "item in the Study tree to leave them"),
+        Tone::Problem);
+    return true;
+}
+
+bool MainWindow::meshIsLatest() const
+{
+    const QString made = core::latestRun(m_study, m_meshStepId).output("mesh");
+    return made.isEmpty() || QFileInfo(made) == QFileInfo(m_meshFile);
 }
 
 void MainWindow::typeAgain(const Typed &t)
@@ -1875,7 +1955,7 @@ void MainWindow::setJobState(const QString &state)
 void MainWindow::run()
 {
     const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
-    if (solves.empty() || m_mesh.points.empty() || jobRunning())
+    if (solves.empty() || m_mesh.points.empty() || jobRunning() || unapplied())
         return;
     const core::StudyStep &step = *solves.front();
     if (!allowOwnToolkits(m_study.folder))
@@ -2057,7 +2137,7 @@ void MainWindow::checkAgainstMesh()
         return;
     const QString folder = core::meshCheckFolder(m_study.folder);
     const QDir there(folder);
-    if (there.exists() && !there.isEmpty() && !there.exists("mesh-1/study.json")) {
+    if (there.exists() && !there.isEmpty() && !there.exists("convergence.json")) {
         say(tr("Cannot check: %1 is there already, and is not a check's").arg(folder), Tone::Problem);
         return;
     }
@@ -2071,7 +2151,8 @@ void MainWindow::checkAgainstMesh()
 
 void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs)
 {
-    if (!allowOwnToolkits(m_sweep->study()))
+    if ((m_sweep->study() == m_study.folder && unapplied()) || !allowOwnToolkits(m_sweep->study())
+        || !allowScripts(plan))
         return;
     appendLine(m_job, tr("A parameter study, by gf-study sweep %1 -o %2").arg(plan, folder), Tone::Detail);
     say(tr("Solving the parameter study..."));
@@ -2125,7 +2206,8 @@ void MainWindow::offerInstall(const core::Toolkit &toolkit, bool missing)
 
 void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
 {
-    if (!allowOwnToolkits(m_predict->study()))
+    // Solving is a parameter study of one case, its plan the second word.
+    if (!allowOwnToolkits(m_predict->study()) || (what == Predicting::Solving && !allowScripts(arguments.value(1))))
         return;
     appendLine(m_job, tr("By gf-study %1").arg(arguments.join(' ')), Tone::Detail);
     m_restRefine = m_restCheck = m_restSweep = false;
@@ -2201,24 +2283,66 @@ bool MainWindow::allowOwnToolkits(const QString &studyFolder)
     for (const core::Toolkit &t : held)
         named << tr("%1, in %2\nIts command: %3")
                      .arg(t.name, QDir::toNativeSeparators(t.folder), core::commandFor(t, QStringLiteral("JOB")).join(' '));
-    QMessageBox ask(QMessageBox::Warning, tr("The Study's Own Program"),
-                    (held.size() == 1 ? tr("This study brings a program of its own, and wants to run it:")
-                                      : tr("This study brings programs of its own, and wants to run them:"))
-                        + "\n\n" + named.join("\n"),
-                    QMessageBox::Ok | QMessageBox::Cancel, this);
-    ask.setObjectName(QStringLiteral("trustToolkit"));
-    ask.setTextFormat(Qt::PlainText);
-    ask.setInformativeText(tr("It can do anything you can do on this computer. Run it only if you trust who made "
-                              "the study. You are asked again if it changes."));
-    ask.button(QMessageBox::Ok)->setText(tr("Trust and Run"));
-    ask.setDefaultButton(QMessageBox::Cancel);
     QString error;
-    if (ask.exec() != QMessageBox::Ok) {
+    if (!askTrust(tr("The Study's Own Program"),
+                  (held.size() == 1 ? tr("This study brings a program of its own, and wants to run it:")
+                                    : tr("This study brings programs of its own, and wants to run them:"))
+                      + "\n\n" + named.join("\n"),
+                  tr("It can do anything you can do on this computer. Run it only if you trust who made "
+                     "the study. You are asked again if it changes."))) {
         say(tr("Not run: the study's own program was not allowed"), Tone::Warning);
         return false;
     }
     for (const core::Toolkit &t : held)
         if (!core::trustToolkit(t, studyFolder, &error)) {
+            say(tr("Not run: %1").arg(error), Tone::Problem);
+            return false;
+        }
+    return true;
+}
+
+bool MainWindow::askTrust(const QString &title, const QString &text, const QString &detail)
+{
+    QMessageBox ask(QMessageBox::Warning, title, text, QMessageBox::Ok | QMessageBox::Cancel, this);
+    ask.setObjectName(QStringLiteral("trustToolkit"));
+    ask.setTextFormat(Qt::PlainText);
+    ask.setInformativeText(detail);
+    ask.button(QMessageBox::Ok)->setText(tr("Trust and Run"));
+    ask.setDefaultButton(QMessageBox::Cancel);
+    return ask.exec() == QMessageBox::Ok;
+}
+
+bool MainWindow::allowScripts(const QString &plan)
+{
+    QString error;
+    std::map<QString, QByteArray> held;
+    for (const QString &script : core::planScripts(plan, &error)) {
+        QFile file(script);
+        if (!file.open(QIODevice::ReadOnly)) {
+            error = tr("cannot read %1").arg(script);
+            break;
+        }
+        if (const QByteArray text = file.readAll(); !core::scriptTrusted(text))
+            held[script] = text;
+    }
+    if (!error.isEmpty()) {
+        say(tr("Not run: %1").arg(error), Tone::Problem);
+        return false;
+    }
+    if (held.empty())
+        return true;
+    QStringList named;
+    for (const auto &[script, text] : held)
+        named << QDir::toNativeSeparators(script);
+    if (!askTrust(tr("The Script That Draws the Part"),
+                  tr("This parameter study draws its part with Gmsh, from:") + "\n\n" + named.join("\n"),
+                  tr("A Gmsh script can run any program on this computer. Run it only if it is yours, or you trust "
+                     "who made it. You are asked again if it changes."))) {
+        say(tr("Not run: the script that draws the part was not allowed"), Tone::Warning);
+        return false;
+    }
+    for (const auto &[script, text] : held)
+        if (!core::trustScript(text, script, &error)) {
             say(tr("Not run: %1").arg(error), Tone::Problem);
             return false;
         }
@@ -2368,9 +2492,15 @@ void MainWindow::onRestFinished(int exitCode)
         if (here) {
             const QString key = selectedKey();
             const Typed rest = typed();
-            openStudy(m_study.folder);
-            if (!key.isEmpty() && selectKey(key))
-                typeAgain(rest);
+            // Something new being filled in is kept as it is (review
+            // 2026-12-26): the study is read again once it is added or left.
+            if (fillingInNew())
+                m_readAgain = true;
+            else {
+                openStudy(m_study.folder);
+                if (!key.isEmpty() && selectKey(key))
+                    typeAgain(rest);
+            }
         }
         if (m_studyRun.stopped())
             say(tr("Refining stopped; the passes made are kept"), Tone::Warning);
@@ -2386,6 +2516,10 @@ void MainWindow::onRestFinished(int exitCode)
         say(here ? tr("The study's other steps run") : tr("The other steps of %1 run").arg(m_studyRun.folder()), Tone::Done);
     refreshRuns();
     if (here) {
+        // Meshed again by gf-study: that mesh is the one to show and to solve
+        // on. With the old one no later run was recorded (review 2026-12-26).
+        if (!m_meshPending && !meshIsLatest())
+            startMeshing();
         const QString latest = latestResults();
         if (!latest.isEmpty())
             showResults(latest);
@@ -2433,6 +2567,12 @@ void MainWindow::onJobLine(const core::ProtocolLine &l)
     }
 }
 
+bool MainWindow::fillingInNew() const
+{
+    return m_properties->findChild<QLineEdit *>(QStringLiteral("materialName"))
+           || m_properties->findChild<QLineEdit *>(QStringLiteral("groupName"));
+}
+
 bool MainWindow::propertiesTakeInput() const
 {
     for (const QWidget *w : m_properties->findChildren<QWidget *>()) {
@@ -2454,7 +2594,7 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         core::HashCache hashes(m_jobStudy);
         const QString folder = QDir::cleanPath(QFileInfo(results).absolutePath() + "/..");
         QSaveFile log(QDir(folder).filePath("log.txt"));
-        const bool logged = log.open(QIODevice::WriteOnly) && log.write((m_solveLog.join('\n') + '\n').toUtf8()) >= 0
+        const bool logged = log.open(QIODevice::WriteOnly) && gf::core::writeAll(log, (m_solveLog.join('\n') + '\n').toUtf8())
                             && log.commit();
         QJsonObject extra{{"repeatable", m_solveRepeatable}};
         if (logged)
@@ -2489,9 +2629,19 @@ void MainWindow::onJobFinished(int exitCode, const QString &results, bool)
         setJobState(tr("failed (run %1)").arg(m_runNumber));
         say(tr("Run %1 failed (exit code %2): see the Job dock").arg(m_runNumber).arg(exitCode), Tone::Problem);
     } else {
-        setJobState(tr("solved (run %1)").arg(m_runNumber));
         m_resultsOld = false;
-        say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
+        // Solved, but not converged: never in green (review 2026-12-26).
+        QFile report(QFileInfo(results).absoluteDir().filePath("results.json"));
+        const QJsonObject flow = report.open(QIODevice::ReadOnly)
+                                     ? QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject()
+                                     : QJsonObject();
+        if (flow.contains("converged") && !flow["converged"].toBool()) {
+            setJobState(tr("NOT converged (run %1)").arg(m_runNumber));
+            say(tr("Run %1 did NOT converge; its last iteration is shown: %2").arg(m_runNumber).arg(results), Tone::Warning);
+        } else {
+            setJobState(tr("solved (run %1)").arg(m_runNumber));
+            say(tr("Run %1 solved: %2").arg(m_runNumber).arg(results), Tone::Done);
+        }
         showResults(results);
         if (hasMoreSteps())
             runRest();
@@ -2559,10 +2709,49 @@ bool MainWindow::restoreLayout(const QSettings &settings)
     return restored;
 }
 
-QStringList MainWindow::paraviewCommand(const QString &file, bool paraviewOnPath, bool flatpak)
+void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (paraviewOnPath)
-        return {"paraview", file};
+    // Hours of a solve went with a click on the window's cross (review 2026-12-26).
+    if (jobRunning() || m_studyRun.running()) {
+        QMessageBox ask(QMessageBox::Question, tr("Close GridForge"), tr("A solve is still running."),
+                        QMessageBox::Close | QMessageBox::Cancel, this);
+        ask.setObjectName(QStringLiteral("closeWhileRunning"));
+        ask.setInformativeText(tr("Closing the window stops it. The runs that are done are kept."));
+        ask.button(QMessageBox::Close)->setText(tr("Stop and Close"));
+        ask.button(QMessageBox::Cancel)->setText(tr("Keep It Running"));
+        ask.setDefaultButton(QMessageBox::Cancel);
+        if (ask.exec() != QMessageBox::Close) {
+            event->ignore();
+            return;
+        }
+    }
+    QMainWindow::closeEvent(event);
+}
+
+QString MainWindow::paraviewProgram(const QStringList &installs)
+{
+    if (const QString found = QStandardPaths::findExecutable("paraview"); !found.isEmpty())
+        return found;
+    QString best;
+    QVersionNumber newest;
+    for (const QString &at : installs) {
+        if (at.isEmpty())
+            continue;
+        for (const QFileInfo &folder : QDir(at).entryInfoList({"ParaView*"}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString program = folder.absoluteFilePath() + "/bin/paraview.exe";
+            const QVersionNumber is =
+                QVersionNumber::fromString(QRegularExpression("[0-9]+(\\.[0-9]+)*").match(folder.fileName()).captured(0));
+            if (QFileInfo::exists(program) && (best.isEmpty() || is > newest))
+                best = program, newest = is;
+        }
+    }
+    return best;
+}
+
+QStringList MainWindow::paraviewCommand(const QString &file, const QString &paraview, bool flatpak)
+{
+    if (!paraview.isEmpty())
+        return {paraview, file};
     if (flatpak)
         return {"flatpak", "run", "--filesystem=" + QFileInfo(file).absolutePath(), "org.paraview.ParaView", file};
     return {};
@@ -2655,7 +2844,34 @@ void MainWindow::pickAt(const QPoint &at, bool add)
     m_tree->setCurrentItem(nullptr);
     m_tree->clearSelection();
     lightFaces(m_picked);
+    // One more face, or one less, for the load being filled in: what is
+    // typed and chosen stays (it was wiped; review 2026-12-26).
+    std::unique_ptr<LoadForm> load;
+    std::unique_ptr<FlowForm> flow;
+    QString named;
+    if (auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName")); name && add) {
+        named = name->isModified() ? name->text() : QString();
+        for (QWidget *form : {static_cast<QWidget *>(m_properties->findChild<LoadForm *>()),
+                              static_cast<QWidget *>(m_properties->findChild<FlowForm *>())})
+            if (form) {
+                m_propertyForm->removeWidget(form);
+                form->hide();
+                form->setParent(nullptr);
+                if (auto *l = qobject_cast<LoadForm *>(form))
+                    load.reset(l);
+                else
+                    flow.reset(qobject_cast<FlowForm *>(form));
+            }
+    }
     showProperties(nullptr);
+    if (auto *now = m_properties->findChild<LoadForm *>(); now && load)
+        now->takeFrom(*load);
+    if (auto *now = m_properties->findChild<FlowForm *>(); now && flow)
+        now->takeFrom(*flow);
+    if (auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName")); name && !named.isEmpty()) {
+        name->setText(named);
+        name->setModified(true);
+    }
 }
 
 void MainWindow::lightFaces(const std::vector<int> &faces)
@@ -3377,6 +3593,14 @@ void MainWindow::placeNewMaterial(const QString &material)
         reopenAt("material:" + material);
         return;
     }
+    if (m_mesh.points.empty() && m_meshPending) {
+        // How many solids there are is known when it is meshed: taken for
+        // one, a part of two had the first alone (review 2026-12-26).
+        m_placeWhenMeshed = material;
+        say(tr("Material %1 added; it goes on every solid when the part is meshed").arg(material), Tone::Done);
+        reopenAt("material:" + material);
+        return;
+    }
     int solids = 0;
     while (mesh::solidSignature(m_mesh, solids + 1))
         ++solids;
@@ -3527,6 +3751,11 @@ void MainWindow::showMaterialEditing(const QString &material)
     for (const core::Group &g : m_study.setup.groups)
         if (!g.solids.empty() && !usedBy.contains(g.name))
             giveTo->addItem(g.name);
+    // And each solid by itself, where the part has several.
+    if (mesh::solidSignature(m_mesh, 2))
+        for (int k = 1; mesh::solidSignature(m_mesh, k); ++k)
+            if (const QString name = groupForSolids({k}); !m_study.setup.group(name))
+                giveTo->addItem(name, k);
     auto *give = new QPushButton(tr("Give it"), giveRow);
     give->setObjectName(QStringLiteral("materialGive"));
     give->setEnabled(giveTo->count() > 0);
@@ -3536,6 +3765,11 @@ void MainWindow::showMaterialEditing(const QString &material)
     connect(give, &QPushButton::clicked, this, [this, material, giveTo] {
         const QString group = giveTo->currentText();
         QString note, error;
+        if (const int solid = giveTo->currentData().toInt();
+            solid > 0 && !core::addGroup(m_study.folder, core::Group{group, {}, {solid}, {}}, &error)) {
+            say(tr("Cannot make the group: %1").arg(error), Tone::Problem);
+            return;
+        }
         if (!core::giveMaterial(m_study.folder, group, material, &note, &error)) {
             say(tr("Cannot give %1 the material: %2").arg(group, error), Tone::Problem);
             return;
@@ -4134,15 +4368,23 @@ bool MainWindow::showResults(const QString &resultsFile, bool loaded)
             // Solved only with its run's record: without it the run cannot
             // be traced, and the tree's Runs says "not run yet" (tenet 10).
             const bool recorded = QFileInfo(QFileInfo(resultsFile).absoluteDir().filePath("../run.json")).isFile();
-            setJobState(recorded ? tr("solved (run %1)").arg(run) : tr("results of run %1 shown, not recorded").arg(run));
+            const QJsonObject flow = r["flow"].toObject();
+            setJobState(recorded && flow.contains("converged") && !flow["converged"].toBool()
+                            ? tr("NOT converged (run %1)").arg(run)
+                        : recorded ? tr("solved (run %1)").arg(run) : tr("results of run %1 shown, not recorded").arg(run));
             m_runNumber = run.toInt();
             m_outcome = recorded ? WindowState::Outcome::Solved : WindowState::Outcome::Unrecorded;
         }
     }
     if (r.contains("deck"))
         showDeck(QFileInfo(resultsFile).absoluteDir().filePath("../" + r["deck"].toString()), run.toInt());
+    // What to beware of in amber, how it was made in gray; results made
+    // before the two were told apart, all in amber.
+    const QJsonArray beware = r["warnings"].toArray();
     for (const QJsonValue &note : r["notes"].toArray())
-        say(tr("Note on run %1: %2").arg(run, note.toString()), Tone::Warning);
+        say(tr("Note on run %1: %2").arg(run, note.toString()),
+            !r.contains("warnings") || beware.contains(note) || note.toString().startsWith("NOT converged") ? Tone::Warning
+                                                                                                             : Tone::Detail);
     if (!loaded) {
         readResultsFile(resultsFile, tr(" reading the results of run %1... ").arg(run));
     }

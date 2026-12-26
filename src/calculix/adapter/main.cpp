@@ -48,6 +48,7 @@
 #include <QStandardPaths>
 
 #include "core/Signals.h"
+#include "core/FileWrite.h"
 
 #include <csignal>
 #include <cstdio>
@@ -73,7 +74,7 @@ int refuse(const QString &why, int code)
 bool writeText(const QString &path, const QString &text)
 {
     QSaveFile f(path);
-    return f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit();
+    return f.open(QIODevice::WriteOnly) && gf::core::writeAll(f, text.toUtf8()) && f.commit();
 }
 
 QByteArray readAll(const QString &path)

@@ -540,6 +540,33 @@ CASE(a_series_is_written_as_one_vtkhdf_file_with_its_sets_as_blocks)
 // does not tell it: two solves by ccx 2.23 of the same deck, the same
 // numbers, gave files differing in 744 bytes, all of them those times
 // (2026-12-10). The writer clears them.
+// A pressure falling 1 Pa from 20 MPa: singles are 2 Pa apart there, and it
+// was the same everywhere in the file (review 2026-12-26).
+CASE(a_field_named_precise_keeps_its_small_differences)
+{
+    ResultsSeries s = withSets("bar-increments/bar.frd", "bar-increments/bar.inp");
+    s.points.resize(1);
+    vtkNew<vtkDoubleArray> p;
+    p->SetName("pressure");
+    for (vtkIdType k = 0; k < s.points[0].grid->GetNumberOfPoints(); ++k)
+        p->InsertNextValue(2e7 + double(k) / 100);
+    s.points[0].grid->GetPointData()->AddArray(p);
+    QTemporaryDir dir;
+    QString error;
+    for (const bool precise : {false, true}) {
+        s.precise = precise ? std::set<std::string>{"pressure"} : std::set<std::string>{};
+        const QString path = dir.filePath("p.vtkhdf");
+        CHECK(gf::core::writeVtkHdf(s, path, &error));
+        vtkNew<vtkHDFReader> reader;
+        reader->SetFileName(qPrintable(path));
+        reader->Update();
+        auto *c = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+        auto *model = c ? vtkDataSet::SafeDownCast(c->GetPartitionAsDataObject(0, 0)) : nullptr;
+        vtkDataArray *q = model ? model->GetPointData()->GetArray("pressure") : nullptr;
+        CHECK(q && (std::abs(q->GetTuple1(5) - q->GetTuple1(0) - 0.05) < 1e-6) == precise);
+    }
+}
+
 CASE(the_same_results_written_twice_are_the_same_bytes)
 {
     const ResultsSeries s = withSets("bar-increments/bar.frd", "bar-increments/bar.inp");

@@ -210,6 +210,12 @@ bool loadsSet(const Setup &setup);
 // two materials with one key.
 QString nameKey(const QString &name);
 
+// A text on one line: line ends and other control characters are spaces. What
+// a study says goes into a deck's or a case's comments through this: a line
+// end in a material's name ended the comment, and what followed it was read
+// as OpenFOAM's own input, which can run programs (review 2026-12-26).
+QString oneLine(const QString &text);
+
 // What is wrong with a region of space meshed at its own size (study
 // spec 2.1, "regions"): shape "box" (at: x0, y0, z0, x1, y1, z1, each
 // first below its second) or "ball" (at: x, y, z, r above 0), size above

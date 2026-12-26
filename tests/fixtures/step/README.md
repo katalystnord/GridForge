@@ -20,11 +20,14 @@ any mesher.
 | `torus.step` | a ring around the z axis, radius 10, its tube 1.2 in radius | 2 pi^2 R r^2 = 284.245 mm3; Netgen folded a quadratic element of it at every size tried |
 | `shell.step` | a thin spherical shell at the origin, radius 10 outside, 9.6 inside | 4/3 pi (10^3 - 9.6^3) = 482.81 mm3; at size 5 with no elements through the wall, its two spheres' triangles cross and Netgen cannot fill it |
 | `shoulder.step` | a shaft along x, radius 10.5 for 33 mm, then 10.6 for 35: a shoulder of 0.1 mm | pi (10.5^2 33 + 10.6^2 35) = 23784.53 mm3; Netgen alone could not cover the ring at sizes 8, 6 and 4 |
+| `eccentric-tube.step` | a tube 30 long, radius 20 outside, its bore of radius 15 set 4 off the middle along x: the wall 1 thick at x = 20, 9 at x = -20 | 30 pi (20^2 - 15^2) = 16493.36 mm3 |
+| `rod.step` | a rod along z, radius 1, 300 long | 300 pi = 942.48 mm3; its walls' size points were once 4.3 million |
+| `loose-face-one.step`, `loose-face-two.step` | `box.step`, and two such boxes that touch at x = 10, each with a 5 x 5 face beside them that is in no solid | the face is no part of the mesh |
 | `sliver.step` | a 70 x 28 x 20 block with a rib 3.4 wide standing 0.0001 mm proud of it | no mesh is expected: the two sides, 70 x 0.0001, are a flaw to be said |
 | `dome.step` | a cylinder of radius 9.671, 29.706 mm long, with a half ball of the same radius on its end | pi 9.671^2 29.706 + 2/3 pi 9.671^3 = 10622.85 mm3; at 10 mm, quadratic, one folded element could not be mended by itself |
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `sliver.step` and `dome.step` come from the `.geo` files through Gmsh
+`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `eccentric-tube.step`, `rod.step`, `loose-face-one.step`, `loose-face-two.step`, `sliver.step` and `dome.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

@@ -153,6 +153,23 @@ Sweep readSweep(const QJsonObject &plan, QString *error)
     }
 }
 
+QStringList planScripts(const QString &planPath, QString *error)
+{
+    QFile file(planPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = "cannot read " + planPath;
+        return {};
+    }
+    const Sweep sweep = readSweep(QJsonDocument::fromJson(file.readAll()).object(), error);
+    QStringList scripts;
+    if (error->isEmpty())
+        for (const SweepParameter &p : sweep.parameters)
+            if (const QString s = QFileInfo(planPath).absoluteDir().absoluteFilePath(p.script);
+                !p.script.isEmpty() && !scripts.contains(s))
+                scripts << s;
+    return scripts;
+}
+
 std::vector<std::vector<double>> sweepCases(const Sweep &sweep)
 {
     std::vector<std::vector<double>> out;

@@ -1,5 +1,6 @@
 #include "core/Job.h"
 #include "core/PlasticCurve.h"
+#include "core/FileWrite.h"
 
 
 #include <QDir>
@@ -90,13 +91,17 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
             if (!curve)
                 return fail(QString("material %1: %2: %3").arg(m.name, m.plastic, why));
             const PlasticCurve inUnits = inStudyUnits(*curve, setup.units);
+            // As the window checks one typed in: ccx takes strains that fall,
+            // and solves with them (review 2026-12-26).
+            if (const PlasticCheck check = checkPlasticCurve(inUnits.points); !check.problems.isEmpty())
+                return fail(QString("material %1: %2: %3").arg(m.name, m.plastic, check.problems.join("; ")));
             if (inUnits.notes.size() == curve->notes.size()) {
                 if (!QFile::copy(in.fileName(), job.filePath(inJob)))
                     return fail(QString("material %1: cannot copy %2 into the job").arg(m.name, m.plastic));
             } else {
                 QSaveFile converted(job.filePath(inJob));
                 if (!converted.open(QIODevice::WriteOnly | QIODevice::Text)
-                    || converted.write(writePlasticBlock(inUnits).toUtf8()) < 0 || !converted.commit())
+                    || !gf::core::writeAll(converted, writePlasticBlock(inUnits).toUtf8()) || !converted.commit())
                     return fail(QString("material %1: cannot write %2").arg(m.name, job.filePath(inJob)));
             }
             out["plastic"] = inJob;
@@ -107,7 +112,7 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
     const QJsonObject document{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "solve"},
                                {"kind", kind},              {"setup", resolved}};
     QSaveFile json(job.filePath("job.json"));
-    if (!json.open(QIODevice::WriteOnly) || json.write(QJsonDocument(document).toJson()) < 0 || !json.commit())
+    if (!json.open(QIODevice::WriteOnly) || !gf::core::writeAll(json, QJsonDocument(document).toJson()) || !json.commit())
         return fail("cannot write " + job.filePath("job.json"));
 
     // The mesh, its sets as arrays on a copy of the grid.
@@ -160,8 +165,11 @@ bool writeDeriveJob(const QString &folder, const QString &kind, const QJsonObjec
             const QString to = job.filePath(inJob);
             QFile::remove(to);
             // A hard link: the same bytes, never written again; else a copy.
-            std::error_code linked;
-            std::filesystem::create_hard_link(file.toStdU16String(), to.toStdU16String(), linked);
+            // An input step's file is the user's own, and is copied: a
+            // toolkit that wrote in its job wrote in it (review 2026-12-26).
+            std::error_code linked = std::make_error_code(std::errc::not_supported);
+            if (!link.endsWith(".file"))
+                std::filesystem::create_hard_link(file.toStdU16String(), to.toStdU16String(), linked);
             if (linked && !QFile::copy(file, to))
                 return fail(QString("cannot put %1 (%2) into the job").arg(file, link));
             list.append(QJsonObject{{"link", link}, {"file", inJob}});
@@ -172,7 +180,7 @@ bool writeDeriveJob(const QString &folder, const QString &kind, const QJsonObjec
                                {"kind", kind},              {"parameters", parameters},
                                {"inputs", named}};
     QSaveFile json(job.filePath("job.json"));
-    if (!json.open(QIODevice::WriteOnly) || json.write(QJsonDocument(document).toJson()) < 0 || !json.commit())
+    if (!json.open(QIODevice::WriteOnly) || !gf::core::writeAll(json, QJsonDocument(document).toJson()) || !json.commit())
         return fail("cannot write " + job.filePath("job.json"));
     if (error)
         error->clear();

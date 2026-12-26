@@ -619,6 +619,53 @@ CASE(faces_that_meet_in_a_wedge_are_no_thin_wall)
         CHECK(grid(roller)->GetNumberOfCells() < 60000);
 }
 
+// A wall is made fine where it is thin, not all over the face it is part of:
+// the outside of FreeCAD's engine block is one face, a millimetre thin beside
+// the bolt holes and thick elsewhere, and had no mesh in ten minutes (seen
+// 2026-12-26). Here a tube bored off its middle, 1 mm thick on one side and 9
+// on the other: 529506 elements when both its round faces were cut for the
+// thin side all the way round.
+CASE(a_wall_thin_on_one_side_is_made_fine_on_that_side_only)
+{
+    QString error;
+    const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/eccentric-tube.step", {6, 1}, &error);
+    CHECK(error.isEmpty() && grid(s));
+    if (!grid(s))
+        return;
+    vtkUnstructuredGrid *g = grid(s);
+    std::printf("  (eccentric tube: %lld elements)\n", static_cast<long long>(g->GetNumberOfCells()));
+    CHECK(g->GetNumberOfCells() < 120000);
+    // Still elements through the thin side: nodes inside it, between the
+    // bore (15 about x = 4) and the outside (20 about x = 0), where the wall
+    // is under 1.2 thick.
+    long inside = 0;
+    for (vtkIdType i = 0; i < g->GetNumberOfPoints(); ++i) {
+        const double *p = g->GetPoint(i);
+        const double out = std::hypot(p[0], p[1]), bore = std::hypot(p[0] - 4, p[1]);
+        inside += p[0] > 19 && out < 19.9 && bore > 15.1 && p[2] > 1 && p[2] < 29 ? 1 : 0;
+    }
+    std::printf("  (%ld nodes inside the thin side)\n", inside);
+    CHECK(inside > 50);
+}
+
+// A face beside the solids, in none of them (a sketch's), is left out and
+// said, beside one solid as beside two, joined or apart: it was refused as
+// a surface that does not close, or dropped with no word (review 2026-12-26).
+CASE(a_loose_face_beside_the_solids_is_left_out_and_said)
+{
+    for (const char *name : {"loose-face-one", "loose-face-two"})
+        for (const bool apart : {false, true}) {
+            QString error;
+            Recipe recipe{5, 1};
+            recipe.apart = apart;
+            const ResultsSeries s = meshStep(QString(GF_FIXTURES) + "/step/" + name + ".step", recipe, &error);
+            CHECK(error.isEmpty() && grid(s) && grid(s)->GetNumberOfCells() > 50);
+            CHECK(s.provenance.contains(QString("left out: 1 face of %1.step in no solid").arg(name)));
+            if (!error.isEmpty())
+                std::printf("  (%s)\n", qPrintable(error));
+        }
+}
+
 CASE(a_cone_that_comes_to_a_point_says_why_it_is_not_meshed)
 {
     QString error;

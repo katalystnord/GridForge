@@ -40,6 +40,11 @@ public:
     // *problem, if it cannot be written as it stands.
     QJsonObject entry(const QString &group, QString *problem) const;
 
+    // What another form of new faces was given, kept as one more is picked.
+    void takeFrom(const FlowForm &other);
+    // Whether something is chosen or typed that Apply would write.
+    bool pending() const;
+
 signals:
     void applyClicked();
     void removeClicked();

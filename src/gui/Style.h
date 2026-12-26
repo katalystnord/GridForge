@@ -23,6 +23,11 @@ class Style : public QProxyStyle
 {
 public:
     Style();
+    using QProxyStyle::polish;
+    // Every label is plain text unless it says otherwise. Qt guesses, and a
+    // name from a study or a model ("<img src=...>") was drawn as HTML
+    // (review 2026-12-26).
+    void polish(QWidget *widget) override;
     void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
                      const QWidget *widget = nullptr) const override;
 };

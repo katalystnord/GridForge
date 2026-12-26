@@ -834,6 +834,7 @@ target_compile_definitions(test_gmsh_adapter PRIVATE GF_FIXTURES="${CMAKE_CURREN
     GF_STUDY="$<TARGET_FILE:gf-study>")
 add_dependencies(test_gmsh_adapter gf-study gf-gmsh)
 add_test(NAME gmshs_own_settings_do_not_reach_the_mesh COMMAND test_gmsh_adapter)
+set_tests_properties(gmshs_own_settings_do_not_reach_the_mesh PROPERTIES SKIP_RETURN_CODE 77)
 # NEGATIVE CHECK, 2026-12-11, hexahedra's shape (quality 1.2): test_mesh_
 # quality's a_hexahedrons_shape_is_measured_by_its_corners red with the
 # measure stubbed to a cube's (6 checks).
@@ -946,6 +947,10 @@ target_link_libraries(test_mesher PRIVATE gf_mesh)
 target_compile_definitions(test_mesher PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME geometry_is_meshed_the_same_every_time COMMAND test_mesher)
+# NEGATIVE CHECK, 2026-12-26: a_wall_thin_on_one_side_is_made_fine_on_that_side_only:
+# gf-study built from the code before (515f387) made 529506 elements of the
+# same tube at the same recipe, over the case's 120000; 54771 after. The test
+# itself was not built against the code before.
 # NEGATIVE CHECK, 2026-12-10: a_solid_can_be_meshed_finer_than_the_rest red
 # on the fork without its two fixes to a solid's size (MaxHDomain counting
 # from 0; one domain not given it): the box asked 2 at 10, 3636 tetrahedra
@@ -1173,6 +1178,19 @@ add_test(NAME cli_through_wall_0_leaves_a_thin_wall_alone
 set_tests_properties(cli_through_wall_0_leaves_a_thin_wall_alone PROPERTIES
     PASS_REGULAR_EXPRESSION "recipe: largest element 5, order 1, no elements added through thin walls"
     FAIL_REGULAR_EXPRESSION "thin walls:")
+# A long thin part's walls are measured with as many points as they need: a
+# meter of pipe took 20 GB and gave no mesh (review 2026-12-26).
+add_test(NAME cli_a_long_rod_asks_for_few_size_points
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/rod.step --size 10
+            -o ${CMAKE_CURRENT_BINARY_DIR}/rod-out)
+set_tests_properties(cli_a_long_rod_asks_for_few_size_points PROPERTIES ENVIRONMENT "GF_MESH_TRACE=1"
+    PASS_REGULAR_EXPRESSION "trace: walls 3 faces, [0-9][0-9]?[0-9]?[0-9]?[0-9]? points")
+# A size a thousand times too small is said, not begun (review 2026-12-26).
+add_test(NAME cli_refuses_a_mesh_of_billions
+    COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 0.02
+            -o ${CMAKE_CURRENT_BINARY_DIR}/billions-out)
+set_tests_properties(cli_refuses_a_mesh_of_billions PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "box\\.step asks for about [0-9]+ million elements, more than GridForge begins \\(50 million\\): the largest element, 0\\.02, is too small")
 # GF_MESH_TRACE: a fingerprint after each of the mesher's stages, to find
 # where two machines' meshes of the same study part.
 # (Without GF_MESH_TRACE no trace line is written: the test red.)
@@ -2089,6 +2107,17 @@ add_test(NAME results_reach_paraview_as_ccx_wrote_them COMMAND test_results_hand
 
 # gf-study convert: a .frd in, one .vtkhdf out with the sets of the deck
 # beside it (or, with --pvd, a .vtu series), said on the terminal.
+# A full disk, stood in for by a limit on a file's size (ulimit -f, in
+# blocks of 512 bytes): said, with nothing half written left (review 2026-12-26).
+if(UNIX)
+    foreach(blocks 4 100 400)
+        add_test(NAME cli_says_a_full_disk_at_${blocks}_blocks
+            COMMAND sh -c "trap '' XFSZ; rm -f \"$2\"/*; ulimit -f ${blocks}; \"$0\" convert \"$1\" -o \"$2/\" >/dev/null 2>&1; echo \"exit $?\"; ls \"$2\" | wc -l"
+                    $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/bar-tension/bar.frd
+                    ${CMAKE_CURRENT_BINARY_DIR}/full-${blocks})
+        set_tests_properties(cli_says_a_full_disk_at_${blocks}_blocks PROPERTIES PASS_REGULAR_EXPRESSION "exit 1[\r\n]+ *0")
+    endforeach()
+endif()
 add_test(NAME cli_converts_a_frd_to_vtkhdf_with_the_decks_sets
     COMMAND gf-study convert ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/bar-increments/bar.frd
             -o ${CMAKE_CURRENT_BINARY_DIR}/convert-out)
@@ -2578,3 +2607,38 @@ add_test(NAME the_build_reported_is_the_source_built
 # the hot tube's 0.1 % scatter called a sharp corner's growth, seen with
 # the real ccx before it was mended (test_convergence holds it). The
 # fingerprint not compared: test_convergence red.
+# NEGATIVE CHECKS, 2026-12-26, the review before 1.0 (docs/review/2026-12-26.md),
+# each fix taken out and put back, its test red: a plan's Gmsh script run
+# without being allowed, a link to the study's folder taken for another
+# folder, and a check written into somebody's own folder, test_sweep_run; a
+# program a toolkit only requires left out of what is allowed, and a
+# toolkit's contents left out of the fingerprint, test_toolkits; an order
+# above 2 believed, and unequal ratios with R over 1 called diverging,
+# test_convergence; a part that is not held solved, an old gravity kept beside
+# a new one, and other groups' pressures dropped, test_deck_writer; a sliver
+# cut k by k, cli_a_long_rod_asks_for_few_size_points; a pressure written in
+# single precision, test_results_handoff; the Reynolds number by A / P,
+# test_openfoam_flow; Run going on without what is typed, no run recorded
+# after the mesh was made again, a load's form wiped by one more face, a
+# material put on solid 1 alone, the mesh made again for a material, and Open
+# in ParaView in no menu, the walkthrough; the rest of a group left without
+# its material, test_study.
+
+# The man page is what gf-study --help says (tools/make-man.py makes it).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND AND UNIX)
+    add_test(NAME the_man_page_says_what_help_says
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make-man.py $<TARGET_FILE:gf-study> --check)
+endif()
+
+# NEGATIVE CHECKS, 2026-12-26, the same review's second group, each fix taken
+# out and put back, its test red: a write judged by "not below 0",
+# test_file_write; what HDF5 left open of a file cut short walked through
+# (a crash), cli_says_a_full_disk_at_4_blocks and its like; labels left to
+# guess whether they are HTML, the close not asked about, the first
+# ParaView folder taken for the newest, the study read again over a new
+# item's form, and that form not left by a click, the walkthrough; no size
+# from the curve for Gmsh, test_gmsh_adapter (green at first: the thin wall
+# beside the hole had made it fine; now without walls); a loose face kept,
+# test_mesher; an inside face passed over, test_deck_writer. The mesh of
+# billions ran its minute out before its limit.

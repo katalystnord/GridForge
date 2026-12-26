@@ -2280,7 +2280,7 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
             };
             QJsonObject root = study;
             QJsonObject setup = root.value("setup").toObject();
-            const QJsonObject groups = setup.value("groups").toObject();
+            QJsonObject groups = setup.value("groups").toObject();
             if (!groups.contains(group))
                 return fail(QString("there is no group named %1").arg(group));
             auto solidsOf = [&](const QString &name) {
@@ -2299,17 +2299,37 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
                 if (other == group)
                     continue;
                 const std::set<int> theirs = solidsOf(other);
-                bool shared = false, outside = false;
+                bool shared = false;
+                std::set<int> rest;
                 for (int k : theirs)
-                    (mine.count(k) ? shared : outside) = true;
+                    if (mine.count(k))
+                        shared = true;
+                    else
+                        rest.insert(k);
                 if (!shared)
                     continue;
                 const QString had = assign.value(other).toString();
-                if (outside)
-                    return fail(QString("group %1, given %2, holds solids that %3 does not: give them a group "
-                                        "of their own first")
-                                    .arg(other, had, group));
                 assign.remove(other);
+                if (!rest.empty()) {
+                    // Its other solids keep the material, in a group of their
+                    // own: the one that holds just them, or a new one.
+                    QString own;
+                    for (const QString &name : groups.keys())
+                        if (own.isEmpty() && solidsOf(name) == rest)
+                            own = name;
+                    if (own.isEmpty()) {
+                        const QString base = QString("%1 without %2").arg(other, group);
+                        own = base;
+                        for (int n = 2; groups.contains(own); ++n)
+                            own = QString("%1 (%2)").arg(base).arg(n);
+                        QJsonArray list;
+                        for (int k : rest)
+                            list.append(k);
+                        groups[own] = QJsonObject{{"solids", list}};
+                        setup["groups"] = groups;
+                    }
+                    assign[own] = had;
+                }
                 moved << QString("%1 (group %2)").arg(had, other);
             }
             const QString before = assign.value(group).toString();

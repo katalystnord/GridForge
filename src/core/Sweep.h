@@ -25,6 +25,7 @@
 
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 #include <map>
 #include <vector>
@@ -49,6 +50,10 @@ struct Sweep {
 
 // The plan read and checked; *error, by name, if anything is not as above.
 Sweep readSweep(const QJsonObject &plan, QString *error);
+
+// The Gmsh scripts a plan's file draws its parts with, whole paths, each
+// once; *error if it cannot be read.
+QStringList planScripts(const QString &planPath, QString *error);
 
 // Every case's values, one for each parameter, in the plan's order; with
 // "all" the last parameter changes fastest.

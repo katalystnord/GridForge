@@ -107,6 +107,22 @@ FlowForm::FlowForm(const Start &start, QWidget *parent) : QWidget(parent), m_sta
     showKind();
 }
 
+void FlowForm::takeFrom(const FlowForm &other)
+{
+    if (QAbstractButton *b = m_kinds->button(other.m_kinds->checkedId()))
+        b->setChecked(true);
+    m_value->setText(other.m_value->text());
+    m_value->setModified(other.m_value->isModified());
+    m_intensity->setText(other.m_intensity->text());
+    m_intensity->setModified(other.m_intensity->isModified());
+    showKind();
+}
+
+bool FlowForm::pending() const
+{
+    return m_kinds->checkedId() != m_start.kind || m_value->isModified() || m_intensity->isModified();
+}
+
 void FlowForm::showKind()
 {
     const int k = m_kinds->checkedId();

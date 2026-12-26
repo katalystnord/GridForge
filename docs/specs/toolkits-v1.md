@@ -153,6 +153,12 @@ a copy of the study is not asked about again and a changed toolkit is
 (David, 2026-12-24, as VS Code, Blender and Revit ask). The shipped ones
 and the user's own folder are not asked about.
 
+A parameter study's Gmsh script is asked about the same way (since
+2026-12-26), as Gmsh's language can run any program (`SystemCall`): the
+window asks before it runs, `gf-study trust PLAN.json` allows it from the
+command line, by what the script and the files it includes hold. A file
+that a script opens in another way is not covered.
+
 ## 4. The job folder
 
 The application writes, the toolkit reads; the toolkit writes, the
@@ -208,6 +214,16 @@ where a time alone does not say what a time point is, its name beside it
 mode 1, factor 10813.54"). Not built yet: a toolkit whose solver writes
 ParaView-readable files already (OpenFOAM) pointing at them instead of
 copying.
+
+What the maker of the results wants said goes in `"notes"`, and those of
+them that the reader must beware of also in `"warnings"` (since
+2026-12-26): the window writes the first in gray and the second in amber,
+and all in amber where there is no `"warnings"`.
+
+Values are single precision, save a field whose small differences ride on
+a large value, as a flow's pressure does on its outlet's: 20 MPa and a
+drop of 5 Pa is one number in single precision. The OpenFOAM toolkit
+writes `pressure` in double precision.
 
 ## 5. While it runs
 

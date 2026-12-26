@@ -3,7 +3,7 @@
   "units": "mm-N-s",
   "groups": {
     "Blocks": {"solids": [1, 2]},
-    "End":    {"faces": [1]},
+    "End":    {"faces": [1, 7]},
     "Bottom": {"faces": [5]}
   },
   "materials": {
