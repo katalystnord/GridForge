@@ -194,7 +194,10 @@ add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_
 # A foam's terms fitted to a compression test (docs/foams.md).
 # NEGATIVE CHECKS, 2026-12-26: red with a mu below 0 let through, always three terms, the
 # grid's alphas not narrowed, the widening left out, the curve still named once a term is
-# changed; the walkthrough's with the curve not kept from the window.
+# changed; the walkthrough's with the curve not kept from the window. And, a foam past its
+# test (test_mesh_to_ccx, and ccx_presses_a_foam_past_its_test_and_it_is_told): red with a
+# turn taken for a stretch, the widening told as a pull, terms typed judged, the note
+# not made.
 add_executable(test_foam_fit test_foam_fit.cpp)
 target_link_libraries(test_foam_fit PRIVATE gf_core)
 target_compile_definitions(test_foam_fit PRIVATE GF_EXAMPLES="${PROJECT_SOURCE_DIR}/examples")
@@ -687,11 +690,13 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --landed $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/landed-bar)
     add_test(NAME ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand
         COMMAND test_impact --pulled $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-bars)
+    add_test(NAME ccx_presses_a_foam_past_its_test_and_it_is_told
+        COMMAND test_foam_fit --pressed $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures ${CMAKE_CURRENT_BINARY_DIR}/pressed-foam)
     add_test(NAME ccx_shoots_through_a_plate_that_tears
         COMMAND test_impact --shot $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shot-plate)
     set_tests_properties(ccx_shoots_through_a_plate_that_tears PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 1800)
-    set_tests_properties(ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand ccx_lands_a_bar_on_a_springy_floor_as_by_hand ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
+    set_tests_properties(ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand ccx_lands_a_bar_on_a_springy_floor_as_by_hand ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand ccx_presses_a_foam_past_its_test_and_it_is_told PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
 endif()
 

@@ -37,9 +37,19 @@ Checked (`a_foam_is_fitted_to_its_compression_test`): the stress of a block at 3
 solved and the hand answer gave (fixture box-foam); the curve of a foam of two known terms gives back
 both within a ten-thousandth; with 5 % of scatter, 5 % is told.
 
+## Past the test
+
+Terms follow the curve they were fitted to, and beyond it they are a guess. So after a solve, GridForge works out
+how far each element is pressed and pulled at its most (its principal stretches, from the movement),
+and where that is further than the test went by more than a hundredth, a note in the
+Job log and the results says how far, when, and in how many elements. The widening that pressing gives by the foam's own Poisson's
+ratio is no pull. A foam pressed only, and pulled somewhere in the part, is told of too.
+
+Abaqus' [advice](https://docs.software.vt.edu/abaqusv2024/English/SIMACAEGSARefMap/simagsa-c-matdefinehyper.htm)
+is the same from the other end: test over the strains the part will see. Terms typed by hand
+name no test, and nothing is told.
+
 ## What it does not do yet
 
 - Shear, pull across, or pressure from all sides as further tests in one fit.
 - A measured widening: one Poisson's ratio for the whole curve is typed.
-- It does not say when a solve presses the foam further than its test did; compare the strains by
-  eye with "pressed by up to" in the deck.

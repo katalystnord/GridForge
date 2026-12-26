@@ -4058,10 +4058,11 @@ bool MainWindow::fitFoamTo(const QString &path)
             m_properties->findChild<QLineEdit *>(QString("foam:%1%2").arg(name).arg(t))->setText(there ? QString::number(value, 'g', 7) : QString());
     }
     m_foamCurve = path;
-    m_foamHow = core::foamFitWords(*fit);
+    m_foamFit = fit;
+    const QString how = core::foamFitWords(*fit);
     m_foamTexts = foamFields();
-    m_foamFitted->setText(tr("Fitted to %1: %2").arg(QFileInfo(path).fileName(), m_foamHow));
-    say(tr("The foam is fitted to %1: %2").arg(QFileInfo(path).fileName(), m_foamHow), fit->mean > 0.1 ? Tone::Warning : Tone::Done);
+    m_foamFitted->setText(tr("Fitted to %1: %2").arg(QFileInfo(path).fileName(), how));
+    say(tr("The foam is fitted to %1: %2").arg(QFileInfo(path).fileName(), how), fit->mean > 0.1 ? Tone::Warning : Tone::Done);
     return true;
 }
 
@@ -4208,8 +4209,7 @@ void MainWindow::showMaterialForm()
                 foam.push_back({v[0], v[1], v[2]});
             }
             const bool asFitted = !m_foamCurve.isEmpty() && foamFields() == m_foamTexts;
-            if (!core::addFoamMaterial(m_study.folder, material, foam, &error, asFitted ? m_foamCurve : QString(),
-                                       asFitted ? m_foamHow : QString())) {
+            if (!core::addFoamMaterial(m_study.folder, material, foam, &error, m_foamCurve, asFitted ? &*m_foamFit : nullptr)) {
                 say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
                 return;
             }

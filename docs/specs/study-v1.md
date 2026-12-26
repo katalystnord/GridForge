@@ -625,8 +625,9 @@ displacements; one turning them off is refused, as ccx turns them on
 regardless.
 
 **Fitted to a test** (added 2026-12-26): terms fitted to a measured curve say so, `"fitted to": {"file":
-"inputs/foam.csv", "how": "2 terms, within 1.2 % in the mean, ..."}`, beside `"hyperfoam"`: the
-curve as it was measured, kept in the study, and how well the terms follow it. The deck says both. A
+"inputs/foam.csv", "how": "2 terms, within 1.2 % in the mean, ...", "pressed by": 0.6, "pulled by": 0}`,
+beside `"hyperfoam"`: the curve as it was measured, kept in the study, how well the terms follow it, and how
+far the test went, as parts of 1. A solve that goes further says so in its notes. The deck says both. A
 term changed afterwards takes it away. The terms themselves are what is solved with. See
 [docs/foams.md](../foams.md).
 

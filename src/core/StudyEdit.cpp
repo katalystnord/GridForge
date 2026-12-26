@@ -1754,7 +1754,7 @@ bool removeContact(const QString &folder, int index, QString *error)
 }
 
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
-                     QString *error, const QString &curve, const QString &how)
+                     QString *error, const QString &curve, const FoamFit *fit)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -1768,7 +1768,7 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
     QString kept;
-    if (!curve.isEmpty() && !keepCard(folder, curve, &kept, error, true))
+    if (fit && !keepCard(folder, curve, &kept, error, true))
         return false;
     // The terms are checked as the study is read (rewriteStudy).
     return rewriteStudy(
@@ -1782,7 +1782,7 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
                 list.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
             QJsonObject foam{{"hyperfoam", list}};
             if (!kept.isEmpty())
-                foam["fitted to"] = QJsonObject{{"file", kept}, {"how", how}};
+                foam["fitted to"] = QJsonObject{{"file", kept}, {"how", foamFitWords(*fit)}, {"pressed by", 1 - fit->least}, {"pulled by", fit->most - 1}};
             materials[named] = foam;
             setup["materials"] = materials;
             root["setup"] = setup;

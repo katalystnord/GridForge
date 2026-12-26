@@ -26,6 +26,7 @@
 //                        (renamed, moved and deleted by renameStep, moveStep
 //                        and deleteStep)
 
+#include "core/FoamFit.h"
 #include "core/Study.h"
 
 #include <QJsonObject>
@@ -125,7 +126,7 @@ bool removeContact(const QString &folder, int index, QString *error);
 // Terms fitted to a measured curve (core/FoamFit) name its file, copied into inputs/
 // beside any other of that name, and say how well they follow it, until one is changed.
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
-                     QString *error, const QString &curve = {}, const QString &how = {});
+                     QString *error, const QString &curve = {}, const FoamFit *fit = nullptr);
 
 // Gives a group of solids its material (study spec 4.4), in place of any
 // it had. False with *error for no such group or material, or a group of

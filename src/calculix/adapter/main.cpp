@@ -386,6 +386,7 @@ int main(int argc, char *argv[])
         struck = gf::calculix::impactTable(results, setup, solve.mesh, rows);
     }
     notes << gf::calculix::tearingNotes(results, setup);
+    notes << gf::calculix::foamNotes(setup, solve.mesh, results);
     QJsonObject hit = gf::calculix::impactReport(struck, results, setup, solve.mesh);
     notes << gf::calculix::impactNotes(hit, struck, setup);
     if (impact)

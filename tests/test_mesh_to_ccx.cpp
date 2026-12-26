@@ -379,6 +379,58 @@ CASE(the_foam_block_is_crushed_as_by_hand)
         std::printf("  (sxx off by %.3g, others %.3g, moved off by %.3g)\n", worstX, others, moved);
 }
 
+CASE(a_foam_pressed_past_its_test_is_told)
+{
+    if (QString(dir) != "box-foam")
+        return;
+    // The same block: pressed by 30 % and widened by 3.631 %, the same everywhere.
+    ResultsSeries s = results(), mesh;
+    if (s.points.empty())
+        return;
+    mesh.points.push_back(s.points.front());
+    gf::core::NamedSet all;
+    all.name = "Foam part";
+    all.nodes = false;
+    for (vtkIdType c = 0; c < s.points.front().grid->GetNumberOfCells(); ++c)
+        all.members.push_back(c);
+    mesh.sets.push_back(all);
+    gf::core::Setup setup;
+    gf::core::Material foam;
+    foam.name = "Foam";
+    foam.hyperfoam = {{0.164, 8.88, 0.1}};
+    setup.assign["Foam part"] = "Foam";
+    auto told = [&](const QString &file, double pressed, double pulled, double nu) {
+        foam.fittedTo = file;
+        foam.testPressed = pressed;
+        foam.testPulled = pulled;
+        foam.hyperfoam[0].nu = nu;
+        setup.materials = {foam};
+        return foamNotes(setup, mesh, s);
+    };
+    const QStringList past = told("inputs/foam.csv", 0.2, 0, 0.1);
+    CHECK(past.size() == 1 && past[0] == QString("Foam is pressed by up to 30.0 % (at time 1), and its test went to 20 %: %1 of its %1 elements are past "
+                                                 "the test it was fitted to, where its stress is a guess").arg(all.members.size()));
+    if (past.size() != 1)
+        std::printf("  (%s)\n", qPrintable(past.join(" | ")));
+    CHECK(told("inputs/foam.csv", 0.3, 0, 0.1).isEmpty());  // just as far; and its widening was in the test
+    CHECK(told("", 0.2, 0, 0.1).isEmpty());                 // terms typed: no test to be past
+    // Terms of a test said to widen by nothing: the block's sides go where it did not.
+    const QStringList wide = told("inputs/foam.csv", 0.5, 0, 0);
+    CHECK(wide.size() == 1 && wide[0].startsWith("Foam is pulled by up to 3.6 % (at time 1), and its test did not go that way"));
+    CHECK(told("inputs/foam.csv", 0.5, 0.05, 0).isEmpty());
+    // Turned a quarter round, whole: nothing is pressed or pulled.
+    vtkUnstructuredGrid *g = s.points.back().grid;
+    vtkDataArray *u = g->GetPointData()->GetArray("DISP");
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        u->SetComponent(p, 0, -x[1] - x[0]);
+        u->SetComponent(p, 1, x[0] - x[1]);
+        u->SetComponent(p, 2, 0);
+    }
+    s.points.erase(s.points.begin(), s.points.end() - 1);
+    CHECK(told("inputs/foam.csv", 0, 0, 0).isEmpty());
+}
+
 CASE(each_replacing_step_holds_its_own_load_alone)
 {
     if (QString(dir) != "box-replace")

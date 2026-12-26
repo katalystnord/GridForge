@@ -574,6 +574,28 @@ CASE(a_foam_reaches_the_deck_through_the_job)
     CHECK(text.contains("*HYPERFOAM, N=2\n0.164, 8.88, 0, 1, 0.1, 0\n"));
 }
 
+CASE(a_foam_past_its_test_is_told_with_its_results)
+{
+    // The stand-in gives box-setup's own answer: a bar pulled by a thousandth. Fitted
+    // to a test that pulled by none, it stays inside the hundredth let by; held to a bar
+    // solved for real in ccx_presses_a_foam_past_its_test_and_it_is_told.
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "box-setup", [](QJsonObject &o) {
+        QJsonObject materials = o["materials"].toObject(), steel = materials["Steel"].toObject();
+        steel.remove("card");
+        steel.remove("values");
+        steel["hyperfoam"] = QJsonArray{QJsonObject{{"mu", 0.164}, {"alpha", 8.88}, {"nu", 0.1}}};
+        steel["fitted to"] = QJsonObject{{"file", "inputs/foam.csv"}, {"how", "1 term, within 1 %"}, {"pressed by", 0.5}, {"pulled by", 0}};
+        materials["Steel"] = steel;
+        o["materials"] = materials;
+    }));
+    run(dir.path(), fake);
+    QFile deck(QDir(dir.path()).filePath("work/job.inp")), report(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(deck.open(QIODevice::ReadOnly) && report.open(QIODevice::ReadOnly));
+    CHECK(QString::fromUtf8(deck.readAll()).contains("a hyperfoam fitted to inputs/foam.csv: 1 term, within 1 %"));
+    CHECK(!report.readAll().contains("past the test"));
+}
+
 // Starts `program args` with the stand-in ccx made slow; returns once a
 // line holding `ready` has been printed (or 20 s have passed).
 // Whether the process of that id still runs.

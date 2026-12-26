@@ -2056,6 +2056,83 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     return std::max(1.0, std::round(most));  // a start, said shortly
 }
 
+QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results)
+{
+    QStringList out;
+    std::map<QString, std::set<vtkIdType>> cells;
+    for (const auto &[group, material] : setup.assign)
+        if (const gf::core::Material *m = setup.material(material); m && !m->fittedTo.isEmpty() && !mesh.points.empty())
+            for (vtkIdType c : cellsOf(mesh, group))
+                cells[material].insert(c);
+    for (const auto &[name, in] : cells) {
+        const gf::core::Material &m = *setup.material(name);
+        struct Way {
+            const char *word;
+            double tested, most = 0;
+            QString when;
+            std::set<vtkIdType> past;
+        };
+        std::array<Way, 2> ways{Way{"pressed", m.testPressed, 0, {}, {}}, Way{"pulled", m.testPulled, 0, {}, {}}};
+        vtkUnstructuredGrid *grid = mesh.points.front().grid;
+        vtkNew<vtkGenericCell> cell;
+        for (const gf::core::TimePoint &t : results.points) {
+            vtkDataArray *moved = t.grid->GetPointData()->GetArray("DISP");
+            if (!moved)
+                continue;
+            const std::vector<vtkIdType> to = pointsIn(grid, t.grid);
+            for (vtkIdType c : in) {
+                grid->GetCell(c, cell);
+                std::vector<double> u(size_t(3 * cell->GetNumberOfPoints()), 0.0);
+                for (int i = 0; i < cell->GetNumberOfPoints(); ++i)
+                    if (const vtkIdType at = to[size_t(cell->GetPointId(i))]; at >= 0)
+                        for (int d = 0; d < 3; ++d)
+                            u[size_t(3 * i + d)] = moved->GetComponent(at, d);
+                // Between the middle and each corner, where a tetrahedron's own points are.
+                double middle[3];
+                cell->GetParametricCenter(middle);
+                const double *corners = cell->GetParametricCoords();
+                const int count = cell->GetCellDimension() == 3 ? cell->GetNumberOfPoints() - (cell->IsLinear() ? 0 : cell->GetNumberOfEdges()) : 0;
+                for (int k = 0; k < count; ++k) {
+                    double at[3], g[9], c3[3][3], *rows[3], values[3], vectors[3][3], *columns[3];
+                    for (int d = 0; d < 3; ++d)
+                        at[d] = middle[d] + 0.447 * (corners[3 * k + d] - middle[d]);
+                    cell->Derivatives(0, at, u.data(), 3, g);
+                    for (int d : {0, 1, 2})
+                        g[4 * d] += 1;
+                    for (int i = 0; i < 3; ++i) {
+                        rows[i] = c3[i];
+                        columns[i] = vectors[i];
+                        for (int j = 0; j < 3; ++j)
+                            c3[i][j] = g[i] * g[j] + g[3 + i] * g[3 + j] + g[6 + i] * g[6 + j];
+                    }
+                    vtkMath::Jacobi(rows, values, columns);  // the stretches squared, the largest first
+                    const double by[2] = {1 - std::sqrt(std::max(0.0, values[2])), std::sqrt(std::max(0.0, values[0])) - 1};
+                    // What is pressed widens as its Poisson's ratio says: no pull of its own.
+                    const double widened = std::pow(std::max(1e-3, 1 - std::max(0.0, by[0])), -m.hyperfoam.front().nu) - 1;
+                    for (size_t w : {size_t(0), size_t(1)}) {
+                        // A hundredth over is the mesh's own scatter, not another state.
+                        if (by[w] > 0.01 + (w ? std::max(ways[w].tested, widened) : ways[w].tested))
+                            ways[w].past.insert(c);
+                        if (by[w] > ways[w].most * (1 + 1e-6))
+                            ways[w].most = by[w], ways[w].when = QString::number(t.time, 'g', 4);
+                    }
+                }
+            }
+        }
+        for (const Way &w : ways)
+            if (!w.past.empty())
+                out << QString("%1 is %2 by up to %3 % (at time %4), and %5: %6 of its %7 elements %8 past the test it was fitted to, "
+                               "where its stress is a guess")
+                           .arg(name, w.word)
+                           .arg(100 * w.most, 0, 'f', 1)
+                           .arg(w.when, w.tested > 0 ? QString("its test went to %1 %").arg(100 * w.tested, 0, 'g', 3) : QString("its test did not go that way"))
+                           .arg(w.past.size())
+                           .arg(in.size())
+                           .arg(w.past.size() == 1 ? "is" : "are");
+    }
+    return out;
+}
+
 std::set<vtkIdType> tornCells(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at)
 {
     std::set<vtkIdType> out;

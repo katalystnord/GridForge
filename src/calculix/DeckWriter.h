@@ -89,6 +89,10 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
 QStringList elasticWords(const QJsonArray &report);
 QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
 
+// A foam fitted to a test and pressed or pulled further than that test went: how far, when
+// and in how many elements, from the movement (so whatever the step was asked to give).
+QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results);
+
 // What an impact has torn away by a time point: the mesh's elements marked torn in its
 // results (Impact's markTorn), and a group's share of its own volume, with how many.
 inline constexpr const char *kTornName = "torn (derived)";

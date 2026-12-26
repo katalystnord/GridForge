@@ -632,6 +632,11 @@ Setup read(const QJsonObject &o)
                 fault(where + ".fitted to", "only a hyperfoam's terms are fitted to a curve");
             material.fittedTo = o["file"].toString();
             material.fittedHow = o["how"].toString();
+            for (const auto &[key, to] : {std::pair{"pressed by", &material.testPressed}, std::pair{"pulled by", &material.testPulled}}) {
+                *to = o[key].toDouble(0);
+                if ((o.contains(key) && !o[key].isDouble()) || !(*to >= 0) || (to == &material.testPressed && *to >= 1))
+                    fault(where + ".fitted to." + key, "how far the test went, a part of 1 from 0");
+            }
             if (material.fittedTo.isEmpty())
                 fault(where + ".fitted to", "no file: {\"file\": \"inputs/foam.csv\", \"how\": \"2 terms, within 1 %\"}");
         }

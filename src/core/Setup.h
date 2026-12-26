@@ -73,6 +73,8 @@ struct Material {
     // The measured curve its terms were fitted to, in the study, and how well
     // (core/FoamFit); both empty for terms given.
     QString fittedTo, fittedHow;
+    // How far that test went, as parts of 1; 0 for a way it did not go.
+    double testPressed = 0, testPulled = 0;
     std::optional<StrikeLaw> strike;  // in place of a plastic curve, for an impact
     std::optional<TearLaw> tears;     // beside either
     // Values given in the study itself, by FreeCAD's property names

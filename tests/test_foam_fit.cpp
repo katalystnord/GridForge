@@ -8,6 +8,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
 #include <QTemporaryDir>
 
 #include <cmath>
@@ -117,10 +121,11 @@ void the_study_keeps_the_curve_until_a_term_is_changed()
     QFile f(curve);
     CHECK(f.open(QIODevice::WriteOnly) && f.write("strain,stress\n0.1,0.02\n") > 0);
     f.close();
-    CHECK(addFoamMaterial(study, "Foam", kFoam, &error, curve, "2 terms, within 1 %"));
+    const FoamFit fit = *fitFoam(curveOf(kFoam, 0.8), 0, 2, &error);
+    CHECK(addFoamMaterial(study, "Foam", kFoam, &error, curve, &fit));
     Study s = readStudy(study, &error);
     const Material *foam = s.setup.material("Foam");
-    CHECK(foam && foam->fittedTo == "inputs/test.csv" && foam->fittedHow == "2 terms, within 1 %" && QFile::exists(study + "/inputs/test.csv"));
+    CHECK(foam && foam->fittedTo == "inputs/test.csv" && foam->fittedHow == foamFitWords(fit) && std::abs(foam->testPressed - 0.8) < 1e-12 && foam->testPulled == 0 && QFile::exists(study + "/inputs/test.csv"));
     // Its density is no term.
     CHECK(editStudy(study, "material:Foam", {{"Density", 5e-11}, {"mu1", 0.164}}, &error));
     s = readStudy(study, &error);
@@ -130,10 +135,46 @@ void the_study_keeps_the_curve_until_a_term_is_changed()
     CHECK(s.setup.material("Foam") && s.setup.material("Foam")->fittedTo.isEmpty());
 }
 
+// The 10 x 20 x 30 mm box of fixtures/calculix/box-foam, pressed by 30 % by the real ccx through
+// gf-study, its terms of a test that went to 20 %: told, and by how much.
+int pressed(const QString &gfStudy, const QString &fixtures, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out + "/inputs");
+    CHECK(QFile::copy(fixtures + "/step/box.step", out + "/box.step"));
+    QFile from(fixtures + "/calculix/box-foam/compression.json"), to(out + "/study.json"), curve(out + "/inputs/foam.csv");
+    CHECK(from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly) && curve.open(QIODevice::WriteOnly) && curve.write("0.2,0.02\n") > 0);
+    QJsonObject setup = QJsonDocument::fromJson(from.readAll()).object()["setup"].toObject(), materials = setup["materials"].toObject(),
+                foam = materials["Foam"].toObject();
+    foam["fitted to"] = QJsonObject{{"file", "inputs/foam.csv"}, {"how", "1 term, within 1 %"}, {"pressed by", 0.2}, {"pulled by", 0}};
+    materials["Foam"] = foam;
+    setup["materials"] = materials;
+    QJsonObject step = setup["steps"].toArray()[0].toObject();
+    step["output"] = QJsonArray{"displacement", "stress"};  // no strain asked for
+    setup["steps"] = QJsonArray{step};
+    QFile sample(QString(GF_EXAMPLES) + "/colliding-bars/study.json");
+    CHECK(sample.open(QIODevice::ReadOnly));
+    QJsonObject study = QJsonDocument::fromJson(QString::fromUtf8(sample.readAll()).replace("bars.step", "box.step").toUtf8()).object();
+    study["setup"] = setup;
+    CHECK(to.write(QJsonDocument(study).toJson()) > 0);
+    to.close(), curve.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(300000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    CHECK(said.contains("Foam is pressed by up to 30.0 % (at time 1), and its test went to 20 %"));
+    if (failures)
+        std::printf("%s\n", said.constData());
+    return failures;
+}
+
 } // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    if (argc == 5 && QString(argv[1]) == "--pressed")
+        return pressed(argv[2], argv[3], argv[4]) ? 1 : 0;
     for (const auto &[name, run] : {std::pair<const char *, std::function<void()>>
              {"the_stress_is_the_one_ccx_gave", the_stress_is_the_one_ccx_gave},
              {"a_known_foams_curve_gives_back_its_terms", a_known_foams_curve_gives_back_its_terms},

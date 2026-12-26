@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FoamFit.h"
 #include "core/LoadChoice.h"
 #include "core/ToolkitInstall.h"
 #include "core/MaterialLibrary.h"
@@ -507,7 +508,8 @@ private:
     // The Add Material form's foam, fitted to a test: the curve, how well, and what
     // was filled in (changed by hand, it is no longer the fit).
     QStringList foamFields() const;
-    QString m_foamCurve, m_foamHow;
+    QString m_foamCurve;
+    std::optional<core::FoamFit> m_foamFit;
     QStringList m_foamTexts;
     QPointer<QLabel> m_foamFitted;
     QStringList m_plasticNotes;
