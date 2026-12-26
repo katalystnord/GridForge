@@ -100,7 +100,8 @@ QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSerie
 // the modes leave out a part of the load: ccx's reactions are the modes' alone, and what
 // the higher ones would have carried straight through is missing at every frequency alike.
 // It is told from the balance of what is pushed, moved and held, where the loads are
-// forces, moments and gravity and nothing else holds the part.
+// forces, moments and gravity and nothing else holds the part. An elastic support's is its springs',
+// from how far its faces move; with one, and a cycle, what is passed on in all, damping included.
 gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,
                                   QString *note);
 

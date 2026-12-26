@@ -580,6 +580,12 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
 endif()
 
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    # NEGATIVE CHECKS, 2026-12-26: test_frequency_response red with the springs along the faces left
+    # out of what they give, and with the push left out of what is passed on.
+    add_test(NAME ccx_shakes_a_beam_on_springs_as_by_hand
+        COMMAND test_frequency_response --mounts $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/sprung-beam)
+    set_tests_properties(ccx_shakes_a_beam_on_springs_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
     add_test(NAME ccx_shakes_a_free_beam_as_by_hand
         COMMAND test_frequency_response --free $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/free-beam)
     set_tests_properties(ccx_shakes_a_free_beam_as_by_hand PROPERTIES

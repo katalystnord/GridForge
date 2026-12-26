@@ -182,6 +182,28 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
+### On mounts
+
+A machine on rubber or springs: [an elastic support](elastic-supports.md) that pulls as it pushes. With
+`reaction` asked for, its column is what the springs give. A second one, **force passed on with
+damping**, is all that goes through to what the part stands on: the push and what the mass throws about
+together. Well below the natural frequency the two are alike; far above it the damping carries much of it, and
+[how well a mount isolates](https://www.scribd.com/document/519575354/Sess-33-Transmissibility) is judged by both together.
+It counts all the damping given as sitting in the mounts, and is told where the loads are forces,
+moments and gravity.
+
+The beam below on springs of 0.1 MPa/mm under all of it, 10 N evenly from above, damping 0.05
+(`ccx_shakes_a_beam_on_springs_as_by_hand`), as one mass on one spring:
+
+| | in the springs, by hand | solved | passed on, by hand | solved |
+|---|---|---|---|---|
+| 20 Hz | 10.125 N | 10.125 N | 10.126 N | 10.126 N |
+| 179.6 Hz, its natural frequency | 100.00 N | 100.00 N | 100.50 N | 100.50 N |
+| 1000 Hz | 0.3334 N | 0.3334 N | 0.3816 N | 0.3816 N |
+
+What the modes leave out cannot be told from what the damping carries there, so no note says it.
+[Over time](response-over-time.md) only the springs' force is given.
+
 ## Hung free
 
 A part tapped on two strings, as a test laboratory hangs it, has no support: leave it out. The part then

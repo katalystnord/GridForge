@@ -2108,7 +2108,9 @@ QStringList heldGroups(const gf::core::Setup &setup, const gf::core::AnalysisSte
     *all = true;
     for (const auto *list : {&setup.supports, &step.supports})
         for (const gf::core::Support &s : *list) {
-            if (s.elastic || !find(mesh, s.group, true))
+            if (s.elastic)
+                continue;  // its springs' force is another matter: Springs
+            if (!find(mesh, s.group, true))
                 *all = false;
             else if (!groups.contains(s.group))
                 groups << s.group;
@@ -2139,6 +2141,44 @@ Swing sumOver(const std::set<vtkIdType> &nodes, const Halves &of)
             sum[d] += v[d];
     }
     return sum;
+}
+
+// An elastic support's springs: what they push the part with, from how far each of its nodes moves.
+struct Springs {
+    QString group;
+    std::map<vtkIdType, std::array<std::array<double, 3>, 3>> pull;
+    Swing at(const Halves &moved) const
+    {
+        Swing force{};
+        for (const auto &[node, k] : pull) {
+            const Swing u = moved.at(node);
+            for (size_t d = 0; d < 3; ++d)
+                for (size_t e = 0; e < 3; ++e)
+                    force[d] -= k[d][e] * u[e];
+        }
+        return force;
+    }
+};
+
+std::vector<Springs> springsUnder(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
+{
+    std::vector<Springs> out;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    const auto sides = gf::core::sideFaces(grid);
+    bool byNodes = false;
+    for (const gf::core::Support &s : setup.supports) {
+        if (!s.elastic)
+            continue;
+        Springs under{s.group, {}};
+        for (const OuterFace &f : outerFaces(mesh, setup, sides, s.group, &byNodes))
+            for (const GaussPoint &p : pointsOf(grid, f))
+                for (const auto &[node, share] : p.shape)
+                    for (size_t d = 0; d < 3; ++d)
+                        for (size_t e = 0; e < 3; ++e)
+                            under.pull[node][d][e] += p.size * share * ((*s.elastic - s.elasticAlong) * p.normal[d] * p.normal[e] + (d == e ? s.elasticAlong : 0));
+        out.push_back(std::move(under));
+    }
+    return out;
 }
 
 // Each node's part of the mass, by the elements' own shapes: what moves, moves with it.
@@ -2187,7 +2227,8 @@ gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::
     const bool cycle = bool(step.response);
     bool all = true;
     const QStringList groups = heldGroups(setup, step, mesh, &all);
-    if (groups.isEmpty())
+    const std::vector<Springs> springs = springsUnder(setup, mesh);
+    if (groups.isEmpty() && springs.empty())
         return table;
     table.heads << (cycle ? "frequency Hz" : "time s");
     std::vector<std::set<vtkIdType>> nodes;
@@ -2198,10 +2239,17 @@ gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::
         nodes.emplace_back(of.begin(), of.end());
         held.insert(of.begin(), of.end());
     }
-    table.columns.resize(size_t(table.heads.size()));
+    for (const Springs &s : springs)
+        table.heads << QString("force in %1 N").arg(s.group);
     const bool balanced = all && std::all_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
         return l.kind == Kind::Force || l.kind == Kind::Moment || l.kind == Kind::Gravity;
     });
+    // The damping's share is in no support's force. On springs it counts: far above the
+    // natural frequency it is most of what goes through (what the push and the mass leave).
+    const bool passed = balanced && cycle && !springs.empty();
+    if (passed)
+        table.heads << "force passed on with damping N";
+    table.columns.resize(size_t(table.heads.size()));
     const std::map<vtkIdType, double> masses = balanced ? massAtNodes(setup, mesh) : std::map<vtkIdType, double>();
     double mass = 0;
     for (const auto &[node, m] : masses)
@@ -2236,7 +2284,12 @@ gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::
         table.columns[0].push_back(t.time);
         for (size_t g = 0; g < nodes.size(); ++g)
             table.columns[g + 1].push_back(told ? sizeOf(sumOver(nodes[g], force)) : NAN);
-        if (!balanced || !told || !moved.first || (cycle && !moved.second))
+        const bool followed = moved.first && (moved.second || !cycle);
+        for (size_t g = 0; g < springs.size(); ++g)
+            table.columns[nodes.size() + g + 1].push_back(followed ? sizeOf(springs[g].at(moved)) : NAN);
+        if (passed)
+            table.columns.back().push_back(NAN);
+        if (!balanced || !told || !followed)
             continue;
         Row row{t.time, sumOver(held, force), {}};
         const Swing push = pushAt(t.time);
@@ -2248,9 +2301,17 @@ gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::
             for (size_t d = 0; d < 3; ++d)
                 row.moved[d] += m * u[d];
         }
+        if (passed) {
+            const double w = 2 * std::numbers::pi * t.time;
+            Swing whole = push;
+            for (size_t d = 0; d < 3; ++d)
+                whole[d] += w * w * row.moved[d];
+            table.columns.back().back() = sizeOf(whole);
+        }
         rows.push_back(row);
     }
-    if (rows.empty())
+    // On springs what the modes leave out cannot be told from what the damping carries.
+    if (rows.empty() || !springs.empty())
         return table;
     // Pushed, held and thrown about by its own mass: nothing is left over but what the modes leave out.
     if (cycle) {

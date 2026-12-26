@@ -47,6 +47,9 @@ results.json's `"elastic supports"`. The bed above gives back the 500 N pressed 
 that pulls more than a hundredth of what it pushes is told of in the run's notes, with the share
 of its faces: 41 % of that bed, towards the beam's ends.
 
+In a shaken step it is a column against the frequency or over time, with what the damping passes on
+besides ([on mounts](frequency-response.md#on-mounts)).
+
 ## How it is written
 
 A spring at each point the faces' loads are summed at (three, with springs along the faces), tied to the face's nodes by an equation:

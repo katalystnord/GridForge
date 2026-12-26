@@ -528,6 +528,45 @@ CASE(what_holds_a_shaken_part_is_told_with_what_the_modes_leave_out)
     CHECK(supportForces(setup, mesh, without, &note).rows() == 0);
 }
 
+CASE(what_goes_through_springs_is_told_with_the_dampings_share)
+{
+    // The beam's root on springs of 0.1 MPa/mm across it and 0.05 along, and the beam moved whole.
+    QString error;
+    gf::core::Setup setup = beam({{"output", QJsonArray{"displacement", "reaction"}}}, &error);
+    setup.supports[0].fixed = false;
+    setup.supports[0].elastic = 0.1, setup.supports[0].elasticAlong = 0.05;
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/shaken-beam/beam.step", gf::mesh::Recipe{8, 2}, &error);
+    gf::mesh::addGroupSets(mesh, setup, &error);
+    gf::core::TimePoint t;
+    t.time = 100;
+    t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    t.grid->DeepCopy(mesh.points.front().grid);
+    for (const auto &[name, x, y] : {std::tuple{"DISP", 0.003, 0.001}, std::tuple{"DISPI", 0.0, 0.002}, std::tuple{"FORC", 0.0, 0.0}, std::tuple{"FORCI", 0.0, 0.0}}) {
+        vtkNew<vtkDoubleArray> a;
+        a->SetName(name);
+        a->SetNumberOfComponents(3);
+        a->SetNumberOfTuples(t.grid->GetNumberOfPoints());
+        for (vtkIdType p = 0; p < a->GetNumberOfTuples(); ++p)
+            a->SetTuple3(p, x, y, 0);
+        t.grid->GetPointData()->AddArray(a);
+    }
+    gf::core::ResultsSeries out;
+    out.points.push_back(t);
+    QString note;
+    const gf::core::TimeTable table = supportForces(setup, mesh, out, &note);
+    CHECK(table.heads == QStringList({"frequency Hz", "force in Root N", "force passed on with damping N"}) && table.rows() == 1 && note.isEmpty());
+    if (table.columns.size() != 3 || table.rows() != 1)
+        return;
+    // The root's 160 mm2 lie across x. Of (a, b cos - c sin) the most is worked out by the squares.
+    auto most = [](double x, double y, double yi) {
+        const double rr = x * x + y * y, ii = yi * yi, ri = y * yi;
+        return std::sqrt((rr + ii) / 2 + std::hypot((rr - ii) / 2, ri));
+    };
+    const double thrown = 7.85e-9 * 32000 * std::pow(2 * std::numbers::pi * 100, 2);
+    CHECK(std::abs(table.columns[1][0] / most(160 * 0.1 * 0.003, 160 * 0.05 * 0.001, 160 * 0.05 * 0.002) - 1) < 1e-6);
+    CHECK(std::abs(table.columns[2][0] / most(thrown * 0.003, 10 + thrown * 0.001, thrown * 0.002) - 1) < 1e-4);
+}
+
 CASE(a_study_is_shaken_and_its_range_and_damping_edited)
 {
     QTemporaryDir dir;
@@ -741,6 +780,51 @@ int solveFree(const QString &gfStudy, const QString &examples, const QString &ou
     return failures;
 }
 
+// On springs of 0.1 MPa/mm under all of it and pushed evenly from above, it is one mass on one
+// spring: what the springs give, and what goes through with a damping of 5 % of critical.
+int solveMounts(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/shaken-beam/beam.step", out + "/beam.step"));
+    QJsonObject study = example(), setup = study["setup"].toObject(), groups = setup["groups"].toObject(), step = setup["steps"].toArray()[0].toObject();
+    groups["Under"] = QJsonObject{{"faces", QJsonArray{3}}};
+    groups["Over"] = QJsonObject{{"faces", QJsonArray{4}}};
+    setup["groups"] = groups;
+    setup["supports"] = QJsonArray{QJsonObject{{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 0.1}, {"stiffness along", 0.1}}}}};
+    step["to"] = 1000, step["damping"] = 0.05;
+    step["loads"] = QJsonArray{QJsonObject{{"group", "Over"}, {"force", QJsonObject{{"y", 10}}}}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    QFile file(out + "/study.json");
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    std::printf("%s\n", p.readAll().constData());
+    QFile csv(out + "/steps/solve/runs/1/results/over-frequency.csv");
+    CHECK(csv.open(QIODevice::ReadOnly));
+    QString error;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
+    CHECK(table.heads.mid(3) == QStringList({"force in Under N", "force passed on with damping N"}) && table.rows() > 20);
+    if (table.columns.size() != 5)
+        return 1;
+    const double mass = kDensity * kArea * kLength, stiff = 0.1 * 16 * kLength, own = std::sqrt(stiff / mass);
+    double apart = 0, through = 0;
+    for (size_t k = 0; k < table.rows(); ++k) {
+        const double w = 2 * std::numbers::pi * table.columns[0][k];
+        const std::complex<double> u = 10 / mass / std::complex<double>(own * own - w * w, 2 * 0.05 * own * w);
+        apart = std::max(apart, std::abs(table.columns[3][k] / (stiff * std::abs(u)) - 1));
+        through = std::max(through, std::abs(table.columns[4][k] / std::abs(std::complex<double>(stiff, 2 * 0.05 * own * w * mass) * u) - 1));
+    }
+    std::printf("on springs: %g N in them and %g N passed on at 1000 Hz; at the most %g and %g off the answer by hand\n", table.columns[3].back(),
+                table.columns[4].back(), apart, through);
+    CHECK(apart < 1e-3 && through < 1e-3);
+    return failures;
+}
+
 int solveBeam(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -922,6 +1006,8 @@ int main(int argc, char **argv)
         return solveBeam(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--free")
         return solveFree(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--mounts")
+        return solveMounts(argv[2], argv[3], argv[4]);
     for (auto &[name, run] : cases()) {
         const int before = failures;
         run();
