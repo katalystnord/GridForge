@@ -106,6 +106,11 @@ install(DIRECTORY python/gridforge DESTINATION lib/gridforge/python FILES_MATCHI
 # The built-in material library (resources/materials/freecad/README.md),
 # found there first (core::shippedMaterialFolders), else in the sources.
 install(DIRECTORY resources/materials/freecad DESTINATION share/gridforge/materials)
+# The worked examples (core::shippedExamplesFolder), without what was solved in
+# them here. crm661-tension fetches its measurements: for the sources only.
+install(DIRECTORY examples/ DESTINATION share/gridforge/examples
+        PATTERN "crm661-tension" EXCLUDE PATTERN "steps" EXCLUDE PATTERN "job" EXCLUDE PATTERN "job-*" EXCLUDE
+        PATTERN "__pycache__" EXCLUDE PATTERN ".gitignore" EXCLUDE)
 if(GF_BUNDLE_CCX)
     install(PROGRAMS ${GF_BUNDLE_CCX}/bin/ccx${CMAKE_EXECUTABLE_SUFFIX} DESTINATION lib/gridforge/toolkits/calculix)
     install(DIRECTORY ${GF_BUNDLE_CCX}/share/doc/ccx DESTINATION share/doc)

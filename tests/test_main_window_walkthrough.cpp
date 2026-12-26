@@ -5529,6 +5529,22 @@ private slots:
         QVERIFY(!w.findChild<QLabel *>("nextStep")->text().contains("changed"));
     }
 
+    // Every shipped example is in the File menu; one chosen is copied and open.
+    void an_example_is_copied_and_opened()
+    {
+        MainWindow w;
+        w.show();
+        auto *menu = w.findChild<QMenu *>("examplesMenu");
+        QVERIFY(menu && menu->actions().size() >= 20);
+        QVERIFY(w.findChild<QAction *>("example bolted-joint"));
+        QTemporaryDir dir;
+        for (const gf::core::Example &e : gf::core::examples(GF_EXAMPLES))
+            if (e.name == "bolted-joint")
+                QVERIFY(w.newStudyFromExample(e, dir.path()));
+        QVERIFY(QFile::exists(dir.filePath("bolted-joint/study.json")));
+        QVERIFY(findItem(w.findChild<QTreeWidget *>("studyTree"), "Materials"));
+    }
+
     // The tree as a checklist (step 7 of the redesign): a new study lacks
     // a material, a support and a load, each marked so on its row, with
     // why; the box study has them all, each marked done.

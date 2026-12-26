@@ -3,6 +3,7 @@
 #include "core/FoamFit.h"
 #include "core/LoadChoice.h"
 #include "core/ToolkitInstall.h"
+#include "core/Examples.h"
 #include "core/MaterialLibrary.h"
 
 // The application window: layout A of docs/survey/gui-layouts.md (David,
@@ -173,6 +174,8 @@ public:
     // FreeCAD's .brep, with its group file if beside it), opened; its
     // mesh size suggested from the part's size.
     bool newStudy(const QString &geometry, const QString &folder);
+    // File, New Study from an Example: its copy in `into`, opened.
+    bool newStudyFromExample(const core::Example &example, const QString &into);
     // Study, Replace Geometry: the new file in the study's place (the old
     // kept), meshed, and each group's faces checked on it.
     bool replaceGeometry(const QString &geometry);

@@ -63,7 +63,8 @@ tools/run-tests.sh
 A study is a folder with its `study.json` (docs/specs/study-v1.md): the
 geometry (a STEP file or a FreeCAD .brep), the mesh, the set-up
 (materials, supports, loads, steps) and what runs. File, New Study from Geometry makes
-one from a geometry file. The status bar says the one next step;
+one from a geometry file, and File, New Study from an Example copies one of the
+[worked examples](examples/) to a folder of yours. The status bar says the one next step;
 faces are picked on the mesh and named as groups; Properties edits the
 mesh (its size, order, thin walls, wall layers, a finite-volume case),
 materials, supports, loads and steps; Run (F5) solves with CalculiX, its

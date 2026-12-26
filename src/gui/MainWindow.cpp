@@ -609,6 +609,21 @@ void MainWindow::buildActions()
         if (!folder.isEmpty())
             newStudy(geometry, folder);
     });
+    QMenu *examples = file->addMenu(tr("New Study from an &Example"));
+    examples->setObjectName(QStringLiteral("examplesMenu"));
+    examples->setToolTipsVisible(true);
+    for (const core::Example &e :
+         core::examples(core::shippedExamplesFolder(QCoreApplication::applicationDirPath(), GF_SHIPPED_EXAMPLES))) {
+        QAction *a = examples->addAction(QString(e.title).replace('&', "&&"));
+        a->setObjectName("example " + e.name);
+        a->setToolTip(tr("Copied into a folder of yours as %1, and opened").arg(e.name));
+        connect(a, &QAction::triggered, this, [this, e] {
+            const QString into = QFileDialog::getExistingDirectory(this, tr("Where to put the folder %1").arg(e.name));
+            if (!into.isEmpty())
+                newStudyFromExample(e, into);
+        });
+    }
+    examples->menuAction()->setVisible(!examples->isEmpty());
     QAction *reload = file->addAction(icon("pqReloadFile"), tr("&Reload"));
     reload->setObjectName(QStringLiteral("reloadStudy"));
     connect(reload, &QAction::triggered, this, [this] {
@@ -3577,6 +3592,20 @@ bool MainWindow::newStudy(const QString &geometry, const QString &folder)
             .arg(size),
         Tone::Done);
     return openStudy(folder);
+}
+
+bool MainWindow::newStudyFromExample(const core::Example &example, const QString &into)
+{
+    QString error;
+    const QString study = core::copyExample(example, into, &error);
+    if (study.isEmpty()) {
+        say(tr("Cannot copy the example: %1").arg(error), Tone::Problem);
+        return false;
+    }
+    say(tr("The example is in %1; its README.md there tells what it shows and what to expect")
+            .arg(QDir::toNativeSeparators(example.study.isEmpty() ? study : QFileInfo(study).path())),
+        Tone::Done);
+    return openStudy(study);
 }
 
 QString MainWindow::freecadGroupsFile() const

@@ -225,6 +225,13 @@ target_compile_definitions(test_material_library PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
 add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
+# The shipped examples, listed and copied (examples/).
+add_executable(test_examples test_examples.cpp)
+target_link_libraries(test_examples PRIVATE gf_core)
+target_compile_definitions(test_examples PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
+add_test(NAME an_example_is_copied_where_it_can_be_written COMMAND test_examples)
+# NEGATIVE CHECKS, 2026-12-26: results copied along, a read-only file left so, a
+# second copy over the first, the installed ones not looked for: each red.
 # The material window's logic, apart from its widgets (fixtures/material-library).
 add_executable(test_material_choice test_material_choice.cpp)
 target_link_libraries(test_material_choice PRIVATE gf_core)
