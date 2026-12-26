@@ -339,6 +339,92 @@ that no example had shown (a shaft's small shoulder not meshed, a sliver of
 a face ending the program, a folded element CalculiX refuses); all are
 mended, on main.
 
+## 9. Where a surrogate would earn its place (2026-12-26)
+
+David asked for a larger study after 1.0. Two of its questions had to be
+measured first: does a network beat a cheap real solve, and does anything warn
+when it is wrong? Everything below ran on this computer's processor.
+
+**How others do it.** Ansys SimAI and Altair PhysicsAI both train on the
+user's own earlier runs. SimAI says 30 to 100 results
+are typically needed; Altair says at least 10, and dozens or hundreds for some
+uses. Each shows how close a new part lies to the training parts, and Ansys
+says its score is "not a proxy to estimate the quantitative error of the
+model". Altair's was called a confidence score and is now a similarity score.
+SimScale's first foundation model is for one kind of machine, centrifugal
+pumps. No model with open weights that predicts stress in any CAD part was
+found.
+
+**NVIDIA's own trial (2612.12282, 8 December 2026)** came out as ours in section 8
+did. On engineers' own bracket designs, the peak stress of its best model is off by a
+median of 13 % and too low in 81 % of cases; the spread between repeated
+predictions was too narrow there. A distance measured inside the network ranked the error. It
+advises training on many well-made designs, checking new ones by that
+distance, and adapting the model with solved designs of the new kind.
+
+**That distance, on our parts: not enough.** Both forms of it, at four depths of
+section 8's network, with a limit that lets 95 % of the known kinds through:
+the best stops 12 % of the forks. It does rank the error (0.60 over all parts).
+
+**A coarse solve beats the network, on every kind.** The 221 test parts of
+section 8 solved again by CalculiX with elements twice as large (one through
+the wall, quadratic), compared with the same full solves (high stress is the 99th percentile, as in
+section 8):
+
+| | network: high stress | coarse solve: high stress | coarse: displacement | coarse: von Mises field |
+|---|---|---|---|---|
+| 121 parts of known kinds | 3.9 % (nine in ten under 12) | 0.4 % (2) | 0.3 % | 4.8 % |
+| 100 forks | 33 % (59) | 1.9 % (5) | 1.3 % | 9.6 % |
+
+None of the 221 failed. Mesh, solve and results took 1.6 s (median of 20 parts, one at a
+time; the longest 7.0 s) against 2.8 s (41 s) for the full solve. Linear elements
+at that size are useless: 55 to 57 % off on 20 forks. The full solves are a yardstick, not the truth:
+their own error is not in these numbers. So for strength in the linear range,
+a surrogate for one solve has nothing to win. PRECAST (SSRN 7524756; only a search
+extract was read) feeds a coarse solve to a network; worth a try only
+where the coarse solve falls short, at the sharpest peaks.
+
+**Flow: a better start, and the solver still finishes.** A network's guess can
+be OpenFOAM's starting field instead of the answer, so the result stays a real
+solve. Papers report about 2 times or more (2312.11842) and 2 to 4 times (2611.01240).
+Tried on six of the 25 turbulent pipe flows of an earlier parameter
+study (about 720 to 750 iterations, some 160 s each), each begun five ways:
+
+| start | iterations | times faster (geometric mean) |
+|---|---|---|
+| still fluid, as GridForge does | 716 to 746 | 1 |
+| uniform stream, or potentialFoam (the same in a straight pipe) | 613 to 662 | 1.15 |
+| nearest solved case, scaled by the speed | 320 to 438 | 1.95 |
+| the same, with the flow through the cell faces (`phi`) | 178 to 430 | 2.6 |
+| its own answer: the most any start could give | 12 to 19 | about 50 |
+
+The force on the wall stays within 0.05 % of the cold start's. No training is
+involved: the neighbor start is what a network has to beat, and on NASA's
+model aircraft 2611.01240's network did. Limits: one shape and mesh, six cases, and each had
+24 solved neighbors to choose from; a study's first cases have fewer.
+
+**Data for flow.** AeroZoo (2611.17152, NVIDIA; dataset public): 3,815 solved flow
+problems with inlets, outlets and walls given as a solver gets them, seven
+families of bodies, 1.48 TB in all. CC BY 4.0, its CAD parts Apache-2.0, and the
+car bodies taken from WindsorML and AhmedML CC BY-SA 4.0, as the paper says; the dataset's own
+page is still to be read, and the training policy followed, before any use. Its best model
+errs by 6.8 % of the inlet speed on kinds it knows, and 6.8 to 8.8 times as much with
+an enclosure or a layout of inlets it has not seen: the same lesson again.
+
+**Recommended, in this order:**
+
+1. Parameter studies of a flow start each case from the nearest solved one,
+   with the start said and kept (tenets 9 and 10). About twice as fast here, no
+   AI.
+2. A quick look for strength: the coarse solve, labelled as coarse. No AI.
+3. The small model of one part's parameter study (the Gaussian process) stays
+   the surrogate GridForge ships: it is accurate, and it knows its range.
+4. A network only where solves are slow and many: a learned start for flows
+   whose shape varies, held against 1. Then plasticity and contact, not
+   measured yet.
+5. No model for any part whatever: nobody ships one, and nothing tried here
+   tells the user when it is wrong.
+
 ## Sources
 
 arXiv: 2010.03409 (MeshGraphNets), 2010.08895 (FNO), 1910.03193
@@ -350,7 +436,16 @@ FEM), 2407.07218 (weak baselines), 2305.12871 (MMGP), 2505.02974
 (learned preconditioners and solvers), 2510.15750 (I-beams),
 2606.08287 (plates with holes), 2610.03363 (GMP), 2609.36806 (CANTO),
 2502.09692 (AB-UPT), 2507.03087 (INR mechanics), 1612.01474 (deep ensembles), 2402.01960
-(conformal prediction for operators), 2406.09047 (DeepJEB).
+(conformal prediction for operators), 2406.09047 (DeepJEB), 2612.12282
+(guardrails, SimJEB and DeepJEB), 2312.11842 and 2611.01240 (learned starts
+for flows), 2611.17152 (AeroZoo).
+
+Makers' pages, read or searched 2026-12-26:
+[SimAI's confidence score](https://ansyshelp.ansys.com/public/Views/Secured/SimAI/v000/en/SimAI_ug/SimAI_ug/C_UG_SAI_confidence_score.html),
+[SimAI](https://www.ansys.com/products/simai),
+[PhysicsAI's similarity score](https://help.altair.com/hwdesktop/hwx/topics/reference/extensions/physicsai_confidence_score_r.htm),
+[PhysicsAI's questions and answers](https://community.altair.com/discussion/33338/13-frequently-asked-questions-about-altair-physicsai),
+[SimScale's pump model](https://www.businesswire.com/news/home/20250318043077/en).
 
 Repositories: github.com/NVIDIA/physicsnemo, lululxvi/deepxde,
 neuraloperator/neuraloperator, pyg-team/pytorch_geometric,

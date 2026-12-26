@@ -719,7 +719,10 @@ simpleFoam with k-omega SST, 2D) for OpenFOAM. Tried on GridForge's own
 solves 2026-12-24 (section 8): for one part with dimensions PhysicsNeMo's
 Transolver equals the Gaussian process and no more; over many parts it is
 useful for the kinds it learnt, a third off for one it did not, with no
-sign that warns of it.
+sign that warns of it. A larger study on 2026-12-26 (section 9): a coarse CalculiX
+solve beats the network on every kind of part, and a flow started from its
+nearest solved neighbor needs about half the iterations, without AI.
+Recommended first, for David to decide.
 
 ## Phase 7: More toolkits (M each)
 
