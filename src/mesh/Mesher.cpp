@@ -1215,6 +1215,7 @@ namespace {
 struct Prepared {
     int fileSolids = 0;
     int loose = 0;  // the file's faces that are in no solid, left out
+    int turned = 0;  // the file's solids that were inside out, turned
     Joined joined;
     TopTools_IndexedMapOfShape joinedFaces;
     std::vector<double> thickness, thinFaces;
@@ -1248,6 +1249,35 @@ static TopoDS_Shape solidsOnly(const TopoDS_Shape &shape, int *loose)
         return shape;
     *loose = faces.Extent() - held.Extent();
     return solids;
+}
+
+// A solid inside out, its faces looking in, encloses all but itself and has a
+// negative volume; some CAD writes one, and it was refused (review
+// 2026-12-26). The same faces in the same order, looking out.
+static TopoDS_Shape solidsLookingOut(const TopoDS_Shape &shape, int *turned)
+{
+    *turned = 0;
+    if (shape.IsNull())
+        return shape;
+    TopoDS_Compound solids;
+    BRep_Builder builder;
+    builder.MakeCompound(solids);
+    for (TopExp_Explorer e(shape, TopAbs_SOLID); e.More(); e.Next()) {
+        TopoDS_Solid solid = TopoDS::Solid(e.Current());
+        GProp_GProps props;
+        BRepGProp::VolumeProperties(solid, props);
+        if (props.Mass() < 0) {
+            TopoDS_Solid other = TopoDS::Solid(solid.Reversed());
+            GProp_GProps now;
+            BRepGProp::VolumeProperties(other, now);
+            if (now.Mass() > 0) {
+                solid = other;
+                ++*turned;
+            }
+        }
+        builder.Add(solids, solid);
+    }
+    return *turned > 0 ? TopoDS_Shape(solids) : shape;
 }
 
 // The most elements a mesh is begun for. Netgen says nothing of how many it
@@ -1310,7 +1340,7 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
         const TopoDS_Shape whole = readGeometry(path, &unread);
         if (!unread.isEmpty())
             return failed(unread);
-        const TopoDS_Shape shape = solidsOnly(whole, &prepared.loose);
+        const TopoDS_Shape shape = solidsLookingOut(solidsOnly(whole, &prepared.loose), &prepared.turned);
         // Each of the file's solids, its volume and centre, in the order
         // the solids are numbered (Solid<n>, as join() takes them).
         for (TopExp_Explorer e(shape, TopAbs_SOLID); e.More(); e.Next()) {
@@ -2304,6 +2334,8 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
     std::stable_partition(series.sets.begin(), series.sets.end(),
                           [](const gf::core::NamedSet &s) { return s.nodes; });
 
+    if (prepared.turned > 0)
+        series.provenance << QString("turned: %1 of %2 inside out, the faces now looking out").arg(plural(prepared.turned, "solid", "solids"), file);
     if (prepared.loose > 0)
         series.provenance << QString("left out: %1 of %2 in no solid").arg(plural(prepared.loose, "face", "faces"), file);
     series.provenance << "mesher: " + engine()

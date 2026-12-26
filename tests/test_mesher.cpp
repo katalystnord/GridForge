@@ -860,6 +860,24 @@ CASE(tracing_a_core_of_cubes_is_refused)
     CHECK(error == "GF_MESH_TRACE follows Netgen's stages for tetrahedra alone; unset it to make a core of cubes");
 }
 
+// The same box with its solid the other way round: -6000 mm3, and refused
+// (review 2026-12-26). The same faces, by the same numbers.
+CASE(a_solid_inside_out_is_turned_and_said)
+{
+    QString error;
+    const ResultsSeries turned = meshStep(QString(GF_FIXTURES) + "/step/turnedbox.brep", Recipe{5, 1}, &error);
+    CHECK(error.isEmpty() && grid(turned));
+    const ResultsSeries box = meshStep(QString(GF_FIXTURES) + "/freecad/box.brep", Recipe{5, 1}, &error);
+    for (int f = 1; f <= 6; ++f) {
+        const auto a = faceSignature(turned, f), b = faceSignature(box, f);
+        CHECK(a && b && gf::core::sameFace(*b, *a));
+    }
+    const auto solid = solidSignature(turned, 1);
+    CHECK(solid && std::abs(solid->volume - 6000) < 1e-9);
+    CHECK(turned.provenance.contains("turned: 1 solid of turnedbox.brep inside out, the faces now looking out"));
+    CHECK(box.provenance.filter("turned: ").isEmpty());
+}
+
 CASE(a_brep_from_freecad_is_meshed_as_its_step)
 {
     // The box written by FreeCAD's exportBrep (fixtures/freecad/box.brep):

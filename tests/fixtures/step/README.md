@@ -35,4 +35,5 @@ any mesher.
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from
 `openbox.cpp`, OpenCASCADE 7.9's own .brep writer (its STEP reader drops a
-solid whose shell is open).
+solid whose shell is open); `turnedbox.brep` is `../freecad/box.brep` with
+the orientation in its last line, +1, made -1: the box inside out, -6000 mm3.
