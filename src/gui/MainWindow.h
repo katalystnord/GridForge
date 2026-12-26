@@ -177,6 +177,9 @@ public:
     // applied with Apply. False, and said, if the file cannot be read or no
     // material's plastic curve is shown.
     bool readPlasticCurveFile(const QString &path);
+    // The Add Material form's foam terms filled in from a compression test
+    // (core/FoamFit). False, and said, for a file that is none, or no such form.
+    bool fitFoamTo(const QString &path);
 
     // A view (the direction looked in, and up) turned to show a movement
     // along `moved`: tipped in the plane of the view and the movement until
@@ -501,6 +504,12 @@ private:
     QPointer<QLabel> m_plasticCheck, m_plasticSource;
     QPointer<QPushButton> m_plasticApply;
     QString m_plasticMaterial;
+    // The Add Material form's foam, fitted to a test: the curve, how well, and what
+    // was filled in (changed by hand, it is no longer the fit).
+    QStringList foamFields() const;
+    QString m_foamCurve, m_foamHow;
+    QStringList m_foamTexts;
+    QPointer<QLabel> m_foamFitted;
     QStringList m_plasticNotes;
     bool m_plasticRead = false, m_plasticTyped = false;
     QString m_editKey;  // the item whose values the Properties fields edit

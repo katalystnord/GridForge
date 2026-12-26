@@ -8,6 +8,7 @@
 //                                             the suite, which runs the parts at once
 
 #include "calculix/FrdToVtk.h"
+#include "core/FoamFit.h"
 #include "core/Convergence.h"
 #include "core/ProcessTree.h"
 #include "core/Study.h"
@@ -3578,6 +3579,27 @@ private slots:
         props = w.findChild<QWidget *>("properties");
         QVERIFY(props->findChild<QLineEdit *>("edit:mu1") && !props->findChild<QLineEdit *>("edit:YoungsModulus"));
         QCOMPARE(props->findChild<QLineEdit *>("edit:nu1")->text(), QString("0.1"));
+        // Fitted to a test: the terms filled in, the curve kept with the study.
+        addBlankMaterial(w);
+        props = w.findChild<QWidget *>("properties");
+        props->findChild<QComboBox *>("materialModel")->setCurrentText("Hyperfoam");
+        QTest::keyClicks(props->findChild<QLineEdit *>("materialName"), "Tested foam");
+        QFile curve(dir.filePath("press.csv"));
+        QVERIFY(curve.open(QIODevice::WriteOnly));
+        curve.write("strain,stress MPa\n");
+        for (int i = 1; i <= 30; ++i)
+            curve.write(QString("%1,%2\n").arg(0.02 * i).arg(-gf::core::foamStress({{0.164, 8.88, 0}}, 1 - 0.02 * i), 0, 'g', 10).toUtf8());
+        curve.close();
+        QVERIFY(w.fitFoamTo(curve.fileName()));
+        QVERIFY(std::abs(props->findChild<QLineEdit *>("foam:alpha1")->text().toDouble() - 8.88) < 1e-3);
+        QVERIFY(props->findChild<QLineEdit *>("foam:alpha2")->text().isEmpty());
+        QVERIFY(props->findChild<QLabel *>("foamFitted")->text().contains("pressed by up to 60 %"));
+        insidePanel(w);
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-foam-fit.png");
+        clickLaidOut(props->findChild<QPushButton *>("applyMaterial"));
+        QCOMPARE(gf::core::readStudy(study, &error).setup.material("Tested foam")->fittedTo, QString("inputs/press.csv"));
+        QVERIFY(QFile::exists(study + "/inputs/press.csv"));
         // A term the study would refuse is said, and nothing written.
         addBlankMaterial(w);
         props = w.findChild<QWidget *>("properties");

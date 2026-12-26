@@ -191,6 +191,15 @@ target_compile_definitions(test_material_card PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_card)
 
+# A foam's terms fitted to a compression test (docs/foams.md).
+# NEGATIVE CHECKS, 2026-12-26: red with a mu below 0 let through, always three terms, the
+# grid's alphas not narrowed, the widening left out, the curve still named once a term is
+# changed; the walkthrough's with the curve not kept from the window.
+add_executable(test_foam_fit test_foam_fit.cpp)
+target_link_libraries(test_foam_fit PRIVATE gf_core)
+target_compile_definitions(test_foam_fit PRIVATE GF_EXAMPLES="${PROJECT_SOURCE_DIR}/examples")
+add_test(NAME a_foam_is_fitted_to_its_compression_test COMMAND test_foam_fit)
+
 # A material's plastic curve (docs/material-window.md, the plastic curve)
 add_executable(test_plastic_curve test_plastic_curve.cpp)
 target_link_libraries(test_plastic_curve PRIVATE gf_core)

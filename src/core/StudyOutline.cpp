@@ -295,6 +295,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         if (!m.hyperfoam.empty()) {
             detail << (m.hyperfoam.size() == 1 ? QString("hyperfoam of 1 term")
                                                : QString("hyperfoam of %1 terms").arg(m.hyperfoam.size()));
+            if (!m.fittedTo.isEmpty())
+                detail << "fitted to " + QFileInfo(m.fittedTo).fileName();
             anyPlastic = true;  // large displacements, as for a plastic material
         }
         materials.children.push_back({m.name, detail.join(", "), "material", "material:" + m.name, {}});

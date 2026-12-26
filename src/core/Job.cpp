@@ -79,6 +79,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
             for (const FoamTerm &t : m.hyperfoam)
                 terms.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
             out["hyperfoam"] = terms;
+            if (!m.fittedTo.isEmpty())
+                out["fitted to"] = QJsonObject{{"file", m.fittedTo}, {"how", m.fittedHow}};
         }
         if (const auto &law = m.strike)
             out["johnson cook"] = QJsonObject{{"A", law->a}, {"B", law->b}, {"n", law->n}, {"C", law->c}, {"reference rate", law->rate}};

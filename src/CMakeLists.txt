@@ -16,6 +16,7 @@ add_library(gf_core STATIC
     core/Setup.cpp
     core/MaterialCard.cpp
     core/PlasticCurve.cpp
+    core/FoamFit.cpp
     core/MaterialLibrary.cpp
     core/MaterialImport.cpp
     core/MaterialSearch.cpp

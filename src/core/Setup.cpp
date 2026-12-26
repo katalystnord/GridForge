@@ -626,6 +626,15 @@ Setup read(const QJsonObject &o)
             material.source[v.key()] = v.value().toString();
         if (m.contains("hyperfoam"))
             material.hyperfoam = foamTerms(m, where);
+        if (m.contains("fitted to")) {
+            const QJsonObject o = m["fitted to"].toObject();
+            if (material.hyperfoam.empty())
+                fault(where + ".fitted to", "only a hyperfoam's terms are fitted to a curve");
+            material.fittedTo = o["file"].toString();
+            material.fittedHow = o["how"].toString();
+            if (material.fittedTo.isEmpty())
+                fault(where + ".fitted to", "no file: {\"file\": \"inputs/foam.csv\", \"how\": \"2 terms, within 1 %\"}");
+        }
         if (m.contains("johnson cook")) {
             const QString at = where + ".johnson cook";
             const QJsonObject o = m["johnson cook"].toObject();

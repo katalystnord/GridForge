@@ -776,6 +776,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             // stiffness in ccx 2.23 (rubber.f computes a foam's stress only
             // for kode < -15, and N=1 is -15), so one term is written as two,
             // the second with mu 0: the same energy.
+            if (!m.fittedTo.isEmpty())
+                text += QString("** material %1: a hyperfoam fitted to %2: %3\n").arg(m.name, m.fittedTo, m.fittedHow);
             std::vector<gf::core::FoamTerm> terms = m.hyperfoam;
             if (terms.size() == 1) {
                 terms.push_back({0, 1, 0});

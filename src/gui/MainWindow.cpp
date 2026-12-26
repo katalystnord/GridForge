@@ -35,6 +35,7 @@
 #include "core/MaterialChoice.h"
 #include "core/MaterialImport.h"
 #include "core/MaterialCard.h"
+#include "core/FoamFit.h"
 #include "core/PlasticCurve.h"
 #include "core/StudyEdit.h"
 #include "mesh/Surface.h"
@@ -4016,6 +4017,54 @@ bool MainWindow::readPlasticCurveFile(const QString &path)
     return true;
 }
 
+QStringList MainWindow::foamFields() const
+{
+    QStringList out;
+    for (int t = 1; t <= 3; ++t)
+        for (const char *name : {"mu", "alpha", "nu"})
+            if (const auto *field = m_properties->findChild<QLineEdit *>(QString("foam:%1%2").arg(name).arg(t)))
+                out << field->text().trimmed();
+    return out;
+}
+
+bool MainWindow::fitFoamTo(const QString &path)
+{
+    auto refuse = [&](const QString &why) {
+        say(tr("Cannot fit a foam to %1: %2").arg(QFileInfo(path).fileName(), why), Tone::Problem);
+        return false;
+    };
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return refuse(file.errorString());
+    QString error;
+    const std::vector<std::array<double, 2>> rows = core::readPairs(QString::fromUtf8(file.readAll()), &error);
+    if (rows.empty())
+        return refuse(error);
+    const auto *first = m_properties->findChild<QLineEdit *>(QStringLiteral("foam:nu1"));
+    if (!first)
+        return refuse(tr("no foam is being added"));
+    const QString nu = first->text().trimmed();
+    bool number = true;
+    const double poisson = nu.isEmpty() ? 0 : nu.toDouble(&number);
+    if (!number)
+        return refuse(tr("nu is not a number"));
+    const std::optional<core::FoamFit> fit = core::fitFoam(rows, poisson, 0, &error);
+    if (!fit)
+        return refuse(error);
+    for (int t = 1; t <= 3; ++t) {
+        const bool there = size_t(t) <= fit->terms.size();
+        const core::FoamTerm term = there ? fit->terms[size_t(t - 1)] : core::FoamTerm();
+        for (const auto &[name, value] : {std::pair{"mu", term.mu}, std::pair{"alpha", term.alpha}, std::pair{"nu", term.nu}})
+            m_properties->findChild<QLineEdit *>(QString("foam:%1%2").arg(name).arg(t))->setText(there ? QString::number(value, 'g', 7) : QString());
+    }
+    m_foamCurve = path;
+    m_foamHow = core::foamFitWords(*fit);
+    m_foamTexts = foamFields();
+    m_foamFitted->setText(tr("Fitted to %1: %2").arg(QFileInfo(path).fileName(), m_foamHow));
+    say(tr("The foam is fitted to %1: %2").arg(QFileInfo(path).fileName(), m_foamHow), fit->mean > 0.1 ? Tone::Warning : Tone::Done);
+    return true;
+}
+
 // "Blank material": a material of values typed here, no card: elastic (E,
 // nu, density) or a hyperfoam by its terms (study spec 4.3).
 void MainWindow::showMaterialForm()
@@ -4091,6 +4140,27 @@ void MainWindow::showMaterialForm()
         termRows.push_back(row);
         m_propertyForm->addRow(tr("Term %1").arg(t), row);
     }
+    // Or fitted to a compression test (core/FoamFit): the terms are filled in, to be
+    // looked at and added, or changed.
+    m_foamCurve.clear();
+    auto *fit = new QPushButton(tr("Fit to a test..."), m_properties);
+    fit->setObjectName(QStringLiteral("foamFit"));
+    fit->setToolTip(tr("Rows of strain (a part of 1) and stress (%1) of a block pressed with its sides free, as engineering "
+                       "strain and stress; Poisson's ratio is the first term's nu, or 0")
+                        .arg(metres ? "Pa" : "MPa"));
+    m_foamFitted = new QLabel(m_properties);
+    m_foamFitted->setObjectName(QStringLiteral("foamFitted"));
+    m_foamFitted->setWordWrap(true);
+    termRows.push_back(fit);
+    termRows.push_back(m_foamFitted);
+    m_propertyForm->addRow(fit);
+    m_propertyForm->addRow(m_foamFitted);
+    connect(fit, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("A foam's compression test"), m_study.folder,
+                                                          tr("Rows of strain and stress (*.csv *.txt *.tsv);;All files (*)"));
+        if (!path.isEmpty())
+            fitFoamTo(path);
+    });
     auto showModel = [this, e, nu, density, conductivity, expansion, specificHeat, termRows](int foam) {
         m_propertyForm->setRowVisible(e, !foam);
         m_propertyForm->setRowVisible(nu, !foam);
@@ -4137,7 +4207,9 @@ void MainWindow::showMaterialForm()
                 }
                 foam.push_back({v[0], v[1], v[2]});
             }
-            if (!core::addFoamMaterial(m_study.folder, material, foam, &error)) {
+            const bool asFitted = !m_foamCurve.isEmpty() && foamFields() == m_foamTexts;
+            if (!core::addFoamMaterial(m_study.folder, material, foam, &error, asFitted ? m_foamCurve : QString(),
+                                       asFitted ? m_foamHow : QString())) {
                 say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
                 return;
             }

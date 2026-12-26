@@ -70,6 +70,9 @@ struct Material {
     // A hyperfoam's terms, 1 to 3, in the study's units; empty for an
     // elastic material. A foam's stiffness is all here (no elastic values).
     std::vector<FoamTerm> hyperfoam;
+    // The measured curve its terms were fitted to, in the study, and how well
+    // (core/FoamFit); both empty for terms given.
+    QString fittedTo, fittedHow;
     std::optional<StrikeLaw> strike;  // in place of a plastic curve, for an impact
     std::optional<TearLaw> tears;     // beside either
     // Values given in the study itself, by FreeCAD's property names

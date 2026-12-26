@@ -1060,6 +1060,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     return fail(QString("%1 has no %2 to edit").arg(key, field));
                 }
             }
+            if (terms != m.value("hyperfoam").toArray())
+                m.remove("fitted to");  // they are no longer the ones fitted
             m["hyperfoam"] = terms;
             QJsonObject v = m.value("values").toObject();
             for (const auto &[field, value] : values) {
@@ -1752,7 +1754,7 @@ bool removeContact(const QString &folder, int index, QString *error)
 }
 
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
-                     QString *error)
+                     QString *error, const QString &curve, const QString &how)
 {
     const QString named = name.trimmed();
     auto refuse = [&](const QString &why) {
@@ -1765,6 +1767,9 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
     const Study before = readStudy(folder, error);
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
+    QString kept;
+    if (!curve.isEmpty() && !keepCard(folder, curve, &kept, error, true))
+        return false;
     // The terms are checked as the study is read (rewriteStudy).
     return rewriteStudy(
         folder,
@@ -1775,7 +1780,10 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
             QJsonArray list;
             for (const FoamTerm &t : terms)
                 list.append(QJsonObject{{"mu", t.mu}, {"alpha", t.alpha}, {"nu", t.nu}});
-            materials[named] = QJsonObject{{"hyperfoam", list}};
+            QJsonObject foam{{"hyperfoam", list}};
+            if (!kept.isEmpty())
+                foam["fitted to"] = QJsonObject{{"file", kept}, {"how", how}};
+            materials[named] = foam;
             setup["materials"] = materials;
             root["setup"] = setup;
             return root;

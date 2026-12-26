@@ -122,8 +122,10 @@ bool removeContact(const QString &folder, int index, QString *error);
 // Adds a hyperfoam (study spec 4.3) by its terms, in the study's units.
 // False with *error, the file kept, for a name taken or terms the study
 // would refuse (said as reading the study says it).
+// Terms fitted to a measured curve (core/FoamFit) name its file, copied into inputs/
+// beside any other of that name, and say how well they follow it, until one is changed.
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
-                     QString *error);
+                     QString *error, const QString &curve = {}, const QString &how = {});
 
 // Gives a group of solids its material (study spec 4.4), in place of any
 // it had. False with *error for no such group or material, or a group of

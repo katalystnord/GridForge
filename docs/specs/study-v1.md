@@ -624,6 +624,12 @@ plastic block beside the terms. A step with a foam has large
 displacements; one turning them off is refused, as ccx turns them on
 regardless.
 
+**Fitted to a test** (added 2026-12-26): terms fitted to a measured curve say so, `"fitted to": {"file":
+"inputs/foam.csv", "how": "2 terms, within 1.2 % in the mean, ..."}`, beside `"hyperfoam"`: the
+curve as it was measured, kept in the study, and how well the terms follow it. The deck says both. A
+term changed afterwards takes it away. The terms themselves are what is solved with. See
+[docs/foams.md](../foams.md).
+
 ccx 2.23's `*HYPERFOAM, N=1` has no stiffness (its foam stress is
 computed only for N=2 and N=3), so one term is written to ccx as N=2
 with a second term of mu 0, and the deck says so

@@ -450,8 +450,8 @@ fitted to. Steps seen so far:
   at every node (fixture box-foam). Found: ccx 2.23's N=1 has no
   stiffness and stops without a message; one term is written as N=2
   with a zero second term. Added from the window too: Study, Add
-  Material, Model Hyperfoam. Not yet: fitting the terms to a measured
-  compression test.
+  Material, Model Hyperfoam. Fitted to a measured compression test
+  2026-12-26, after 1.0 ([docs/foams.md](docs/foams.md)).
 - Buckling, for compression of slender parts and struts.
   Started 2026-11-27: a buckling step (study spec 4.5, ccx's *BUCKLE):
   its factors and mode shapes, the column of fixture column-buckle to
