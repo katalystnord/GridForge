@@ -2417,6 +2417,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
+    # The guide's study to its end, solved and refined by the real ccx: the
+    # walkthrough's own run of it stops before Run (review 2026-12-26).
+    # NEGATIVE CHECK, 2026-12-26: the hand answer made 10 % larger: red.
+    if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+        add_test(NAME the_first_study_is_solved_in_the_window_as_its_guide_says
+                 COMMAND ${GF_XVFB_RUN} -a -n 300 -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough>
+                         the_first_study_goes_as_its_guide_says)
+        set_tests_properties(the_first_study_is_solved_in_the_window_as_its_guide_says PROPERTIES PROCESSORS 4 TIMEOUT 600
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1;GF_REAL_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4")
+    endif()
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
     set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)

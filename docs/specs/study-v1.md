@@ -9,7 +9,8 @@ overrule any.**
 
 A study is a folder. `study.json` describes it; every file it uses or
 makes lives inside it, so the folder alone is the whole study, and it can
-be zipped, versioned and handed on (tenet 10).
+be zipped, versioned and handed on (tenet 10). The file has that one name:
+another is refused (2026-12-26).
 
 ```
 my-study/
@@ -97,7 +98,9 @@ by their hash. One pass a step: a second remeshing is a further mesh
 step, and when the peak has settled is what a convergence check says.
 
 **A mesh convergence check** (`gf-study converge STUDY -o DIR`, added
-2026-12-23): the study copied three times into DIR, a folder outside it,
+2026-12-23): the study copied three times into DIR, a new folder outside it
+or an earlier check's own (one that holds something else is refused, and one
+the study lies in, 2026-12-26),
 each copy's mesh steps `finer` by the ratio (`--ratio`, 1.5) and their
 wall layers' `firstThickness` divided by it, and each run. The last
 solve's values are compared: a flow's pressure drop and the size of the
@@ -1001,7 +1004,12 @@ the most and the average.
 
 Converged means: OpenFOAM's SIMPLE loop stopped on its residual control
 (the initial residuals of the pressure under 1e-5 and of each velocity
-component under 1e-6) before `iterations` ran out. A solve that runs out
+component under 1e-6; a turbulent flow's velocity under 1e-3, and k and omega
+under 1e-4) before `iterations` ran out. A turbulent flow that ran out of them
+has settled all the same, and is said to have, when after 100 iterations or
+more each of these is within ten times its limit (k and omega too since
+2026-12-26) and the pressure drop and the forces moved by 0.1 % or less over
+the last tenth of them. Any other solve that runs out
 of iterations is kept and shown, said to be not converged, in its log,
 its notes and results.json.
 

@@ -49,9 +49,11 @@ github.com/katalystnord/netgen) built by the test script at the commit
 it pins:
 
 ```bash
-sudo apt install libocct-foundation-dev libocct-modeling-data-dev \
+sudo apt install cmake ninja-build g++ qt6-base-dev libvtk9-qt-dev \
+    libocct-foundation-dev libocct-modeling-data-dev \
     libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev \
-    libyaml-cpp-dev
+    libocct-visualization-dev libyaml-cpp-dev zlib1g-dev \
+    libgl1-mesa-dev qt6-svg-plugins xvfb
 git submodule update --init
 tools/run-tests.sh
 ```
