@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<cfsMaterialDataBase xmlns="http://www.cfs++.org/material">
+  <material name="air"><acoustic><density><linear><real>1.2041</real></linear></density><compressionModulus><linear><real>141661.1609</real></linear></compressionModulus></acoustic></material>
+</cfsMaterialDataBase>

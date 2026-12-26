@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<cfsMaterialDataBase xmlns="http://www.cfs++.org/material">
+  <material name="vacuum"><electric><permittivity><linear><isotropic><real>8.8541878128E-12</real></isotropic></linear></permittivity></electric></material>
+</cfsMaterialDataBase>

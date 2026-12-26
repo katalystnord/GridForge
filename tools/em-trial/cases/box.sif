@@ -1,0 +1,39 @@
+Header
+  Mesh DB "." "box"
+End
+Simulation
+  Max Output Level = 5
+  Coordinate System = Cartesian 3D
+  Simulation Type = Steady State
+  Steady State Max Iterations = 1
+End
+Body 1
+  Equation = 1
+  Material = 1
+End
+Equation 1
+  Active Solvers(2) = 1 2
+End
+Solver 1
+  Equation = "WaveEq"
+  Variable = "Pressure"
+  Procedure = "WaveSolver" "WaveSolver"
+  Linear System Solver = Direct
+  Linear System Direct Method = Umfpack
+  Eigen Analysis = True
+  Eigen System Values = 12
+  Eigen System Select = smallest magnitude
+  Eigen System Shift = Real 1.0e5
+  Eigen System Convergence Tolerance = Real 1.0e-9
+  Eigen System Max Iterations = 1000
+End
+Solver 2
+  Equation = "SaveScalars"
+  Procedure = "SaveData" "SaveScalars"
+  Filename = "box.dat"
+  Save EigenValues = True
+End
+Material 1
+  Sound Speed = 343.0
+  Density = 1.2041
+End

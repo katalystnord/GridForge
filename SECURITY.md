@@ -3,10 +3,13 @@
 ## Telling us
 
 If you find a fault that could harm the people who use GridForge, please
-do not describe it in public first. Open
+do not describe it in public first. Tell us privately on GitHub: the
+repository's Security tab,
+[Report a vulnerability](https://github.com/katalystnord/GridForge/security/advisories/new).
+Say what you did, what happened, and the version (`gf-study --version`).
+If that does not work, open
 [an issue](https://github.com/katalystnord/GridForge/issues) that says only
-that you have found one, and we will arrange where to send the rest: what
-you did, what happened, and the version (`gf-study --version`).
+that you have found one, and we will arrange where to send the rest.
 
 The latest release is the one that is mended.
 

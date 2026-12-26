@@ -1,7 +1,7 @@
 # Electromagnetics and acoustics: Elmer, GetDP or openCFS
 
-**2026-12-23, a desk comparison. No solver was run and nothing is
-decided:** ROADMAP Phase 7 still says Elmer, slimmed down (David,
+**2026-12-23, a desk comparison; on 2026-12-26 openCFS and Elmer were run
+("The trial", below). Nothing is decided:** ROADMAP Phase 7 still says Elmer, slimmed down (David,
 2026-12-13). David asked on 2026-12-22 for other options to be looked at,
 hesitant about Elmer "because it is so big and covers everything". This is
 for after 1.0. Heat and thermal stress need none of the three: CalculiX
@@ -63,10 +63,59 @@ acoustics and low-frequency electromagnetics; Elmer stays for full-wave,
 if that is ever wanted. GetDP is not recommended as a shipped toolkit; the
 toolkit door is open to anyone who wants to add it.
 
+## The trial (2026-12-26)
+
+David asked for it first of what comes after 1.0. openCFS 2026W as its makers
+build it, and Elmer 26.2 (revision a19504a) built with six modules (29 MB
+installed), each in a container without a network, on the same Gmsh meshes
+of quadratic tetrahedra (`tools/em-trial/cases`).
+
+**A capacitor**, one ball inside another, radii 10 and 20 mm, an eighth of it
+meshed. By hand 4 pi eps0 / (1/a - 1/b) = 2.225300 pF.
+
+| largest element | openCFS | Elmer |
+|---|---|---|
+| 5 mm | +0.0301 %, 0.3 s | +0.0300 %, 0.6 s |
+| 2.5 mm | +0.0151 %, 0.4 s | +0.0151 %, 0.7 s |
+| 1.25 mm | +0.0013 %, 1.2 s | +0.0013 %, 3.2 s |
+
+**A closed box of air**, 1 x 0.7 x 0.45 m, sound at 343 m/s. By hand
+c/2 sqrt((l/Lx)^2 + (m/Ly)^2 + (n/Lz)^2); the first eleven, 171.5 to 512.7 Hz,
+the one furthest off:
+
+| largest element | openCFS | Elmer |
+|---|---|---|
+| 0.2 m | 0.71 %, 0.3 s | 0.76 %, 0.5 s |
+| 0.1 m | 0.087 %, 0.5 s | 1.32 %, 0.7 s: two left out |
+| 0.05 m | 0.0054 %, 3.8 s | 0.0057 %, 9.8 s |
+
+On the middle mesh Elmer left out 513.20 and 514.84 Hz, gave 519.52 as the
+twelfth, and said all twelve had converged. Asked for 14 it finds them. The
+two programs were not given the same shift, so this is no proof that openCFS
+never does it. An adapter to either should ask for more than it shows.
+
+Both are right, so accuracy does not choose. What does:
+
+- openCFS reads Gmsh's mesh and its groups by name. Elmer's converter makes
+  its own mesh files, and with one option it numbers the groups anew: a plate
+  lost its voltage that way, without an error.
+- openCFS's ready build holds Intel's oneMKL, and none of the license texts in
+  its archive is Intel's. GridForge would build it itself, with OpenBLAS, which
+  its build offers. Not tried. Its build files name Apple's Accelerate too, so
+  a Mac build may be possible. Not tried.
+- The ready program is 260 MB (45 MB compressed) against Elmer's 29 MB.
+- Times are one run each, both allowed four threads, three runs at a time:
+  a rough guide.
+
+**Recommendation: openCFS**, if our own build of it, without Intel's library,
+gives these same numbers. That is the next step. Elmer stays for full-wave
+electromagnetics.
+
 ## Not checked
 
-- None of the solvers was run: no accuracy, speed or ease of use is
-  claimed for any.
+- Magnetic fields, and sound and structure together: neither was in the trial.
+
+- GetDP was not run.
 - GetDP's code site refused automated reading, so its change log and
   test suite were not seen, nor what 4.0.0 changes.
 - openCFS's element types and its test suite were not read, nor whether

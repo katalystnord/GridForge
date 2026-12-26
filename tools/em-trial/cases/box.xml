@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<cfsSimulation xmlns="http://www.cfs++.org/simulation">
+  <fileFormats><input><gmsh fileName="box.msh"/></input><output><hdf5/></output><materialData file="mat.xml" format="xml"/></fileFormats>
+  <domain geometryType="3d"><regionList><region name="air" material="air"/></regionList></domain>
+  <sequenceStep index="1">
+    <analysis><eigenFrequency><isQuadratic>no</isQuadratic><numModes>12</numModes><freqShift>100</freqShift><writeModes>yes</writeModes></eigenFrequency></analysis>
+    <pdeList><acoustic formulation="acouPressure"><regionList><region name="air"/></regionList>
+      <storeResults><nodeResult type="acouPressure"><allRegions/></nodeResult></storeResults></acoustic></pdeList>
+  </sequenceStep>
+</cfsSimulation>
