@@ -1568,7 +1568,7 @@ set_tests_properties(cli_meshes_a_step_with_its_solids_and_faces_as_sets PROPERT
     PASS_REGULAR_EXPRESSION "wrote [^\n]*mesh-out/box\\.vtkhdf \\(a mesh: [0-9]+ nodes, [0-9]+ elements, 8 sets from its solids and faces\\)\n  mesher: Netgen .*quality \\([^\n]*mesh-out/box\\.quality\\.json\\):\n  ready for a solver: no inverted or folded elements\n  [0-9]+ tetrahedra; mean ratio 0\\.[0-9]+ at worst")
 add_test(NAME cli_mesh_without_a_size_is_refused
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step)
-set_tests_properties(cli_mesh_without_a_size_is_refused PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(cli_mesh_without_a_size_is_refused PROPERTIES PASS_REGULAR_EXPRESSION "gf-study: mesh needs --size, the largest element edge")
 
 # gf-study mesh --through-wall: the thin wall's faces made finer by
 # default, said; 0 leaves them to Netgen alone; a number it cannot be,
@@ -1607,7 +1607,7 @@ set_tests_properties(cli_traces_the_meshers_stages PROPERTIES ENVIRONMENT "GF_ME
     PASS_REGULAR_EXPRESSION "trace: walls 6 faces, 0 points, [0-9a-f]+\ntrace: edges [^\n]*\ntrace: surface [^\n]*\ntrace: volume [^\n]*\ntrace: optimised [^\n]*[0-9a-f]+\n")
 add_test(NAME cli_through_wall_not_a_whole_number_is_refused
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --through-wall 1.5)
-set_tests_properties(cli_through_wall_not_a_whole_number_is_refused PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(cli_through_wall_not_a_whole_number_is_refused PROPERTIES PASS_REGULAR_EXPRESSION "gf-study: --through-wall is a whole number, 0 or more \\(0: none added\\), not 1\\.5")
 
 # gf-study --size-from and --target-error: only together, the target a
 # number, and not for a command that does not mesh by them.
@@ -1801,7 +1801,7 @@ set_tests_properties(cli_refuses_a_convergence_check_over_its_own_study PROPERTI
 add_test(NAME cli_refuses_a_convergence_ratio_below_1_3
     COMMAND gf-study converge ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/calculix/box-setup/tension.json
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 10 --ratio 1.1 -o ${CMAKE_CURRENT_BINARY_DIR}/converge-no)
-set_tests_properties(cli_refuses_a_convergence_ratio_below_1_3 PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(cli_refuses_a_convergence_ratio_below_1_3 PROPERTIES PASS_REGULAR_EXPRESSION "gf-study: --ratio is 1\\.3 or more, not 1\\.1")
 
 add_test(NAME cli_refuses_a_convergence_check_inside_its_own_study
     COMMAND gf-study converge ${CMAKE_SOURCE_DIR}/examples/pipe-flow -o ${CMAKE_SOURCE_DIR}/examples/pipe-flow/check)
@@ -2605,7 +2605,10 @@ set_tests_properties(cli_writes_the_polyhedral_dual_as_a_case PROPERTIES
 add_test(NAME cli_refuses_the_dual_of_quadratic_tetrahedra
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --order 2 --dual
             -o ${CMAKE_CURRENT_BINARY_DIR}/dual-out-2)
-set_tests_properties(cli_refuses_the_dual_of_quadratic_tetrahedra PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(cli_refuses_the_dual_of_quadratic_tetrahedra PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: the dual is made of linear tetrahedra; this mesh has quadratic ones")
+# NEGATIVE CHECK, 2026-12-26: five refusals were WILL_FAIL, green for any failure, a crash
+# too; each held to its words now, and each red with gf-study ended by abort().
 
 # Wall layers from the command line: the box's four long sides, all at the
 # full thickness, the mesh's own cells written as a sound case of 6000 mm3.
@@ -2617,7 +2620,7 @@ set_tests_properties(cli_puts_wall_layers_on_and_writes_the_cells_as_a_case PROP
 add_test(NAME cli_refuses_wall_layers_without_a_thickness
     COMMAND gf-study mesh ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step --size 5 --layers 3,4
             -o ${CMAKE_CURRENT_BINARY_DIR}/layers-out-2)
-set_tests_properties(cli_refuses_wall_layers_without_a_thickness PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(cli_refuses_wall_layers_without_a_thickness PROPERTIES PASS_REGULAR_EXPRESSION "gf-study: --layers needs --first-layer")
 
 # A core of cubes from the command line: the box at 2.5 mm, its 120 cubes
 # and their shell written as a sound case of 6000 mm3.
