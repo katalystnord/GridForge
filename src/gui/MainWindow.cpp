@@ -4779,6 +4779,11 @@ void MainWindow::onResultsRead()
                 const QSignalBlocker quiet(m_colourBy);
                 m_colourBy->clear();
                 m_colourBy->addItems(m_results->fields());
+                // The file's own names, as ParaView lists them; in words where pointed at.
+                for (int i = 0; i < m_colourBy->count(); ++i) {
+                    const LegendTitle t = legendTitle(m_colourBy->itemText(i), m_study.setup.units);
+                    m_colourBy->setItemData(i, t.unit.isEmpty() ? t.name : t.name + ", " + t.unit, Qt::ToolTipRole);
+                }
                 m_colourBy->setCurrentText(done.frame.field);
             }
             m_increment = done.frame.k;

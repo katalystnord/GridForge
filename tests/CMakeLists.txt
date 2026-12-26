@@ -2083,6 +2083,7 @@ add_test(NAME the_camera_sees_the_whole_part_from_outside_it COMMAND test_camera
 add_executable(test_legend test_legend.cpp)
 target_link_libraries(test_legend PRIVATE gf_gui)
 add_test(NAME the_legend_says_what_the_colours_are COMMAND test_legend)
+# NEGATIVE CHECK, 2026-12-26: a solver's rounding written as it is at the scale's end: red.
 
 # The Job dock's residual plot, apart from the window (offscreen).
 add_executable(test_metric_plot test_metric_plot.cpp)

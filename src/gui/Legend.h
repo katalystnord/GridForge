@@ -26,7 +26,7 @@ struct LegendTitle {
 LegendTitle legendTitle(const QString &field, gf::core::Units units);
 
 // The values written beside the bar: the field's smallest and largest
-// first and last, as they are, and round values between them, none so near
+// first and last, as they are (0 where under a millionth of the range), and round values between them, none so near
 // an end that the two would be written over each other.
 std::vector<double> legendLabels(double lo, double hi);
 

@@ -2054,6 +2054,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(findItem(tree, "solve")->text(1), QString("CalculiX, solved (run 1)"), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
         QCOMPARE(w.findChild<QComboBox *>("colourBy")->currentText(), QString("NDTEMP"));
+        QCOMPARE(w.findChild<QComboBox *>("colourBy")->currentData(Qt::ToolTipRole).toString(), QString::fromUtf8("Temperature, \u00b0C"));
         vtkRenderer *r = view->renderWindow()->GetRenderers()->GetFirstRenderer();
         auto *legend = vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0));
         auto *title = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(1));

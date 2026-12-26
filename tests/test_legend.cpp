@@ -78,6 +78,11 @@ int main()
     // Small numbers, and a range across zero.
     labels(0, 0.02461, {0, 0.005, 0.01, 0.015, 0.02, 0.02461});
     labels(-3.2, 7.9, {-3.2, -2, 0, 2, 4, 6, 7.9});
+    // A solver's rounding where the part is held is 0; a small value that is not is said.
+    if (legendLabels(5.916e-10, 0.02461).front() != 0 || legendLabels(-4, 1e-9).back() != 0 || legendLabels(1e-4, 0.02461).front() != 1e-4) {
+        std::printf("FAIL an end that is rounding is written as 0, and no other\n");
+        ++failures;
+    }
     // One value: no range to label between.
     labels(5, 5, {5});
 

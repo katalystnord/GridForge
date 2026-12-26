@@ -76,6 +76,11 @@ std::vector<double> legendLabels(double lo, double hi)
 {
     if (!(hi > lo))
         return {lo};
+    // An end that is nothing beside the range is a solver's rounding, where
+    // the part is held: "5.916e-10" for 0 (seen 2026-12-26).
+    for (double *end : {&lo, &hi})
+        if (std::abs(*end) < 1e-6 * (hi - lo))
+            *end = 0;
     // Round values a step apart, about eight over the range; none within
     // a third of a step of either end, which is written as it is.
     std::vector<double> labels{lo};
