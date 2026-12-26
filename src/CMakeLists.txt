@@ -24,6 +24,7 @@ add_library(gf_core STATIC
     core/MaterialChoice.cpp
     core/Job.cpp
     core/Study.cpp
+    core/StudyHistory.cpp
     core/StudyRun.cpp
     core/StudyOutline.cpp
     core/StudyEdit.cpp

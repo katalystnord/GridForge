@@ -225,6 +225,15 @@ target_compile_definitions(test_material_library PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials")
 add_test(NAME material_library_is_read_from_any_folders COMMAND test_material_library)
+# Undo and Redo for a study, apart from the window.
+add_executable(test_study_history test_study_history.cpp)
+target_link_libraries(test_study_history PRIVATE gf_core)
+target_compile_definitions(test_study_history PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_studys_changes_are_undone_and_redone COMMAND test_study_history)
+# NEGATIVE CHECKS, 2026-12-26: what was undone not forgotten at the next change, and no
+# end to the steps kept: red. In the window (a_deleted_load_comes_back_by_undo): a
+# file changed by another program written over, and values typed and not applied
+# lost: red.
 # The shipped examples, listed and copied (examples/).
 add_executable(test_examples test_examples.cpp)
 target_link_libraries(test_examples PRIVATE gf_core)

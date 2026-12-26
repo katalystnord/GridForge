@@ -5530,6 +5530,65 @@ private slots:
         QVERIFY(!w.findChild<QLabel *>("nextStep")->text().contains("changed"));
     }
 
+    // A load deleted comes back by Undo, with the file as it was to the byte;
+    // Redo takes it again; what another program wrote is not written over.
+    void a_deleted_load_comes_back_by_undo()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        const QString study = boxStudy(dir), file = study + "/study.json";
+        auto bytes = [&] {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *undo = w.findChild<QAction *>("undo"), *redo = w.findChild<QAction *>("redo");
+        QVERIFY(undo && redo && !undo->isEnabled() && !redo->isEnabled());
+        const QByteArray first = bytes();
+        QString error;
+        QVERIFY(gf::core::removeItem(study, "load:0:0", &error));
+        QVERIFY(w.openStudy(study));  // as Delete in Properties does
+        const QByteArray without = bytes();
+        QVERIFY(undo->isEnabled() && undo->text().endsWith(" removed") && without != first);
+        QCOMPARE(undo->text(), QString("&Undo: Displacement: Pulled removed"));
+        // Ctrl+Z in a field is the field's own: what was typed goes, the study stays.
+        w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(nullptr);
+        for (QTreeWidgetItemIterator it(w.findChild<QTreeWidget *>("studyTree")); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == "mesh:mesh")
+                w.findChild<QTreeWidget *>("studyTree")->setCurrentItem(*it);
+        auto *size = w.findChild<QWidget *>("properties")->findChild<QLineEdit *>("edit:maxSize");
+        QVERIFY(size);
+        const QString had = size->text();
+        size->setFocus();
+        size->end(false);
+        QTest::keyClicks(size, "7");
+        undo->trigger();  // from the menu, with a value typed and not applied
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Not undone: "));
+        QTest::keyClick(size, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(size->text(), had);
+        QCOMPARE(bytes(), without);
+        undo->trigger();
+        QCOMPARE(bytes(), first);
+        QVERIFY(!w.meshing());  // the mesh is not made from its loads
+        QVERIFY(!undo->isEnabled() && redo->isEnabled());
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Undone: "));
+        redo->trigger();
+        QCOMPARE(bytes(), without);
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(first + "\n") > 0);
+        }
+        undo->trigger();
+        QCOMPARE(bytes(), first + "\n");
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("changed outside this window"));
+        // Read again, that change is a step as any other.
+        w.findChild<QAction *>("reloadStudy")->trigger();
+        undo->trigger();
+        QCOMPARE(bytes(), without);
+    }
+
     // Every shipped example is in the File menu; one chosen is copied and open.
     void an_example_is_copied_and_opened()
     {

@@ -69,7 +69,8 @@ one from a geometry file, and File, New Study from an Example copies one of the
 [worked examples](examples/) to a folder of yours. The status bar says the one next step;
 faces are picked on the mesh and named as groups; Properties edits the
 mesh (its size, order, thin walls, wall layers, a finite-volume case),
-materials, supports, loads and steps; Run (F5) solves with CalculiX, its
+materials, supports, loads and steps; Edit, Undo (Ctrl+Z) takes the study's
+last change back, whatever made it, and keeps its runs; Run (F5) solves with CalculiX, its
 lines in the Job dock, and the window never waits on it. Runs, in the
 tree, says each step's state: up to date and from which run, or out of
 date and what changed; Run Again runs the step chosen there again, and

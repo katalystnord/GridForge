@@ -31,6 +31,7 @@
 #include "core/ResultsSeries.h"
 #include "core/Convergence.h"
 #include "core/Study.h"
+#include "core/StudyHistory.h"
 #include "core/TestCurve.h"
 
 #include <QFutureWatcher>
@@ -282,7 +283,7 @@ private:
     Typed typed() const;
     // Whether Properties holds values Apply would write, and, if so, that
     // said: nothing runs on a study without them (Run, Refine, the checks).
-    bool unapplied();
+    bool unapplied(const QString &what = {});
     bool meshIsLatest() const;  // the mesh shown is the mesh step's latest run's
     QString m_placeWhenMeshed;  // a first material, to go on every solid once they are known
     void typeAgain(const Typed &t);
@@ -570,6 +571,10 @@ private:
     QAction *m_addStep = nullptr;
     QAction *m_addContact = nullptr;
     QAction *m_replaceGeometry = nullptr;
+    QAction *m_undo = nullptr, *m_redo = nullptr;
+    core::StudyHistory m_history;  // the study's changes, for Edit, Undo
+    // Edit, Undo (or Redo): study.json as it was before its last change.
+    void stepBack(bool redo);
     QLabel *m_increments = nullptr;
     QAction *m_openParaView = nullptr;
     QAction *m_rescale = nullptr;

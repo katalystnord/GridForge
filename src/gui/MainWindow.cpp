@@ -633,6 +633,21 @@ void MainWindow::buildActions()
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
 
+    QMenu *edit = menuBar()->addMenu(tr("&Edit"));
+    edit->setObjectName(QStringLiteral("editMenu"));
+    m_undo = edit->addAction(icon("pqUndo"), tr("&Undo"));
+    m_undo->setObjectName(QStringLiteral("undo"));
+    m_undo->setShortcut(QKeySequence::Undo);
+    m_redo = edit->addAction(icon("pqRedo"), tr("&Redo"));
+    m_redo->setObjectName(QStringLiteral("redo"));
+    m_redo->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
+    for (QAction *a : {m_undo, m_redo}) {
+        a->setEnabled(false);
+        a->setToolTip(tr("The study's last change, taken back or made again. Runs and files brought in are kept"));
+    }
+    connect(m_undo, &QAction::triggered, this, [this] { stepBack(false); });
+    connect(m_redo, &QAction::triggered, this, [this] { stepBack(true); });
+
     QMenu *view = menuBar()->addMenu(tr("&View"));
     for (QDockWidget *d : findChildren<QDockWidget *>())
         view->addAction(d->toggleViewAction());
@@ -1089,6 +1104,8 @@ bool MainWindow::openStudy(const QString &path)
     m_meshInputs = madeFrom;
     core::ResultsSeries keptMesh = std::move(m_mesh);
     const bool sameStudy = study.folder == m_study.folder;
+    if (QFile f(QDir(study.folder).filePath("study.json")); f.open(QIODevice::ReadOnly))
+        m_history.read(study.folder, f.readAll(), sameStudy ? core::changeWords(m_study, study) : QString());
     m_study = study;
     ++m_opening;
     m_meshProblem.clear();
@@ -1862,7 +1879,7 @@ MainWindow::Typed MainWindow::typed() const
     return t;
 }
 
-bool MainWindow::unapplied()
+bool MainWindow::unapplied(const QString &what)
 {
     const Typed t = typed();
     const auto *load = m_properties->findChild<LoadForm *>();
@@ -1871,10 +1888,39 @@ bool MainWindow::unapplied()
         return false;
     // Solved without them, the old values' answer was taken for the new
     // ones' (review 2026-12-26).
-    say(tr("Not run: Properties holds values that are not applied yet. Press its button to apply them, or choose another "
-           "item in the Study tree to leave them"),
+    say(tr("%1: Properties holds values that are not applied yet. Press its button to apply them, or choose another "
+           "item in the Study tree to leave them")
+            .arg(what.isEmpty() ? tr("Not run") : what),
         Tone::Problem);
     return true;
+}
+
+void MainWindow::stepBack(bool redo)
+{
+    if (unapplied(redo ? tr("Not redone") : tr("Not undone")))
+        return;
+    const QString path = QDir(m_study.folder).filePath("study.json");
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.readAll() != m_history.now()) {
+        say(tr("study.json was changed outside this window: File, Reload reads it, and Undo can then take that change back too"),
+            Tone::Problem);
+        return;
+    }
+    f.close();  // before it is replaced
+    const QString words = redo ? m_history.redoWords() : m_history.undoWords();
+    const std::optional<QByteArray> then = redo ? m_history.redo() : m_history.undo();
+    if (!then)
+        return;
+    // It may name a file that is gone since: then the study stays as it is.
+    QString error;
+    core::readStudyJson(QJsonDocument::fromJson(*then).object(), m_study.folder, &error);
+    if (!error.isEmpty() || !core::replaceFile(path, *then, &error)) {
+        redo ? m_history.undo() : m_history.redo();
+        say((redo ? tr("Cannot redo: %1") : tr("Cannot undo: %1")).arg(error), Tone::Problem);
+        return;
+    }
+    openStudy(m_study.folder);
+    say((redo ? tr("Done again: %1") : tr("Undone: %1")).arg(words), Tone::Done);
 }
 
 bool MainWindow::meshIsLatest() const
@@ -1991,6 +2037,11 @@ void MainWindow::updateActions()
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
     m_addStep->setEnabled(!m_study.folder.isEmpty());
     m_replaceGeometry->setEnabled(!m_study.folder.isEmpty());
+    // Not while the study's steps run: a refinement writes its passes in it.
+    for (const auto &[action, words, name] : {std::tuple{m_undo, m_history.undoWords(), tr("&Undo")}, std::tuple{m_redo, m_history.redoWords(), tr("&Redo")}}) {
+        action->setEnabled(!words.isEmpty() && !m_studyRun.running());
+        action->setText(words.isEmpty() ? name : name + ": " + QString(words).replace('&', "&&"));
+    }
     m_addContact->setEnabled(!m_study.folder.isEmpty());
     m_runAction->setEnabled((meshed || !m_meshHeld.isEmpty()) && m_changedGroup.isEmpty() && !jobRunning() && !m_studyRun.running()
                             && !m_study.stepsOf("solve").empty());
