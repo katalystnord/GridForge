@@ -143,6 +143,16 @@ def how_a_script_ends_is_said():
     before = time.monotonic()
     said = p.communicate()[0]
     check("stopped: exits with 3 and says where", p.returncode == 3 and "half way" in said and time.monotonic() - before < 10, said)
+    # A stop that comes just before a wait begins does not wake it. Sent to another thread it never
+    # does: the same, every time.
+    p = job("stopped-late", "import signal, threading, time\ndef work(job):\n    job.progress(0.4, 'half way')\n"
+                            "    threading.Timer(0.5, lambda: signal.pthread_kill(threading.get_ident(), signal.SIGTERM)).start()\n"
+                            "    time.sleep(60)")
+    p.stdout.readline()
+    before = time.monotonic()
+    said = p.communicate()[0]
+    took = time.monotonic() - before
+    check("a stop the wait slept through is taken all the same", p.returncode == 3 and "half way" in said and took < 30, f"{said} after {took:.1f} s")
     p = job("child", "import sys\ndef work(job):\n    job.progress(0.1)\n"
                      "    job.run([sys.executable, '-c', 'import time; print(1, flush=True); time.sleep(60)'])")
     p.stdout.readline(), p.stdout.readline()

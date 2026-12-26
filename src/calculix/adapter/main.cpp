@@ -380,6 +380,10 @@ int main(int argc, char *argv[])
         natural = gf::calculix::naturalFrequencies(QString::fromLatin1(readAll(work.filePath("job.dat"))), &why);
         if (!why.isEmpty())
             notes << "the natural frequencies are not told: job.dat: " + why;
+        if (setup.supports.empty() && setup.steps.back().supports.empty() && (setup.steps.back().response || swings))
+            notes << QString("nothing holds the part: it moves as a whole besides swinging, and the movements told are both together%1; up to "
+                             "six of the modes, those near 0 Hz, are that")
+                         .arg(swings ? "" : ", the largest at the lowest frequency");
         if (!setup.contacts.empty())
             notes << "the faces that touch at the end of the loads before the shaking are taken to stay so, and the others to stay apart: "
                      "right for a swing too small to part them";

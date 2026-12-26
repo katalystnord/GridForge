@@ -339,6 +339,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             supports.children.push_back(support(setup.supports[i], u, QString("support:%1").arg(i)));
         supports.status = "done";
         out.push_back(supports);
+    } else if (!held && !setup.steps.empty() && ofModes(setup.steps.back())) {
+        OutlineItem supports{"Supports", "none: it swings free", "supports", "supports", {}};
+        supports.status = "done";
+        out.push_back(supports);
     } else if (!held) {
         OutlineItem supports{"Supports", "none", "supports", "supports", {}};
         supports.status = "missing";

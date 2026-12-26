@@ -26,6 +26,8 @@ import subprocess
 import shutil
 import sys
 import sysconfig
+import threading
+import time
 import traceback
 
 DONE, FAILED, NOT_STARTED, STOPPED = 0, 1, 2, 3
@@ -739,6 +741,27 @@ def _edges(geometry, points, faces, around):
     return sorted(out)
 
 
+def _wake_until(taken):
+    """Sees to it that a stop is taken. Python runs `stop` between two steps of the script; a
+    signal that comes just before a wait begins (a sleep, a program's output) does not wake it,
+    and the stop would be taken only when the wait is over. So a thread told of every signal
+    sends it again, to the thread that waits, until it is taken."""
+    told, tell = os.pipe()
+    os.set_blocking(tell, False)
+    signal.set_wakeup_fd(tell, warn_on_full_buffer=False)
+    waits = threading.main_thread().ident
+
+    def watch():
+        while os.read(told, 1) != bytes([signal.SIGTERM]):
+            pass
+        time.sleep(0.1)
+        while not taken:
+            signal.pthread_kill(waits, signal.SIGTERM)
+            time.sleep(0.1)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def main(work, arguments=None):
     """Runs work(job) for the job folder GridForge named, and ends the
     program with the exit code that says how it went."""
@@ -747,11 +770,16 @@ def main(work, arguments=None):
         print("this is a GridForge toolkit: GridForge starts it with a job folder", file=sys.stderr)
         sys.exit(NOT_STARTED)
 
+    taken = []
+
     def stop(_signal, _frame):
+        taken.append(True)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # once: the rest is ours to end
         raise Stopped
 
     signal.signal(signal.SIGTERM, stop)
+    if os.name != "nt":
+        _wake_until(taken)
     job = None
     try:
         job = Job(arguments[0])

@@ -80,8 +80,10 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Say what meets: name the faces that hit each other as groups, then Study, Add Contact; or let a face land on an elastic support.");
         if (s.impact)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit));
-        if (s.needsSupport && !s.hasSupport)
-            return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.");
+        const bool free = s.needsSupport && !s.hasSupport;
+        if (free && !(s.shaken && s.hasLoad))
+            return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.")
+                   + (s.shaken ? QStringLiteral(" Or leave it free, and give it a force or a pressure.") : QString());
         if (s.heat && !s.hasLoad)
             return QStringLiteral("Set its temperature: click the faces that are hot, cold or cooled, then choose "
                                   "Temperature, Film or Radiation in Properties.");
@@ -90,6 +92,8 @@ QString nextStep(const WindowState &s)
         if (!s.hasLoad)
             return QStringLiteral(
                 "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
+        if (free)
+            return ready(QStringLiteral("Mesh ready. Nothing holds the part, so it swings free. Press Run (F5) to solve with %1, or hold it by a support.").arg(s.toolkit));
         return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.").arg(s.toolkit));
     }
     if (s.meshed)

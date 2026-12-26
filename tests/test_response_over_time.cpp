@@ -236,7 +236,7 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     CHECK(refused([](gf::core::Setup &t) { t.materials[0].values.erase("Density"); })
           == "step Shock: a response over time needs the mass, but material Steel has no Density");
     CHECK(refused([](gf::core::Setup &t) { t.supports.clear(); })
-          == "step Shock: a response over time of a part held nowhere is not checked yet");
+              .startsWith("step Shock: nothing holds the part, so it stands on nothing that could shake it"));
     CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "strain"; })
           == "step Shock: output \"strain\"; a response over time gives displacement, reaction and stress");
 }

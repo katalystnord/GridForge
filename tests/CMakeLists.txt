@@ -93,6 +93,8 @@ add_test(NAME toolkits_are_read_offered_and_refused COMMAND test_toolkits)
 # NEGATIVE CHECK, 2026-12-24: a pipe's mesh laid over a wider one, in
 # test_python_toolkits.py: its wall's nodes 6 mm off, round the pipe, while a
 # face followed its edges by a smooth displacement alone.
+# NEGATIVE CHECK, 2026-12-26: a stop that comes as a wait begins, taken after its whole 60 s
+# without toolkit.py's _wake_until.
 find_program(GF_TEST_PYTHON NAMES python3 python)
 if(GF_TEST_PYTHON)
     add_test(NAME python_toolkits_solve_the_box_to_the_hand_answer
@@ -531,6 +533,8 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
 endif()
 
 # A part shaken over a range of frequencies (docs/frequency-response.md).
+# NEGATIVE CHECKS, 2026-12-26, hung free: red with a free part's base shaken, with damping by
+# mass taken, test_next_step with nothing said of it, and test_study with it called missing.
 # NEGATIVE CHECKS, 2026-12-26, moving as a swing starts: red with an even push of one step in
 # place of the shaped one, and with no push at all; the walkthrough's with a moving part no load.
 # NEGATIVE CHECKS, 2026-12-26, what holds a shaken part: red with the second half of the
@@ -572,6 +576,13 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
     add_test(NAME ccx_shakes_a_beam_as_by_hand
         COMMAND test_frequency_response --beam $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shaken-beam)
     set_tests_properties(ccx_shakes_a_beam_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_test(NAME ccx_shakes_a_free_beam_as_by_hand
+        COMMAND test_frequency_response --free $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/free-beam)
+    set_tests_properties(ccx_shakes_a_free_beam_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
 

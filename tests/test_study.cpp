@@ -767,6 +767,11 @@ CASE(the_tree_marks_what_the_set_up_still_lacks)
     o = studyOutline(bare);
     CHECK(top(o, "Supports").status == "missing"
           && top(o, "Supports").statusNote == "Nothing holds the part: add a support");
+    // Shaken it may hang free: said, not asked for.
+    bare.setup.steps.back().kind = gf::core::kFrequencyResponse;
+    bare.setup.steps.back().response = ResponseRange{20, 1500, 0.02};
+    o = studyOutline(bare);
+    CHECK(top(o, "Supports").status == "done" && top(o, "Supports").detail == "none: it swings free");
     // Held by the given displacement alone: nothing missing.
     bare.setup.steps[0].loads[0].kind = Load::Kind::Displacement;
     CHECK(top(studyOutline(bare), "Supports").title.isEmpty());  // no row: none in every step

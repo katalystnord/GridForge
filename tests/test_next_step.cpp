@@ -48,6 +48,12 @@ int main()
     check(s, "Load it: click the faces it is loaded on, then choose Move, Force or Pressure in Properties.");
     s.shaken = true;
     check(s, "Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on.");
+    // Nothing holds it: asked for first, and then said, not refused.
+    s.hasSupport = false;
+    check(s, "Hold the part: click the faces it is held by, then choose a support in Properties. Or leave it free, and give it a force or a pressure.");
+    s.hasLoad = true;
+    check(s, "Mesh ready. Nothing holds the part, so it swings free. Press Run (F5) to solve with CalculiX, or hold it by a support.");
+    s.hasSupport = true, s.hasLoad = false;
     s.shaken = false;
     s.hasLoad = true;
     check(s, "Mesh ready. Press Run (F5) to solve with CalculiX.");

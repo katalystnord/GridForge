@@ -303,8 +303,19 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
           == "step Shaken: a frequency response needs the mass, but material Steel has no Density");
     CHECK(refused([](gf::core::Setup &t) { t.steps[0].loads.clear(); })
           == "step Shaken: a frequency response needs a load, the one that shakes the part");
-    CHECK(refused([](gf::core::Setup &t) { t.supports.clear(); })
-          == "step Shaken: a frequency response of a part held nowhere is not checked yet");
+    // Held nowhere it swings free, but stands on nothing, and under nothing.
+    CHECK(refused([](gf::core::Setup &t) {
+              t.supports.clear();
+              t.steps[0].loads[0].kind = gf::core::Load::Kind::Gravity;
+          }).startsWith("step Shaken: nothing holds the part, so it stands on nothing that could shake it"));
+    CHECK(refused([](gf::core::Setup &t) { t.supports.clear(), t.steps[0].dampingLaw = gf::core::DampingLaw{50, 1e-6}; })
+              .contains("damping by its mass would hold back its movement as a whole"));
+    {
+        gf::core::Setup t = beam({}, &error);
+        t.supports.clear();
+        const QString free = analysisInp(t, mesh, "mesh.inp", &error);
+        CHECK(error.isEmpty() && free.contains("** step Shaken: nothing holds the part") && !free.contains("*BOUNDARY"));
+    }
     CHECK(refused([](gf::core::Setup &t) { t.supports[0].fixed = false, t.supports[0].displacement.y = 0.5; })
               .startsWith("step Shaken: Root is moved by 0.5; a frequency response takes supports that hold still"));
     CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "strain"; })
@@ -673,6 +684,63 @@ double rootByHand(double hz, double damping)
     return std::abs(sum);
 }
 
+// Hung free, 10 N across its end: how far that end goes, mm. It moves and turns as one
+// piece, 1/m and 3/m at the end, and its free-free modes are 2 there.
+double freeByHand(double hz, double damping)
+{
+    const double w = 2 * std::numbers::pi * hz, mass = kDensity * kArea * kLength;
+    std::complex<double> u = -(1 + 3 / (1 + std::pow(10 / kLength, 2))) / (w * w);
+    for (double b : {4.7300407, 7.8532046, 10.9956078, 14.1371655}) {
+        const double own = std::pow(b / kLength, 2) * std::sqrt(kYoung * kInertia / (kDensity * kArea));
+        u += 4.0 / std::complex<double>(own * own - w * w, 2 * damping * own * w);
+    }
+    return 10 / mass * std::abs(u);
+}
+
+int solveFree(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/shaken-beam/beam.step", out + "/beam.step"));
+    QJsonObject study = example(), setup = study["setup"].toObject();
+    setup.remove("supports");
+    study["setup"] = setup;
+    QFile file(out + "/study.json");
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000));
+    const QString said = QString::fromUtf8(p.readAll());
+    std::printf("%s\n", qPrintable(said));
+    CHECK(p.exitCode() == 0 && said.contains("nothing holds the part: it moves as a whole besides swinging"));
+    QFile report(out + "/steps/solve/runs/1/results/results.json"), csv(out + "/steps/solve/runs/1/results/over-frequency.csv");
+    CHECK(report.open(QIODevice::ReadOnly) && csv.open(QIODevice::ReadOnly));
+    const QJsonArray rings = QJsonDocument::fromJson(report.readAll()).object()["response"].toObject()["natural frequencies"].toArray();
+    QString error;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
+    CHECK(error.isEmpty() && table.rows() > 10 && rings.size() == 20);
+    if (table.rows() < 10 || rings.size() < 7)
+        return 1;
+    CHECK(rings[5].toDouble() < 0.1 && std::abs(rings[6].toDouble() / 1329.2 - 1) < 0.015);
+    int low = 0;
+    double top = 0;
+    for (size_t k = 0; k < table.rows(); ++k) {
+        const double f = table.columns[0][k], solved = table.columns[1][k], by = freeByHand(f, 0.02);
+        std::printf("free: %10.4g Hz %10.4g mm, by hand %10.4g\n", f, solved, by);
+        if (f < 400) {
+            ++low;
+            CHECK(std::abs(solved / by - 1) < 0.01);
+        }
+        if (f > 1200)
+            top = std::max(top, solved);
+    }
+    std::printf("free: at its first bending %g mm, by hand %g\n", top, freeByHand(1329.2, 0.02));
+    CHECK(low > 3 && std::abs(top / freeByHand(1329.2, 0.02) - 1) < 0.03);
+    return failures;
+}
+
 int solveBeam(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -852,6 +920,8 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--beam")
         return solveBeam(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--free")
+        return solveFree(argv[2], argv[3], argv[4]);
     for (auto &[name, run] : cases()) {
         const int before = failures;
         run();

@@ -182,11 +182,27 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
+## Hung free
+
+A part tapped on two strings, as a test laboratory hangs it, has no support: leave it out. The part then
+moves and turns as one piece besides swinging. Those up to six movements are modes near 0 Hz, count
+among the modes found, and are in the movements told, the largest at the lowest frequency. The window asks for
+a support first, and says that nothing holds the part when you go on without one.
+
+The same beam free, 10 N across one end (`ccx_shakes_a_free_beam_as_by_hand`):
+
+| | by hand | solved |
+|---|---|---|
+| that end at 20 Hz | 10.06 mm | 10.06 mm |
+| first bending, both ends free | 1329 Hz | 1318 Hz |
+
+What it stands on cannot be shaken, for it stands on nothing; it can carry no loads from before the shaking; and
+damping by mass is refused, as ccx leaves it out of the movements at 0 Hz.
+
 ## Left out for now
 
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
 - A part shaken by its supports. (With contact it would need more of ccx's file than is in it.)
-- A part held nowhere: refused, not checked yet.
 - The share of the load the modes leave out is told, not made up for, as Ansys' residual vectors do.

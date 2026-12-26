@@ -92,4 +92,5 @@ The same 15 g held still would move the end 0.132 mm.
 - Parts that come together or part while they swing: contact and bolts stay as the loads before it
   leave them ([bolted, or in contact](frequency-response.md#bolted-or-in-contact)). What hits is an
   [impact](impact.md). Plastic materials and large movements want one too.
-- A part held nowhere, supports that move: refused, not checked yet.
+- Supports that move: refused, not checked yet. (A part [hung free](frequency-response.md#hung-free) is
+  followed, pushed by a force or a pressure.)

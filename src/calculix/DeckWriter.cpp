@@ -1314,8 +1314,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (step.loads.empty())
                 fault(QString("step %1: %2 needs a load, the one that shakes the part%3")
                           .arg(step.name, what, step.response ? "" : ", or a part of it moving as it starts"));
-            if (setup.supports.empty() && step.supports.empty())
-                fault(QString("step %1: %2 of a part held nowhere is not checked yet").arg(step.name, what));
+            if (setup.supports.empty() && step.supports.empty()) {
+                // Its up to six free movements are modes at 0 Hz, which ccx sums as well (checked by hand).
+                if (step.preload)
+                    fault(QString("step %1: nothing holds the part, so it cannot stand under the loads before the shaking; hold it, or take "
+                                  "those steps away").arg(step.name));
+                for (const gf::core::Load &l : setup.steps.back().loads)
+                    if (l.kind == gf::core::Load::Kind::Gravity)
+                        fault(QString("step %1: nothing holds the part, so it stands on nothing that could shake it; give it a force or a "
+                                      "pressure, or a support").arg(step.name));
+                // ccx leaves it out where a frequency is 0, and only there: some of the six, not all.
+                if (step.dampingLaw && step.dampingLaw->mass != 0)
+                    fault(QString("step %1: nothing holds the part, and damping by its mass would hold back its movement as a whole, which "
+                                  "ccx leaves out; give the damping as a share of critical").arg(step.name));
+                deck += QString("** step %1: nothing holds the part: its movement as a whole is among the modes, at 0 Hz\n").arg(step.name);
+            }
             for (const std::vector<gf::core::Support> *some : {&setup.supports, &step.supports})
                 for (const gf::core::Support &held : *some)
                     if (!held.fixed && !held.symmetry)
