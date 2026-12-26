@@ -29,16 +29,22 @@ import re
 import subprocess
 import sys
 
-MACHO = {bytes.fromhex(m) for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe")}
+# A universal file holds the program once for each processor
+UNIVERSAL = {bytes.fromhex(m) for m in ("cafebabe", "cafebabf")}
+MACHO = {bytes.fromhex(m) for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe")} | UNIVERSAL
 SYSTEM = ("/usr/lib/", "/System/")
 RPATH = re.compile(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.+?) \(offset \d+\)")
 ID = re.compile(r"cmd LC_ID_DYLIB\n\s+cmdsize \d+\n\s+name (.+?) \(offset \d+\)")
 LOAD = re.compile(r"cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD)_DYLIB\n\s+cmdsize \d+\n\s+name (.+?) \(offset \d+\)")
 
 
-def is_macho(path):
+def magic(path):
     with open(path, "rb") as f:
-        return f.read(4) in MACHO
+        return f.read(4)
+
+
+def is_macho(path):
+    return magic(path) in MACHO
 
 
 def run(*args):
@@ -50,7 +56,9 @@ def run(*args):
 
 def load_commands(path):
     out = run("otool", "-l", path)
-    return RPATH.findall(out), ID.findall(out), LOAD.findall(out)
+    found = RPATH.findall(out), ID.findall(out), LOAD.findall(out)
+    # Listed once for each processor, changed for all of them at once
+    return tuple(list(dict.fromkeys(f)) for f in found) if magic(path) in UNIVERSAL else found
 
 
 def tool(path, *args):

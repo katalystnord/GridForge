@@ -18,10 +18,11 @@ fix_bundle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fix_bundle)
 
 MACHO = bytes.fromhex("cffaedfe") + b"\0" * 28
+UNIVERSAL = bytes.fromhex("cafebabe") + b"\0" * 28  # one file for several processors
 
 
 class SigningOrder(unittest.TestCase):
-    def signed(self, names, app_form):
+    def signed(self, names, app_form, content=MACHO):
         """What is signed, in order, for a folder holding these programs."""
         with tempfile.TemporaryDirectory() as tmp:
             app = os.path.realpath(os.path.join(tmp, "GridForge.app"))
@@ -29,7 +30,7 @@ class SigningOrder(unittest.TestCase):
                 path = os.path.join(app, *n.split("/"))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "wb") as f:
-                    f.write(MACHO)
+                    f.write(content)
             if app_form:
                 with open(os.path.join(app, "Contents", "Info.plist"), "wb") as f:
                     plistlib.dump({"CFBundleExecutable": "GridForge"}, f)
@@ -56,6 +57,24 @@ class SigningOrder(unittest.TestCase):
 
     def test_a_folder_that_is_no_app_has_every_file_signed(self):
         self.assertEqual(sorted(self.signed(["bin/ccx", "lib/libomp.dylib"], False)), ["bin/ccx", "lib/libomp.dylib"])
+
+    # conda-forge's libgcc_s.1.1.dylib for Intel was left unsigned, and the
+    # app with it (macos-15-intel, 2026-12-23).
+    def test_a_library_for_several_processors_is_signed_too(self):
+        self.assertEqual(self.signed(["lib/libgcc_s.1.1.dylib"], False, UNIVERSAL), ["lib/libgcc_s.1.1.dylib"])
+
+    # otool lists such a file's commands once for each processor, and
+    # install_name_tool changes all of them at once: a second removal of the
+    # same rpath fails.
+    def test_its_rpath_is_removed_once(self):
+        listing = "cmd LC_RPATH\n  cmdsize 32\n  path /build/lib (offset 12)\n" * 2
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "libboth.dylib")
+            with mock.patch.object(fix_bundle, "run", lambda *a: listing):
+                for content, times in ((UNIVERSAL, 1), (MACHO, 2)):
+                    with open(path, "wb") as f:
+                        f.write(content)
+                    self.assertEqual(fix_bundle.load_commands(path)[0], ["/build/lib"] * times)
 
 
 if __name__ == "__main__":

@@ -1767,7 +1767,9 @@ endif()
 # GridForge.app's signing order (tools/macos/fix-bundle.py), on every
 # platform with a Python: no Mac needed.
 # NEGATIVE CHECK, 2026-12-23: red with the main program signed before the
-# others, as codesign refused on macOS's Intel runner.
+# others, as codesign refused on macOS's Intel runner; red with universal
+# files not taken for programs (libgcc_s left unsigned there; seen again
+# 2026-12-26).
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_test(NAME the_macos_app_is_signed_with_its_main_program_last
