@@ -291,7 +291,7 @@ struct AnalysisStep {
     QStringList symmetryPlanes;
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
-    std::vector<Moving> moving;        // "impact": what moves as it starts, and how fast
+    std::vector<Moving> moving;        // "impact", "response over time": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.
     QString turbulence;

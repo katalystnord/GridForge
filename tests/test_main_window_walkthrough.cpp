@@ -2246,6 +2246,22 @@ private slots:
         QTRY_VERIFY(w.findChild<QPushButton *>("removeLoad"));
         clickLaidOut(w.findChild<QPushButton *>("removeLoad"));
         QTRY_VERIFY(loads().empty());
+        // The part moving as it starts, which needs no load; blank, it stands still again.
+        const auto moves = [&] { return gf::core::readStudy(study, &error).setup.steps[0].moving; };
+        for (const char *typed : {"500", ""}) {
+            tree->setCurrentItem(findItem(tree, "Knock"));
+            QTRY_VERIFY(props->findChild<QLineEdit *>("movingY"));
+            props->findChild<QLineEdit *>("movingY")->setText(typed);
+            clickLaidOut(props->findChild<QPushButton *>("setMoving"));
+            QTRY_COMPARE(moves().size(), size_t(*typed ? 1 : 0));
+            if (*typed) {
+                const QString title = "Moving: " + moves()[0].group;
+                QTRY_VERIFY(findItem(tree, title));
+                QCOMPARE(findItem(tree, title)->text(1), QString("y 500 mm/s as it starts"));
+                QTRY_VERIFY(!w.findChild<QLabel *>("nextStep")->text().startsWith("Shake it"));
+                picture("moving");
+            }
+        }
         // A force on the picked face, by a table of its own.
         QTRY_COMPARE(w.findChild<QLabel *>("nextStep")->text(),
                      QString("Shake it: click the faces it is shaken by, then choose Force or Pressure in Properties; or select its step, to shake what it stands on."));

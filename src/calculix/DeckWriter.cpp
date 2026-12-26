@@ -1199,6 +1199,23 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // that keeps nothing, as long as the one after it so that ccx's running time
     // is that of the results and one duration (the adapter takes it off).
     std::vector<gf::core::AnalysisStep> steps = setup.steps;
+    // ccx forgets the velocities of *INITIAL CONDITIONS in the *FREQUENCY step that finds the
+    // modes, and says nothing (2.23 and 2.24, checked): so what moves as the swing starts is thrown to
+    // its speed, every bit of its mass, over the first two time steps. 3, -1/2 and 0 of the
+    // speed over a time step, straight between: all of the speed, and as if at time 0.
+    if (!steps.empty() && steps.back().kind == gf::core::kResponseOverTime)
+        for (const gf::core::Moving &m : steps.back().moving) {
+            const double dt = gf::core::fittedSteps(*steps.back().overTime).length;
+            gf::core::Load thrown;
+            thrown.kind = gf::core::Load::Kind::Gravity;
+            thrown.group = m.group;
+            thrown.vector.x = m.velocity[0] / dt, thrown.vector.y = m.velocity[1] / dt, thrown.vector.z = m.velocity[2] / dt;
+            thrown.share.points = {{0, 3}, {dt, -0.5}, {2 * dt, 0}};
+            deck += QString("** step %1: %2 moves at %3, %4, %5 as it starts: thrown to it over the first two time steps, as ccx drops a "
+                            "velocity given before the modes\n")
+                        .arg(steps.back().name, m.group, inpNumber(m.velocity[0]), inpNumber(m.velocity[1]), inpNumber(m.velocity[2]));
+            steps.back().loads.push_back(thrown);
+        }
     const bool settled = hot && hot->overTime && hot->overTime->fromSteady;
     if (settled) {
         gf::core::AnalysisStep first = gf::core::loadsAt(*hot, 0);
@@ -1295,7 +1312,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               .arg(step.name, m->name, what));
             }
             if (step.loads.empty())
-                fault(QString("step %1: %2 needs a load, the one that shakes the part").arg(step.name, what));
+                fault(QString("step %1: %2 needs a load, the one that shakes the part%3")
+                          .arg(step.name, what, step.response ? "" : ", or a part of it moving as it starts"));
             if (setup.supports.empty() && step.supports.empty())
                 fault(QString("step %1: %2 of a part held nowhere is not checked yet").arg(step.name, what));
             for (const std::vector<gf::core::Support> *some : {&setup.supports, &step.supports})
@@ -1445,7 +1463,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             "*STEP%6, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
                         .arg(step.name, inpNumber(t.duration), inpNumber(fitted.length),
                              step.dampingLaw ? byLaw : *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"),
-                             step.preload ? "standing still under the loads before it" : "rest", step.preload ? ", PERTURBATION" : "");
+                             step.preload ? "standing still under the loads before it" : step.moving.empty() ? "rest" : "a speed", step.preload ? ", PERTURBATION" : "");
             deck += lawCard;
             // A mode on no line has none.
             if (*step.damping > 0 || !step.dampingByMode.empty())

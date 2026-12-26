@@ -1161,6 +1161,9 @@ contact as it was.
 | `supports` | hold still; one that moves is refused |
 | `output` | `displacement`, `stress`, `reaction` (added 2026-12-26: a column `force in Root N` for each group held, how much at each time) |
 
+`"moving": [{"group": "Beam", "velocity": {"y": 500}}]`, as 4.15's (added 2026-12-26): solids that already
+move as the step starts, in lengths per second; with it no load is needed.
+
 A load may have `"over time": [[0, 0], [0.005, 1], [0.01, 0]]`: the share of it at each
 time in seconds, the first at 0, straight between them and held after the last; below 0
 is the other way. `"repeats": true` goes through it again and again. Without, all of it

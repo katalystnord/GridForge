@@ -1419,7 +1419,7 @@ void MainWindow::showStepEditing(int index)
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
-                                   step.dampingByMode, step.dampingLaw, step.kind == core::kImpact, solids, moving,
+                                   step.dampingByMode, step.dampingLaw, step.kind == core::kImpact || step.kind == core::kResponseOverTime, solids, moving,
                                    m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s" : "mm/s"},
                                   m_properties);
     m_propertyForm->addRow(form);
@@ -1846,7 +1846,7 @@ void MainWindow::updateNextStep()
     }
     s.shaken = !m_study.setup.steps.empty() && core::ofModes(m_study.setup.steps.back());
     if (s.shaken)
-        s.hasLoad = !m_study.setup.steps.back().loads.empty();
+        s.hasLoad = !m_study.setup.steps.back().loads.empty() || !m_study.setup.steps.back().moving.empty();
     s.impact = !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == core::kImpact;
     s.hasContact = !m_study.setup.contacts.empty()
                    || std::any_of(m_study.setup.supports.begin(), m_study.setup.supports.end(), [](const auto &held) { return held.elastic.has_value(); });

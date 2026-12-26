@@ -111,7 +111,7 @@ CASE(an_impact_says_who_moves_and_how_long_to_follow)
     CHECK(whyNot(with({{"moving", QJsonArray{QJsonObject{{"group", "Hammer"}, {"velocity", QJsonObject{{"x", 1}}}},
                                               QJsonObject{{"group", "Hammer"}, {"velocity", QJsonObject{{"y", 1}}}}}}}))
               .contains("moves in \"Hammer\" already"));
-    CHECK(whyNot(with({{"kind", "static"}, {"over time", QJsonValue()}})).contains("only an impact step has parts that move"));
+    CHECK(whyNot(with({{"kind", "static"}, {"over time", QJsonValue()}})).contains("only an impact step or a response over time has parts that move"));
     CHECK(whyNot(with({{"loads", one({{"group", "Rod face"}, {"displacement", QJsonObject{{"x", 1}}}})}})).contains("takes a force, a moment, a pressure or gravity"));
 }
 

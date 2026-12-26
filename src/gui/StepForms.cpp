@@ -282,7 +282,7 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
                         QString("step:%1").arg(m_context.index));
         });
     }
-    if (context.impact) {
+    if (context.starts) {
         // Which part moves as it starts: a group of solids and its velocity.
         auto *who = new QComboBox(this);
         who->setObjectName(QStringLiteral("movingGroup"));

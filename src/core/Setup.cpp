@@ -780,8 +780,8 @@ Setup read(const QJsonObject &o)
         const bool response = step.kind == kFrequencyResponse, swings = step.kind == kResponseOverTime, impact = step.kind == kImpact;
         if (i > 0 && (impact || s.steps.front().kind == kImpact))
             fault(where, "an impact step is the only step of its set-up");
-        if (!impact && st.contains("moving"))
-            fault(where + ".moving", "only an impact step has parts that move as it starts");
+        if (!impact && !swings && st.contains("moving"))
+            fault(where + ".moving", "only an impact step or a response over time has parts that move as it starts");
         if (impact) {
             // ccx's *DYNAMIC, EXPLICIT (2.23, checked): it finds its own time step.
             for (const char *key : {"increments", "nonlinear geometry", "replace"})
@@ -801,6 +801,10 @@ Setup read(const QJsonObject &o)
             step.overTime->keepEvery = every > 0 ? every : step.overTime->duration / 40;
             if (step.overTime->duration / step.overTime->keepEvery > 1000.5)
                 fault(where + ".over time.keep every", "more than 1000 times to keep; keep fewer");
+            if (!st["supports"].toArray().isEmpty())
+                fault(where + ".supports", "an impact step has none of its own; give them in \"supports\"");
+        }
+        {
             std::map<int, QString> taken;
             for (const QJsonValue &v : st["moving"].toArray()) {
                 const QString at = where + QString(".moving[%1]").arg(step.moving.size());
@@ -823,8 +827,6 @@ Setup read(const QJsonObject &o)
                         fault(at, QString("solid %1 moves in \"%2\" already").arg(solid).arg(had->second));
                 step.moving.push_back(part);
             }
-            if (!st["supports"].toArray().isEmpty())
-                fault(where + ".supports", "an impact step has none of its own; give them in \"supports\"");
         }
         if (i > 0 && ofModes(s.steps.back()))
             fault(where, QString("a %1 step is the last step").arg(s.steps.back().kind));

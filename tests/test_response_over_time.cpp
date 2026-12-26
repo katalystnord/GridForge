@@ -331,6 +331,29 @@ CASE(a_study_is_knocked_and_its_loads_come_and_go)
     CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("is the last step of its study"));
 }
 
+CASE(a_part_may_be_moving_as_its_swing_starts)
+{
+    QString error;
+    const auto moving = [](const QJsonObject &v) { return QJsonObject{{"moving", QJsonArray{QJsonObject{{"group", "Beam"}, {"velocity", v}}}}}; };
+    gf::core::Setup s = beam(moving({{"y", 500}}), &error);
+    CHECK(error.isEmpty() && s.steps[0].moving.size() == 1 && s.steps[0].moving[0].velocity[1] == 500);
+    beam(moving({{"y", 0}}), &error);
+    CHECK(error.contains("steps[0].moving[0].velocity: 0: it does not move"));
+    beam({{"moving", QJsonArray{QJsonObject{{"group", "Tip"}, {"velocity", QJsonObject{{"y", 5}}}}}}}, &error);
+    CHECK(error.contains("solids move; group \"Tip\" has none"));
+    // No load needed with it: thrown to 500 mm/s in two steps of 0.1 ms, 5e6 mm/s2 times 3 and
+    // -1/2, whose first moment about time 0 is none.
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/shocked-beam/beam.step", gf::mesh::Recipe{8, 2}, &error);
+    gf::mesh::addGroupSets(mesh, s, &error);
+    s.steps[0].loads.clear();
+    const QString deck = analysisInp(s, mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("Beam, GRAV, 5e+06, 0, 1, 0\n") && !deck.contains("*INITIAL CONDITIONS"));
+    CHECK(under(deck, "*AMPLITUDE, NAME=L1") == QStringList({"0, 3", "1e-04, -0.5", "2e-04, 0"}));
+    CHECK(deck.contains("** step Shock: Beam moves at 0, 500, 0 as it starts") && deck.contains("from a speed over"));
+    s.steps[0].moving.clear();
+    CHECK(analysisInp(s, mesh, "mesh.inp", &error).isEmpty() && error.contains("or a part of it moving as it starts"));
+}
+
 CASE(what_the_modes_leave_out_over_time_is_found_without_an_acceleration)
 {
     // Moved whole along y as a sine, too slow to even itself out, 0.7 of a swing in 0.03 s, sixty times kept: its mass, 32000 mm3
@@ -390,7 +413,7 @@ struct Moment {
     double tip = 0, root = 0;  // mm; MPa
     double held = 0;           // N at the root: the pull on all of it, less what speeds it up
 };
-std::vector<Moment> byHand(const gf::core::ShareOverTime &share, double pull, double damping, double until, double dt)
+std::vector<Moment> byHand(const gf::core::ShareOverTime &share, double pull, double damping, double until, double dt, double speed = 0)
 {
     constexpr double beta[] = {1.8751040687, 4.6940911330, 7.8547574382, 10.99554073};
     std::vector<Moment> out(size_t(std::lround(until / dt)) + 1);
@@ -398,7 +421,7 @@ std::vector<Moment> byHand(const gf::core::ShareOverTime &share, double pull, do
         const double b = beta[n], sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b));
         const double w = std::pow(b / kLength, 2) * std::sqrt(kYoung * kInertia / (kDensity * kArea));
         const double tip = n % 2 == 0 ? 2 : -2, bend = kYoung * 5 * 2 * std::pow(b / kLength, 2);  // the shape's mean square is 1
-        double q = 0, v = 0;
+        double q = 0, v = speed * 2 * sigma / b;
         for (size_t k = 1; k < out.size(); ++k) {
             const double now = pull * gf::core::valueOverTime(share, double(k - 1) * dt, 1), a = now * 2 * sigma / b;
             v += dt * (a - 2 * damping * w * v - w * w * q);
@@ -473,6 +496,29 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     // Short of it by what the 20 modes leave out, which is told: 1.6 N of the 36.9 N.
     CHECK(held - peaks[2]["most"].toDouble() > 1.4 && held - peaks[2]["most"].toDouble() < 1.8 && offHeld < 1.8);
     CHECK(report["notes"].toArray()[0].toString().startsWith("the 20 modes leave out 1.6 N of the 36.9 N that push the part"));
+
+    // Dropped: all of it at 500 mm/s along y as its root is stopped, and shaken half as hard
+    // as above beside it, so that the two meet on the same solids.
+    {
+        QJsonObject study = example(), setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+        step["moving"] = QJsonArray{QJsonObject{{"group", "Beam"}, {"velocity", QJsonObject{{"y", 500}}}}};
+        QJsonObject half = step["loads"].toArray()[0].toObject();
+        half["gravity"] = QJsonObject{{"y", 73575}};
+        step["loads"] = QJsonArray{half};
+        setup["steps"] = QJsonArray{step};
+        study["setup"] = setup;
+        CHECK(copyStudy(examples, out + "/dropped", study));
+        QJsonObject said;
+        const gf::core::TimeTable d = solved(gfStudy, out + "/dropped", &said);
+        const std::vector<Moment> by = byHand(s.steps[0].loads[0].share, 73575, 0.02, 0.03, dt, 500);
+        double top = 0, apart = 0, solvedTop = 0;
+        for (size_t k = 0; k < d.rows(); ++k) {
+            const double h = std::abs(by[size_t(std::lround(d.columns[0][k] / dt))].tip);
+            top = std::max(top, h), solvedTop = std::max(solvedTop, d.columns[1][k]), apart = std::max(apart, std::abs(d.columns[1][k] - h));
+        }
+        std::printf("dropped at 500 mm/s and shaken: %g mm at the most, by hand %g, never further off than %g\n", solvedTop, top, apart);
+        CHECK(d.rows() == 75 && top > 0.55 && std::abs(solvedTop / top - 1) < 0.015 && apart < 0.04 * top);
+    }
 
     // Two forces and two pressures on the same faces, each by its own table,
     // against the one that they add up to.

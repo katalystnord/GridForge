@@ -31,6 +31,11 @@ largest movements within 0.4 % of each other.
   base; the movement is then told against the base. (The same button, Add gravity, is
   now there for a static, a buckling and a thermal stress step: gravity could only be
   given in the file before.)
+- **Moving as it starts**, in the step's Properties: a group of solids and its velocity
+  (`"moving": [{"group": "Beam", "velocity": {"y": 500}}]`), as for an [impact](impact.md): a part dropped
+  whose foot stops dead, or swung against its stop. No load is needed beside it.
+- **A load let go**: give it in a static step before, and the opposite of it in this one, all at once.
+  The swing is then told about where the load held the part; for small movements this is exact.
 - The time step is made shorter where need be, so that a whole number of them fits
   between the times kept: ccx runs past the end otherwise.
 - The first time shown is the one the part has moved furthest at.
@@ -42,6 +47,12 @@ ccx 2.23 stops ("it is not allowed to define two concentrated loads/fluxes with 
 amplitudes in one step"). Two gravities along the same direction it takes, and is wrong
 without a word: both by the last one's table. GridForge writes their sum there instead,
 by a table of its own (`SUM1`, ...). Held in a test to the one load they add up to.
+
+A velocity given with `*INITIAL CONDITIONS` it drops, without a word: the step that finds the modes throws it
+away ([the finding](upstream/ccx-forgotten-velocity.md)). GridForge throws the part to its speed
+instead, every bit of its mass, in the first two time steps: by 3, -1/2 and 0 times the speed over a time
+step, straight between. That is all of the speed, and as if it had been there at time 0. Keep some twenty
+time steps to the slowest swing that matters.
 
 ### What it says of its results
 
@@ -71,12 +82,13 @@ Euler-Bernoulli's first four modes, each followed in steps of a millionth of a s
 | furthest apart at any time kept, movement | | 0.0013 mm |
 | furthest apart at any time kept, stress | | 0.22 MPa |
 
+Dropped at 500 mm/s along its thin way as its root is stopped, and given half the shock above beside it:
+0.6094 mm by hand, 0.6094 mm solved, and never further apart than 0.024 mm at any time kept.
+
 The same 15 g held still would move the end 0.132 mm.
 
 ## Left out for now
 
-- A start that is not at rest: a speed at impact, a load let go. (Loads that stand before and
-  during it are its preload: see [a part already loaded](frequency-response.md#a-part-already-loaded).)
 - Parts that come together or part while they swing: contact and bolts stay as the loads before it
   leave them ([bolted, or in contact](frequency-response.md#bolted-or-in-contact)). What hits is an
   [impact](impact.md). Plastic materials and large movements want one too.

@@ -57,8 +57,8 @@ public:
         bool spins = false;   // it takes a spin
         std::map<int, double> damping;  // of single modes, a share of critical; when shaken
         std::optional<core::DampingLaw> law;  // or by the mass and the stiffness
-        bool impact = false;
-        QStringList solids;  // an impact's: the groups that may move as it starts
+        bool starts = false;  // parts of it may be moving as it starts: an impact, a response over time
+        QStringList solids;  // the groups that may move as it starts
         std::map<QString, std::array<double, 3>> moving;
         QString speedUnit;
     };

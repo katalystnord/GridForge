@@ -531,6 +531,8 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
 endif()
 
 # A part shaken over a range of frequencies (docs/frequency-response.md).
+# NEGATIVE CHECKS, 2026-12-26, moving as a swing starts: red with an even push of one step in
+# place of the shaped one, and with no push at all; the walkthrough's with a moving part no load.
 # NEGATIVE CHECKS, 2026-12-26, what holds a shaken part: red with the second half of the
 # cycle left out, the mass not counted, the balance told of a load not summed; over time
 # with the mass's part left out, or weighed without its bend; and
