@@ -1682,7 +1682,7 @@ QString addCore(netgen::Mesh &mesh, const std::vector<TopoDS_Shape> &domains, do
                     continue;
                 double nearest = 1e300;  // or more than is asked
                 const double reach = size + room;
-                boxes.near({p.X() - reach, p.Y() - reach, p.Z() - reach}, {p.X() + reach, p.Y() + reach, p.Z() + reach},
+                boxes.touching({p.X() - reach, p.Y() - reach, p.Z() - reach}, {p.X() + reach, p.Y() + reach, p.Z() + reach},
                            [&](int i) {
                                const auto &t = surface[size_t(i)];
                                nearest = std::min(nearest, pointTriangle(p, mesh[t[0]], mesh[t[1]], mesh[t[2]]));

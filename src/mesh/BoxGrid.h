@@ -37,7 +37,7 @@ public:
     }
 
     // f(i) once for each thing, in the order added, whose box meets this one.
-    template <class F> void near(const P &low, const P &high, F &&f)
+    template <class F> void touching(const P &low, const P &high, F &&f)
     {
         m_found.clear();
         const Cells c = cells(low, high);

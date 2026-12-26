@@ -91,6 +91,7 @@ jobs:
           name: gridforge-packages
           path: |
             dist/*.AppImage
+            dist/*.tar
             dist/*.tar.*
             dist/*.tgz
             dist/*.sh

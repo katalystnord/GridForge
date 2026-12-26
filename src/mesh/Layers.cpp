@@ -369,9 +369,9 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
             low[d] -= 1e-6 * side, high[d] += 1e-6 * side;
         boxes.emplace_back(low, high);
     }
-    BoxGrid near(boxes.empty() ? 1 : sides / double(boxes.size()));
+    BoxGrid sorted(boxes.empty() ? 1 : sides / double(boxes.size()));
     for (const auto &[low, high] : boxes)
-        near.add(low, high);
+        sorted.add(low, high);
     for (vtkIdType v = 0; v < nodes; ++v) {
         if (!onWall[size_t(v)] || length(move[size_t(v)]) == 0)
             continue;
@@ -381,7 +381,7 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
         V low = x[size_t(v)], high = low;
         for (size_t d = 0; d < 3; ++d)
             (u[d] < 0 ? low : high)[d] += u[d] * reach;
-        near.near(low, high, [&](int i) {
+        sorted.touching(low, high, [&](int i) {
             const OutsideTriangle &t = out.triangles[size_t(i)];
             if (std::find(t.corners.begin(), t.corners.end(), v) != t.corners.end())
                 return;
