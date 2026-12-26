@@ -63,6 +63,7 @@ struct ResultsFrame {
     vtkSmartPointer<vtkPolyData> edges;
     std::pair<double, double> range{0, 0};  // of the field, over the whole model
     bool held = true;                       // false: this time point's step gave no such field
+    bool moves = true;                      // false: nor any displacements, so it is drawn undeformed
     double length = 0;                      // the undeformed model's diagonal
     double largestDisplacement = 0;
     std::array<double, 3> largestDisplacementVector{0, 0, 0};

@@ -4342,7 +4342,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
     const QString name = m_results->name(frame.k);
-    const QString shape = shapeWords(m_results->canDeform(), deform, name.contains("mode"));
+    const QString shape = shapeWords(m_results->canDeform() && frame.moves, deform, name.contains("mode"));
     if (name.isEmpty())
         m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
                                   .arg(frame.k + 1)

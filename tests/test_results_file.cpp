@@ -144,6 +144,30 @@ CASE(the_increments_and_fields_are_read)
     CHECK(r.preferredField() == "von Mises stress (derived)");  // no plastic strain here
 }
 
+// A time without displacements among others with them (a step that did not ask for
+// them, or a heat step) is drawn where the part was: moved by no value it was nowhere.
+CASE(a_time_without_displacements_is_drawn_undeformed)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString bar = QString(GF_FIXTURES) + "/calculix/bar-increments/bar";
+    gf::core::ResultsSeries s = gf::calculix::toSeries(gf::calculix::readFrd(bar + ".frd"), "bar.frd", &error);
+    s.points[3].grid->GetPointData()->RemoveArray("DISP");
+    const QString path = QDir(dir.path()).filePath("results.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error) && error.isEmpty());
+    ResultsFile r;
+    CHECK(r.open(path, &error));
+    for (int k : {3, 2}) {
+        const gf::gui::ResultsFrame f = r.frame(k, "von Mises stress (derived)", 10);
+        double b[6];
+        f.surface->GetBounds(b);
+        CHECK(std::isfinite(b[0]) && std::isfinite(b[1]) && b[1] > b[0]);
+        CHECK(f.moves == (k == 2) && f.deform == (k == 2 ? 10 : 0) && std::isfinite(f.largestDisplacement));
+        r.model(k, "von Mises stress (derived)", 10)->GetBounds(b);
+        CHECK(std::isfinite(b[0]) && std::isfinite(b[1]) && b[1] > b[0]);
+    }
+}
+
 // The tightening asked for reactions, the pull after it did not: the pull was
 // shown, and in ParaView too, with the tightening's (2026-12-25).
 CASE(a_field_its_step_did_not_give_is_no_value_and_not_an_earlier_steps)

@@ -1676,6 +1676,8 @@ add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_runs_results_are_read_for_the_window COMMAND test_results_file)
+# NEGATIVE CHECK, 2026-12-26: a_time_without_displacements_... red with the part moved by
+# the values it has none of (it was drawn nowhere).
 # NEGATIVE CHECK, 2026-12-25, a field only some steps gave: test_results_file's
 # a_field_its_step_did_not_give_... red with the holes left to VTK (a step
 # showing an earlier one's reactions; a field from a later step not read at
