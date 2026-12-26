@@ -31,13 +31,13 @@ kit="$root/usr/lib/gridforge/toolkits/calculix"
 # Each adapter finds its libraries in the AppImage, not on the system: the
 # Gmsh one did not, and started only where Qt and VTK were installed (review
 # 2026-12-26). The C library and the driver are the system's (make-appimage.sh).
-for adapter in calculix/gf-calculix gmsh/gf-gmsh openfoam/gf-openfoam; do
+for adapter in calculix/gf-calculix gmsh/gf-gmsh openfoam/gf-openfoam opencfs/gf-opencfs; do
     program="$root/usr/lib/gridforge/toolkits/$adapter"
     [ -x "$program" ] || fail "no $adapter in the AppImage"
     outside=$(ldd "$program" | grep -E 'not found|=> /(usr/)?lib.*/lib(Qt6|vtk|TK|ng|hdf5|tbb)' || true)
     [ -z "$outside" ] || { echo "$outside"; fail "$adapter takes libraries from outside the AppImage"; }
 done
-echo "ok: the three adapters find their libraries in the AppImage"
+echo "ok: the four adapters find their libraries in the AppImage"
 
 env -u GF_CCX PATH=/usr/bin:/bin "$root/usr/bin/gf-study" solve \
     "$here/tests/fixtures/calculix/box-setup/tension.json" "$here/tests/fixtures/step/box.step" \

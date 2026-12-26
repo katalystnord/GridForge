@@ -16,6 +16,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnstructuredGrid.h>
 
+#include <map>
 #include <utility>
 #include <array>
 #include <vector>
@@ -64,6 +65,10 @@ struct ResultsFrame {
     // The mesh's edges on the surface as drawn, to show faintly over it.
     vtkSmartPointer<vtkPolyData> edges;
     std::pair<double, double> range{0, 0};  // of the field, over the whole model
+    // Of the field over every time point (ResultsFile::overall): what one
+    // color means the same by in all of them. A mode's is its own: its
+    // size is arbitrary.
+    std::pair<double, double> overall{0, 0};
     bool held = true;                       // false: this time point's step gave no such field
     bool moves = true;                      // false: nor any displacements, so it is drawn undeformed
     double length = 0;                      // the undeformed model's diagonal
@@ -122,6 +127,10 @@ public:
     // The displacement of the point that moves most at time point k (0s if none).
     std::array<double, 3> largestDisplacementVector(int k);
     std::pair<double, double> range(int k, const QString &field);
+    // The field's smallest and largest over every time point but the modes;
+    // {0, 0} if none gave it. Read once for each field, from the file's own
+    // numbers where it can be: reading each model for it took seconds.
+    std::pair<double, double> overall(const QString &field);
     // Time point k read once and made ready to draw, with its sizes. Uses
     // the reader: one thread at a time. The rest of this class's const
     // accessors are fixed once open() returns, so may be read meanwhile.
@@ -156,6 +165,9 @@ private:
     bool m_overTime = false;
     bool m_swings = false;  // a response over time
     core::TimeTable m_table;
+    bool m_torn = false;  // elements that tear away, whose nodes' values are not shown
+    std::map<QString, std::pair<double, double>> m_overall;
+    bool scan(const QString &field, double *lo, double *hi) const;
 };
 
 } // namespace gf::gui

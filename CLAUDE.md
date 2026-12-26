@@ -51,9 +51,10 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   modelling (geometry arrives as files), no full post-processing (results
   leave as files). Mesh, set-up, run, quick look, measured against
   predicted.
-- **CalculiX first, OpenFOAM® later**; heat stays with CalculiX; Elmer,
-  slimmed down to the modules wrapped, for electromagnetics and
-  acoustics (David, 2026-12-13; ROADMAP Phase 7).
+- **CalculiX first, OpenFOAM® later**; heat stays with CalculiX;
+  openCFS for electric and magnetic fields and sound (David, 2026-12-26, in
+  place of Elmer; ROADMAP Phase 7), Elmer in reserve for antennas and
+  waveguides, which openCFS does not do.
 - **Toolkits (David, 2026-11-14):** CalculiX and OpenFOAM® are toolkits the
   user selects, and more follow (Python first). Every toolkit, the shipped
   ones included, is a separate program behind one door: a `toolkit.json`
@@ -167,10 +168,11 @@ git config core.hooksPath tools/git-hooks       # once per clone
 
 ```
 src/core/   gf_core   the solver-neutral model and the toolkit door, headless
-toolkits/   the shipped toolkits' manifests (calculix, openfoam)
+toolkits/   the shipped toolkits' manifests (calculix, openfoam, opencfs, ...)
 src/gui/    gf_gui    the window; GridForge
 src/mesh/   gf_mesh   GridForge's mesher, headless; Netgen fills the volume
 src/calculix/adapter/  gf-calculix, the CalculiX toolkit's adapter
+src/opencfs/adapter/  gf-opencfs, the openCFS toolkit's adapter
 src/cli/    gf-study  the same work without a window
 examples/   worked studies, run end to end (inputs only; results are made)
 resources/icons/  ParaView's and FreeCAD's icons, copied at pinned commits (READMEs there)

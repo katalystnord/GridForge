@@ -9,7 +9,7 @@ namespace gf::core {
 namespace {
 
 const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
-                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat"};
+                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity"};
 
 QString number(double v) { return QString::number(v, 'g', 6); }
 
@@ -24,11 +24,15 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false;
+    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false, electric = false;
     for (const AnalysisStep &step : setup.steps) {
         heat = heat || isHeat(step);
         thermal = thermal || step.kind == "thermal stress";
         warming = warming || (isHeat(step) && step.overTime);
+        if (step.kind == kElectricField) {
+            electric = true;
+            continue;
+        }
         if (step.kind != "heat")
             (step.kind == "flow" ? flow : solid) = true;
         mass = mass || step.kind == "frequency" || step.kind == kImpact || ofModes(step);
@@ -36,7 +40,7 @@ QStringList neededValues(const Setup &setup)
             mass = mass || load.kind == Load::Kind::Gravity || load.kind == Load::Kind::Spin;
     }
     QStringList out;
-    if (solid || (!flow && !heat))
+    if (solid || (!flow && !heat && !electric))
         out << "YoungsModulus" << "PoissonRatio";
     if (mass || flow || warming)
         out << "Density";
@@ -48,6 +52,8 @@ QStringList neededValues(const Setup &setup)
         out << "ThermalExpansionCoefficient";
     if (warming)
         out << "SpecificHeat";  // with the density: the heat that warms it
+    if (electric)
+        out << "RelativePermittivity";
     return out;
 }
 
@@ -67,6 +73,8 @@ QString valueLabel(const QString &key)
         return "Thermal expansion";
     if (key == "SpecificHeat")
         return "Specific heat";
+    if (key == "RelativePermittivity")
+        return "Relative permittivity";
     return key;
 }
 

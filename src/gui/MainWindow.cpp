@@ -17,6 +17,7 @@
 #include "gui/SweepPanel.h"
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
+#include "gui/PotentialForm.h"
 #include "gui/GravityForm.h"
 #include "gui/SpinForm.h"
 #include "gui/LoadForm.h"
@@ -48,6 +49,10 @@
 #include "mesh/Quality.h"
 #include "core/FileWrite.h"
 
+#include <QActionGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QToolButton>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -865,7 +870,27 @@ void MainWindow::buildActions()
             showIncrement(step == -2 ? 0 : step == 2 ? last : std::clamp(m_increment + step, 0, last));
         });
         m_vcr << a;
+        if (step != -1)
+            continue;
+        // Played, as ParaView's: from the one shown to the last, or round
+        // and round; from the last, from the first again.
+        m_play = vcr->addAction(icon("pqVcrPlay"), tr("Play"));
+        m_play->setObjectName(QStringLiteral("play"));
+        m_play->setCheckable(true);
+        connect(m_play, &QAction::toggled, this, [this](bool on) {
+            m_play->setIcon(icon(on ? "pqVcrPause" : "pqVcrPlay"));
+            m_play->setText(on ? tr("Pause") : tr("Play"));
+            if (on && m_results->timeCount() > 1) {
+                m_playedAt.start();
+                showIncrement(m_increment == m_results->timeCount() - 1 ? 0 : m_increment + 1);
+            }
+        });
+        m_vcr << m_play;
     }
+    m_loop = vcr->addAction(icon("pqVcrLoop"), tr("Play round and round"));
+    m_loop->setObjectName(QStringLiteral("loop"));
+    m_loop->setCheckable(true);
+    m_vcr << m_loop;
     m_increments = new QLabel(this);
     m_increments->setObjectName(QStringLiteral("incrementLabel"));
     vcr->addWidget(m_increments);
@@ -902,7 +927,40 @@ void MainWindow::buildActions()
     results->addWidget(m_colourBy);
     m_rescale = results->addAction(icon("pqResetRange"), tr("Rescale to data range"));
     m_rescale->setObjectName(QStringLiteral("rescale"));
-    connect(m_rescale, &QAction::triggered, this, [this] { showIncrement(m_increment); });
+    m_rescale->setToolTip(tr("The colors over the data's own range again; the arrow beside it: over what"));
+    connect(m_rescale, &QAction::triggered, this, [this] {
+        m_rangeSet.erase(m_frame.field);
+        redraw();
+    });
+    if (auto *button = qobject_cast<QToolButton *>(results->widgetForAction(m_rescale))) {
+        auto *menu = new QMenu(button);
+        auto *over = new QActionGroup(menu);
+        m_overAll = menu->addAction(tr("Over all time points"));
+        m_overAll->setObjectName(QStringLiteral("colorsOverAll"));
+        m_overAll->setToolTip(tr("A color means the same value at every time point"));
+        m_overThis = menu->addAction(tr("Over the time point shown"));
+        m_overThis->setObjectName(QStringLiteral("colorsOverThis"));
+        m_overSet = menu->addAction(icon("pqResetRangeCustom"), tr("Set the range..."));
+        m_overSet->setObjectName(QStringLiteral("colorsSet"));
+        for (QAction *a : {m_overAll, m_overThis}) {
+            a->setCheckable(true);
+            over->addAction(a);
+            connect(a, &QAction::triggered, this, [this] {
+                m_rangeSet.erase(m_frame.field);
+                redraw();
+            });
+        }
+        m_overAll->setChecked(true);
+        connect(m_overSet, &QAction::triggered, this, &MainWindow::askRange);
+        menu->addSeparator();
+        m_bands = menu->addAction(tr("In ten bands"));
+        m_bands->setObjectName(QStringLiteral("colorBands"));
+        m_bands->setCheckable(true);
+        m_bands->setToolTip(tr("Ten colors with edges between them, easier to read a value from than a smooth scale"));
+        connect(m_bands, &QAction::toggled, this, &MainWindow::redraw);
+        button->setMenu(menu);
+        button->setPopupMode(QToolButton::MenuButtonPopup);
+    }
     // The deformed shape, as ParaView's Warp By Vector: true scale first.
     m_deformShown << results->addWidget(new QLabel(tr(" Deform \u00d7 "), this));
     m_deform = new QDoubleSpinBox(this);
@@ -1210,6 +1268,10 @@ bool MainWindow::openStudy(const QString &path)
         // Nothing of the last study's results stays on screen: its coloured
         // model, legend, increment, fields and curves (review 2026-11-28).
         m_resultsView.clear();
+        m_rangeSet.clear();
+        m_play->setChecked(false);
+        if (auto *d = findChild<QDialog *>(QStringLiteral("rangeDialog")))
+            d->close();
         m_increments->clear();
         {
             const QSignalBlocker quiet(m_colourBy);
@@ -1338,6 +1400,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     if (!entry.isEmpty()
         && (m_editKey.startsWith("inlet:") || m_editKey.startsWith("outlet:") || m_editKey.startsWith("symmetry:"))) {
         showFlowForm(m_editKey, entry);
+        return;
+    }
+    if (!entry.isEmpty() && m_editKey.startsWith("potential:")) {
+        showPotentialForm(m_editKey, entry);
         return;
     }
     if (entry.contains("gravity")) {
@@ -1497,7 +1563,7 @@ void MainWindow::showStepEditing(int index)
         moving[m.group] = m.velocity;
     auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
                                    int(step.supports.size()),
-                                   step.kind == "flow" || step.kind == "heat" || step.kind == "frequency" ? 0.0
+                                   step.kind == "flow" || step.kind == core::kElectricField || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
@@ -1884,7 +1950,9 @@ bool MainWindow::unapplied(const QString &what)
     const Typed t = typed();
     const auto *load = m_properties->findChild<LoadForm *>();
     const auto *flow = m_properties->findChild<FlowForm *>();
-    if (t.lines.empty() && t.choices.empty() && !t.plastic && !(load && load->pending()) && !(flow && flow->pending()))
+    const auto *potential = m_properties->findChild<PotentialForm *>();
+    if (t.lines.empty() && t.choices.empty() && !t.plastic && !(load && load->pending()) && !(flow && flow->pending())
+        && !(potential && potential->pending()))
         return false;
     // Solved without them, the old values' answer was taken for the new
     // ones' (review 2026-12-26).
@@ -1979,6 +2047,12 @@ void MainWindow::updateNextStep()
         s.hasInlet = !m_study.setup.steps.front().inlets.empty();
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
     }
+    s.electric = isElectric();
+    if (s.electric) {
+        const std::vector<core::Potential> &held = m_study.setup.steps.front().potentials;
+        s.potentials = int(held.size());
+        s.potentialsDiffer = std::any_of(held.begin(), held.end(), [&](const core::Potential &p) { return p.volts != held.front().volts; });
+    }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = core::loadsSet(m_study.setup);
     if (!m_study.setup.steps.empty() && core::isHeat(m_study.setup.steps.front())) {
@@ -2005,6 +2079,7 @@ void MainWindow::updateNextStep()
     else if (!solves.empty())
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
+                    : solves.front()->by == "opencfs"  ? QStringLiteral("openCFS")
                                                        : solves.front()->by;
     const bool solving = jobRunning() && jobIsThisStudys();
     const bool steps = m_studyRun.running() && m_studyRun.folder() == m_study.folder;
@@ -2062,6 +2137,8 @@ void MainWindow::updateActions()
         a->setEnabled(results);
     m_colourBy->setEnabled(results);
     m_rescale->setEnabled(results);
+    m_play->setEnabled(m_results->timeCount() > 1);
+    m_loop->setEnabled(m_results->timeCount() > 1);
     m_deform->setEnabled(results && m_results->canDeform());
     m_autoDeform->setEnabled(results && m_results->canDeform());
     // A flow's controls in a flow's results, the shape's in the others':
@@ -3026,17 +3103,21 @@ void MainWindow::pickAt(const QPoint &at, bool add)
     // typed and chosen stays (it was wiped; review 2026-12-26).
     std::unique_ptr<LoadForm> load;
     std::unique_ptr<FlowForm> flow;
+    std::unique_ptr<PotentialForm> potential;
     QString named;
     if (auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName")); name && add) {
         named = name->isModified() ? name->text() : QString();
         for (QWidget *form : {static_cast<QWidget *>(m_properties->findChild<LoadForm *>()),
-                              static_cast<QWidget *>(m_properties->findChild<FlowForm *>())})
+                              static_cast<QWidget *>(m_properties->findChild<FlowForm *>()),
+                              static_cast<QWidget *>(m_properties->findChild<PotentialForm *>())})
             if (form) {
                 m_propertyForm->removeWidget(form);
                 form->hide();
                 form->setParent(nullptr);
                 if (auto *l = qobject_cast<LoadForm *>(form))
                     load.reset(l);
+                else if (auto *p = qobject_cast<PotentialForm *>(form))
+                    potential.reset(p);
                 else
                     flow.reset(qobject_cast<FlowForm *>(form));
             }
@@ -3046,6 +3127,8 @@ void MainWindow::pickAt(const QPoint &at, bool add)
         now->takeFrom(*load);
     if (auto *now = m_properties->findChild<FlowForm *>(); now && flow)
         now->takeFrom(*flow);
+    if (auto *now = m_properties->findChild<PotentialForm *>(); now && potential)
+        now->takeFrom(*potential);
     if (auto *name = m_properties->findChild<QLineEdit *>(QStringLiteral("groupName")); name && !named.isEmpty()) {
         name->setText(named);
         name->setModified(true);
@@ -3167,6 +3250,25 @@ bool MainWindow::isFlow() const
     return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == "flow";
 }
 
+bool MainWindow::isElectric() const
+{
+    return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == core::kElectricField;
+}
+
+void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
+{
+    if (!key.isEmpty()) {
+        const core::Group *g = m_study.setup.group(entry["group"].toString());
+        lightFaces(g ? g->faces : std::vector<int>{});
+    }
+    auto *form = new PotentialForm(!key.isEmpty(), entry["potential"].toDouble(), m_properties);
+    m_propertyForm->addRow(form);
+    connect(form, &PotentialForm::applyClicked, this, [this, form, key] {
+        applyCondition([form](const QString &group, QString *problem) { return form->entry(group, problem); }, key);
+    });
+    connect(form, &PotentialForm::removeClicked, this, [this, key] { removeCondition(key); });
+}
+
 void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
 {
     if (!key.isEmpty()) {
@@ -3191,21 +3293,26 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     start.intensity = entry["turbulence intensity"].toDouble(start.intensity);
     auto *form = new FlowForm(start, m_properties);
     m_propertyForm->addRow(form);
-    connect(form, &FlowForm::applyClicked, this, [this, form, key] { applyFlow(form, key); });
-    connect(form, &FlowForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
-    connect(form, &FlowForm::removeClicked, this, [this, key] {
-        const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
-        QString error;
-        if (!core::removeItem(m_study.folder, key, &error)) {
-            say(tr("Cannot delete: %1").arg(error), Tone::Problem);
-            return;
-        }
-        say(tr("Deleted from study.json: %1").arg(title), Tone::Done);
-        openStudy(m_study.folder);
+    connect(form, &FlowForm::applyClicked, this, [this, form, key] {
+        applyCondition([form](const QString &group, QString *problem) { return form->entry(group, problem); }, key);
     });
+    connect(form, &FlowForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
+    connect(form, &FlowForm::removeClicked, this, [this, key] { removeCondition(key); });
 }
 
-void MainWindow::applyFlow(FlowForm *form, const QString &key)
+void MainWindow::removeCondition(const QString &key)
+{
+    const QString title = m_tree->currentItem() ? m_tree->currentItem()->text(0) : key;
+    QString error;
+    if (!core::removeItem(m_study.folder, key, &error)) {
+        say(tr("Cannot delete: %1").arg(error), Tone::Problem);
+        return;
+    }
+    say(tr("Deleted from study.json: %1").arg(title), Tone::Done);
+    openStudy(m_study.folder);
+}
+
+void MainWindow::applyCondition(const std::function<QJsonObject(const QString &, QString *)> &entryOn, const QString &key)
 {
     QString group;
     if (key.isEmpty()) {
@@ -3214,7 +3321,7 @@ void MainWindow::applyFlow(FlowForm *form, const QString &key)
     } else
         group = core::itemEntry(m_study.setupJson, key)["group"].toString();
     QString error, made;
-    const QJsonObject entry = form->entry(group, &error);
+    const QJsonObject entry = entryOn(group, &error);
     if (entry.isEmpty()) {
         say(tr("Cannot apply: %1").arg(error), Tone::Problem);
         return;
@@ -3248,6 +3355,10 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
 {
     if (isFlow()) {
         showFlowForm(key, entry);
+        return;
+    }
+    if (isElectric()) {
+        showPotentialForm(key, entry);
         return;
     }
     // The faces it acts on: the picked ones, or its group's.
@@ -4854,6 +4965,7 @@ void MainWindow::onResultsRead()
         }
     } else if (!done.opened && done.file == m_results) {
         drawFrame(done.frame);
+        playOn();
     }
     // A read for a study, run or file since replaced is let go.
     readNextResults();
@@ -4945,6 +5057,94 @@ void MainWindow::showIncrement(int k)
     updateActions();
 }
 
+ColorScale MainWindow::colorScale(const ResultsFrame &frame) const
+{
+    std::pair<double, double> r = m_overThis && m_overThis->isChecked() ? frame.range : frame.overall;
+    if (const auto it = m_rangeSet.find(frame.field); it != m_rangeSet.end())
+        r = it->second;
+    if (r.second <= r.first)
+        r.second = r.first + 1e-12;
+    return {r.first, r.second, m_bands && m_bands->isChecked() ? 10 : 0};
+}
+
+void MainWindow::redraw()
+{
+    if (m_frame.surface)
+        drawFrame(ResultsFrame(m_frame));
+}
+
+void MainWindow::playOn()
+{
+    if (!m_play->isChecked())
+        return;
+    const int last = m_results->timeCount() - 1;
+    if (last < 1 || (m_increment == last && !m_loop->isChecked())) {
+        m_play->setChecked(false);
+        return;
+    }
+    // Fifteen a second, or as fast as they are read.
+    const auto next = std::max<qint64>(0, 66 - m_playedAt.elapsed());
+    const std::shared_ptr<ResultsFile> of = m_results;
+    QTimer::singleShot(int(next), this, [this, of] {
+        if (!m_play->isChecked() || of != m_results)
+            return;
+        m_playedAt.start();
+        showIncrement(m_increment >= m_results->timeCount() - 1 ? 0 : m_increment + 1);
+    });
+}
+
+// The range set by hand, beside the view so its effect is seen; as
+// ParaView's "Rescale to custom data range".
+void MainWindow::askRange()
+{
+    if (!m_frame.surface)
+        return;
+    delete findChild<QDialog *>(QStringLiteral("rangeDialog"));
+    const QString field = m_frame.field;
+    const LegendTitle title = legendTitle(field, m_study.setup.units);
+    const ColorScale now = colorScale(m_frame);
+    auto *d = new QDialog(this);
+    d->setObjectName(QStringLiteral("rangeDialog"));
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle(tr("Color range"));
+    auto *form = new QFormLayout(d);
+    const QString in = title.unit.isEmpty() ? QString() : " " + title.unit;
+    form->addRow(new QLabel(tr("%1: %2 to %3%4 over all time points").arg(title.name).arg(m_frame.overall.first, 0, 'g', 4)
+                                .arg(m_frame.overall.second, 0, 'g', 4).arg(in), d));
+    auto *lo = new QLineEdit(QString::number(now.lo, 'g', 6), d), *hi = new QLineEdit(QString::number(now.hi, 'g', 6), d);
+    lo->setObjectName(QStringLiteral("rangeFrom"));
+    hi->setObjectName(QStringLiteral("rangeTo"));
+    form->addRow(tr("From"), lo);
+    form->addRow(tr("To"), hi);
+    auto *wrong = new QLabel(d);
+    wrong->setObjectName(QStringLiteral("rangeProblem"));
+    wrong->hide();
+    form->addRow(wrong);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close, d);
+    form->addRow(buttons);
+    auto apply = [this, field, lo, hi, wrong, now] {
+        bool a = false, b = false;
+        double from = lo->text().trimmed().toDouble(&a), to = hi->text().trimmed().toDouble(&b);
+        // An end left as it was is that end, not as it is written, rounded.
+        if (lo->text() == QString::number(now.lo, 'g', 6))
+            from = now.lo;
+        if (hi->text() == QString::number(now.hi, 'g', 6))
+            to = now.hi;
+        const bool good = a && b && std::isfinite(from) && std::isfinite(to) && from < to;
+        wrong->setText(a && b ? tr("The first is to be below the second") : tr("Not a number"));
+        wrong->setVisible(!good);
+        if (!good)
+            return;
+        m_rangeSet[field] = {from, to};
+        redraw();
+    };
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, d, apply);
+    connect(lo, &QLineEdit::returnPressed, d, apply);
+    connect(hi, &QLineEdit::returnPressed, d, apply);
+    connect(buttons, &QDialogButtonBox::rejected, d, &QDialog::close);
+    d->show();
+}
+
 void MainWindow::drawFrame(const ResultsFrame &frame)
 {
     if (!frame.surface)
@@ -4952,9 +5152,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     m_frame = frame;
     const QString field = frame.field;
     const double deform = frame.deform;
-    double range[2] = {frame.range.first, frame.range.second};
-    if (range[1] <= range[0])
-        range[1] = range[0] + 1e-12;
+    const ColorScale scale = colorScale(frame);
 
     // The field in words, its unit on a line of its own (gui/Legend).
     const LegendTitle title = legendTitle(field, m_study.setup.units);
@@ -4985,13 +5183,19 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
     // A flow's slice: where it lies and the arrows' scale.
     const QString sliced = sliceWords(frame, m_study.setup.units);
+    // What the colors leave out, where they are not over all there is.
+    const QString beyond = frame.held ? beyondWords(frame.range, scale, title.unit) : QString();
     const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
                             + (frame.held ? QString() : "\n" + tr("No %1 here: its step was not asked for it").arg(title.name))
+                            + (beyond.isEmpty() ? QString() : "\n" + beyond)
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
     m_timePlot->setShown(frame.k);
-    m_resultsView.draw(frame, titleText, frame.held ? legendLabels(range[0], range[1]) : std::vector<double>{}, caption,
-                       !predicted.isEmpty());
+    m_resultsView.draw(frame, titleText,
+                       !frame.held     ? std::vector<double>{}
+                       : scale.bands > 0 ? bandLabels(scale)
+                                         : legendLabels(scale.lo, scale.hi),
+                       caption, !predicted.isEmpty(), scale);
     showLayer(m_layouts->currentIndex());
     updateActions();
 }

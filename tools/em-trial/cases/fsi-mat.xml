@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<cfsMaterialDataBase xmlns="http://www.cfs++.org/material">
+<material name="water"><acoustic><density><linear><real>1000</real></linear></density><compressionModulus><linear><real>2.25e9</real></linear></compressionModulus></acoustic></material>
+<material name="solid"><mechanical><density><linear><real>2000</real></linear></density><elasticity><linear><isotropic><elasticityModulus><real>5e9</real></elasticityModulus><poissonNumber><real>0</real></poissonNumber></isotropic></linear></elasticity></mechanical></material>
+</cfsMaterialDataBase>

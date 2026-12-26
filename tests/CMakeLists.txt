@@ -190,7 +190,7 @@ add_test(NAME a_support_or_load_is_chosen_as_in_the_precedents COMMAND test_load
 add_executable(test_material_card test_material_card.cpp)
 target_link_libraries(test_material_card PRIVATE gf_core)
 target_compile_definitions(test_material_card PRIVATE
-    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    GF_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials" GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_card)
 
 # A foam's terms fitted to a compression test (docs/foams.md).
@@ -2152,6 +2152,11 @@ target_link_libraries(test_results_view PRIVATE gf_gui)
 add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND test_results_view)
 
 # A run's results as the window reads them (no display needed).
+# NEGATIVE CHECKS, 2026-12-26, the colors' range and playing (docs/pictures-and-animations.md):
+# red, one at a time, with values beyond the range not marked, the bands not
+# cut (test_results_view); the file's last numbers not read for the range over
+# all (test_results_file); the colors always over the moment shown, or never,
+# a play that never ends, a loop that stops (the walkthrough of the knocked beam).
 add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -2679,6 +2684,28 @@ add_test(NAME cli_refuses_a_box_the_part_is_not_in
             --around 20,-10,-10,40,30,40 -o ${CMAKE_CURRENT_BINARY_DIR}/fluid-out-2)
 set_tests_properties(cli_refuses_a_box_the_part_is_not_in PROPERTIES
     PASS_REGULAR_EXPRESSION "does not reach into the box")
+
+# openCFS behind the toolkit door (opencfs/ElectricCase, the adapter
+# gf-opencfs; study spec 4.16): the case as it reads it, what has no one answer
+# refused, the field and charges of two slabs between plates by hand.
+add_executable(test_opencfs test_opencfs.cpp)
+target_link_libraries(test_opencfs PRIVATE gf_opencfs gf_mesh)
+target_compile_definitions(test_opencfs PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME opencfs_takes_an_electric_field_step_and_gives_back_the_hand_answer COMMAND test_opencfs)
+# NEGATIVE CHECKS, 2026-12-26, each seen red: what fills a solid ignored, a short
+# circuit let through (this test); a tetrahedron's nodes in VTK's order, a face's
+# middle nodes left out, millimeters taken for meters (the solve below); a face at
+# two potentials, a permittivity below 1 (test_setup); one potential called enough
+# (test_study).
+# The spherical capacitor solved end to end by gf-study run, where
+# tools/build-opencfs.sh has built openCFS.
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
+    add_test(NAME opencfs_solves_the_spherical_capacitor_to_the_hand_answer
+        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+                ${CMAKE_CURRENT_BINARY_DIR}/opencfs-capacitor)
+    set_tests_properties(opencfs_solves_the_spherical_capacitor_to_the_hand_answer PROPERTIES
+        ENVIRONMENT "GF_CFS=${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)
+endif()
 
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
 # FieldFile, DualResults; the adapter gf-openfoam): the set-up as its

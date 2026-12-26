@@ -673,7 +673,7 @@ In priority order:
     certificate; the README says how to open them past the warning.
 
 What waits until after 1.0, however tempting: the other toolkits
-(preCICE, SU2, slimmed-down Elmer, openCFS); Python as a toolkit (gf-study
+(preCICE, SU2, openCFS); Python as a toolkit (gf-study
 covers scripting until then); coupled flow and structure; optimisation;
 microstructure and homogenisation; flows that change
 over time, several fluids, heat in flows; remote runs; GridForge's own
@@ -754,20 +754,16 @@ Recommended first, for David to decide.
   random by a spectrum.
 - OpenFOAM, further: flows over time, laminar and turbulent (2026-12-24, for
   after 1.0; [docs/flow-over-time.md](docs/flow-over-time.md)).
-- Elmer, slimmed down (David, 2026-12-13), for electromagnetics and
-  acoustics. Elmer as a whole is large (147 solver modules, mostly
-  Fortran, ElmerGUI on top) and Ubuntu does not package it. The toolkit
-  ships only ElmerSolver and the few modules it wraps, built with
-  Elmer's own option for that (`INCLUDE_ELMER_MODULES`, a list of
-  modules), without ElmerGUI; GridForge writes Elmer's mesh files and
-  its solver input, and reads its results back. Run as a separate
-  program like the others (ElmerSolver's library is LGPL, many modules
-  GPL). Which modules is decided with the first case, each held to a
-  known answer. Heat does not need it: the ccx we build already has
-  heat conduction, film convection, radiation and heat coupled with
-  stress (`*HEAT TRANSFER`, `*COUPLED TEMPERATURE-DISPLACEMENT`).
-  Compared on paper with GetDP and openCFS on 2026-12-23, for David to
-  decide (docs/survey/em-acoustics-solvers.md).
+- openCFS (David, 2026-12-26, in place of Elmer) for electric fields,
+  magnetic fields and sound; MIT, run as a separate program, built from its
+  source without Intel's libraries and without its GPL part
+  (tools/build-opencfs.sh). Tried against Elmer on cases known by hand
+  first ([docs/survey/em-acoustics-solvers.md](docs/survey/em-acoustics-solvers.md)).
+  Electric fields built 2026-12-26, for after 1.0, without a form in the
+  window yet ([docs/electric-fields.md](docs/electric-fields.md)); then
+  sound, sound with structure, magnetic fields, each held to a known answer.
+  Elmer stays in reserve for antennas and waveguides, which openCFS does not
+  do. Heat needs neither: ccx has it.
 
 AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.

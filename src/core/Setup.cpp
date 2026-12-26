@@ -560,6 +560,37 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     }
 }
 
+// An electric field step (study spec 4.16): the groups of faces held at a
+// potential, each face at one.
+void readElectric(const Setup &s, const QJsonObject &st, const QString &where, AnalysisStep &step)
+{
+    if (st.contains("loads"))
+        fault(where + ".loads", "an electric field step takes none; its potentials drive it");
+    if (st.contains("supports"))
+        fault(where + ".supports", "an electric field step takes none; nothing moves in it");
+    for (const QString &key : st.keys())
+        if (!QStringList{"name", "kind", "output", "potentials"}.contains(key))
+            fault(where + "." + key, "an electric field step has none");
+    std::map<int, QString> taken;  // face -> the group that holds it
+    const QJsonArray list = st["potentials"].toArray();
+    for (int k = 0; k < list.size(); ++k) {
+        const QString at = where + QString(".potentials[%1]").arg(k);
+        const QJsonObject o = only(list[k], at, {"group", "potential"});
+        const QString name = o["group"].toString();
+        needGroup(s, name, at);
+        if (s.group(name)->faces.empty())
+            fault(at, QString("a potential is on a group of faces; group \"%1\" has none").arg(name));
+        if (!o["potential"].isDouble() || !std::isfinite(o["potential"].toDouble()))
+            fault(at + ".potential", "not a number, in volts");
+        for (int f : s.group(name)->faces)
+            if (const auto [had, fresh] = taken.emplace(f, name); !fresh)
+                fault(at, QString("face %1 is in \"%2\" and in \"%3\"; a face has one potential").arg(f).arg(had->second, name));
+        step.potentials.push_back({name, o["potential"].toDouble()});
+    }
+    for (const QJsonValue &v : st["output"].toArray())
+        step.output << v.toString();
+}
+
 Setup read(const QJsonObject &o)
 {
     Setup s;
@@ -640,11 +671,11 @@ Setup read(const QJsonObject &o)
             // Only what a material takes: a key misspelt was passed over,
             // and a card's value used in its place (review 2026-11-28).
             if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity", "ThermalConductivity",
-                             "ThermalExpansionCoefficient", "SpecificHeat"}
+                             "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity"}
                      .contains(v.key()))
                 fault(where + ".values." + v.key(),
                       "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, ThermalConductivity, "
-                      "ThermalExpansionCoefficient, SpecificHeat");
+                      "ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity");
             if (v.value().isArray()) {
                 const QString here = where + ".values." + v.key();
                 if (!valuesByTemperature().contains(v.key()))
@@ -678,6 +709,9 @@ Setup read(const QJsonObject &o)
             if ((v.key() == "Density" || v.key() == "ThermalConductivity" || v.key() == "SpecificHeat")
                 && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(), QString::number(v.value().toDouble()) + "; it is above 0");
+            if (v.key() == "RelativePermittivity" && !(v.value().toDouble() >= 1))
+                fault(where + ".values." + v.key(),
+                      QString::number(v.value().toDouble()) + "; a relative permittivity is 1 (empty space) or above");
             if (v.key() == "YoungsModulus" && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(),
                       QString::number(v.value().toDouble()) + "; a Young's modulus is above 0");
@@ -818,11 +852,11 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving", "potentials"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
-        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry", "moving"})
+        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry", "moving", "potentials"})
             if (st.contains(key) && !st[key].isArray())
                 fault(where + "." + key, "not a list");
         AnalysisStep step;
@@ -832,9 +866,9 @@ Setup read(const QJsonObject &o)
             flag(st, key, where);
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
-            && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !isHeat(step))
-            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat "
-                                 "and thermal stress are")
+            && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && step.kind != kElectricField && !isHeat(step))
+            fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, "
+                                 "thermal stress and electric field are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
         // Checked alone only: what a heat step leaves behind for a step
@@ -966,6 +1000,15 @@ Setup read(const QJsonObject &o)
         // of a part's loading.
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
+        if (i > 0 && (step.kind == kElectricField || s.steps.front().kind == kElectricField))
+            fault(where, "an electric field step is the only step of its set-up");
+        if (step.kind == kElectricField) {
+            readElectric(s, st, where, step);
+            s.steps.push_back(step);
+            continue;
+        }
+        if (st.contains("potentials"))
+            fault(where + ".potentials", "only an electric field step has them");
         if (step.kind != "flow")
             for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
@@ -1965,7 +2008,7 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
 bool loadsSet(const Setup &setup)
 {
     for (const AnalysisStep &step : setup.steps)
-        if (!step.loads.empty() || step.kind == "frequency")
+        if (!step.loads.empty() || !step.potentials.empty() || step.kind == "frequency")
             return true;
     return false;
 }

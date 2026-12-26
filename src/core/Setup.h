@@ -252,6 +252,16 @@ struct DampingLaw {
 // *error, where it would take a mass or a stiffness below 0: that feeds a swing.
 std::optional<DampingLaw> dampingThrough(double hertz, double share, double otherHertz, double otherShare, QString *error);
 
+// The electric field between conductors in what fills the solids (study spec
+// 4.16): some groups of faces held at a potential, every other face without a
+// charge, as a plane of symmetry is.
+inline const QString kElectricField = QStringLiteral("electric field");
+inline const QString kElectrostatic = QStringLiteral("electric.static");  // what its solve asks of a toolkit
+struct Potential {
+    QString group;
+    double volts = 0;
+};
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
@@ -262,7 +272,8 @@ struct AnalysisStep {
                    // temperatures, steady or over time; "thermal stress": those and the
                    // stress their expansion causes (study spec 4.11);
                    // "frequency response": kFrequencyResponse; "response over
-                   // time": kResponseOverTime; "impact": kImpact
+                   // time": kResponseOverTime; "impact": kImpact; "electric
+                   // field": kElectricField
     std::optional<bool> nonlinearGeometry;
     Increments increments;
     std::vector<Support> supports;
@@ -294,6 +305,7 @@ struct AnalysisStep {
     QStringList symmetryPlanes;
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
+    std::vector<Potential> potentials;  // "electric field": what is held at a potential
     std::vector<Moving> moving;        // "impact", "response over time": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.

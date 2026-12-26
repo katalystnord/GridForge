@@ -1,5 +1,6 @@
 #include "core/StudyOutline.h"
 
+#include <algorithm>
 #include <QJsonArray>
 
 #include <QFileInfo>
@@ -327,7 +328,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     const bool flow = !setup.steps.empty() && setup.steps.front().kind == "flow";
     const bool hot = !setup.steps.empty() && isHeat(setup.steps.front());
     // Temperatures alone need nothing held.
-    bool held = flow || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
+    const bool electric = !setup.steps.empty() && setup.steps.front().kind == kElectricField;
+    bool held = flow || electric || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
         for (const Load &l : st.loads)
@@ -435,6 +437,12 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                      QString("symmetry:%1:%2").arg(i).arg(k), {}});
         if (st.kind == "flow")
             item.children.push_back({"Walls", "every other face: the fluid still on it", "walls", {}, {}});
+        for (size_t k = 0; k < st.potentials.size(); ++k)
+            item.children.push_back({"Potential: " + st.potentials[k].group,
+                                     number(st.potentials[k].volts) + (st.potentials[k].volts == 0 ? " V, ground" : " V"), "potential",
+                                     QString("potential:%1:%2").arg(i).arg(k), {}});
+        if (electric)
+            item.children.push_back({"Other faces", "no charge on them: the field runs along them", "walls", {}, {}});
         for (size_t k = 0; k < st.loads.size(); ++k) {
             const Load &l = st.loads[k];
             const QString key = QString("load:%1:%2").arg(i).arg(k);
@@ -486,6 +494,13 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else
             steps.status = "missing",
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
+    } else if (electric) {
+        const std::vector<Potential> &held = setup.steps.front().potentials;
+        const bool two = std::any_of(held.begin(), held.end(), [&](const Potential &p) { return p.volts != held.front().volts; });
+        steps.status = two ? "done" : "missing";
+        if (!two)
+            steps.statusNote = held.empty() ? "Nothing is held at a potential yet"
+                                            : "One potential alone makes no field: hold other faces at another";
     } else if (hot) {
         const bool level = hasHeat(setup.steps.front());
         steps.status = level ? "done" : "missing";
@@ -656,13 +671,15 @@ std::vector<int> facesOf(const Setup &setup, const QString &key)
         return groupFaces(key.mid(6));
     if (kind == "support" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.supports.size())
         return groupFaces(setup.supports[size_t(i)].group);
-    if ((kind == "support" || kind == "load") && parts.size() == 3 && ok && ok2 && i >= 0 && k >= 0
+    if ((kind == "support" || kind == "load" || kind == "potential") && parts.size() == 3 && ok && ok2 && i >= 0 && k >= 0
         && size_t(i) < setup.steps.size()) {
         const AnalysisStep &st = setup.steps[size_t(i)];
         if (kind == "support" && size_t(k) < st.supports.size())
             return groupFaces(st.supports[size_t(k)].group);
         if (kind == "load" && size_t(k) < st.loads.size())
             return groupFaces(st.loads[size_t(k)].group);
+        if (kind == "potential" && size_t(k) < st.potentials.size())
+            return groupFaces(st.potentials[size_t(k)].group);
     }
     if (kind == "contact" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.contacts.size()) {
         std::vector<int> both = groupFaces(setup.contacts[size_t(i)].dependent);

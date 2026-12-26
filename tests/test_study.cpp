@@ -516,7 +516,7 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!addMaterial(folder, "Steel", {{"YoungsModulus", 1}}, {}, &error)
           && error == "there is a material named Steel already");
     CHECK(!addMaterial(folder, "Bare", {{"PoissonRatio", 0.3}}, {}, &error)
-          && error == "a material needs a FreeCAD card, its Young's modulus or its thermal conductivity");
+          && error == "a material needs a FreeCAD card, its Young's modulus, its thermal conductivity or its relative permittivity");
     CHECK(!assignMaterial(folder, "Ghost", "Steel", &error) && error == "there is no group named Ghost");
     CHECK(!assignMaterial(folder, "Part", "Brass", &error) && error == "there is no material named Brass");
     CHECK(addFaceGroup(folder, "Top", {6}, &error));
@@ -1124,7 +1124,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat or thermal stress, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field or thermal stress, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // A frequency step: ten modes to start with, its shapes the one
     // output, and its modes the one thing to edit.
@@ -2131,6 +2131,72 @@ CASE(a_study_is_made_a_flow_and_its_inlets_and_outlets_kept_in_its_step)
     QTemporaryDir other;
     const QString dogbone = copyDogbone(other);
     CHECK(!addStep(dogbone, "Flow", &error, "flow") && error == "a flow takes no supports or contact; delete them first");
+}
+
+// A study made an electric field (study spec 4.16): its one step that, its
+// solve openCFS's, its mesh as it was; its potentials added, edited, varied
+// and taken out as a step's items.
+CASE(a_study_is_made_an_electric_field_and_its_potentials_kept_in_its_step)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("gap");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/pipe.step", 1, &error) && error.isEmpty());
+    CHECK(addFaceGroup(folder, "Inner", {3}, &error) && addFaceGroup(folder, "Outer", {2}, &error));
+    const QJsonObject meshed = readStudy(folder, &error).step("mesh")->parameters;
+    CHECK(addStep(folder, "Charged", &error, "electric field") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1 && s.setup.steps[0].kind == kElectricField && s.setup.steps[0].name == "Charged");
+    if (s.setup.steps.size() != 1)
+        return;
+    CHECK(s.step("solve")->by == "opencfs" && s.step("solve")->parameters["kind"] == "electric.static");
+    CHECK(s.step("mesh")->parameters == meshed);
+    auto top = [&](const char *title) -> std::optional<OutlineItem> {
+        for (const OutlineItem &i : studyOutline(s))
+            if (i.title == title)
+                return i;
+        return std::nullopt;
+    };
+    CHECK(!top("Supports"));
+    CHECK(top("Steps") && top("Steps")->status == "missing" && top("Steps")->statusNote == "Nothing is held at a potential yet");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Inner"}, {"potential", 1000}}, &error) == "potential:0:0");
+    s = readStudy(folder, &error);
+    CHECK(top("Steps")->status == "missing" && top("Steps")->statusNote == "One potential alone makes no field: hold other faces at another");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Outer"}, {"potential", 0}}, &error) == "potential:0:1");
+    s = readStudy(folder, &error);
+    CHECK(top("Steps")->status == "done");
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Charged | electric field\n"
+                                                    "    Potential: Inner | 1000 V\n"
+                                                    "    Potential: Outer | 0 V, ground\n"
+                                                    "    Other faces | no charge on them: the field runs along them"));
+    CHECK(facesOf(s.setup, "potential:0:0") == std::vector<int>{3});
+    CHECK(itemEntry(s.setupJson, "potential:0:0") == (QJsonObject{{"group", "Inner"}, {"potential", 1000}}));
+    const std::vector<EditableField> fields = editableFields(s, "potential:0:0");
+    CHECK(fields.size() == 1 && fields[0].name == "potential" && fields[0].unit == "V" && fields[0].value == 1000);
+    CHECK(editableFields(s, "step:0").empty());
+    CHECK(editStudy(folder, "potential:0:0", {{"potential", 250.0}}, &error) && error.isEmpty());
+    CHECK(readStudy(folder, &error).setup.steps[0].potentials[0].volts == 250);
+    // What fills it, by its relative permittivity alone.
+    CHECK(addMaterial(folder, "Oil", {{"RelativePermittivity", 2.2}}, {}, &error) && error.isEmpty());
+    bool offered = false;
+    s = readStudy(folder, &error);
+    for (const EditableField &f : editableFields(s, "material:Oil"))
+        offered = offered || (f.name == "RelativePermittivity" && f.label == "Relative permittivity" && f.value == 2.2);
+    CHECK(offered);
+    CHECK(editStudy(folder, "material:Oil", {{"RelativePermittivity", 4.0}}, &error) && error.isEmpty());
+    // A group renamed or taken away is known here too.
+    CHECK(!deleteGroup(folder, "Inner", &error));
+    CHECK(removeItem(folder, "potential:0:1", &error));
+    CHECK(readStudy(folder, &error).setup.steps[0].potentials.size() == 1);
+    // What it does not take.
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Outer"}, {"fixed", true}}, &error).isEmpty()
+          && error == "an electric field step takes potentials, not supports or loads");
+    CHECK(!addStep(folder, "More", &error) && error == "an electric field is the only step of its study");
+    CHECK(!addStep(folder, "Again", &error, "electric field") && error == "the study is an electric field already");
+    QTemporaryDir other;
+    const QString dogbone = copyDogbone(other);
+    CHECK(!addStep(dogbone, "Field", &error, "electric field")
+          && error == "an electric field takes no supports or contact; delete them first");
 }
 
 CASE(a_compare_step_the_study_cannot_take_is_refused)

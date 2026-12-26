@@ -17,8 +17,10 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
+#include <vtkScalarsToColors.h>
 #include <vtkTextActor.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -178,6 +180,41 @@ CASE(a_frame_drawn_puts_the_model_its_legend_and_its_caption_in_the_view)
     r->RemoveAllViewProps();
     view.addTo(r);
     CHECK(r->GetActors()->GetNumberOfItems() == 0 && r->GetActors2D()->GetNumberOfItems() == 0);
+}
+
+// The colors over a range that is not the frame's own (0 to 2): what lies
+// beyond it in a color of its own and said, ten bands with their edges on
+// the legend.
+CASE(the_colors_are_spread_over_the_range_asked_for_and_what_is_beyond_it_is_marked)
+{
+    using gf::gui::ColorScale;
+    CHECK(gf::gui::bandLabels({0, 100, 10}) == (std::vector<double>{0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100}));
+    CHECK(gf::gui::beyondWords({0, 262.93}, {0, 100, 0}, "MPa") == "yellow: above 100, up to 262.9 MPa");
+    CHECK(gf::gui::beyondWords({-3, 50}, {0, 100, 0}, "") == "green: below 0, down to -3");
+    CHECK(gf::gui::beyondWords({0, 100}, {0, 100, 0}, "MPa").isEmpty());
+    CHECK(gf::gui::beyondWords({0.0018669, 0.5}, {0.001867, 0.5, 0}, "MPa").isEmpty());  // an end as it is written
+
+    ResultsView view;
+    vtkNew<vtkRenderer> r;
+    auto color = [&](double v) {
+        double c[3];
+        vtkScalarBarActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(0))->GetLookupTable()->GetColor(v, c);
+        return std::array<double, 3>{c[0], c[1], c[2]};
+    };
+    view.draw(triangle(1), "x", {0, 1}, "x", false, ColorScale{0, 1, 0});
+    view.addTo(r);
+    CHECK(color(0.5)[1] > 0.86 && color(0.5)[1] < 0.87);     // the middle of the range asked for, not of the frame's
+    CHECK(color(1.5)[0] > 0.97 && color(1.5)[1] > 0.83);     // yellow, no color of the bar's
+    CHECK(color(1.0)[0] < 0.71 && color(1.0)[1] < 0.02);     // its top: the bar's red
+    CHECK(color(0.31) != color(0.39));
+    r->RemoveAllViewProps();
+    view.draw(triangle(1), "x", {0, 1}, "x", false, ColorScale{0, 1, 10});
+    view.addTo(r);
+    CHECK(color(0.31) == color(0.39) && color(0.31) != color(0.41));
+    r->RemoveAllViewProps();
+    view.draw(triangle(1), "x", {0, 2}, "x");
+    view.addTo(r);
+    CHECK(color(1.0)[1] > 0.86 && color(1.0)[1] < 0.87);     // none asked for: the frame's own
 }
 
 // A flow's slice drawn (docs/flow-quick-look.md, steps 1 to 3): the part

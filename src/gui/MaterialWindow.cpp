@@ -27,7 +27,7 @@ namespace gf::gui {
 namespace {
 
 const QStringList rangeKeys = {"", "YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
-                               "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat"};
+                               "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity"};
 
 QTableWidgetItem *cell(const QString &text)
 {

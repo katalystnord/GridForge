@@ -753,6 +753,66 @@ private slots:
         QVERIFY2(quadratic->text(1).contains("quadratic"), qPrintable(quadratic->text(1)));
     }
 
+    // An electric field set up from the window (study spec 4.16): the
+    // capacitor's example without its ground; the status bar asks for it, a
+    // face clicked is offered a potential, not a support or load.
+    void an_electric_field_is_set_up_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/spherical-capacitor", to = dir.filePath("capacitor");
+        QDir().mkpath(to);
+        QVERIFY(QFile::copy(from + "/gap.step", to + "/gap.step"));
+        QFile in(from + "/study.json");
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QByteArray text = in.readAll();
+        QVERIFY(text.contains(",\n     {\"group\": \"Outer sphere\", \"potential\": 0}"));
+        text.replace(",\n     {\"group\": \"Outer sphere\", \"potential\": 0}", "").replace("\"maxSize\": 1.5", "\"maxSize\": 5");
+        QFile out(to + "/study.json");
+        QVERIFY(out.open(QIODevice::WriteOnly) && out.write(text) == text.size());
+        out.close();
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(to));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QCOMPARE(hint->text(), QString("Hold the other conductor at another potential, 0 V for ground: click its faces, then give the "
+                                       "volts in Properties."));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(findItem(tree, "Potential: Inner sphere") && findItem(tree, "Other faces") && !findItem(tree, "Supports"));
+
+        // The outer sphere clicked: a potential, and nothing else.
+        const double r = 20 / std::sqrt(3.0);
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, r, r, r));
+        auto *props = w.findChild<QWidget *>("properties");
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 1"));
+        QVERIFY(!props->findChild<QToolButton *>("kind:move") && !props->findChild<QToolButton *>("flow:outlet"));
+        auto *value = props->findChild<QLineEdit *>("potentialValue");
+        QVERIFY(value);
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));  // nothing typed: nothing written
+        QVERIFY(!findItem(tree, "Potential: Outer sphere"));
+        QTest::keyClicks(value, "0");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_VERIFY(findItem(tree, "Potential: Outer sphere"));
+        QCOMPARE(findItem(tree, "Potential: Outer sphere")->text(1), QString("0 V, ground"));
+        QCOMPARE(hint->text(), QString("Mesh ready. Press Run (F5) to solve the electric field with openCFS."));
+
+        // Edited where it stands, and deleted.
+        tree->setCurrentItem(findItem(tree, "Potential: Inner sphere"));
+        props = w.findChild<QWidget *>("properties");
+        value = props->findChild<QLineEdit *>("potentialValue");
+        QCOMPARE(value->text(), QString("1000"));
+        value->selectAll();
+        QTest::keyClicks(value, "250");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_COMPARE(findItem(tree, "Potential: Inner sphere")->text(1), QString("250 V"));
+        tree->setCurrentItem(findItem(tree, "Potential: Outer sphere"));
+        clickLaidOut(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("removePotential"));
+        QTRY_VERIFY(!findItem(tree, "Potential: Outer sphere"));
+        QVERIFY(findItem(tree, "Potential: Inner sphere"));
+    }
+
     // A flow set up from the window (study spec 4.10, added 2026-12-13):
     // the pipe's example without its outlet; the status bar asks for it, a
     // face clicked is offered the flow's choices, not a support or load;
@@ -2315,6 +2375,56 @@ private slots:
         QVERIFY2(job.contains("its largest may fall between them; keep ten to a swing, every 0.00047 s or less"), qPrintable(job));
         w.findChild<QDockWidget *>("overTimeDock")->raise();
         picture("solved");
+
+        // One color, one value at every moment: the legend stays as the
+        // moments are stepped through; over the moment shown, it follows.
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto shown = [&](int item) { return view->renderWindow()->GetRenderers()->GetFirstRenderer()->GetActors2D()->GetItemAsObject(item); };
+        auto top = [&] { return vtkScalarBarActor::SafeDownCast(shown(0))->GetLookupTable()->GetRange()[1]; };
+        auto caption = [&] { return QString(vtkTextActor::SafeDownCast(shown(2))->GetInput()); };
+        auto settled = [&] { return !w.readingResults(); };
+        const double most = top();
+        w.findChild<QAction *>("firstIncrement")->trigger();
+        QTRY_VERIFY(settled() && plot->shown() == 0);
+        QCOMPARE(top(), most);
+        w.findChild<QAction *>("colorsOverThis")->trigger();
+        QVERIFY2(top() < 0.9 * most, qPrintable(QString::number(top())));
+        w.findChild<QAction *>("colorsOverAll")->trigger();
+        QCOMPARE(top(), most);
+        // A range set by hand, what is above it said; a wrong one refused.
+        w.findChild<QAction *>("colorsSet")->trigger();
+        auto *dialog = w.findChild<QDialog *>("rangeDialog");
+        QVERIFY(dialog);
+        auto enter = [&](const char *text) {
+            dialog->findChild<QLineEdit *>("rangeTo")->setText(text);
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
+        };
+        enter("-1");
+        QVERIFY(!dialog->findChild<QLabel *>("rangeProblem")->isHidden());
+        QCOMPARE(top(), most);
+        enter("0.5");
+        QCOMPARE(top(), 0.5);
+        QVERIFY2(caption().contains("yellow: above 0.5, up to ") && !caption().contains("green"), qPrintable(caption()));
+        dialog->close();
+        w.findChild<QAction *>("colorBands")->trigger();
+        QCOMPARE(vtkScalarBarActor::SafeDownCast(shown(0))->GetCustomLabels()->GetNumberOfTuples(), vtkIdType(11));
+        picture("bands");
+        w.findChild<QAction *>("colorBands")->trigger();
+        w.findChild<QAction *>("rescale")->trigger();
+        QCOMPARE(top(), most);
+
+        // Played from the one shown to the last, where it stops; then from the first.
+        auto *play = w.findChild<QAction *>("play");
+        play->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!play->isChecked() && plot->shown() == 9, 20000);
+        w.findChild<QAction *>("loop")->setChecked(true);
+        play->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(plot->shown(), 5, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(plot->shown(), 9, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(plot->shown(), 1, 20000);  // round again
+        QVERIFY(play->isChecked());
+        play->trigger();
+        QVERIFY(!play->isChecked());
     }
 
     void a_step_is_given_a_spin()

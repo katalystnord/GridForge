@@ -46,6 +46,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Heat"), QStringLiteral("heat"));
     kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
+    kind->addItem(tr("Electric field"), core::kElectricField);
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
     about->setWordWrap(true);
@@ -55,6 +56,13 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             about->setText(tr("Flow: the flow of the fluid that fills the part, steady and laminar until its Properties say over time, turbulent or both. It becomes the "
                               "study's one step; the mesh gets straight edges and the solve goes to OpenFOAM. Its "
                               "inlets and outlets are set on faces after."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kElectricField) {
+            about->setText(tr("Electric field: the field between conductors held at given potentials, in what fills the part: empty "
+                              "space, air, an insulator. It gives the capacitance, the charges and where the field is strongest. The "
+                              "study's one step; the solve goes to openCFS. The conductors themselves are not meshed. What fills "
+                              "each solid needs a relative permittivity."));
             return;
         }
         if (kind->currentData().toString() == "heat") {
@@ -133,6 +141,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             emit edited(tr("The study is a flow now, its one step %1: the mesh has straight edges and the solve goes "
                            "to OpenFOAM. Pick the inlet's faces next.")
                             .arg(named),
+                        key);
+        else if (k == core::kElectricField)
+            emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick a conductor's faces next, and give "
+                           "their potential.").arg(named),
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),

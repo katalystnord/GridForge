@@ -33,7 +33,7 @@ Depends: ${shlibs:Depends},
          qt6-svg-plugins
 Recommends: gridforge-calculix
 Suggests: gridforge-gmsh,
-          gridforge-openfoam,
+          gridforge-openfoam, gridforge-opencfs,
           freecad,
           paraview,
           python3-numpy,
@@ -85,3 +85,14 @@ Description: OpenFOAM toolkit for the GridForge workbench
  This offering is not approved or endorsed by OpenCFD Limited, producer
  and distributor of the OpenFOAM software via www.openfoam.com, and owner
  of the OPENFOAM and OpenCFD trade marks.
+
+Package: gridforge-opencfs
+Architecture: amd64
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         gridforge (= ${binary:Version})
+Description: openCFS toolkit for the GridForge workbench
+ Lets GridForge solve the electric field between conductors, and their
+ capacitance, with openCFS: the toolkit's manifest and its adapter. openCFS
+ itself is not in this package: install it from opencfs.org, or build it with
+ GridForge's tools/build-opencfs.sh; it is run as a separate program.

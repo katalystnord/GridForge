@@ -1,0 +1,33 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Gap": {"solids": [1]},
+   "Outer sphere": {"faces": [1]},
+   "Inner sphere": {"faces": [5]}
+  },
+  "materials": {
+   "Vacuum": {"values": {"RelativePermittivity": 1}}
+  },
+  "assign": {"Gap": "Vacuum"},
+  "steps": [
+   {
+    "name": "Charged",
+    "kind": "electric field",
+    "potentials": [
+     {"group": "Inner sphere", "potential": 1000},
+     {"group": "Outer sphere", "potential": 0}
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "gap.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 1.5, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "opencfs"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "electric.static"}}
+ ]
+}

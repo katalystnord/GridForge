@@ -142,6 +142,13 @@ target_compile_definitions(gf_mesh PRIVATE OCCGEOMETRY  # Netgen's OCC interface
     GF_NETGEN_VERSION="${NETGEN_VERSION}"
     GF_NETGEN_COMMIT="${GF_NETGEN_COMMIT}")
 
+# --- gf_opencfs: the openCFS back end's files, headless -------------------------
+# openCFS is MIT and is run, never linked: its input and its HDF5 results are
+# files, written and read here. gf_mesh says which face each outside side is on.
+add_library(gf_opencfs STATIC opencfs/ElectricCase.cpp)
+target_include_directories(gf_opencfs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(gf_opencfs PUBLIC gf_core PRIVATE gf_mesh VTK::hdf5)
+
 # --- gf_gui: the window -------------------------------------------------------
 add_library(gf_gui STATIC
     gui/MainWindow.cpp
@@ -149,6 +156,7 @@ add_library(gf_gui STATIC
     gui/GravityForm.cpp
     gui/SpinForm.cpp
     gui/FlowForm.cpp
+    gui/PotentialForm.cpp
     gui/CurvePlot.cpp
     gui/TimePlot.cpp
     gui/SweepPanel.cpp
@@ -176,7 +184,8 @@ add_library(gf_gui STATIC
 set_target_properties(gf_gui PROPERTIES AUTORCC ON)
 target_link_libraries(gf_gui PUBLIC gf_core gf_mesh Qt6::Widgets Qt6::OpenGLWidgets Qt6::Concurrent
     VTK::FiltersGeometry VTK::FiltersSources VTK::FiltersGeneral VTK::FiltersCore VTK::CommonTransforms
-    VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2 VTK::InteractionStyle VTK::GUISupportQt)
+    VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2 VTK::InteractionStyle VTK::GUISupportQt
+    PRIVATE VTK::hdf5)
 vtk_module_autoinit(TARGETS gf_gui MODULES ${VTK_LIBRARIES})
 target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_SHIPPED_MATERIALS="${CMAKE_SOURCE_DIR}/resources/materials"
@@ -184,7 +193,7 @@ target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DI
     GF_BUILT_STUDY="$<TARGET_FILE:gf-study>")
 # The window meshes by running gf-study (core/MeshRun).
 add_dependencies(gf_gui gf-study)
-add_dependencies(gf_gui gf-calculix gf-gmsh gf-openfoam)
+add_dependencies(gf_gui gf-calculix gf-gmsh gf-openfoam gf-opencfs)
 
 add_executable(GridForge gui/main.cpp)
 target_link_libraries(GridForge PRIVATE gf_gui)
@@ -213,20 +222,26 @@ target_link_libraries(gf-gmsh PRIVATE gf_gmsh)
 add_executable(gf-openfoam openfoam/adapter/main.cpp)
 target_link_libraries(gf-openfoam PRIVATE gf_openfoam gf_mesh)
 
+# --- gf-opencfs: the openCFS toolkit's adapter ----------------------------------
+# A solve stage behind the same door: an electric field step as openCFS's input,
+# cfs run as its own process, the field and charges from its potential.
+add_executable(gf-opencfs opencfs/adapter/main.cpp)
+target_link_libraries(gf-opencfs PRIVATE gf_opencfs)
+
 # --- gf-study: the same work without a window ----------------------------------
 add_executable(gf-study cli/main.cpp cli/StudyRunner.cpp)
 target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_openfoam)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
-add_dependencies(gf-study gf-calculix gf-gmsh gf-openfoam)
+add_dependencies(gf-study gf-calculix gf-gmsh gf-openfoam gf-opencfs)
 
 # Windows: UTF-8 as each program's code page, by its manifest. Without
 # it a message went out in the system's own code page (the Windows ports
 # run, 2026-12-13: "OpenFOAM" and its mark as a byte no reader took), and
 # so would a path with a Swedish letter in it.
 if(WIN32)
-    foreach(program GridForge gf-calculix gf-gmsh gf-openfoam gf-study)
+    foreach(program GridForge gf-calculix gf-gmsh gf-openfoam gf-opencfs gf-study)
         target_sources(${program} PRIVATE ${PROJECT_SOURCE_DIR}/resources/windows/utf8.manifest)
     endforeach()
 endif()
@@ -248,6 +263,7 @@ install(TARGETS GridForge gf-study ${gf_runtime_set} RUNTIME DESTINATION ${gf_pr
 install(TARGETS gf-calculix ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/calculix)
 install(TARGETS gf-gmsh ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
 install(TARGETS gf-openfoam ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)
+install(TARGETS gf-opencfs ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/opencfs)
 if(WIN32 AND GF_INSTALL_RUNTIME)
     # Windows's own DLLs stay Windows's: the API sets, and System32's.
     install(RUNTIME_DEPENDENCY_SET gf_runtime

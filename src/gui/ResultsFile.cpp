@@ -11,6 +11,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <vtk_hdf5.h>
+#include <limits>
+#include <cstring>
 #include <vtkArrowSource.h>
 #include <vtkCutter.h>
 #include <vtkDataAssembly.h>
@@ -158,6 +161,9 @@ bool ResultsFile::open(const QString &path, QString *error)
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)
         return fail(path + ": no Model block (not a GridForge results file)");
+    vtkDataArray *torn = g->GetCellData()->GetArray("torn (derived)");
+    m_torn = torn != nullptr;
+    m_overall.clear();
     m_fields.clear();
     m_displacement.clear();
     m_velocity = false;
@@ -444,6 +450,7 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform, cons
         f.held = r[0] <= r[1];  // the other way round over NaN alone
         if (f.held)
             f.range = {r[0], r[1]};
+        f.overall = timeCount() == 1 || name(k).contains("mode") ? f.range : overall(field);
     }
     vtkDataArray *u = canDeform() ? g->GetPointData()->GetArray(m_displacement.toUtf8().constData()) : nullptr;
     double largest = -1;
@@ -521,6 +528,98 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform, cons
     if (sliced)
         addSlice(f, g, slice);
     return f;
+}
+
+// Straight from the file: a field's numbers lie there as one piece, time
+// point after time point (VTKHDF, PointData of the Model's one block).
+// False where the file is laid out otherwise.
+bool ResultsFile::scan(const QString &field, double *lo, double *hi) const
+{
+    const bool isMagnitude = field.endsWith(magnitude);
+    const QString name = isMagnitude ? field.chopped(int(strlen(magnitude))) : field;
+    const auto held = core::lockHdf5();
+    H5E_auto2_t told = nullptr;
+    void *with = nullptr;
+    H5Eget_auto2(H5E_DEFAULT, &told, &with);
+    H5Eset_auto2(H5E_DEFAULT, nullptr, nullptr);  // a file laid out otherwise is no error to print
+    std::vector<std::pair<hid_t, herr_t (*)(hid_t)>> open;
+    auto keep = [&](hid_t id, herr_t (*close)(hid_t)) {
+        if (id >= 0)
+            open.push_back({id, close});
+        return id;
+    };
+    const bool ok = [&] {
+        const hid_t file = keep(H5Fopen(QFile::encodeName(m_path).constData(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
+        const hid_t model = file < 0 ? -1 : keep(H5Gopen2(file, "/VTKHDF/Assembly/Model", H5P_DEFAULT), H5Gclose);
+        H5G_info_t info;
+        if (model < 0 || H5Gget_info(model, &info) < 0 || info.nlinks != 1)
+            return false;
+        char block[64];
+        if (H5Lget_name_by_idx(model, ".", H5_INDEX_NAME, H5_ITER_INC, 0, block, sizeof block, H5P_DEFAULT) <= 0)
+            return false;
+        const hid_t fields = keep(H5Gopen2(model, (QByteArray(block) + "/PointData").constData(), H5P_DEFAULT), H5Gclose);
+        const hid_t set = fields < 0 ? -1 : keep(H5Dopen2(fields, name.toUtf8().constData(), H5P_DEFAULT), H5Dclose);
+        const hid_t space = set < 0 ? -1 : keep(H5Dget_space(set), H5Sclose);
+        const int dims = space < 0 ? 0 : H5Sget_simple_extent_ndims(space);
+        hsize_t size[2] = {0, 1};
+        if (dims < 1 || dims > 2 || H5Sget_simple_extent_dims(space, size, nullptr) < 0 || (!isMagnitude && size[1] != 1))
+            return false;
+        const hsize_t atOnce = 1 << 20;
+        std::vector<double> values;
+        for (hsize_t from = 0; from < size[0]; from += atOnce) {
+            const hsize_t start[2] = {from, 0}, count[2] = {std::min(atOnce, size[0] - from), size[1]};
+            values.resize(count[0] * count[1]);
+            const hid_t part = H5Screate_simple(dims, count, nullptr);
+            const bool read = H5Sselect_hyperslab(space, H5S_SELECT_SET, start, nullptr, count, nullptr) >= 0
+                              && H5Dread(set, H5T_NATIVE_DOUBLE, part, space, H5P_DEFAULT, values.data()) >= 0;
+            H5Sclose(part);
+            if (!read)
+                return false;
+            for (hsize_t i = 0; i < count[0]; ++i) {
+                double v = values[i * count[1]];
+                if (isMagnitude) {
+                    v = 0;
+                    for (hsize_t c = 0; c < count[1]; ++c)
+                        v += values[i * count[1] + c] * values[i * count[1] + c];
+                    v = std::sqrt(v);
+                }
+                if (v < *lo)  // never for NaN: its step gave none
+                    *lo = v;
+                if (v > *hi)
+                    *hi = v;
+            }
+        }
+        return true;
+    }();
+    for (auto it = open.rbegin(); it != open.rend(); ++it)
+        it->second(it->first);
+    H5Eset_auto2(H5E_DEFAULT, told, with);
+    if (name == "NDTEMP")  // as model() shows it
+        *lo -= core::kZeroCelsius, *hi -= core::kZeroCelsius;
+    return ok;
+}
+
+std::pair<double, double> ResultsFile::overall(const QString &field)
+{
+    if (const auto it = m_overall.find(field); it != m_overall.end())
+        return it->second;
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    const bool modes = std::any_of(m_names.begin(), m_names.end(), [](const QString &n) { return n.contains("mode"); });
+    if (modes || m_torn || !scan(field, &lo, &hi)) {
+        lo = std::numeric_limits<double>::infinity(), hi = -lo;
+        for (int k = 0; k < timeCount(); ++k) {
+            if (name(k).contains("mode"))
+                continue;
+            vtkSmartPointer<vtkUnstructuredGrid> g = model(k, field);
+            vtkDataArray *shown = g ? g->GetPointData()->GetArray("shown") : nullptr;
+            double r[2] = {1, 0};
+            if (shown)
+                shown->GetRange(r);
+            if (r[0] <= r[1])
+                lo = std::min(lo, r[0]), hi = std::max(hi, r[1]);
+        }
+    }
+    return m_overall[field] = lo <= hi ? std::pair{lo, hi} : std::pair{0.0, 0.0};
 }
 
 std::pair<double, double> ResultsFile::range(int k, const QString &field)

@@ -1,0 +1,21 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "opencfs",
+  "name": "openCFS",
+  "toolkit_version": "1.1.0",
+  "licence": "openCFS: MIT, run as a separate program; this adapter: LGPL-2.1-or-later",
+  "homepage": "https://opencfs.org/",
+  "stages": [
+    {
+      "stage": "solve",
+      "kinds": ["electric.static"],
+      "features": [],
+      "trust": "solved",
+      "repeatable": true
+    }
+  ],
+  "command": ["gf-opencfs", "{job}"],
+  "requires": [{"program": "cfs", "version": {"arguments": ["--version"], "pattern": "v\\. ([0-9][0-9.]*)"}}],
+  "notices": []
+}

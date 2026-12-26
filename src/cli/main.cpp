@@ -1263,6 +1263,18 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
         return gf::core::flowValues(report, error);
     const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
     std::vector<gf::core::FlowValue> values;
+    if (const QJsonObject electric = report["electric"].toObject(); !electric.isEmpty()) {
+        error->clear();
+        if (electric.contains("capacitance F"))
+            values.push_back({"capacitance", "F", electric["capacitance F"].toDouble()});
+        else
+            values.push_back({"energy", "J", electric["energy J"].toDouble()});
+        for (const QJsonValue &h : electric["held"].toArray())
+            values.push_back({"charge on " + h["group"].toString(), "C", h["charge C"].toDouble()});
+        for (const QJsonValue &l : electric["largest"].toArray())
+            values.push_back({"strongest field in " + l["material"].toString(), "V/m", l["field V/m"].toDouble()});
+        return values;
+    }
     if (const gf::core::AnalysisStep &last = setup.steps.back(); last.kind == "frequency" || last.kind == "buckle") {
         error->clear();
         // The last time points are the modes, each one's time its frequency

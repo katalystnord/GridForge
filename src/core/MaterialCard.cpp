@@ -45,6 +45,12 @@ const std::map<QString, QString> thermalUnits = {{"ThermalConductivity", "W/m/K"
                                                  {"ThermalExpansionCoefficient", "1/K, m/m/K, mm/mm/K, um/m/K"},
                                                  {"SpecificHeat", "J/kg/K, kJ/kg/K"}};
 
+// FreeCAD's Electromagnetic model: the relative permittivity is read, for an
+// electric field (study spec 4.16); its other values wait for a use.
+const std::string electromagneticModel = "b2eb5f48-74b3-4193-9fbb-948674f427f3";
+// A value of these not understood is said, and the card kept for the rest.
+const QStringList besideStrength = thermalProperties + QStringList{"RelativePermittivity"};
+
 struct Fault {
     QString text;
 };
@@ -74,6 +80,13 @@ double convert(const QString &text, const QString &property, Units units)
     if (property == "PoissonRatio") {
         if (!unit.isEmpty())
             throw Fault{where + ": Poisson's ratio has no unit"};
+        return value;
+    }
+    if (property == "RelativePermittivity") {
+        if (!unit.isEmpty())
+            throw Fault{where + ": a relative permittivity has no unit"};
+        if (!(value >= 1))  // FreeCAD's Graphite card says 0.7
+            throw Fault{where + ": below 1, that of empty space"};
         return value;
     }
     if (property == "KinematicViscosity") {
@@ -156,6 +169,8 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 properties = {"Density", "KinematicViscosity"};
             else if (uuid == thermalModel)
                 properties = thermalProperties;
+            else if (uuid == electromagneticModel)
+                properties = {"RelativePermittivity"};
             for (const QString &property : properties) {
                 const YAML::Node v = model[property.toStdString()];
                 if (!v)
@@ -165,7 +180,7 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                     card.values[property] = {convert(written, property, units), written, v.Mark().line + 1, {}};
                 } catch (const Fault &f) {
                     // Said, and the card kept for the strength it gives.
-                    if (!thermalProperties.contains(property))
+                    if (!besideStrength.contains(property))
                         throw;
                     card.unread[property] = f.text;
                 }

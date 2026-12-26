@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<cfsSimulation xmlns="http://www.cfs++.org/simulation">
+  <fileFormats><input><gmsh fileName="fsi.msh"/></input><output><hdf5/><text id="txt"/></output><materialData file="mat.xml" format="xml"/></fileFormats>
+  <domain geometryType="3d"><regionList><region name="water" material="water"/><region name="solid" material="solid"/></regionList>
+    <surfRegionList><surfRegion name="wet"/><surfRegion name="driven"/><surfRegion name="sidey"/><surfRegion name="sidez"/></surfRegionList><nodeList><nodes name="corner"/></nodeList></domain>
+  <sequenceStep><analysis><harmonic><numFreq>5</numFreq><frequencyList><freq value="100"/><freq value="300"/><freq value="700"/><freq value="1300"/><freq value="2000"/></frequencyList></harmonic></analysis>
+    <pdeList>
+      <mechanic subType="3d"><regionList><region name="solid"/></regionList>
+        <bcsAndLoads><fix name="sidey"><comp dof="y"/></fix><fix name="sidez"><comp dof="z"/></fix><displacement name="driven"><comp dof="x" value="1e-6"/></displacement></bcsAndLoads>
+        <storeResults><nodeResult type="mechDisplacement"><allRegions/></nodeResult></storeResults></mechanic>
+      <acoustic formulation="acouPressure"><regionList><region name="water"/></regionList>
+        <storeResults><nodeResult type="acouPressure"><allRegions/><nodeList><nodes name="corner" outputIds="txt"/></nodeList></nodeResult></storeResults></acoustic>
+    </pdeList>
+    <couplingList><direct><acouMechDirect><surfRegionList><surfRegion name="wet"/></surfRegionList></acouMechDirect></direct></couplingList>
+    <linearSystems><system><solverList><umfpack/></solverList></system></linearSystems>
+  </sequenceStep>
+</cfsSimulation>

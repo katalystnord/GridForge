@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<cfsSimulation xmlns="http://www.cfs++.org/simulation">
+  <fileFormats><input><gmsh fileName="fsieig.msh"/></input><output><hdf5/><text id="txt"/></output><materialData file="mat.xml" format="xml"/></fileFormats>
+  <domain geometryType="3d"><regionList><region name="water" material="water"/><region name="solid" material="solid"/></regionList>
+    <surfRegionList><surfRegion name="wet"/><surfRegion name="driven"/><surfRegion name="sidey"/><surfRegion name="sidez"/></surfRegionList><nodeList><nodes name="corner"/></nodeList></domain>
+  <sequenceStep><analysis><eigenFrequency><isQuadratic>no</isQuadratic><minVal>1e3</minVal><maxVal>4e8</maxVal><writeModes>yes</writeModes></eigenFrequency></analysis>
+    <pdeList>
+      <mechanic subType="3d"><regionList><region name="solid"/></regionList>
+        <bcsAndLoads><fix name="sidey"><comp dof="y"/></fix><fix name="sidez"><comp dof="z"/></fix><fix name="driven"><comp dof="x"/></fix></bcsAndLoads>
+        <storeResults><nodeResult type="mechDisplacement"><allRegions/></nodeResult></storeResults></mechanic>
+      <acoustic formulation="acouPressure"><regionList><region name="water"/></regionList>
+        <storeResults><nodeResult type="acouPressure"><allRegions/></nodeResult></storeResults></acoustic>
+    </pdeList>
+    <couplingList><direct><acouMechDirect><surfRegionList><surfRegion name="wet"/></surfRegionList></acouMechDirect></direct></couplingList>
+    <linearSystems><system><solutionStrategy><standard><matrix storage="sparseNonSym"/></standard></solutionStrategy><eigenSolverList><feast><logging>false</logging><m0>20</m0></feast></eigenSolverList></system></linearSystems>
+  </sequenceStep>
+</cfsSimulation>

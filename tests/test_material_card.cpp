@@ -117,10 +117,21 @@ CASE(freecads_water_card_gives_a_fluids_density_and_viscosity)
     CHECK(near(value(mm, "KinematicViscosity"), 1.005));
     CHECK(mm.values.count("KinematicViscosity") && mm.values.at("KinematicViscosity").asWritten == "1.005e-6 m^2/s");
     CHECK(near(value(mm, "ThermalConductivity"), 0.591));
-    CHECK(mm.values.size() == 5);  // with its thermal three; its dynamic viscosity and other models are not read
+    CHECK(near(value(mm, "RelativePermittivity"), 80));
+    CHECK(mm.values.size() == 6);  // with its thermal three and its permittivity; its dynamic viscosity and other models are not read
     const MaterialCard si = readMaterialCard(card("Water.FCMat"), Units::MetreNewtonSecond);
     CHECK(near(value(si, "Density"), 998));
     CHECK(near(value(si, "KinematicViscosity"), 1.005e-6));
+}
+
+// FreeCAD's Graphite card gives a relative permittivity of 0.7, less than
+// empty space's: said, and the card kept for the rest.
+CASE(a_permittivity_below_empty_spaces_is_said_and_left_out)
+{
+    const MaterialCard c = readMaterialCard(GF_MATERIALS "/freecad/Standard/Carbon/Graphite.FCMat", Units::MillimetreNewtonSecond);
+    CHECK(c.ok() && c.values.count("YoungsModulus") && !c.values.count("RelativePermittivity"));
+    CHECK(c.unread.count("RelativePermittivity")
+          && c.unread.at("RelativePermittivity") == "RelativePermittivity \"0.7\": below 1, that of empty space");
 }
 
 CASE(a_card_tensense_wrote_is_read_from_the_other_elastic_model)

@@ -1,7 +1,8 @@
 # Electromagnetics and acoustics: Elmer, GetDP or openCFS
 
 **2026-12-23, a desk comparison; on 2026-12-26 openCFS and Elmer were run
-("The trial", below). Nothing is decided:** ROADMAP Phase 7 still says Elmer, slimmed down (David,
+("The trial", below), and David chose openCFS the same evening ("yes, go ahead
+with openCFS!").** Until then ROADMAP Phase 7 said Elmer, slimmed down (David,
 2026-12-13). David asked on 2026-12-22 for other options to be looked at,
 hesitant about Elmer "because it is so big and covers everything". This is
 for after 1.0. Heat and thermal stress need none of the three: CalculiX
@@ -108,12 +109,36 @@ Both are right, so accuracy does not choose. What does:
   a rough guide.
 
 **Recommendation: openCFS**, if our own build of it, without Intel's library,
-gives these same numbers. That is the next step. Elmer stays for full-wave
+gives these same numbers. It does (below). Elmer stays for full-wave
 electromagnetics.
 
-## Not checked
+## Our own build, and two more cases (2026-12-26, evening)
 
-- Magnetic fields, and sound and structure together: neither was in the trial.
+openCFS at commit 440fc49, built with OpenBLAS in place of Intel's library:
+36 MB stripped, against 260 MB. On the capacitor and the box it gives the
+ready-made one's numbers, every printed frequency the same.
+
+| case, by our build | by hand | off |
+|---|---|---|
+| the energy of the magnetic field round a wire in a tube, 1 mm mesh | known in closed form | -0.0034 % |
+| sound with structure, driven at a set of frequencies | known in closed form | -0.0425 % at worst, at 2000 Hz |
+
+The natural frequencies of sound with structure need the FEAST library. The
+ready-made openCFS found all six asked for, +0.0114 % at worst. Our own build
+with FEAST found the first four, missed the fifth (2502.9 Hz) and gave the sixth
+unsettled, as 3028.08 for 3030.59 Hz, its own table saying so. To be looked
+into before that kind is offered.
+
+**What may be passed on.** openCFS calls a build distributable or not, by the
+licenses of its parts. Only SuiteSparse (CHOLMOD and UMFPACK, GPL) makes ours
+not so. SuperLU (BSD) solves the same systems to the same numbers, in 4.3 s where
+UMFPACK takes 2.2 on the finest box, so SuiteSparse is left out
+(tools/build-opencfs.sh, which refuses a build not called distributable).
+
+openCFS's own charge on a conductor's faces was 1.6 % off on the capacitor's
+coarse mesh; worked out from its potential it is 0.05 % off, so GridForge does that.
+
+## Not checked
 
 - GetDP was not run.
 - GetDP's code site refused automated reading, so its change log and

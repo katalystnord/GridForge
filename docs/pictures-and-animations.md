@@ -1,0 +1,70 @@
+# Pictures, graphs and animations out of GridForge
+
+A proposal (2026-12-26), after David asked for it: what others do, what a try-out on our
+own results showed, and in what order to build. Steps 1 and 3 are built; the rest is not.
+
+## Where GridForge stood
+
+It showed a result well enough to work with, but gave nothing to show anyone else: it
+could not save a picture, play its moments, or save a film. Two things were weaker than they looked:
+
+- The colors were spread over each moment's own smallest and largest value. Stepping through a
+  shock, red meant another stress at every step.
+- "Rescale to data range" therefore did nothing: the range was always that already.
+
+## What others do
+
+- **One range over a whole animation.** [Ansys](https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/wb_sim/ds_anim_options.html)
+  does it by default, with a range per frame as the option.
+  [Abaqus](https://abaqus-docs.mit.edu/2017/English/SIMACAECAERefMap/simacae-t-conminmaxframe.htm)
+  offers first and last frame, the current one, each, or all of them. In ParaView it is
+  [asked for by a button](https://gitlab.kitware.com/paraview/paraview/issues/14523).
+- **Limits one sets, and what lies beyond them shown.** Abaqus
+  [adds intervals at the legend's ends](https://abaqus-docs.mit.edu/2017/English/SIMACAECAERefMap/simacae-c-conconceptlimits.htm)
+  for values outside the limits.
+- **A picture's size is not the window's.** [ParaView](https://docs.paraview.org/en/latest/UsersGuide/savingResults.html)
+  asks for resolution, a transparent background and another palette;
+  [COMSOL](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_results.37.223.html)
+  has presets for the web, print and presentations. Ansys's exports are
+  [captures of the screen](https://www.padtinc.com/2021/01/06/ansys-mechanical-outputting-results-3-video/),
+  a weakness not to copy.
+- **Films as numbered pictures or a movie.** ParaView writes either; Ansys writes AVI, MP4, WMV
+  and GIF; [SimSolid](https://altair.com/blog/articles/How-to-export-Altair-SimSolid-animations) MP4.
+
+## What the try-out showed
+
+A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridForge:
+
+1. **The range matters most.** One sharp corner reaches 263 MPa, while 99.9 % of the points are
+   under 140. Over the full range the part is blue with one red dot. From 0 to 100 MPa, with
+   what is above marked and said ("over 100, up to 263"), the load's path can be read.
+2. **Color bands read more plainly than a smooth scale** when values are to be told from a picture.
+3. **Soft shadows and smooth shading help a little.** They need multisampling off in VTK (the
+   depth copy fails otherwise): draw at twice the size and scale down.
+4. **Viridis and inferno hide the part's shape** where values are low, which is most of a part.
+   Cool to warm stays the default; the others are a choice.
+5. **White paper needs a white background**, dark text and the title in the picture.
+
+6. **A flat flow is another matter**: the cylinder's swirls in viridis, unlit, make the best
+   film of the four tried. No shape is there to hide.
+7. **The legend needs its own room.** A long part ran under it until the view was moved aside.
+8. **Films are small**: 75 pictures of the shocked beam make 160 KB of MP4, 460 KB of GIF. How
+   smooth they are is set by how many moments the solve kept: 8 for the shot plate is too few.
+
+## Proposal, in order
+
+1. **The color range.** (Built.) Over all moments (the default when there are several), this moment, or
+   set by hand. Values beyond it in their own color, with the true extreme written at the legend.
+   Bands as a choice. The rescale button then does what it says.
+2. **Save Picture.** Any size, background as shown, white or transparent; legend and caption
+   scaled with it. The study, run, solver and its version, the range and the deformation go
+   into the PNG's text, so a picture can be traced (tenet 10).
+3. **Play** (built), beside the step buttons, at one range and one deformation scale.
+4. **Save Animation.** Numbered pictures always. MP4 and GIF by running ffmpeg where it is
+   installed, never linked. Three kinds: a solve's moments; one shape swung to and fro in a loop
+   that closes, which says in the picture that it is no solve over time; and a turn around the part.
+5. **Graphs** (over time, over frequency, measured against predicted) saved as SVG and PDF.
+6. **`gf-study picture`**: the view, field and range kept as a recipe in the study, so a report's
+   pictures are made again by one command after the study changes.
+
+The first is a mending as much as a feature, and everything after it depends on it.

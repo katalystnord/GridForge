@@ -46,6 +46,8 @@
 #include <vtkSmartPointer.h>
 
 #include <array>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -77,6 +79,7 @@ class vtkStaticCellLocator;
 namespace gf::gui {
 
 class FlowForm;
+class PotentialForm;
 class LoadForm;
 class MetricPlot;
 class PlasticPlot;
@@ -263,8 +266,13 @@ private:
     // A flow's condition on faces (study spec 4.10): inlet, outlet or
     // plane of symmetry, in place of the load form.
     void showFlowForm(const QString &key, const QJsonObject &entry);
-    void applyFlow(FlowForm *form, const QString &key);
+    void showPotentialForm(const QString &key, const QJsonObject &entry);
+    // What a form gives for the faces picked, or for the item at `key`, put in
+    // the study's one step: a flow's, an electric field's.
+    void applyCondition(const std::function<QJsonObject(const QString &, QString *)> &entryOn, const QString &key);
+    void removeCondition(const QString &key);
     bool isFlow() const;
+    bool isElectric() const;
     void showGroupEditing(const QString &group);
     // The study opened again (after an edit), the tree's row with this key
     // selected; none for an empty key.
@@ -578,7 +586,18 @@ private:
     QLabel *m_increments = nullptr;
     QAction *m_openParaView = nullptr;
     QAction *m_rescale = nullptr;
-    QList<QAction *> m_vcr;  // first, back, forward, last
+    // What the colors are spread over: every time point (the default, so a
+    // color means one value in all of them), the one shown, or a range set by
+    // hand for a field; and whether in bands.
+    QAction *m_overAll = nullptr, *m_overThis = nullptr, *m_overSet = nullptr, *m_bands = nullptr;
+    std::map<QString, std::pair<double, double>> m_rangeSet;  // by field
+    ColorScale colorScale(const ResultsFrame &frame) const;
+    void askRange();
+    void redraw();  // the time point shown, as read, by another scale
+    QList<QAction *> m_vcr;  // first, back, play, forward, last, loop
+    QAction *m_play = nullptr, *m_loop = nullptr;
+    QElapsedTimer m_playedAt;  // when the time point shown was asked for
+    void playOn();             // the next one, once this has been seen
 };
 
 } // namespace gf::gui

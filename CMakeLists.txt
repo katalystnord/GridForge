@@ -101,6 +101,7 @@ install(FILES packaging/man/GridForge.1 packaging/man/gf-study.1 DESTINATION sha
 install(FILES toolkits/calculix/toolkit.json DESTINATION lib/gridforge/toolkits/calculix)
 install(FILES toolkits/gmsh/toolkit.json DESTINATION lib/gridforge/toolkits/gmsh)
 install(FILES toolkits/openfoam/toolkit.json DESTINATION lib/gridforge/toolkits/openfoam)
+install(FILES toolkits/opencfs/toolkit.json DESTINATION lib/gridforge/toolkits/opencfs)
 # What a toolkit written in Python imports (core::pythonLibraryFolder).
 install(DIRECTORY python/gridforge DESTINATION lib/gridforge/python FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
 # The built-in material library (resources/materials/freecad/README.md),

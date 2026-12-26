@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<cfsSimulation xmlns="http://www.cfs++.org/simulation">
+  <fileFormats><input><gmsh fileName="wire.msh"/></input><output><hdf5/><text id="txt"/></output><materialData file="mat.xml" format="xml"/></fileFormats>
+  <domain geometryType="3d"><regionList><region name="wire" material="air"/><region name="gap" material="air"/></regionList>
+    <surfRegionList><surfRegion name="ends"/><surfRegion name="tube"/></surfRegionList></domain>
+  <fePolynomialList><Legendre><isoOrder>2</isoOrder></Legendre></fePolynomialList>
+  <sequenceStep><analysis><static/></analysis>
+    <pdeList><magneticEdge><regionList><region name="wire"/><region name="gap"/></regionList>
+      <bcsAndLoads><fluxParallel name="ends"/><fluxParallel name="tube"/></bcsAndLoads>
+      <coilList><coil id="c"><source type="current" value="1"/><part><regionList><region name="wire"/></regionList><direction><analytic><comp dof="z" value="1"/></analytic></direction><wireCrossSection area="7.853981633974483e-5"/></part></coil></coilList>
+      <storeResults><elemResult type="magFluxDensity"><allRegions/></elemResult><regionResult type="magEnergy"><allRegions outputIds="txt"/></regionResult></storeResults>
+    </magneticEdge></pdeList></sequenceStep>
+</cfsSimulation>

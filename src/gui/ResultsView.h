@@ -13,6 +13,7 @@
 
 #include <vtkSmartPointer.h>
 
+#include <optional>
 #include <vector>
 
 class vtkActor;
@@ -60,6 +61,25 @@ QString sliceWords(const ResultsFrame &frame, gf::core::Units units);
 // it beside the legend.
 QString captionNarrow(const QString &caption);
 
+// What the colors are spread over, and in how many bands (0: smoothly).
+// Values beyond it have colors of their own, no color of the bar's.
+struct ColorScale {
+    double lo = 0, hi = 1;
+    int bands = 0;
+};
+
+// Whether anything in `range` lies above the scale, or below it: by more than
+// is seen, a ten-thousandth of it (an end typed as it is written, rounded).
+bool above(const std::pair<double, double> &range, const ColorScale &scale);
+bool below(const std::pair<double, double> &range, const ColorScale &scale);
+
+// The values at the edges of a scale's bands, its ends included.
+std::vector<double> bandLabels(const ColorScale &scale);
+
+// What lies beyond the scale in the time point shown, whose values run
+// over `range`: "yellow: above 100, up to 262.9 MPa"; empty where nothing does.
+QString beyondWords(const std::pair<double, double> &range, const ColorScale &scale, const QString &unit);
+
 class ResultsView
 {
 public:
@@ -71,11 +91,11 @@ public:
     // Nothing drawn yet, or cleared.
     bool empty() const { return !m_results; }
 
-    // The frame coloured by its field ("shown", Cool to Warm over its
-    // range), the legend titled `title` with `labels` on it, and `caption`
+    // The frame coloured by its field ("shown", Cool to Warm over `scale`,
+    // or its own range), the legend titled `title` with `labels` on it, and `caption`
     // top left; `warns`: in amber (a prediction, never taken for a solve).
     void draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
-              const QString &caption, bool warns = false);
+              const QString &caption, bool warns = false, const std::optional<ColorScale> &scale = {});
 
     // Into r, in the order the view keeps them: the model, its edges, the
     // outline when the shape has moved far enough; the legend, its title,

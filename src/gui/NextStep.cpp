@@ -72,6 +72,14 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties.");
         if (s.flow)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit));
+        if (s.electric && !s.hasMaterial)
+            return QStringLiteral("Say what fills the space between the conductors, by its relative permittivity: Study, Add Material.");
+        if (s.electric && s.potentials == 0)
+            return QStringLiteral("Hold a conductor at a potential: click its faces, then give the volts in Properties.");
+        if (s.electric && !s.potentialsDiffer)
+            return QStringLiteral("Hold the other conductor at another potential, 0 V for ground: click its faces, then give the volts in Properties.");
+        if (s.electric)
+            return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the electric field with %1.").arg(s.toolkit));
         if (!s.hasMaterial)
             return QStringLiteral("Give the part a material: Study, Add Material.");
         if (s.impact && !s.hasLoad)

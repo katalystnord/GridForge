@@ -198,6 +198,7 @@ CASE(a_field_its_step_did_not_give_is_no_value_and_not_an_earlier_steps)
             const gf::gui::ResultsFrame f = r.frame(k, "von Mises stress (derived)", 0);
             CHECK(f.held == has && (f.range.second > 0) == has && std::isfinite(f.range.second));
             CHECK(r.range(k, "von Mises stress (derived)") == f.range);
+            CHECK(f.overall.second > 0 && (!has || f.overall == f.range));
             CHECK(shownAt(r.model(k, "DISP (magnitude)"), 20) >= 0.025 * (k + 1));
         }
         // What is measured on the last one: none, and not the first one's.
@@ -277,6 +278,29 @@ CASE(the_model_at_each_increment_carries_the_field_asked_for)
     }
     const auto [lo, hi] = r.range(3, "DISP (magnitude)");
     CHECK(lo == 0 && hi >= 0.1 && hi < 0.1001);
+}
+
+// One color means one value at every time point (docs/pictures-and-animations.md):
+// the bar's tip moves 0.025 mm further at each of the four, so over all of
+// them the range is the last one's, whichever is shown. Read straight from
+// the file, the same as from each model; a field one step alone gave has
+// that one's.
+CASE(the_range_over_every_time_point_is_told_beside_each_ones_own)
+{
+    QTemporaryDir dir;
+    ResultsFile r;
+    QString error;
+    CHECK(r.open(barResults(dir), &error));
+    for (const QString &field : r.fields()) {
+        double lo = 1e300, hi = -1e300;
+        for (int k = 0; k < 4; ++k)
+            lo = std::min(lo, r.range(k, field).first), hi = std::max(hi, r.range(k, field).second);
+        CHECK(r.overall(field) == std::pair(lo, hi));
+    }
+    const gf::gui::ResultsFrame first = r.frame(0, "DISP (magnitude)", 0);
+    CHECK(first.range.second > 0.0249 && first.range.second < 0.0251);
+    CHECK(first.overall == r.range(3, "DISP (magnitude)") && first.overall.second > 0.0999);
+    CHECK(r.overall("no such field") == std::pair(0.0, 0.0));
 }
 
 // What the window draws, read once on a worker: the same as model() and

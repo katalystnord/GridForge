@@ -539,6 +539,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
 | Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
 | Thermal (added 2026-12-22) | 9959d007-a970-4ea7-bae4-3eb1b8b883c7 | ThermalConductivity (W/m/K), ThermalExpansionCoefficient (1/K, m/m/K, mm/mm/K, um/m/K), SpecificHeat (J/kg/K, kJ/kg/K); shown, for heat to come. One not understood is said and left out, the card kept |
+| Electromagnetic (added 2026-12-26) | b2eb5f48-74b3-4193-9fbb-948674f427f3 | RelativePermittivity, 1 or above, for an electric field (4.16); one below is said and left out |
 
 (FreeCAD 1.1's own cards use the first; TenSense writes the second.
 Both checked in FreeCAD 1.1.4's model files.)
@@ -1257,6 +1258,36 @@ and `most at`, `from` and `to` the times kept at which they press, `times touchi
 `velocity at the end`), `torn` (for each part that may tear `group`, `share %` and `elements` at the end, and `from`, the first time kept at which some
 are gone), `peaks`, `table`, and without loads `energy` (`at the start`, `most`,
 `at the end`, and `dents`: true where some went into plastic strain). See [docs/impact.md](../impact.md).
+
+### 4.16 Electric field (added 2026-12-26)
+
+A step of kind `electric field` is the static field between conductors held at
+given potentials, in what fills the solids: empty space, air, an insulator. The
+conductors themselves are not meshed; their surfaces are. The step is its set-up's
+only one, and takes no supports, contact or loads.
+
+```json
+{"name": "Charged", "kind": "electric field",
+ "potentials": [{"group": "Inner sphere", "potential": 1000}, {"group": "Outer sphere", "potential": 0}]}
+```
+
+| field | meaning |
+|---|---|
+| `potentials` | groups of faces and the potential each is held at, in volts whatever the study's units; at least two different ones. A face has one. Faces at different potentials may not touch (a short circuit), and lie on the outside of the mesh |
+
+Every other face has no charge on it: the field runs along it, as at a plane of symmetry.
+Each solid's material (4.3) needs a `RelativePermittivity`, 1 or above, from its card
+(FreeCAD's Electromagnetic model, `b2eb5f48-74b3-4193-9fbb-948674f427f3`) or given in the
+study. A card's below 1, less than empty space's, is said and left out. Every part of the mesh must be joined to
+something held. Tetrahedra only.
+
+Its solve step asks for the kind `electric.static`; openCFS solves it. The results hold
+`potential` in V, `electric field` in V per the study's length, and `field strength`, its size.
+results.json's `"electric"`: `energy J`; `held`, for each group its `potential V` and
+`charge C`; `capacitance F`, twice the energy over the volts squared, where two different
+potentials are held; and `largest`, for each material the strongest field in any one
+element, `field V/m`, and where. All are of the part modeled: an eighth of a sphere has an
+eighth of its capacitance. See [docs/electric-fields.md](../electric-fields.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

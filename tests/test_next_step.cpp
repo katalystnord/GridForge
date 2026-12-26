@@ -82,6 +82,20 @@ int main()
         f.flow = true;
         check(f, "Give the fluid a material, with its density and viscosity: Study, Add Material.");
     }
+    // An electric field (study spec 4.16): what fills it, then two potentials.
+    {
+        WindowState e = s;
+        e.electric = true;
+        e.toolkit = "openCFS";
+        e.hasMaterial = e.hasSupport = e.hasLoad = false;
+        check(e, "Say what fills the space between the conductors, by its relative permittivity: Study, Add Material.");
+        e.hasMaterial = true;
+        check(e, "Hold a conductor at a potential: click its faces, then give the volts in Properties.");
+        e.potentials = 1;
+        check(e, "Hold the other conductor at another potential, 0 V for ground: click its faces, then give the volts in Properties.");
+        e.potentials = 2, e.potentialsDiffer = true;
+        check(e, "Mesh ready. Press Run (F5) to solve the electric field with openCFS.");
+    }
     // Heat (study spec 4.11): nothing need be held for the temperatures
     // alone; for the stress they cause, the part is.
     {

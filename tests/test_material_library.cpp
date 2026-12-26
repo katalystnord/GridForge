@@ -125,7 +125,9 @@ CASE(a_parents_value_does_not_hide_one_that_could_not_be_read)
           && child->card.unread.count("ThermalConductivity"));
 }
 
-// Every card GridForge ships has thermal values it can read.
+// Every card GridForge ships has thermal values it can read. One value of
+// all is not taken, and that said: FreeCAD's Graphite gives a relative
+// permittivity of 0.7, less than empty space's (study spec 4.16).
 CASE(the_shipped_cards_thermal_values_are_all_understood)
 {
     int conductivities = 0;
@@ -133,7 +135,8 @@ CASE(the_shipped_cards_thermal_values_are_all_understood)
         conductivities += int(c.card.values.count("ThermalConductivity"));
         for (const auto &[key, why] : c.card.unread)
             std::printf("  (%s: %s)\n", qPrintable(c.card.name), qPrintable(why));
-        CHECK(c.card.unread.empty());
+        const bool graphite = c.card.name == "Graphite" && c.card.unread.size() == 1 && c.card.unread.count("RelativePermittivity");
+        CHECK(c.card.unread.empty() || graphite);
     }
     CHECK(conductivities > 40);
 }

@@ -542,7 +542,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat and thermal stress are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress and electric field are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -562,7 +562,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
           == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
-             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat");
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
@@ -714,7 +714,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat and thermal stress are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress and electric field are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -1185,6 +1185,69 @@ const char *pipeFlow = R"({
              "inlets": [{"group": "Inlet", "speed": 0.1}],
              "outlets": [{"group": "Outlet", "pressure": 0}]}]
 })";
+
+// The electric field in what fills the solids (study spec 4.16): some
+// groups of faces held at a potential, no charge on the others.
+const char *capacitor = R"({
+  "units": "mm-N-s",
+  "groups": {
+    "Gap":   {"solids": [1]},
+    "Outer": {"faces": [1]},
+    "Inner": {"faces": [2]},
+    "Both":  {"faces": [1, 2]}
+  },
+  "materials": {"Oil": {"values": {"RelativePermittivity": 2.2}}},
+  "assign": {"Gap": "Oil"},
+  "steps": [{"name": "Charged", "kind": "electric field",
+             "potentials": [{"group": "Inner", "potential": 1000}, {"group": "Outer", "potential": 0}]}]
+})";
+
+CASE(an_electric_field_step_is_read_with_its_potentials)
+{
+    QString error;
+    const Setup s = readSetup(json(capacitor), &error);
+    CHECK(error.isEmpty());
+    CHECK(s.steps.size() == 1 && s.steps[0].kind == kElectricField && s.steps[0].potentials.size() == 2);
+    CHECK(s.steps[0].potentials[0].group == "Inner" && s.steps[0].potentials[0].volts == 1000);
+    CHECK(s.steps[0].potentials[1].group == "Outer" && s.steps[0].potentials[1].volts == 0);
+    CHECK(s.material("Oil")->values.at("RelativePermittivity") == 2.2);
+    CHECK(loadsSet(s));
+    auto step = [&](const QByteArray &text) {
+        QJsonObject o = json(capacitor);
+        o["steps"] = json("{\"s\": [" + text + "]}")["s"];
+        return readSetup(o, &error);
+    };
+    // Not set yet: read, as a flow without its inlets is; nothing drives it.
+    CHECK(!loadsSet(step(R"({"name": "E", "kind": "electric field"})")) && error.isEmpty());
+    // Each fault, by what and where.
+    step(R"({"kind": "electric field", "potentials": [{"group": "Lid", "potential": 1}]})");
+    CHECK(error == "steps[0].potentials[0]: no group \"Lid\"");
+    step(R"({"kind": "electric field", "potentials": [{"group": "Gap", "potential": 1}]})");
+    CHECK(error == "steps[0].potentials[0]: a potential is on a group of faces; group \"Gap\" has none");
+    step(R"({"kind": "electric field", "potentials": [{"group": "Inner"}]})");
+    CHECK(error == "steps[0].potentials[0].potential: not a number, in volts");
+    step(R"({"kind": "electric field", "potentials": [{"group": "Inner", "potential": 1, "volts": 1}]})");
+    CHECK(error.startsWith("steps[0].potentials[0]") && error.contains("volts"));
+    step(R"({"kind": "electric field", "potentials": [{"group": "Inner", "potential": 1}, {"group": "Both", "potential": 0}]})");
+    CHECK(error == "steps[0].potentials[1]: face 2 is in \"Inner\" and in \"Both\"; a face has one potential");
+    step(R"({"kind": "electric field", "loads": []})");
+    CHECK(error == "steps[0].loads: an electric field step takes none; its potentials drive it");
+    step(R"({"kind": "electric field", "supports": []})");
+    CHECK(error == "steps[0].supports: an electric field step takes none; nothing moves in it");
+    step(R"({"kind": "electric field", "modes": 3})");
+    CHECK(error == "steps[0].modes: an electric field step has none");
+    step(R"({"kind": "static", "potentials": []})");
+    CHECK(error == "steps[0].potentials: only an electric field step has them");
+    step(R"({"kind": "electric field"}, {"name": "B", "kind": "static"})");
+    CHECK(error == "steps[1]: an electric field step is the only step of its set-up");
+    step(R"({"kind": "static"}, {"name": "B", "kind": "electric field"})");
+    CHECK(error == "steps[1]: an electric field step is the only step of its set-up");
+    // Below 1 would be less than empty space.
+    QJsonObject o = json(capacitor);
+    o["materials"] = json(R"({"Oil": {"values": {"RelativePermittivity": 0.7}}})");
+    readSetup(o, &error);
+    CHECK(error == "materials.Oil.values.RelativePermittivity: 0.7; a relative permittivity is 1 (empty space) or above");
+}
 
 CASE(a_flow_step_is_read_with_its_inlets_and_outlets)
 {

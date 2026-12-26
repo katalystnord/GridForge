@@ -11,8 +11,9 @@ binary packages for Ubuntu 26.04 and newer (packaging/debian):
 | `gridforge-calculix` | the CalculiX toolkit: its manifest, adapter and ccx 2.24 in `/usr/lib/gridforge/toolkits/calculix` |
 | `gridforge-gmsh` | the Gmsh toolkit: its manifest and adapter in `/usr/lib/gridforge/toolkits/gmsh`; Gmsh itself from the archive (`gmsh`, 4.14.0 in 26.04) |
 | `gridforge-openfoam` | the OpenFOAM® toolkit: its manifest and adapter (`gf-openfoam`) in `/usr/lib/gridforge/toolkits/openfoam`, solving by OpenFOAM®'s solid solver; OpenFOAM itself from the OpenFOAM Foundation's packages (`openfoam14`), not the archive |
+| `gridforge-opencfs` | the openCFS toolkit: its manifest and adapter (`gf-opencfs`) in `/usr/lib/gridforge/toolkits/opencfs`; openCFS itself from opencfs.org or `tools/build-opencfs.sh` |
 
-`gridforge` recommends `gridforge-calculix` and suggests `gridforge-gmsh` and `gridforge-openfoam`
+`gridforge` recommends `gridforge-calculix` and suggests `gridforge-gmsh`, `gridforge-openfoam` and `gridforge-opencfs`
 (toolkits are optional, tenet 11). Everything else (Qt, VTK, OpenCASCADE, yaml-cpp, ARPACK,
 LAPACK) comes from the archive. The source package carries Netgen, ccx
 and SPOOLES as component tarballs, so it holds the source of the ccx it

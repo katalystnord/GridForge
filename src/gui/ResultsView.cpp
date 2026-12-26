@@ -4,6 +4,7 @@
 
 #include <vtkActor.h>
 #include <vtkColorTransferFunction.h>
+#include <vtkDiscretizableColorTransferFunction.h>
 #include <vtkDoubleArray.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
@@ -99,6 +100,36 @@ QString captionNarrow(const QString &caption)
     return QString(caption).replace("; ", ";\n    ");
 }
 
+bool above(const std::pair<double, double> &range, const ColorScale &scale)
+{
+    return range.second > scale.hi + 1e-4 * (scale.hi - scale.lo);
+}
+
+bool below(const std::pair<double, double> &range, const ColorScale &scale)
+{
+    return range.first < scale.lo - 1e-4 * (scale.hi - scale.lo);
+}
+
+std::vector<double> bandLabels(const ColorScale &scale)
+{
+    std::vector<double> labels;
+    for (int i = 0; i <= scale.bands; ++i)
+        labels.push_back(scale.lo + (scale.hi - scale.lo) * i / std::max(1, scale.bands));
+    return labels;
+}
+
+QString beyondWords(const std::pair<double, double> &range, const ColorScale &scale, const QString &unit)
+{
+    auto tr = [](const char *s) { return QCoreApplication::translate("gf::gui::MainWindow", s); };
+    const QString in = unit.isEmpty() ? QString() : ' ' + unit;
+    QStringList words;
+    if (above(range, scale))
+        words << tr("yellow: above %1, up to %2%3").arg(scale.hi, 0, 'g', 4).arg(range.second, 0, 'g', 4).arg(in);
+    if (below(range, scale))
+        words << tr("green: below %1, down to %2%3").arg(scale.lo, 0, 'g', 4).arg(range.first, 0, 'g', 4).arg(in);
+    return words.join("; ");
+}
+
 namespace {
 
 // VTK's scalar bar, its layout made on asking: place() reads where the bar
@@ -139,24 +170,38 @@ void ResultsView::clear()
 }
 
 void ResultsView::draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
-                       const QString &caption, bool warns)
+                       const QString &caption, bool warns, const std::optional<ColorScale> &scale)
 {
     if (!frame.surface)
         return;
     m_frame = frame;
-    double range[2] = {frame.range.first, frame.range.second};
+    double range[2] = {scale ? scale->lo : frame.range.first, scale ? scale->hi : frame.range.second};
     if (range[1] <= range[0])
         range[1] = range[0] + 1e-12;
 
     // ParaView's default colours, "Cool to Warm".
-    vtkNew<vtkColorTransferFunction> colours;
+    vtkNew<vtkDiscretizableColorTransferFunction> colours;
+    if (scale && scale->bands > 0) {
+        colours->SetNumberOfValues(scale->bands);
+        colours->DiscretizeOn();
+    }
+    const bool over = scale && above(frame.range, *scale), under = scale && below(frame.range, *scale);
+    colours->SetUseAboveRangeColor(over);
+    colours->SetAboveRangeColor(0.98, 0.84, 0.16);
+    colours->SetUseBelowRangeColor(under);
+    colours->SetBelowRangeColor(0.15, 0.6, 0.35);
     colours->SetColorSpaceToDiverging();
     colours->AddRGBPoint(range[0], 0.231373, 0.298039, 0.752941);
     colours->AddRGBPoint((range[0] + range[1]) / 2, 0.865003, 0.865003, 0.865003);
     colours->AddRGBPoint(range[1], 0.705882, 0.0156863, 0.14902);
     colours->SetNanColor(0.72, 0.73, 0.75);  // no value there: gray, no color of the bar's
+    colours->Build();
+    // The colors by the values between the nodes, not mixed from the nodes'
+    // colors: what makes a band's edge lie where its value does.
+    const bool byValue = over || under || (scale && scale->bands > 0);
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(frame.surface);
+    mapper->SetInterpolateScalarsBeforeMapping(byValue);
     mapper->SetLookupTable(colours);
     mapper->SetScalarModeToUsePointFieldData();
     mapper->SelectColorArray("shown");
@@ -219,6 +264,7 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     if (frame.slice) {
         vtkNew<vtkPolyDataMapper> sliceMapper;
         sliceMapper->SetInputData(frame.slice);
+        sliceMapper->SetInterpolateScalarsBeforeMapping(byValue);
         sliceMapper->SetLookupTable(colours);
         sliceMapper->SetScalarModeToUsePointFieldData();
         sliceMapper->SelectColorArray("shown");
