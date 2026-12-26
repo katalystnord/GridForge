@@ -3130,6 +3130,7 @@ add_test(NAME the_build_reported_is_the_source_built
 # fingerprint not compared: test_convergence red.
 # NEGATIVE CHECK, 2026-12-26: another plan's table written over, test_sweep_run red.
 # And no word on very flat elements, test_mesh_quality red.
+# And the turbulence's residuals left out, and y+ past the law in places not said: test_openfoam_flow red.
 # NEGATIVE CHECKS, 2026-12-26, the review before 1.0 (docs/review/2026-12-26.md),
 # each fix taken out and put back, its test red: a plan's Gmsh script run
 # without being allowed, a link to the study's folder taken for another

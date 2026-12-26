@@ -163,6 +163,7 @@ WallWords wallWords(const std::vector<WallDistance> &walls);
 struct FlowProgress {
     int iterations = 0;
     double velocity = 1, pressure = 1;
+    double turbulence = 0;  // the larger of k's and omega's; 0 where there are none
     bool converged = false;
     int convergedAt = 0;
     bool pressureSeen = false;  // this iteration's first pressure read
@@ -172,7 +173,7 @@ struct FlowProgress {
 };
 
 // Whether a turbulent flow that ran out of iterations has settled all the
-// same: its residuals within ten times what was asked, and what it was solved
+// same: its residuals, the turbulence's too, within ten times what was asked, and what it was solved
 // for (the pressure drop, the forces) moved by no more than kSettledMove of
 // itself over the last tenth of the iterations (`moved`, the most of them).
 // Residuals of a turbulent flow may hover just over their mark for good.

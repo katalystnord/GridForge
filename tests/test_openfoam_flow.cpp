@@ -472,6 +472,10 @@ CASE(how_the_mesh_fits_the_wall_law_is_said_in_words)
     // The wall that fits worst speaks, not the one furthest out.
     CHECK(wallWords({{"Face1", 30, 60, 40}, {"Face2", 5, 20, 10}}).text.contains("on Face2"));
     CHECK(wallWords({{"Face1", 5, 900, 400}}).warning && wallWords({{"Face1", 5, 900, 400}}).text.contains("not to be trusted"));
+    // Right on average and past the law in places.
+    CHECK(wallWords({{"Face1", 5, 900, 120}}).warning
+          && wallWords({{"Face1", 5, 900, 120}}).text.contains("right for the wall law")
+          && wallWords({{"Face1", 5, 900, 120}}).text.contains("but Face1 has places over 300, up to 900"));
     CHECK(wallWords({}).text.isEmpty());
 }
 
@@ -731,6 +735,14 @@ CASE(a_turbulent_flow_that_no_longer_moves_has_settled)
     p.pressure = 2e-4;                          // too far from it
     CHECK(!gf::openfoam::settled(p, c, 1e-4));
     p.pressure = 3e-5;
+    // Its turbulence still on the way, as behind a step where it never got there
+    // (k at 8e-3 for 1e-4, review 2026-12-26).
+    gf::openfoam::followFlow(p, "Time = 1001s\nsmoothSolver:  Solving for Ux, Initial residual = 2e-4, Final residual = 1e-5, No Iterations 2\n"
+                                "smoothSolver:  Solving for omega, Initial residual = 8.1e-04, Final residual = 1e-05, No Iterations 2\n"
+                                "smoothSolver:  Solving for k, Initial residual = 7.7e-03, Final residual = 1e-05, No Iterations 2\n");
+    CHECK(p.turbulence == 7.7e-3 && p.velocity == 2e-4 && !gf::openfoam::settled(p, c, 1e-4));
+    gf::openfoam::followFlow(p, "Time = 1002s\nsmoothSolver:  Solving for k, Initial residual = 5.5e-05, Final residual = 1e-06, No Iterations 2\n");
+    CHECK(p.turbulence == 5.5e-5 && gf::openfoam::settled(p, c, 1e-4));
     p.iterations = 99;  // too soon to say
     CHECK(!gf::openfoam::settled(p, c, 1e-4));
     p.iterations = 1000;

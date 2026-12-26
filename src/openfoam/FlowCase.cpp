@@ -737,7 +737,11 @@ WallWords wallWords(const std::vector<WallDistance> &walls)
     auto n = [](double x) { return QString::number(x, 'g', 3); };
     WallWords out;
     out.text = QString("the mesh at the walls: y+ %1 on average on %2 (%3 to %4), ").arg(n(w.average), w.patch, n(w.least), n(w.most));
-    out.warning = rank(w) > 0;
+    // Right on average, and past the law in places, those where the flow is
+    // fastest along its wall (review 2026-12-26).
+    const WallDistance &past = *std::max_element(walls.begin(), walls.end(), [](const WallDistance &a, const WallDistance &b) { return a.most < b.most; });
+    const bool inPlaces = rank(w) == 0 && past.most > kWallLawTo;
+    out.warning = rank(w) > 0 || inPlaces;
     if (w.average <= kResolvedTo)
         out.text += "fine enough to resolve the flow at the wall";
     else if (w.average < kWallLawFrom)
@@ -753,13 +757,17 @@ WallWords wallWords(const std::vector<WallDistance> &walls)
     else
         out.text += QString("too coarse, over the %1 the wall law holds to: the friction and the drag are not to be trusted; "
                             "add wall layers, or a thinner first one").arg(n(kWallLawTo));
+    if (inPlaces)
+        out.text += QString("; but %1 has places over %2, up to %3, where the friction is not to be trusted: a thinner first layer, "
+                            "or smaller elements there, mend it").arg(past.patch, n(kWallLawTo), n(past.most));
     return out;
 }
 
 bool settled(const FlowProgress &p, const FlowCase &c, double moved)
 {
     return !c.turbulence.isEmpty() && p.iterations >= 100 && moved <= kSettledMove
-           && p.velocity <= 10 * c.velocityResidual && p.pressure <= 10 * c.pressureResidual;
+           && p.velocity <= 10 * c.velocityResidual && p.pressure <= 10 * c.pressureResidual
+           && p.turbulence <= 10 * kTurbulenceResidual;
 }
 
 gf::core::Setup firstMoment(gf::core::Setup setup)
@@ -797,7 +805,7 @@ void followFlow(FlowProgress &p, const QString &lines)
     static const QRegularExpression courant("^Courant Number mean: \\S+ max: (\\S+)");
     // The Foundation's words, and OpenCFD's with a small n.
     static const QRegularExpression unsettled("^PIMPLE: [Nn]ot converged within");
-    static const QRegularExpression residual("Solving for (Ux|Uy|Uz|p), Initial residual = ([^,]+),");
+    static const QRegularExpression residual("Solving for (Ux|Uy|Uz|p|k|omega), Initial residual = ([^,]+),");
     static const QRegularExpression converged("SIMPLE solution converged in ([0-9]+) iterations");
     for (const QString &line : lines.split('\n')) {
         if (const QRegularExpressionMatch m = courant.match(line); m.hasMatch()) {
@@ -811,7 +819,7 @@ void followFlow(FlowProgress &p, const QString &lines)
         if (const QRegularExpressionMatch m = time.match(line.trimmed()); m.hasMatch()) {
             p.time = m.captured(1).toDouble();
             ++p.iterations;
-            p.velocity = 0;
+            p.velocity = p.turbulence = 0;
             p.pressureSeen = false;
             continue;
         }
@@ -821,7 +829,9 @@ void followFlow(FlowProgress &p, const QString &lines)
                 if (!p.pressureSeen)
                     p.pressure = r;
                 p.pressureSeen = true;
-            } else
+            } else if (m.captured(1) == "k" || m.captured(1) == "omega")
+                p.turbulence = std::max(p.turbulence, r);
+            else
                 p.velocity = std::max(p.velocity, r);
             continue;
         }

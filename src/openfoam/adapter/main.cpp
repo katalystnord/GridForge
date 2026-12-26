@@ -441,13 +441,15 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
     const bool still = !over && !progress.converged && gf::openfoam::settled(progress, fluid, movedMost);
     const QString stillWords =
         still ? QString("settled: in the last tenth of its %1 iterations the pressure drop and the forces moved by %2 % at "
-                        "most, with the residuals at %3 (velocity) and %4 (pressure), where %5 and %6 were asked")
+                        "most, with the residuals at %3 (velocity), %4 (pressure) and %7 (turbulence), where %5, %6 and %8 were asked")
                     .arg(iterations)
                     .arg(movedMost * 100, 0, 'g', 2)
                     .arg(progress.velocity, 0, 'g', 3)
                     .arg(progress.pressure, 0, 'g', 3)
                     .arg(fluid.velocityResidual)
                     .arg(fluid.pressureResidual)
+                    .arg(progress.turbulence, 0, 'g', 3)
+                    .arg(gf::openfoam::kTurbulenceResidual)
               : QString();
     if (!over && !progress.converged)
         say({{"type", "log"},
