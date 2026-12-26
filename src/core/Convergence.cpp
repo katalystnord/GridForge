@@ -132,7 +132,7 @@ QString convergenceWords(const QString &quantity, const QString &unit, double co
     case Convergence::Kind::TooAlike:
         return head + QString("the check cannot tell: the three meshes are too alike (element sizes' ratios %1 and %2, "
                               "where %3 is the least). Something other than the largest element sets their sizes, as "
-                              "wall layers do: start from a smaller largest element, or ask a larger ratio")
+                              "wall layers and a solve's own error do")
                           .arg(QString::number(rCoarse, 'f', 2), QString::number(rFine, 'f', 2))
                           .arg(kLeastRatio);
     case Convergence::Kind::Unchanged:

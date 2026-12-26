@@ -2640,5 +2640,6 @@ endif()
 # item's form, and that form not left by a click, the walkthrough; no size
 # from the curve for Gmsh, test_gmsh_adapter (green at first: the thin wall
 # beside the hole had made it fine; now without walls); a loose face kept,
-# test_mesher; an inside face passed over, test_deck_writer. The mesh of
+# test_mesher; an inside face passed over, test_deck_writer; "0,5" read as two
+# values, test_sweep; no word on reactions, test_results_handoff. The mesh of
 # billions ran its minute out before its limit.

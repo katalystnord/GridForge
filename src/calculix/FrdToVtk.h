@@ -11,6 +11,7 @@
 #include "calculix/FrdReader.h"
 #include "calculix/InpSets.h"
 #include "core/ResultsSeries.h"
+#include "core/Setup.h"
 
 namespace gf::calculix {
 
@@ -32,5 +33,9 @@ void addSets(gf::core::ResultsSeries &series, const InpSets &sets, const QString
 // 65 nodes below 0 in the .frd, at the yield fronts). One line per field,
 // over every time point; none when nothing is out of bounds.
 QStringList extrapolationNotes(const gf::core::ResultsSeries &series);
+// How to read what ccx gives, where it can be taken for something else: a
+// reaction where a load acts too, a stress where two materials meet
+// (review 2026-12-26).
+QStringList readingNotes(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);
 
 } // namespace gf::calculix

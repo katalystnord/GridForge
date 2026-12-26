@@ -257,6 +257,36 @@ CASE(a_plastic_strain_below_zero_at_the_nodes_is_said_not_changed)
     CHECK(extrapolationNotes(bar()).isEmpty());  // no PE at all
 }
 
+// Review 2026-12-26: a support's reactions summed to less than the load, and
+// a node's stress was neither material's, with no word on either.
+CASE(what_can_be_misread_is_said_and_only_where_it_is)
+{
+    auto with = [](std::vector<const char *> fields) {
+        ResultsSeries s = withPe({0, 0, 0, 0}, {0, 0, 0, 0});
+        for (const char *f : fields) {
+            vtkNew<vtkDoubleArray> a;
+            a->SetName(f);
+            a->SetNumberOfTuples(4);
+            s.points.back().grid->GetPointData()->AddArray(a);
+        }
+        return s;
+    };
+    gf::core::Setup setup;
+    setup.assign = {{"One", "Steel"}, {"Other", "Brass"}};
+    gf::core::Load load;
+    load.kind = gf::core::Load::Kind::Pressure;
+    gf::core::AnalysisStep step;
+    step.loads = {load};
+    setup.steps = {step};
+    const QStringList both = readingNotes(with({"FORC", "STRESS"}), setup);
+    CHECK(both.size() == 2 && both[0].startsWith("a reaction at a held node that a load acts on as well is less that load")
+          && both[1].startsWith("where two materials meet, a node's stress is the average of both sides"));
+    CHECK(readingNotes(with({"DISP"}), setup).isEmpty());  // neither asked for
+    setup.assign = {{"One", "Steel"}, {"Other", "Steel"}};
+    setup.steps[0].loads[0].kind = gf::core::Load::Kind::Displacement;
+    CHECK(readingNotes(with({"FORC", "STRESS"}), setup).isEmpty());
+}
+
 CASE(the_provenance_names_the_solver_and_the_source)
 {
     const QStringList p = bar().provenance;
