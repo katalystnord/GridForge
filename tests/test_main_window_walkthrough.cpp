@@ -2892,6 +2892,35 @@ private slots:
         }
         QVERIFY2(gf::core::editStudy(study, "step:0", {{"damping", 0.02}}, &error), qPrintable(error));
         QVERIFY(!byLaw());
+        // What it stands on shaken at random, by a spectrum over the step's range to start with.
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QTRY_VERIFY(findItem(tree, "Shaken"));
+        tree->setCurrentItem(findItem(tree, "Shaken"));
+        QTRY_VERIFY(w.findChild<QPushButton *>("addGravity"));
+        clickLaidOut(w.findChild<QPushButton *>("addGravity"));
+        QTRY_VERIFY(w.findChild<QLineEdit *>("component:z"));
+        props = w.findChild<QWidget *>("properties");
+        QTRY_VERIFY(props->findChild<QComboBox *>("loadVaries"));
+        props->findChild<QComboBox *>("loadVaries")->setCurrentIndex(2);
+        auto *levels = props->findChild<QTableWidget *>("shareTable");
+        QTRY_VERIFY(levels->isVisible());
+        QVERIFY(!props->findChild<QLineEdit *>("lag")->isVisible());
+        levels->item(1, 1)->setText("0.04");
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(levels))
+                    area->ensureWidgetVisible(levels, 0, 150);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-random.png");
+        }
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        const auto floors = [&] { return gf::core::readStudy(study, &error).setup.steps[0].loads; };
+        QTRY_VERIFY(floors().size() == 1 && floors()[0].spectrum == (std::vector<std::array<double, 2>>{{20, 0.01}, {1500, 0.04}}));
+        QTRY_VERIFY(findItem(tree, "Gravity: every solid"));
+        QVERIFY(findItem(tree, "Gravity: every solid")->text(1).endsWith("at random by a spectrum from 20 to 1500 Hz"));
+        QVERIFY2(gf::core::removeItem(study, "load:0:0", &error), qPrintable(error));
         QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty(),
                  qPrintable(error));
         QVERIFY(w.openStudy(study));

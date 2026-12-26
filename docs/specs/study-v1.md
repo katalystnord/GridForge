@@ -1129,7 +1129,7 @@ as their loads leave it, its results the swing alone.
 | `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
-| `loads` | `force`, `moment`, `pressure`, `gravity` or `"unbalance": {"x": 5}` (a mass off an axis, going round with the frequency about it by the right hand: the mass times how far off it is, g mm in either unit system, pulling at the group's faces; about x it starts at y, about y at z, about z at x), each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `"over frequency": [[20, 1], [500, 0.2]]` beside one but an unbalance: its share at each frequency, Hz, rising, straight between and held beyond both ends. `gravity` is the acceleration of what the part stands on, the movement then told against that |
+| `loads` | `force`, `moment`, `pressure`, `gravity` or `"unbalance": {"x": 5}` (a mass off an axis, going round with the frequency about it by the right hand: the mass times how far off it is, g mm in either unit system, pulling at the group's faces; about x it starts at y, about y at z, about z at x), each the most it reaches, in step with each other but for `"lags by": 90` (degrees) beside one: how far it comes behind a load without it. `"over frequency": [[20, 1], [500, 0.2]]` beside one but an unbalance: its share at each frequency, Hz, rising, straight between and held beyond both ends. `gravity` is the acceleration of what the part stands on, the movement then told against that. `"random": [[20, 0.01], [80, 0.04]]` beside gravity (added 2026-12-26): what it stands on shaken at random along it, as Hz, rising, and g2/Hz, above 0; straight between on scales of tens, nothing outside, within `from` and `to`. The step's only load, on every solid, without `lags by` or `over frequency`; gravity's direction counts then, and its size only for the single frequencies' results |
 | `supports` | hold still; one that moves is refused |
 | `output` | `displacement`, `stress`, `reaction` (added 2026-12-26: a column `force in Root N` for each group held, the most in the cycle) |
 
@@ -1150,6 +1150,11 @@ Pa in m-N-s), a `force in GROUP N` for each support with `reaction` asked for,
 `force passed on with damping N` where one is elastic, and `largest acceleration g` (the last three added 2026-12-26). results.json's `"response"`: `from`, `to`, `damping` (and `damping by mode` where given), `natural frequencies` (Hz,
 all found), `peaks` (`quantity`, `unit`, `most`, and the frequency it is `at`) and `table`.
 A note is made when the modes do not reach one and a half times `to`.
+
+With `random`, one more time point follows the frequencies, named `random, 1 sigma`, with
+`displacement, 1 sigma (derived)`, `von Mises stress, 1 sigma (derived)` (Segalman's) and
+`acceleration, 1 sigma, g (derived)`: root mean squares at each node. The largest of each are
+results.json's `"response"`'s `"random, 1 sigma"`, with the floor's own as `floor g`.
 
 ### 4.13 Response over time (added 2026-12-25)
 

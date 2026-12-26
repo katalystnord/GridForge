@@ -89,10 +89,22 @@ void ShareView::setValues(const QString &what, const QString &unit, Against agai
 void ShareView::setByFrequency()
 {
     m_along = tr("frequency (Hz)");
+    m_up = tr("share");
     m_wants = tr("a frequency and a share");
     m_table->setHorizontalHeaderLabels({tr("Frequency (Hz)"), tr("Share")});
     m_table->setToolTip(tr("The share of the load at each frequency, straight between them and held beyond both ends. Rows can be "
                            "pasted from a spreadsheet, as a measurement gives them"));
+    m_plot->update();
+}
+
+void ShareView::setSpectrum()
+{
+    m_along = tr("frequency (Hz)");
+    m_up = QString::fromUtf8("g\u00b2/Hz");
+    m_wants = tr("a frequency and a level");
+    m_table->setHorizontalHeaderLabels({tr("Frequency (Hz)"), m_up});
+    m_table->setToolTip(tr("The spectrum as a test's standard gives it: straight between the rows on scales of tens, nothing outside them. Rows "
+                           "can be pasted from a spreadsheet"));
     m_plot->update();
 }
 

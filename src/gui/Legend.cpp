@@ -31,6 +31,10 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {gf::core::kCycleVonMisesName, {"Largest von Mises stress", Kind::Stress}},
         {gf::core::kCycleDisplacementName, {"Largest displacement", Kind::Length}},
         {QString(gf::core::kCycleShapeName) + " (magnitude)", {"Displacement, furthest out", Kind::Length}},
+        // At random: each point's root mean square, whichever way.
+        {gf::core::kRandomVonMisesName, {"von Mises stress, 1 sigma", Kind::Stress}},
+        {gf::core::kRandomDisplacementName, {"Displacement, 1 sigma", Kind::Length}},
+        {gf::core::kRandomAccelerationName, {"Acceleration, 1 sigma, g", Kind::None}},
         // A trained model's (core/ReducedModel).
         {"von Mises stress, standard deviation (predicted)", {"How sure: one standard deviation", Kind::Stress}},
         {"DISP (magnitude)", {"Displacement", Kind::Length}},

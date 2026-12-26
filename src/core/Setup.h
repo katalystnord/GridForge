@@ -167,6 +167,9 @@ struct Load {
     // pressure or the gravity acts at each time. Empty: all of it, at once.
     ShareOverTime share;
     // In a frequency response: against the frequency in Hz (4.12), held beyond both ends.
+    // Gravity in a frequency response: what the part stands on shaken at random along it, as
+    // Hz and g2/Hz, straight between on scales of tens; nothing outside (4.12).
+    std::vector<std::array<double, 2>> spectrum;
     std::optional<Direction> direction;  // Displacement, Force, Moment, Unbalance: how it was given, if not by components
 };
 

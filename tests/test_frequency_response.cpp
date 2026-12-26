@@ -26,8 +26,11 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <vtkCallbackCommand.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkExecutive.h>
+#include <vtkHDFReader.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
@@ -599,6 +602,79 @@ CASE(what_a_shaken_part_feels_counts_its_floors_own_acceleration)
     CHECK(largestAccelerations(series, setup).empty());
 }
 
+CASE(what_a_spectrum_sums_to_is_worked_out_by_hand)
+{
+    // MIL-STD-810's kind: up 3 dB an octave, flat, down. By hand: 0.01 (f / 20) to 80 Hz, 0.04 to
+    // 350, 0.04 (350 / f)^2 to 2000. Its height 1 everywhere, then f squared, then at few points.
+    const std::vector<std::array<double, 2>> spectrum{{20, 0.01}, {80, 0.04}, {350, 0.04}, {2000, 0.04 * 0.175 * 0.175}};
+    const double level = 0.01 / 20 * (80 * 80 - 20 * 20) / 2 + 0.04 * 270 + 0.04 * 350 * 350 * (1 / 350.0 - 1 / 2000.0);
+    CHECK(std::abs(underSpectrum({20, 100, 2000}, {1, 1, 1}, spectrum) / level - 1) < 1e-9);
+    CHECK(std::abs(underSpectrum({5, 3000}, {1, 1}, spectrum) / level - 1) < 1e-9);  // nothing outside it
+    const double steep = 0.01 / 20 * (std::pow(80, 4) - std::pow(20, 4)) / 4 + 0.04 * (std::pow(350, 3) - std::pow(80, 3)) / 3 + 0.04 * 350 * 350 * (2000 - 350.0);
+    CHECK(std::abs(underSpectrum({10, 2000}, {100, 4e6}, spectrum) / steep - 1) < 1e-9);
+    CHECK(std::abs(underSpectrum({20, 50, 50, 2000}, {1, 1, 1, 1}, spectrum) / level - 1) < 1e-9);  // one frequency twice
+    CHECK(underSpectrum({20, 2000}, {0, 0}, spectrum) == 0);
+}
+
+CASE(a_part_that_does_not_give_feels_what_the_floor_does)
+{
+    // 0.01 g2/Hz over 1480 Hz, given on a shake of 2 g: the root of 14.8, and nothing moves.
+    QString error;
+    const gf::core::Setup s = beam({{"loads", QJsonArray{QJsonObject{{"gravity", QJsonObject{{"y", 2 * 9806.65}}},
+                                                                    {"random", QJsonArray{QJsonArray{20, 0.01}, QJsonArray{1500, 0.01}}}}}}}, &error);
+    CHECK(error.isEmpty());
+    gf::core::ResultsSeries series;
+    for (double hz : {20.0, 200.0, 1500.0}) {
+        gf::core::TimePoint t;
+        t.time = hz;
+        t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        vtkNew<vtkPoints> at;
+        at->InsertNextPoint(0, 0, 0);
+        t.grid->SetPoints(at);
+        for (const char *name : {"DISP", "DISPI"}) {
+            vtkNew<vtkDoubleArray> still;
+            still->SetName(name);
+            still->SetNumberOfComponents(3);
+            still->InsertNextTuple3(0, 0, 0);
+            t.grid->GetPointData()->AddArray(still);
+        }
+        series.points.push_back(t);
+    }
+    const auto sizes = addRandom(series, s);
+    CHECK(sizes && std::abs(sizes->acceleration - std::sqrt(14.8)) < 1e-9 && std::abs(sizes->floor - std::sqrt(14.8)) < 1e-9);
+    CHECK(sizes && sizes->displacement == 0 && series.points.size() == 4 && series.points.back().name == "random, 1 sigma");
+}
+
+CASE(a_spectrum_is_the_floors_and_acts_alone)
+{
+    QString error;
+    const auto floor = [&](const QJsonArray &rows, const QJsonObject &more = {}) {
+        QJsonObject load{{"gravity", QJsonObject{{"y", 9806.65}}}, {"random", rows}};
+        for (const QString &k : more.keys())
+            load[k] = more[k];
+        return beam({{"loads", QJsonArray{load}}}, &error);
+    };
+    const QJsonArray flat{QJsonArray{20, 0.01}, QJsonArray{1500, 0.01}};
+    const gf::core::Setup s = floor(flat);
+    CHECK(error.isEmpty() && s.steps[0].loads[0].spectrum == (std::vector<std::array<double, 2>>{{20, 0.01}, {1500, 0.01}}));
+    floor(QJsonArray() << QJsonArray{20, 0.01});
+    CHECK(error.contains("loads[0].random: two or more pairs"));
+    floor(QJsonArray{QJsonArray{20, 0.01}, QJsonArray{20, 0.02}});
+    CHECK(error.contains("each above the one before"));
+    floor(QJsonArray{QJsonArray{20, 0.01}, QJsonArray{100, 0}});
+    CHECK(error.contains("g2/Hz above 0"));
+    floor(QJsonArray{QJsonArray{20, 0.01}, QJsonArray{2000, 0.01}});
+    CHECK(error.contains("goes from 20 to 2000 Hz, and the step only from 20 to 1500"));
+    floor(QJsonArray{QJsonArray{10, 0.01}, QJsonArray{1500, 0.01}});
+    CHECK(error.contains("goes from 10 to 1500 Hz"));
+    floor(flat, {{"lags by", 90}});
+    CHECK(error.contains("neither lags nor"));
+    beam({{"loads", QJsonArray{QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 1}}}, {"random", flat}}}}}, &error);
+    CHECK(error.contains("a spectrum is of what the part stands on"));
+    beam({{"loads", QJsonArray{QJsonObject{{"gravity", QJsonObject{{"y", 1}}}, {"random", flat}}, QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 1}}}}}}}, &error);
+    CHECK(error.contains("shaken by that alone"));
+}
+
 CASE(a_study_is_shaken_and_its_range_and_damping_edited)
 {
     QTemporaryDir dir;
@@ -877,6 +953,73 @@ int solveMounts(const QString &gfStudy, const QString &examples, const QString &
     return failures;
 }
 
+// The clamped beam's foot shaken at random, 0.01 g2/Hz from 100 to 400 Hz: its first bending all
+// but alone. What that mode reaches at its natural frequency under 1 g is held to the answer by hand
+// already; at random it is that times the root of the mode's own sum over the spectrum.
+int solveRandom(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QString error;
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/shaken-beam/beam.step", out + "/beam.step"));
+    QJsonObject study = example(), setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
+    step["from"] = 100, step["to"] = 400;
+    step["loads"] = QJsonArray{QJsonObject{{"gravity", QJsonObject{{"y", 2 * 9806.65}}}, {"random", QJsonArray{QJsonArray{100, 0.01}, QJsonArray{400, 0.01}}}}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    QFile file(out + "/study.json");
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    const QString said = QString::fromUtf8(p.readAll());
+    std::printf("%s\n", qPrintable(said));
+    CHECK(said.contains("shaken at random, 1 sigma: 1.732 g on the floor"));
+    QFile report(out + "/steps/solve/runs/1/results/results.json");
+    CHECK(report.open(QIODevice::ReadOnly));
+    const QJsonObject response = QJsonDocument::fromJson(report.readAll()).object()["response"].toObject(), random = response["random, 1 sigma"].toObject();
+    const double f = response["natural frequencies"].toArray()[0].toDouble(), b = kBeta[0], sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b));
+    const double sway = 9806.65 * 2 * (2 * sigma / b) / std::pow(2 * std::numbers::pi * f, 2);  // the end's under 1 g, held still, by the mode alone
+    double sum = 0, felt = 0;
+    for (int k = 0; k < 300000; ++k) {
+        const double r = (100 + (k + 0.5) * 0.001) / f;
+        const std::complex<double> swing = 1.0 / std::complex<double>(1 - r * r, 2 * 0.02 * r);
+        sum += 0.01 * 0.001 * std::norm(swing);
+        felt += 0.01 * 0.001 * std::norm(1.0 + 4 * sigma / b * r * r * swing);  // with the floor's own
+    }
+    const double g = random["acceleration g"].toDouble();
+    std::printf("at random: the end feels %g g, by hand %g\n", g, std::sqrt(felt));
+    CHECK(std::abs(g / std::sqrt(felt) - 1) < 0.02);
+    const double moved = random["displacement mm"].toDouble(), stressed = random["von Mises stress MPa"].toDouble();
+    // The stress goes with the movement: as much of what 2 g reach at the natural frequency.
+    const QJsonArray peaks = response["peaks"].toArray();
+    const double share = std::sqrt(sum) * 2 * 0.02 / 2, stress = peaks[1].toObject()["most"].toDouble() * share;
+    // Its fields can be read back, at the last of the file's times: every array is there for it too.
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName((out + "/steps/solve/runs/1/results/results.vtkhdf").toUtf8().constData());
+    reader->UpdateInformation();
+    int times = reader->GetNumberOfSteps(), wrong = 0;
+    vtkNew<vtkCallbackCommand> heard;
+    heard->SetClientData(&wrong);
+    heard->SetCallback([](vtkObject *, unsigned long, void *data, void *) { ++*static_cast<int *>(data); });
+    reader->AddObserver(vtkCommand::ErrorEvent, heard);
+    reader->GetExecutive()->AddObserver(vtkCommand::ErrorEvent, heard);
+    for (int k = 0; k < times && wrong == 0; ++k) {
+        reader->SetStep(k);
+        reader->Update();
+    }
+    std::printf("%d times read back, %d faults\n", times, wrong);
+    CHECK(times == int(gf::core::readTimeTable([&] {
+              QFile t(out + "/steps/solve/runs/1/results/over-frequency.csv");
+              return t.open(QIODevice::ReadOnly) ? QString::fromUtf8(t.readAll()) : QString();
+          }(), &error).rows()) + 1 && wrong == 0);
+    std::printf("at random: %g mm, by hand %g; %g MPa, by its peak %g\n", moved, sway * std::sqrt(sum), stressed, stress);
+    CHECK(std::abs(moved / (sway * std::sqrt(sum)) - 1) < 0.015 && std::abs(stressed / stress - 1) < 0.02);
+    return failures;
+}
+
 int solveBeam(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -1058,6 +1201,8 @@ int main(int argc, char **argv)
         return solveBeam(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--free")
         return solveFree(argv[2], argv[3], argv[4]);
+    if (argc == 5 && QString(argv[1]) == "--random")
+        return solveRandom(argv[2], argv[3], argv[4]);
     if (argc == 5 && QString(argv[1]) == "--mounts")
         return solveMounts(argv[2], argv[3], argv[4]);
     for (auto &[name, run] : cases()) {

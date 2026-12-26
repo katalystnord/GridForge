@@ -146,8 +146,8 @@ CASE(the_increments_and_fields_are_read)
     CHECK(r.preferredField() == "von Mises stress (derived)");  // no plastic strain here
 }
 
-// A time without displacements among others with them (a step that did not ask for
-// them, or a heat step) is drawn where the part was: moved by no value it was nowhere.
+// A time without displacements among others with them (a spectrum's 1 sigma, or a step that
+// did not ask for them) is drawn where the part was: moved by no value it was nowhere.
 CASE(a_time_without_displacements_is_drawn_undeformed)
 {
     QTemporaryDir dir;

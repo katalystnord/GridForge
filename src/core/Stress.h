@@ -29,6 +29,9 @@ extern const char *const kPrincipalName;  // "principal stresses (derived)", S1 
 // Of a part shaken at one frequency (study spec 4.12), what its cycle reaches:
 extern const char *const kCycleVonMisesName;      // "largest von Mises stress in the cycle (derived)"
 extern const char *const kCycleDisplacementName;  // "largest displacement in the cycle (derived)"
+extern const char *const kRandomVonMisesName;      // "von Mises stress, 1 sigma (derived)": shaken at random
+extern const char *const kRandomDisplacementName;  // "displacement, 1 sigma (derived)"
+extern const char *const kRandomAccelerationName;  // "acceleration, 1 sigma, g (derived)"
 extern const char *const kCycleShapeName;         // "displacement furthest out (derived)": all of it at that moment
 
 // Adds both, as point data, to a grid whose point data `stress` holds six

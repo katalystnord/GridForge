@@ -24,6 +24,8 @@ public:
     void setValues(const QString &what, const QString &unit, Against against = Against::Time);
     // Shares against frequency in Hz (4.12).
     void setByFrequency();
+    // A spectrum in g2/Hz against frequency (4.12).
+    void setSpectrum();
     void setPoints(const std::vector<std::array<double, 2>> &points);
     // The rows with anything in them; empty, with *problem, if one is not a
     // pair of numbers.

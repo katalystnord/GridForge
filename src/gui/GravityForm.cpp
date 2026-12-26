@@ -53,6 +53,8 @@ GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool sha
         m_varies->setMinimumContentsLength(10);
         m_varies->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         m_varies->addItems({range ? tr("The same at every frequency") : tr("All of it, at once and for good"), tr("By a table")});
+        if (range)
+            m_varies->addItem(tr("Random, in g\u00b2/Hz"));
         form->addRow(range ? tr("Over frequency") : tr("Over time"), m_varies);
         m_table = new ShareView(this);
         if (range)
@@ -63,18 +65,31 @@ GravityForm::GravityForm(const QJsonObject &entry, const QString &unit, bool sha
         m_repeats->setChecked(entry["repeats"].toBool());
         form->addRow(m_repeats);
         std::vector<std::array<double, 2>> points;
-        for (const QJsonValue &pair : entry[m_over].toArray())
+        const bool random = range && entry.contains("random");
+        for (const QJsonValue &pair : entry[random ? QString("random") : m_over].toArray())
             points.push_back({pair[0].toDouble(), pair[1].toDouble()});
-        m_varies->setCurrentIndex(points.empty() ? 0 : 1);
+        m_varies->setCurrentIndex(points.empty() ? 0 : random ? 2 : 1);
         m_table->setPoints(!points.empty() ? points
                            : range         ? std::vector<std::array<double, 2>>{{(*range)[0], 1}, {(*range)[1], 1}}
                                            : std::vector<std::array<double, 2>>{{0, 0}, {0.005, 1}, {0.01, 0}});
+        if (random)
+            m_table->setSpectrum();
         auto show = [this, form, timed = !range] {
-            form->setRowVisible(m_table, m_varies->currentIndex() == 1);
+            form->setRowVisible(m_table, m_varies->currentIndex() >= 1);
+            if (m_lag)
+                form->setRowVisible(m_lag, m_varies->currentIndex() != 2);
             form->setRowVisible(m_repeats, timed && m_varies->currentIndex() == 1);
         };
         show();
         connect(m_varies, &QComboBox::currentIndexChanged, this, show);
+        if (range)  // shares are no levels: each begins anew, or as it was given
+            connect(m_varies, &QComboBox::currentIndexChanged, this, [this, given = points, random, ends = *range](int now) {
+                if (now == 0)
+                    return;
+                now == 2 ? m_table->setSpectrum() : m_table->setByFrequency();
+                const double level = now == 2 ? 0.01 : 1;
+                m_table->setPoints(!given.empty() && random == (now == 2) ? given : std::vector<std::array<double, 2>>{{ends[0], level}, {ends[1], level}});
+            });
         connect(m_table, &ShareView::pasteRefused, this, &GravityForm::refused);
     }
     auto *buttons = new QWidget(this);
@@ -120,12 +135,13 @@ void GravityForm::apply()
             return;
         }
         entry.remove("lags by");
-        if (lag != 0)
+        if (lag != 0 && m_varies->currentIndex() != 2)
             entry["lags by"] = lag;
     }
     entry.remove(m_over);
+    entry.remove("random");
     entry.remove("repeats");
-    if (m_varies && m_varies->currentIndex() == 1) {
+    if (m_varies && m_varies->currentIndex() >= 1) {
         QString why;
         const auto rows = m_table->points(&why);
         if (!why.isEmpty() || rows.size() < 2) {
@@ -135,7 +151,7 @@ void GravityForm::apply()
         QJsonArray table;
         for (const auto &[time, share] : rows)
             table.append(QJsonArray{time, share});
-        entry[m_over] = table;
+        entry[m_varies->currentIndex() == 2 ? QString("random") : m_over] = table;
         if (m_repeats->isChecked() && m_over == "over time")
             entry["repeats"] = true;
     }

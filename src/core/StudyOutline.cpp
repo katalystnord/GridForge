@@ -457,7 +457,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                 break;
             case Load::Kind::Gravity:
                 item.children.push_back({"Gravity: " + (l.group.isEmpty() ? QString("every solid") : l.group),
-                                         components(l.vector) + " " + u.acceleration + shareWords(l.share, st.response.has_value()) + lagWords(l), "load", key, {}});
+                                         components(l.vector) + " " + u.acceleration + shareWords(l.share, st.response.has_value()) + lagWords(l)
+                                             + (l.spectrum.empty() ? QString()
+                                                                   : QString(", at random by a spectrum from %1 to %2 Hz").arg(number(l.spectrum.front()[0]), number(l.spectrum.back()[0]))),
+                                         "load", key, {}});
                 break;
             case Load::Kind::Spin:
                 item.children.push_back({"Spin: " + (l.group.isEmpty() ? QString("every solid") : l.group), spinText(l), "load", key, {}});

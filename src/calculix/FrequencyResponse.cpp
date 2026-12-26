@@ -4,14 +4,18 @@
 
 #include <QRegularExpression>
 
+#include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <tuple>
 
 namespace gf::calculix {
 
@@ -296,6 +300,106 @@ std::vector<double> largestAccelerations(const gf::core::ResultsSeries &series, 
         }
         out.push_back(most / g);
     }
+    return out;
+}
+
+namespace {
+
+// Straight on scales of tens between two points, or plainly straight where one is 0.
+double between(double x0, double y0, double x1, double y1, double x)
+{
+    if (!(y0 > 0) || !(y1 > 0))
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    return y0 * std::pow(x / x0, std::log(y1 / y0) / std::log(x1 / x0));
+}
+double areaBetween(double x0, double y0, double x1, double y1)
+{
+    if (!(y0 > 0) || !(y1 > 0))
+        return (x1 - x0) * (y0 + y1) / 2;
+    const double wide = std::log(x1 / x0), slope = std::log(y1 / y0) / wide + 1;
+    return y0 * x0 * (std::abs(slope * wide) < 1e-9 ? wide : std::expm1(slope * wide) / slope);
+}
+
+} // namespace
+
+double underSpectrum(const std::vector<double> &hz, const std::vector<double> &heights, const std::vector<std::array<double, 2>> &spectrum)
+{
+    double sum = 0;
+    size_t s = 0;  // the spectrum's piece
+    for (size_t k = 0; k + 1 < hz.size() && spectrum.size() > 1; ++k) {
+        double at = std::max(hz[k], spectrum.front()[0]);
+        const double end = std::min(hz[k + 1], spectrum.back()[0]);
+        while (end > at * (1 + 1e-12)) {
+            while (s + 2 < spectrum.size() && spectrum[s + 1][0] <= at * (1 + 1e-12))
+                ++s;
+            const double next = s + 2 < spectrum.size() ? std::min(end, spectrum[s + 1][0]) : end;
+            auto height = [&](double x) {
+                return between(hz[k], heights[k], hz[k + 1], heights[k + 1], x) * between(spectrum[s][0], spectrum[s][1], spectrum[s + 1][0], spectrum[s + 1][1], x);
+            };
+            sum += areaBetween(at, height(at), next, height(next));
+            at = next;
+        }
+    }
+    return sum;
+}
+
+std::optional<RandomSizes> addRandom(gf::core::ResultsSeries &series, const gf::core::Setup &setup)
+{
+    if (setup.steps.empty() || !setup.steps.back().response || setup.steps.back().loads.size() != 1 || setup.steps.back().loads[0].spectrum.empty()
+        || series.points.size() < 2)
+        return {};
+    const gf::core::Load &floor = setup.steps.back().loads[0];
+    const std::array<double, 3> way{floor.vector.x.value_or(0), floor.vector.y.value_or(0), floor.vector.z.value_or(0)};
+    const double g = setup.units == gf::core::Units::MillimetreNewtonSecond ? 9806.65 : 9.80665, given = std::hypot(way[0], way[1], way[2]) / g;
+    std::vector<double> hz;
+    for (const gf::core::TimePoint &t : series.points)
+        hz.push_back(t.time);
+    const std::vector<double> ones(hz.size(), 1);
+    RandomSizes out;
+    out.floor = std::sqrt(underSpectrum(hz, ones, floor.spectrum));
+    gf::core::TimePoint all;
+    all.name = "random, 1 sigma";
+    all.time = hz.back() * 1.001;  // after the frequencies: a results file's times go upwards
+    all.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+    all.grid->CopyStructure(series.points.front().grid);
+    vtkPointData *first = series.points.front().grid->GetPointData();
+    if (vtkDataArray *ids = first->GetArray("node id"))
+        all.grid->GetPointData()->AddArray(ids);
+    all.grid->GetCellData()->ShallowCopy(series.points.front().grid->GetCellData());
+    // The file keeps an array for every time or for none: the solver's own beside each go with it.
+    all.grid->GetFieldData()->ShallowCopy(series.points.back().grid->GetFieldData());
+    enum What { Displacement, Acceleration, Stress };
+    for (const auto &[what, now, later, name, most] :
+         {std::tuple{Displacement, "DISP", "DISPI", gf::core::kRandomDisplacementName, &out.displacement},
+          std::tuple{Acceleration, "DISP", "DISPI", gf::core::kRandomAccelerationName, &out.acceleration},
+          std::tuple{Stress, "STRESS", "STRESSI", gf::core::kRandomVonMisesName, &out.vonMises}}) {
+        std::vector<std::array<vtkDataArray *, 2>> halves;
+        for (const gf::core::TimePoint &t : series.points)
+            halves.push_back({t.grid->GetPointData()->GetArray(now), t.grid->GetPointData()->GetArray(later)});
+        if (std::any_of(halves.begin(), halves.end(), [&](const auto &h) { return !h[0] || !h[1] || h[0]->GetNumberOfTuples() != all.grid->GetNumberOfPoints(); }))
+            continue;
+        vtkNew<vtkDoubleArray> a;
+        a->SetName(name);
+        a->SetNumberOfTuples(all.grid->GetNumberOfPoints());
+        std::vector<double> heights(hz.size());
+        for (vtkIdType p = 0; p < a->GetNumberOfTuples(); ++p) {
+            for (size_t k = 0; k < hz.size(); ++k) {
+                double r[9] = {}, i[9] = {};
+                halves[k][0]->GetTuple(p, r);
+                halves[k][1]->GetTuple(p, i);
+                if (what == Acceleration)
+                    for (size_t d = 0; d < 3; ++d) {
+                        const double ww = std::pow(2 * std::numbers::pi * hz[k], 2);
+                        r[d] = (ww * r[d] + way[d]) / g, i[d] *= ww / g;  // as largestAccelerations
+                    }
+                heights[k] = (what == Stress ? misesProduct(r, r) + misesProduct(i, i) : dot(r, r) + dot(i, i)) / (given * given);
+            }
+            a->SetValue(p, std::sqrt(underSpectrum(hz, heights, floor.spectrum)));
+            *most = std::max(*most, a->GetValue(p));
+        }
+        all.grid->GetPointData()->AddArray(a);
+    }
+    series.points.push_back(all);
     return out;
 }
 

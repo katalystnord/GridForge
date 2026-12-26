@@ -87,6 +87,21 @@ Abaqus takes loads in [this kind of step](https://ceae-server.colorado.edu/v2016
 by an amplitude of the frequency too. Levels given straight on a chart by powers of ten need
 rows close enough together: between two of them the straight line is another.
 
+### Shaken at random
+
+Transport and flight tests give a spectrum, in g2/Hz against Hz, in place of one frequency at a time. In
+the Properties of the gravity that shakes what the part stands on, choose **Random, in g2/Hz** and fill in the table, or
+paste it. The results then open on **random, 1 sigma**: the root mean square of the stress, the movement
+(against the floor) and the acceleration at each node, which is what
+[Ansys](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/wb_sim/ds_spectral_analysis_type.html) gives for it too.
+
+- CalculiX solves the frequency response as ever; GridForge sums it over the spectrum. Between two frequencies
+  both go straight on scales of tens, as such a table is drawn. More points between the natural frequencies make it finer.
+- The von Mises stress is Segalman's: found from the stresses' mean products, without a guess at how they go together.
+- One direction at a time, and no other loads beside it.
+- 1 sigma is no limit: the part goes past it often. What to hold against a strength is the test's or the
+  standard's to say.
+
 ### A part already loaded
 
 Static steps may come before the shaking: a part pulled or spun rings higher and swings less, one
@@ -184,6 +199,16 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | damped 10 % and pushed half as hard there, by a table from 600 to 1000 Hz | 0.00599 mm | 0.00604 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
+
+The same beam's foot shaken at random, 0.01 g2/Hz from 100 to 400 Hz
+(`ccx_shakes_a_beam_at_random_as_by_hand`), against its first bending alone:
+
+| 1 sigma | by hand | solved |
+|---|---|---|
+| the end moves | 0.0798 mm | 0.0789 mm |
+| the end feels | 14.11 g | 13.96 g |
+
+On the springs below, 0.01 g2/Hz from 20 to 1000 Hz, it feels 5.35 g; by hand 5.32.
 
 ### On mounts
 

@@ -1117,7 +1117,7 @@ Setup read(const QJsonObject &o)
             const QJsonObject l = only(loads[k], at, {"group", "displacement", "force", "pressure", "gravity",
                                                       "temperature", "heat flux", "film", "heat source", "direction",
                                                       "moment", "spin", "bolt", "unbalance", "radiation", "at",
-                                                      "lags by", "over frequency", "over time", "repeats"});
+                                                      "lags by", "over frequency", "over time", "repeats", "random"});
             Load load;
             int kinds = 0;
             for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance", "temperature", "heat flux", "film",
@@ -1170,6 +1170,30 @@ Setup read(const QJsonObject &o)
                     fault(here, "two or more " + wants);
                 if (most == 0)
                     fault(here, "0 at every frequency: nothing would act");
+            }
+            if (l.contains("random")) {
+                const QString here = at + ".random";
+                if (!response || !l.contains("gravity"))
+                    fault(here, "a spectrum is of what the part stands on: gravity in a frequency response");
+                if (!load.group.isEmpty())
+                    fault(here, "what the part stands on shakes all of it: take the group away");
+                if (load.lag != 0 || !load.share.points.empty())
+                    fault(here, "shaken at random it neither lags nor follows a table of shares");
+                if (st["loads"].toArray().size() != 1)
+                    fault(here, "a part shaken at random is shaken by that alone: take the step's other loads away");
+                const QString wants = "pairs of a frequency in Hz, each above the one before, and g2/Hz above 0 there: [[20, 0.01], [80, 0.04]]";
+                for (const QJsonValue &r : l["random"].toArray()) {
+                    const QJsonArray row = r.toArray();
+                    const double hz = row[0].toDouble(), level = row[1].toDouble();
+                    if (row.size() != 2 || !(hz > (load.spectrum.empty() ? 0 : load.spectrum.back()[0])) || !(level > 0) || !std::isfinite(hz) || !std::isfinite(level))
+                        fault(here, wants);
+                    load.spectrum.push_back({hz, level});
+                }
+                if (load.spectrum.size() < 2)
+                    fault(here, "two or more " + wants);
+                if (load.spectrum.front()[0] < step.response->from * (1 - 1e-9) || load.spectrum.back()[0] > step.response->to * (1 + 1e-9))
+                    fault(here, QString("goes from %1 to %2 Hz, and the step only from %3 to %4").arg(load.spectrum.front()[0]).arg(load.spectrum.back()[0])
+                                    .arg(step.response->from).arg(step.response->to));
             }
             if (l.contains("over time")) {
                 if (!swings && !impact)

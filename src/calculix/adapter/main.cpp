@@ -379,6 +379,8 @@ int main(int argc, char *argv[])
             shaken.columns.push_back(felt);
         }
     }
+    // Shaken at random: one more time point, what all the frequencies come to together.
+    const std::optional<gf::calculix::RandomSizes> random = gf::calculix::addRandom(results, setup);
     std::vector<double> natural;
     if (gf::core::ofModes(setup.steps.back())) {
         QString why;
@@ -585,6 +587,17 @@ int main(int argc, char *argv[])
             const gf::core::FittedSteps fitted = gf::core::fittedSteps(*over);
             report["response"] = QJsonObject{{"over time", QJsonObject{{"duration", over->duration}, {"time step", fitted.length}, {"keep every", over->keepEvery}}},
                                              {"damping", *setup.steps.back().damping}, {"natural frequencies", rings}, {"peaks", peaks}, {"table", table}};
+        }
+        if (random) {
+            const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
+            const QString length = mm ? "mm" : "m", stress = mm ? "MPa" : "Pa";
+            QJsonObject with = report["response"].toObject(), sizes{{"floor g", random->floor}, {"acceleration g", random->acceleration},
+                                                                   {"displacement " + length, random->displacement}, {"von Mises stress " + stress, random->vonMises}};
+            with["random, 1 sigma"] = sizes;
+            report["response"] = with;
+            said << QString("shaken at random, 1 sigma: %1 g on the floor; at the most %2 g, %3 %4 and %5 %6 in the part")
+                        .arg(random->floor, 0, 'g', 4).arg(random->acceleration, 0, 'g', 4).arg(random->displacement, 0, 'g', 4).arg(length)
+                        .arg(random->vonMises, 0, 'g', 4).arg(stress);
         }
         if (const auto &law = setup.steps.back().dampingLaw) {
             QJsonObject with = report["response"].toObject();

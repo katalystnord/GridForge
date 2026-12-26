@@ -18,6 +18,7 @@
 #include <QStringList>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 class vtkUnstructuredGrid;
@@ -70,6 +71,19 @@ gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const g
 // reads it: with that of what the part stands on, where gravity shakes it. Empty without
 // displacements, and where gravity acts on some solids alone, which is no shaken base.
 std::vector<double> largestAccelerations(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);
+
+// Shaken at random (a gravity load's spectrum, study spec 4.12): the root mean square of
+// what the part does, each size's mean square being its square for 1 g times the
+// spectrum, summed over the frequencies; between two of them both go straight on scales of tens.
+// The von Mises stress is Segalman's: its square is a sum of products, so it needs no
+// guess of how the components go together. Adds a time point named "random, 1 sigma" to
+// the series; `floor` is the spectrum's own, g. None for a step without a spectrum.
+struct RandomSizes {
+    double floor = 0, displacement = 0, vonMises = 0, acceleration = 0;  // the largest anywhere
+};
+std::optional<RandomSizes> addRandom(gf::core::ResultsSeries &series, const gf::core::Setup &setup);
+// The sum of heights times a spectrum, over the frequencies the heights are at.
+double underSpectrum(const std::vector<double> &hz, const std::vector<double> &heights, const std::vector<std::array<double, 2>> &spectrum);
 
 // What a reader must be told before trusting it: too few modes found for the
 // range asked. Empty when there is nothing to say.

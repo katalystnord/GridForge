@@ -32,6 +32,9 @@ const char *const kVonMisesName = "von Mises stress (derived)";
 const char *const kPrincipalName = "principal stresses (derived)";
 const char *const kCycleVonMisesName = "largest von Mises stress in the cycle (derived)";
 const char *const kCycleDisplacementName = "largest displacement in the cycle (derived)";
+const char *const kRandomVonMisesName = "von Mises stress, 1 sigma (derived)";
+const char *const kRandomDisplacementName = "displacement, 1 sigma (derived)";
+const char *const kRandomAccelerationName = "acceleration, 1 sigma, g (derived)";
 const char *const kCycleShapeName = "displacement furthest out (derived)";
 
 void addDerivedStresses(vtkUnstructuredGrid *g, vtkDataArray *stress)

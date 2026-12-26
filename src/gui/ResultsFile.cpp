@@ -193,7 +193,7 @@ QString ResultsFile::preferredField() const
 {
     if (m_fields.contains(m_show))
         return m_show;
-    for (const char *f : {"PE", core::kVonMisesName, core::kCycleVonMisesName, core::kCycleDisplacementName, "speed", "NDTEMP"})
+    for (const char *f : {"PE", core::kVonMisesName, core::kRandomVonMisesName, core::kRandomDisplacementName, core::kCycleVonMisesName, core::kCycleDisplacementName, "speed", "NDTEMP"})
         if (m_fields.contains(f))
             return f;
     return m_fields.value(0);
