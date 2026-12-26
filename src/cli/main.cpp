@@ -1983,6 +1983,20 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                     inputs.append(QJsonObject{{"name", p.name}, {"unit", c.unit},
                                               {"value", c.number ? QJsonValue(c.value) : QJsonValue()}});
     QDir().mkpath(to.absolutePath());
+    // Another plan's table, or this one's of the study as it was, stays beside
+    // the new one: it was written over (review 2026-12-26).
+    if (const gf::core::SweepTable was = gf::core::readSweepTable(to.absolutePath());
+        !was.plan.isEmpty() && (was.plan != planJson.object() || was.fingerprint != gf::core::studyFingerprint(from.absolutePath(), asked))) {
+        int n = 1;
+        while (to.exists(QString("sweep-%1.json").arg(n)) || to.exists(QString("table-%1.csv").arg(n)))
+            ++n;
+        for (const auto &[name, kept] : {std::pair{QString("table.csv"), QString("table-%1.csv").arg(n)},
+                                         std::pair{QString("sweep.json"), QString("sweep-%1.json").arg(n)}})
+            if (to.exists(name) && !QFile::copy(to.filePath(name), to.filePath(kept)))
+                return fail("cannot keep the table that is there as " + to.filePath(kept));
+        std::printf("the table that was there, of another plan or of the study as it was, is kept as table-%d.csv\n", n);
+        std::fflush(stdout);
+    }
     if (!write())  // the folder is this sweep's from the start, and can be gone on with
         return fail(error);
 

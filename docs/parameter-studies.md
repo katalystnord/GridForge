@@ -114,6 +114,8 @@ DIR/
   table.csv      a line a case: its values, its state, what it gave
   sweep.json     the same, with the plan, the study's fingerprint and
                  the program that ran it
+  table-1.csv    the table that was there before, of another plan or of the
+                 study as it was; sweep-1.json beside it
   cases/001/     a whole study with its runs, opened as any other;
                  geometry/ keeps the script that drew its part
 ```

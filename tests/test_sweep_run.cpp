@@ -228,6 +228,24 @@ void a_geometry_is_drawn_for_each_case_and_other_faces_are_caught()
     CHECK(gfStudy(sweep).said.contains("has not been allowed to"));
 }
 
+// Another plan in the same folder wrote over the table that was there (review
+// 2026-12-26). The same one again adds none.
+void a_table_of_another_plan_is_kept_beside_the_new_one()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out")};
+    put(dir.filePath("plan.json"), plan(moduli));
+    gfStudy(sweep);
+    const QByteArray first = text(dir.filePath("out/table.csv"));
+    gfStudy(sweep);
+    CHECK(!first.isEmpty() && !QFile::exists(dir.filePath("out/table-1.csv")));
+    put(dir.filePath("plan.json"), plan(QString(moduli).replace("300000", "250000").toUtf8().constData()));
+    const Ran r = gfStudy(sweep);
+    CHECK(r.said.contains("is kept as table-1.csv") && text(dir.filePath("out/table-1.csv")) == first);
+    CHECK(text(dir.filePath("out/table.csv")) != first && QFile::exists(dir.filePath("out/sweep-1.json")));
+}
+
 #ifndef Q_OS_WIN
 // By the paths' text alone, a folder reached through a link was outside the
 // study, and the mesh check's cleaning took the study's geometry (review
@@ -301,6 +319,7 @@ int main()
     QTemporaryDir trust;
     qputenv("GF_TRUSTED_TOOLKITS", trust.filePath("trusted.json").toLocal8Bit());
     qputenv("FAKE_CCX_FROM", GF_FIXTURES "/calculix/box-setup");
+    a_table_of_another_plan_is_kept_beside_the_new_one();
     every_case_is_kept_and_a_second_go_leaves_them();
     a_case_that_fails_is_said_and_the_others_go_on();
     a_sweep_that_cannot_be_right_is_refused_before_anything_runs();
