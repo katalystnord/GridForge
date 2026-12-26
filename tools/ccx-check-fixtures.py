@@ -10,7 +10,10 @@
 # (default 1e-4; the .frd prints six digits). A block whose committed
 # values are all below 1e-9 is a zero field written as rounding noise
 # (box-foam's ERROR, of a uniform compression): ours must be below 1e-9
-# too. Each results block's step value (time, or a buckling factor or
+# too. For ERROR, ccx's own estimate of how far off its stresses are, zero is
+# below 1e-6: box-contact's and box-tied's are 3e-8, of a uniform stress, and
+# an Apple Silicon Mac rounds them otherwise in the fourth digit (2026-12-26).
+# Each results block's step value (time, or a buckling factor or
 # frequency) is compared as a number, to TOLERANCE of itself. The mesh
 # blocks and the rest of the headers must match as text, the date, time,
 # host and compile time aside.
@@ -48,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "tests", "fixtures", "calculix")
 VARYING = ("    1UDATE", "    1UTIME", "    1UHOST", "    1UCOMPILETIME", "    1UDIR")
 ZERO = 1e-9
+ZERO_OF = {"ERROR": 1e-6}
 REPEATED = 1e-3  # eigenvalues this close, relatively, are one repeated value
 # Results blocks (counted from 1) that are one mode of a pair whose partner
 # the deck does not ask for (see above): their factor is compared, not
@@ -159,9 +163,10 @@ def compare(ours, theirs, tolerance, cut=frozenset()):
                 where = f"block {n + 1} ({name}), a mode of a repeated eigenvalue, outside the span of its pair"
             continue
         scale = max((abs(v) for v in b), default=0.0)
-        if scale < ZERO:
-            if any(abs(v) >= ZERO for v in a):
-                return f"block {n + 1} ({name}) is zero, below {ZERO}, but not ours", 0.0
+        zero = ZERO_OF.get(name, ZERO)
+        if scale < zero:
+            if any(abs(v) >= zero for v in a):
+                return f"block {n + 1} ({name}) is zero, below {zero}, but not ours", 0.0
             continue
         for i, (x, y) in enumerate(zip(a, b)):
             if abs(x - y) / scale > worst:
