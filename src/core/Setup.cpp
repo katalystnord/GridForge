@@ -3,6 +3,7 @@
 
 #include <tuple>
 #include <cmath>
+#include <numbers>
 #include <functional>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -836,12 +837,24 @@ Setup read(const QJsonObject &o)
                                                                   : "only a frequency or a frequency response step has it");
         if (!response && !swings && st.contains("damping"))
             fault(where + ".damping", "only a frequency response or a response over time has it");
+        if ((response || swings) && st["damping"].isObject()) {
+            const QJsonObject law = st["damping"].toObject();
+            for (const QString &key : law.keys())
+                if (key != "mass" && key != "stiffness")
+                    fault(where + ".damping." + key, "not one of mass (1/s), stiffness (s)");
+            const double a = law["mass"].toDouble(law.contains("mass") ? -1 : 0), b = law["stiffness"].toDouble(law.contains("stiffness") ? -1 : 0);
+            if (!(a >= 0) || !(b >= 0) || a + b == 0)
+                fault(where + ".damping", "by the mass, 1/s, and the stiffness, s, neither below 0 nor both 0: {\"mass\": 20, \"stiffness\": 1e-5}");
+            step.dampingLaw = DampingLaw{a, b};
+            if (st.contains("damping by mode"))
+                fault(where + ".damping by mode", "the step is damped by its mass and stiffness, which say it for every mode");
+        }
         if (swings) {
             // ccx's *MODAL DYNAMIC on the part's modes (2.23, checked).
             if (!st.contains("over time"))
                 fault(where + ".over time", "not given: {\"duration\": 0.1, \"time step\": 0.0001}, in seconds");
             step.overTime = readOverTime(st, where + ".over time", step.kind);
-            const double z = st["damping"].toDouble(-1);
+            const double z = step.dampingLaw ? 0 : st["damping"].toDouble(-1);
             if (!(z >= 0 && z < 1))
                 fault(where + ".damping", "a share of critical damping, from 0 (none: it swings on) to below 1 (2 % is 0.02)");
             step.damping = z;
@@ -861,7 +874,7 @@ Setup read(const QJsonObject &o)
                                                  : "not a frequency above 0, in Hz");
                 return st[key].toDouble();
             };
-            step.response = ResponseRange{number("from"), number("to"), number("damping")};
+            step.response = ResponseRange{number("from"), number("to"), step.dampingLaw ? 0 : number("damping")};
             if (!(step.response->to > step.response->from))
                 fault(where + ".to", QString("%1 Hz is not above the %2 Hz it starts from").arg(step.response->to).arg(step.response->from));
             if (!(step.response->damping < 1))
@@ -1444,6 +1457,35 @@ double valueOverTime(const ShareOverTime &table, double time, double without)
         if (time <= all[k][0])
             return all[k - 1][1] + (all[k][1] - all[k - 1][1]) * (time - all[k - 1][0]) / (all[k][0] - all[k - 1][0]);
     return all.back()[1];
+}
+
+double DampingLaw::share(double hertz) const
+{
+    const double w = 2 * std::numbers::pi * hertz;
+    return mass / (2 * w) + stiffness * w / 2;
+}
+
+std::optional<DampingLaw> dampingThrough(double hertz, double share, double otherHertz, double otherShare, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return std::nullopt;
+    };
+    if (!(hertz > 0) || !(otherHertz > 0) || hertz == otherHertz)
+        return refuse("two different frequencies above 0, in Hz");
+    for (double z : {share, otherShare})
+        if (!(z > 0 && z < 1))
+            return refuse("a share of critical damping above 0 and below 1 at each (2 % is 0.02)");
+    const double a = 2 * std::numbers::pi * hertz, b = 2 * std::numbers::pi * otherHertz, d = b * b - a * a;
+    const DampingLaw law{2 * a * b * (share * b - otherShare * a) / d, 2 * (otherShare * b - share * a) / d};
+    // Right at the edge one of the two is 0, but for the last digit.
+    const double least = -1e-12;
+    if (law.mass < least * a || law.stiffness < least / a)
+        return refuse(QString("no mass and stiffness damp so: from %1 to %2 Hz the share can grow or fall by %3 times at the most")
+                          .arg(std::min(hertz, otherHertz)).arg(std::max(hertz, otherHertz))
+                          .arg(std::max(hertz, otherHertz) / std::min(hertz, otherHertz), 0, 'g', 3));
+    return DampingLaw{std::max(0.0, law.mass), std::max(0.0, law.stiffness)};
 }
 
 double strainAtTearing(const TearLaw &law, double triaxiality) { return law.d1 + law.d2 * std::exp(law.d3 * triaxiality); }

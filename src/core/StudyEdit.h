@@ -272,6 +272,10 @@ bool setValueByTemperature(const QString &folder, const QString &name, const QSt
 
 // A mode, counted from 1, of a frequency response or a response over time given a
 // damping of its own, a share of critical; none: the step's again.
+// setDampingLaw: every mode damped by the mass and the stiffness instead, so that two of
+// them, at two frequencies in Hz, get the shares of critical measured; the step's one share
+// and those of single modes go.
+bool setDampingLaw(const QString &folder, int step, double hertz, double share, double otherHertz, double otherShare, QString *error);
 bool setDampingOfMode(const QString &folder, int step, int mode, std::optional<double> damping, QString *error);
 
 // How fast a group of solids already goes as an impact step starts, in the study's

@@ -144,6 +144,15 @@ CASE(a_range_a_damping_and_loads_that_come_and_go_are_read)
     CHECK(refused(own({QJsonValue(QJsonArray{3, 0})})).contains("mode 3: a share of critical damping, above 0 and below 1"));
     CHECK(refused(own({QJsonArray{3, 0.1}, QJsonArray{3, 0.2}})).contains("mode 3 is there twice"));
     CHECK(refused(own({3})).contains("rows of a mode, counted from 1, and its damping"));
+    // Damped by the mass and the stiffness.
+    const auto law = [](const QJsonObject &by) { return QJsonObject{{"damping", by}}; };
+    s = beam(law({{"mass", 20}, {"stiffness", 1e-5}}), &error);
+    CHECK(error.isEmpty() && s.steps[0].dampingLaw && s.steps[0].dampingLaw->mass == 20 && s.steps[0].dampingLaw->stiffness == 1e-5);
+    CHECK(refused(law({})).contains("steps[0].damping: by the mass, 1/s, and the stiffness, s, neither below 0 nor both 0"));
+    CHECK(refused(law({{"mass", -1}, {"stiffness", 1e-5}})).contains("neither below 0"));
+    CHECK(refused(law({{"alpha", 1}})).contains("steps[0].damping.alpha: not one of mass (1/s), stiffness (s)"));
+    CHECK(refused({{"damping", QJsonObject{{"mass", 20}}}, {"damping by mode", QJsonArray{QJsonValue(QJsonArray{3, 0.1})}}})
+              .contains("steps[0].damping by mode: the step is damped by its mass and stiffness"));
     // An unbalance: about an axis, on faces, in this step alone.
     const auto off = [](const char *group, const QJsonObject &by) { return QJsonArray{QJsonObject{{"group", group}, {"unbalance", by}}}; };
     s = beam({{"loads", off("Tip", {{"x", 5}})}}, &error);
@@ -214,6 +223,10 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
 
     deck = analysisInp(beam({{"damping by mode", QJsonArray{QJsonValue(QJsonArray{3, 0.1})}}}, &error), mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING\n1, 20, 0.02\n3, 3, 0.1\n*CLOAD"));
+    // By the mass and the stiffness: ccx takes them third and fourth (modaldampings.f).
+    deck = analysisInp(beam({{"damping", QJsonObject{{"mass", 20}, {"stiffness", 1e-5}}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING, RAYLEIGH\n1, 20, 20, 1e-05\n*CLOAD") && deck.contains("Hz; damping by the mass and the stiffness\n")
+          && !deck.contains("*MODAL DAMPING\n"));
     // 5 g mm about x: 5 along y now, and along z a quarter of a cycle behind, each
     // times 1e-6 of the square of the speed. The other way about, z comes first.
     const auto along = [](const QString &text, const char *card, int axis) {
@@ -519,7 +532,40 @@ CASE(a_study_is_shaken_and_its_range_and_damping_edited)
             said = said || child.detail.contains(", mode 3 0.1");
     CHECK(said);
     CHECK(gf::core::setDampingOfMode(study, 0, 3, std::nullopt, &error) && !gf::core::readStudy(study, &error).setupJson["steps"].toArray()[0].toObject().contains("damping by mode"));
+    // Damped as measured at two frequencies: the single modes' go, one share takes it back.
+    CHECK(gf::core::setDampingOfMode(study, 0, 3, 0.1, &error) && gf::core::setDampingLaw(study, 0, 200, 0.02, 1300, 0.03, &error));
+    gf::core::AnalysisStep now = gf::core::readStudy(study, &error).setup.steps[0];
+    CHECK(now.dampingLaw && now.dampingByMode.empty() && std::abs(now.dampingLaw->share(200) - 0.02) < 1e-12 && std::abs(now.dampingLaw->share(1300) - 0.03) < 1e-12);
+    CHECK(!gf::core::setDampingLaw(study, 0, 200, 0.01, 1300, 0.5, &error) && error.contains("the share can grow or fall by 6.5 times at the most"));
+    CHECK(gf::core::editStudy(study, "step:0", {{"to", 900.0}}, &error) && gf::core::readStudy(study, &error).setup.steps[0].dampingLaw);
+    CHECK(gf::core::editStudy(study, "step:0", {{"damping", 0.04}}, &error));
+    now = gf::core::readStudy(study, &error).setup.steps[0];
+    CHECK(!now.dampingLaw && now.response->damping == 0.04);
     CHECK(!gf::core::addStep(study, "Hot", &error, "heat") && error.contains("is the last step of its study"));
+}
+
+CASE(two_measured_dampings_give_one_of_mass_and_stiffness)
+{
+    QString error;
+    // 2 % at 10 and at 40 Hz (Chopra's rule for two alike): mass z 2 a b / (a + b), stiffness 2 z / (a + b).
+    const auto law = gf::core::dampingThrough(10, 0.02, 40, 0.02, &error);
+    const double a = 2 * std::numbers::pi * 10, b = 4 * a;
+    CHECK(law && std::abs(law->mass - 0.04 * a * b / (a + b)) < 1e-12 && std::abs(law->stiffness - 0.04 / (a + b)) < 1e-15);
+    CHECK(law && law->share(20) < 0.02 && law->share(80) > 0.02 && law->share(5) > 0.02);
+    // By the stiffness alone it grows with the frequency; told in either order.
+    const auto stiff = gf::core::dampingThrough(40, 0.04, 10, 0.01, &error);
+    CHECK(stiff && stiff->mass < 1e-9 && std::abs(stiff->stiffness - 0.02 / a) < 1e-12);
+    CHECK(!gf::core::dampingThrough(10, 0.01, 40, 0.05, &error) && error.contains("from 10 to 40 Hz the share can grow or fall by 4 times"));
+    CHECK(!gf::core::dampingThrough(10, 0.05, 40, 0.01, &error) && !gf::core::dampingThrough(10, 0.02, 10, 0.02, &error)
+          && error.contains("two different frequencies"));
+    CHECK(!gf::core::dampingThrough(10, 0, 40, 0.02, &error) && error.contains("above 0 and below 1"));
+    // What it does to the modes far above is told.
+    gf::core::AnalysisStep step;
+    CHECK(dampingNotes({10, 40, 400}, step).isEmpty());
+    step.dampingLaw = law;
+    CHECK(dampingNotes({10, 40, 90}, step).isEmpty());
+    const QStringList notes = dampingNotes({10, 40, 400, 800}, step);
+    CHECK(notes.size() == 1 && notes[0].startsWith("by its mass and stiffness 2 of the 4 modes are damped by more than 10 % of critical, the most being mode 4, at 800 Hz, by 32 %"));
 }
 
 // The beam by hand, 200 x 10 x 16 mm, 10 N across its end: Euler-Bernoulli's
@@ -695,6 +741,27 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
                 highest(damped, true), highestByHand(0), highestByHand(0.1) / 2, highest(table, false), highest(damped, false));
     CHECK(std::abs(highest(table, true) / highestByHand(0) - 1) < 0.04 && std::abs(highest(damped, true) / highestByHand(0.1) * 2 - 1) < 0.04);
     CHECK(std::abs(highest(damped, false) / highest(table, false) - 1) < 0.002);
+    // Damped by its mass and stiffness, 2 % at the first bending and 10 % at the second.
+    study = example();
+    setup = study["setup"].toObject();
+    step = setup["steps"].toArray()[0].toObject();
+    const auto law = gf::core::dampingThrough(rings[0].toDouble(), 0.02, rings[2].toDouble(), 0.1, &error);
+    CHECK(bool(law));
+    step["damping"] = QJsonObject{{"mass", law->mass}, {"stiffness", law->stiffness}};
+    setup["steps"] = QJsonArray{step};
+    study["setup"] = setup;
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(study).toJson()) > 0);
+    file.close();
+    p.start(gfStudy, {"run", out});
+    CHECK(p.waitForFinished(500000) && p.exitCode() == 0);
+    CHECK(p.readAll().contains("by its mass and stiffness"));
+    QFile sixth(out + "/steps/solve/runs/6/results/over-frequency.csv"), of(out + "/steps/solve/runs/6/results/results.json");
+    CHECK(sixth.open(QIODevice::ReadOnly) && of.open(QIODevice::ReadOnly));
+    CHECK(QJsonDocument::fromJson(of.readAll()).object()["response"].toObject()["damping"].toObject()["mass"].toDouble() == law->mass);
+    const gf::core::TimeTable both2 = gf::core::readTimeTable(QString::fromUtf8(sixth.readAll()), &error);
+    std::printf("by mass %g and stiffness %g: the first %g mm, by hand %g; the second %g mm, by hand %g\n", law->mass, law->stiffness, highest(both2, false), h.most,
+                highest(both2, true), highestByHand(0.1));
+    CHECK(std::abs(highest(both2, false) / h.most - 1) < 0.01 && std::abs(highest(both2, true) / highestByHand(0.1) - 1) < 0.04);
     return failures == 0 ? 0 : 1;
 }
 

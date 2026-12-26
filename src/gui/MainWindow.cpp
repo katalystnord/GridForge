@@ -1419,7 +1419,7 @@ void MainWindow::showStepEditing(int index)
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
-                                   step.dampingByMode, step.kind == core::kImpact, solids, moving,
+                                   step.dampingByMode, step.dampingLaw, step.kind == core::kImpact, solids, moving,
                                    m_study.setup.units == core::Units::MetreNewtonSecond ? "m/s" : "mm/s"},
                                   m_properties);
     m_propertyForm->addRow(form);

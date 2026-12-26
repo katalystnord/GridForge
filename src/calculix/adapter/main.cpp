@@ -378,6 +378,7 @@ int main(int argc, char *argv[])
                      "they give the part come on top of it";
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
+        notes << gf::calculix::dampingNotes(natural, setup.steps.back());
     }
     gf::core::TimeTable struck;
     if (impact) {
@@ -562,6 +563,11 @@ int main(int argc, char *argv[])
             const gf::core::FittedSteps fitted = gf::core::fittedSteps(*over);
             report["response"] = QJsonObject{{"over time", QJsonObject{{"duration", over->duration}, {"time step", fitted.length}, {"keep every", over->keepEvery}}},
                                              {"damping", *setup.steps.back().damping}, {"natural frequencies", rings}, {"peaks", peaks}, {"table", table}};
+        }
+        if (const auto &law = setup.steps.back().dampingLaw) {
+            QJsonObject with = report["response"].toObject();
+            with["damping"] = QJsonObject{{"mass", law->mass}, {"stiffness", law->stiffness}};
+            report["response"] = with;
         }
         if (const auto &own = setup.steps.back().dampingByMode; !own.empty()) {
             QJsonArray rows;

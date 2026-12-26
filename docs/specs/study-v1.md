@@ -1118,7 +1118,7 @@ as their loads leave it, its results the swing alone.
 | field | meaning |
 |---|---|
 | `from`, `to` | the range, Hz, both above 0, `to` the higher |
-| `damping` | of every mode, as a share of critical, above 0 and below 1; needed |
+| `damping` | of every mode, as a share of critical, above 0 and below 1; or `{"mass": 20, "stiffness": 1e-5}`, 1/s and s (added 2026-12-26): a mode at w (2 pi times its frequency) is then damped by mass / (2 w) + stiffness w / 2 of critical. Needed |
 | `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `points` | the frequencies from one natural frequency to the next, both counted, closing up towards each; 3 to 1000; 10 if absent |
@@ -1127,6 +1127,7 @@ as their loads leave it, its results the swing alone.
 | `output` | `displacement`, `stress` |
 
 No `increments`, `nonlinear geometry` or `replace`. Every material needs a density.
+`damping by mode` is refused beside a damping by mass and stiffness, which says it for every mode.
 Contact and bolts need the static step before it, stay as it leaves them, and need a ccx with
 GridForge's repairs (`ccx -v` says so); the adapter refuses another. Refused: mortar contact, plastic
 materials, hyperfoams, nothing that holds the part.
@@ -1153,7 +1154,7 @@ contact as it was.
 | field | meaning |
 |---|---|
 | `over time` | `duration`, `time step` (the longest) and `keep every`, in seconds, as 4.10's; needed. The steps are made shorter where need be, a whole number of them between the times kept |
-| `damping` | of every mode, as a share of critical, from 0 to below 1; needed |
+| `damping` | of every mode, as a share of critical, from 0 to below 1, or by `mass` and `stiffness` as 4.12's; needed |
 | `damping by mode` | rows of a mode, counted from 1, and its own damping in place of that: `[[3, 0.05]]` |
 | `modes` | how many of the lowest modes it is made of; 20 if absent |
 | `loads` | `force`, `pressure` or `gravity` (the acceleration of what the part stands on, the movement then told against that) |

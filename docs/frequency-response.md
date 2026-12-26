@@ -61,6 +61,20 @@ that can be worked out from an unbalanced mass in the same way. Left out here: t
 which stiffens it and, by its gyroscopic pull, splits its natural frequencies. So this is for what
 holds a rotor (a bracket, a housing, a frame), or a shaft whose own turning matters little.
 
+### Damped by the mass and the stiffness
+
+Rayleigh's damping, for a part whose damping was measured at two of its natural frequencies: type
+both, **Damping measured at two frequencies** in the step's Properties, and GridForge works out the share of the
+mass and of the stiffness that give them (`"damping": {"mass": 10.4, "stiffness": 2.44e-5}`). Every other mode
+then follows: less between the two, more outside them. One value typed at Damping, of critical takes
+it back. The same goes for a [response over time](response-over-time.md).
+
+From one frequency to another the share can grow or fall by no more than the ratio of the two; past that
+one of the coefficients would be below 0 and feed the swing, and GridForge refuses. Modes it damps by more than
+10 % of critical are told of: [Abaqus' guide](https://abaqus-docs.mit.edu/2017/English/SIMACAEGSARefMap/simagsa-c-dyndamping.htm)
+no longer relies on it there. [Ansys](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/ans_str/Hlp_G_STR1D.html)
+finds the two coefficients from a range of frequencies in the same way.
+
 ### Loads that change with the frequency
 
 A force, a moment, a pressure or the shaking of what the part stands on may have a table: its
@@ -146,13 +160,13 @@ damping 0.02 (`ccx_shakes_a_beam_as_by_hand`), against Euler-Bernoulli's first f
 | that a quarter of a cycle behind 1 N at its end | 0.3211 mm | 0.3195 mm |
 | 5 g mm going round at its end, the swing at the first natural frequency | 1.990 mm | 1.992 mm |
 | the second bending damped 10 % in place of 2 %, the swing there | 0.01198 mm | 0.01208 mm |
-| and pushed half as hard there, by a table from 600 to 1000 Hz | 0.00599 mm | 0.00604 mm |
+| 2 % at the first bending and 10 % at the second, by mass and stiffness: the swing at the second | 0.01198 mm | 0.01219 mm |
+| damped 10 % and pushed half as hard there, by a table from 600 to 1000 Hz | 0.00599 mm | 0.00604 mm |
 
 The second bending is lower as solved because a beam 10 mm thick also shears.
 
 ## Left out for now
 
-- A damping by the mass and the stiffness (Rayleigh's).
 - Stress near a resonance counts on the modes found; far from all of them a stiff
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.

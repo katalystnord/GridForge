@@ -1411,6 +1411,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
         // Bolts keep the length they were tightened to, in the modes as in what is made of them.
         const QString tight = bolts.empty() ? QString() : QString("** every bolt held at the length it was tightened to\n*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n");
+        // ccx reads the two after the first and the last mode, and damps every mode by them.
+        const QString byLaw = "damping by the mass and the stiffness",
+                      lawCard = !step.dampingLaw ? QString()
+                                                 : QString("*MODAL DAMPING, RAYLEIGH\n1, %1, %2, %3\n")
+                                                       .arg(step.modes).arg(inpNumber(step.dampingLaw->mass), inpNumber(step.dampingLaw->stiffness));
         if (step.response) {
             const gf::core::ResponseRange &r = *step.response;
             deck += (moves.isEmpty() ? QString() : "*BOUNDARY\n" + moves) + tight + "*END STEP\n";
@@ -1421,10 +1426,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             QString own;  // after the card's one line for all: ccx keeps the last it reads
             for (const auto &[mode, z] : step.dampingByMode)
                 own += QString("%1, %1, %2\n").arg(mode).arg(inpNumber(z));
-            deck += QString("** step %1: the loads come and go %7, from %2 to %3 Hz; damping %4 of critical\n"
-                            "*STEP%8\n*STEADY STATE DYNAMICS\n%2, %3, %5, 3.\n*MODAL DAMPING\n1, %6, %4\n")
-                        .arg(step.name, inpNumber(r.from), inpNumber(r.to), inpNumber(r.damping)).arg(r.points).arg(step.modes)
-                        .arg(together ? "together" : "each by its own lag", step.preload ? ", PERTURBATION" : "")
+            deck += QString("** step %1: the loads come and go %5, from %2 to %3 Hz; %6\n"
+                            "*STEP%7\n*STEADY STATE DYNAMICS\n%2, %3, %4, 3.\n%8")
+                        .arg(step.name, inpNumber(r.from), inpNumber(r.to)).arg(r.points)
+                        .arg(together ? "together" : "each by its own lag", step.dampingLaw ? byLaw : QString("damping %1 of critical").arg(inpNumber(r.damping)),
+                             step.preload ? ", PERTURBATION" : "",
+                             step.dampingLaw ? lawCard : QString("*MODAL DAMPING\n1, %1, %2\n").arg(step.modes).arg(inpNumber(r.damping)))
                     + own;
         }
         if (swings && !impact) {
@@ -1435,8 +1442,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += QString("** step %1: from %5 over %2 s, in steps of %3 s, the loads straight from one to the next; %4\n"
                             "*STEP%6, INC=1000000\n*MODAL DYNAMIC\n%3, %2\n")
                         .arg(step.name, inpNumber(t.duration), inpNumber(fitted.length),
-                             *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"),
+                             step.dampingLaw ? byLaw : *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"),
                              step.preload ? "standing still under the loads before it" : "rest", step.preload ? ", PERTURBATION" : "");
+            deck += lawCard;
             // A mode on no line has none.
             if (*step.damping > 0 || !step.dampingByMode.empty())
                 deck += "*MODAL DAMPING\n";

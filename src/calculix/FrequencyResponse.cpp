@@ -309,6 +309,26 @@ QStringList swingNotes(const std::vector<double> &natural, const gf::core::TimeT
     return notes;
 }
 
+QStringList dampingNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step)
+{
+    if (!step.dampingLaw)
+        return {};
+    int heavy = 0;
+    size_t worst = 0;
+    double most = 0.1;
+    for (size_t i = 0; i < natural.size(); ++i)
+        if (const double z = natural[i] > 0 ? step.dampingLaw->share(natural[i]) : 0; z > 0.1) {
+            ++heavy;
+            if (z > most)
+                most = z, worst = i;
+        }
+    if (!heavy)
+        return {};
+    return {QString("by its mass and stiffness %1 of the %2 modes %3 damped by more than 10 % of critical, the most being mode %4, at %5 Hz, by %6 %: "
+                    "such a law fits only near the two frequencies it was measured at")
+                .arg(heavy).arg(natural.size()).arg(heavy == 1 ? "is" : "are").arg(worst + 1).arg(natural[worst], 0, 'g', 5).arg(100 * most, 0, 'g', 3)};
+}
+
 QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step)
 {
     QStringList notes;

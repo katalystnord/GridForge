@@ -70,6 +70,10 @@ gf::core::TimeTable responseTable(const gf::core::ResultsSeries &series, const g
 // range asked. Empty when there is nothing to say.
 QStringList responseNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step);
 
+// A step damped by its mass and stiffness: the modes that get more than a tenth of
+// critical by it, where such a law is no longer relied on (Abaqus' guide).
+QStringList dampingNotes(const std::vector<double> &natural, const gf::core::AnalysisStep &step);
+
 // A response over time (study spec 4.13): the most any point has moved and the
 // largest von Mises stress at each time kept, the times first. Empty for others.
 gf::core::TimeTable swingTable(const gf::core::ResultsSeries &series, const gf::core::Setup &setup);

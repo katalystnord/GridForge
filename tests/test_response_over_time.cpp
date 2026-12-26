@@ -189,6 +189,9 @@ CASE(the_deck_finds_the_modes_and_then_follows_them)
     CHECK(error.isEmpty() && !deck.contains("*MODAL DAMPING") && !deck.contains("AMPLITUDE") && under(deck, "*CLOAD").size() > 3);
 
     // One mode alone damped.
+    deck = analysisInp(beam({{"damping", QJsonObject{{"mass", 20}, {"stiffness", 1e-5}}}}, &error), mesh, "mesh.inp", &error);
+    CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING, RAYLEIGH\n1, 20, 20, 1e-05\n") && !deck.contains("*MODAL DAMPING\n")
+          && deck.contains("damping by the mass and the stiffness"));
     deck = analysisInp(beam({{"damping", 0}, {"damping by mode", QJsonArray{QJsonArray{2, 0.05}, QJsonArray{3, 0}}}}, &error), mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && deck.contains("*MODAL DAMPING\n2, 2, 0.05\n3, 3, 0\n*DLOAD"));
 

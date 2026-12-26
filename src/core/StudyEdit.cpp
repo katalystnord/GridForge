@@ -306,7 +306,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 const QJsonObject given = study.setupJson["steps"].toArray().at(i).toObject();
                 out.push_back({"from", "From", "Hz", st.response->from, {}});
                 out.push_back({"to", "To", "Hz", st.response->to, {}});
-                out.push_back({"damping", "Damping, of critical", {}, st.response->damping, {}});
+                out.push_back({"damping", "Damping, of critical", {}, st.dampingLaw ? std::nullopt : std::optional<double>(st.response->damping), st.dampingLaw ? "by mass, stiffness" : ""});
                 out.push_back({"modes", "Modes", {}, given.contains("modes") ? std::optional<double>(st.modes) : std::nullopt, "20"});
                 out.push_back({"points", "Points, mode to mode", {},
                                given.contains("points") ? std::optional<double>(st.response->points) : std::nullopt, "10"});
@@ -327,7 +327,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"keep every", "Keep every", "s",
                                given["over time"].toObject().contains("keep every") ? std::optional<double>(st.overTime->keepEvery) : std::nullopt,
                                QString::number(st.overTime->keepEvery, 'g', 6)});
-                out.push_back({"damping", "Damping, of critical", {}, *st.damping, {}});
+                out.push_back({"damping", "Damping, of critical", {}, st.dampingLaw ? std::nullopt : st.damping, st.dampingLaw ? "by mass, stiffness" : ""});
                 out.push_back({"modes", "Modes", {}, given.contains("modes") ? std::optional<double>(st.modes) : std::nullopt, "20"});
                 return out;
             }
@@ -1574,6 +1574,23 @@ bool renameStep(const QString &folder, int index, const QString &name, QString *
                 }
             QJsonObject step = steps[index].toObject();
             step["name"] = named;
+            steps[index] = step;
+            return true;
+        },
+        error);
+}
+
+bool setDampingLaw(const QString &folder, int index, double hertz, double share, double otherHertz, double otherShare, QString *error)
+{
+    const std::optional<DampingLaw> law = dampingThrough(hertz, share, otherHertz, otherShare, error);
+    if (!law)
+        return false;
+    return changeSteps(
+        folder, index,
+        [&](QJsonArray &steps, QString *) {
+            QJsonObject step = steps[index].toObject();
+            step["damping"] = QJsonObject{{"mass", law->mass}, {"stiffness", law->stiffness}};
+            step.remove("damping by mode");
             steps[index] = step;
             return true;
         },

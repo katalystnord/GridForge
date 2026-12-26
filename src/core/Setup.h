@@ -238,6 +238,17 @@ struct Moving {
     std::array<double, 3> velocity{};   // the study's lengths per second
 };
 
+// Damping by the mass and the stiffness (Rayleigh's): C = mass M + stiffness K, a mode's share
+// of critical then mass / (2 w) + stiffness w / 2, w its natural frequency in 1/s times 2 pi.
+struct DampingLaw {
+    double mass = 0;       // 1/s
+    double stiffness = 0;  // s
+    double share(double hertz) const;
+};
+// The one that gives two shares of critical at two frequencies, Hz, as measured. None, with
+// *error, where it would take a mass or a stiffness below 0: that feeds a swing.
+std::optional<DampingLaw> dampingThrough(double hertz, double share, double otherHertz, double otherShare, QString *error);
+
 struct AnalysisStep {
     QString name;
     QString kind;  // "static"; "buckle": linear buckling, the factors
@@ -267,6 +278,8 @@ struct AnalysisStep {
     // A frequency response's and a response over time's: single modes, counted from
     // 1, with a damping of their own in place of the step's.
     std::map<int, double> dampingByMode;
+    // Or, in place of all these (then 0), damping by the mass and the stiffness.
+    std::optional<DampingLaw> dampingLaw;
     // "buckle", "frequency" and those made of modes: the loads of the steps before it as a preload (ccx's
     // PERTURBATION); otherwise they are no part of it.
     bool preload = false;

@@ -190,10 +190,12 @@ QString shareWords(const ShareOverTime &share, bool byFrequency = false)
                                 : QString(", times a share given up to %1 s").arg(number(share.points.back()[0]));
 }
 
-// ", mode 3 0.05": the modes with a damping of their own.
+// "damping 0.02, mode 3 0.05": the step's, and the modes with one of their own.
 QString dampingWords(const AnalysisStep &st)
 {
-    QString text;
+    if (st.dampingLaw)
+        return "damping by mass and stiffness";
+    QString text = "damping " + number(st.response ? st.response->damping : *st.damping);
     for (const auto &[mode, z] : st.dampingByMode)
         text += QString(", mode %1 %2").arg(mode).arg(number(z));
     return text;
@@ -384,10 +386,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                               : QString())
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.response)
-            detail = QString("frequency response, %1 to %2 Hz, damping %3").arg(number(st.response->from), number(st.response->to), number(st.response->damping)) + dampingWords(st)
+            detail = QString("frequency response, %1 to %2 Hz, ").arg(number(st.response->from), number(st.response->to)) + dampingWords(st)
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.kind == kResponseOverTime)
-            detail = QString("response over %1 s, damping %2").arg(number(st.overTime->duration), number(*st.damping)) + dampingWords(st)
+            detail = QString("response over %1 s, ").arg(number(st.overTime->duration)) + dampingWords(st)
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.kind == kImpact)
             detail = QString("impact, followed for %1 s").arg(number(st.overTime->duration));

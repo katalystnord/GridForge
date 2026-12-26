@@ -6,12 +6,15 @@
 // and supports. Each edits the study itself and says what it did (edited)
 // or why not (problem); the window says it and opens the study again.
 
+#include "core/Setup.h"
+
 #include <QString>
 #include <QStringList>
 #include <QWidget>
 
 #include <array>
 #include <map>
+#include <optional>
 
 namespace gf::gui {
 
@@ -53,6 +56,7 @@ public:
         bool shaken = false;  // a frequency response or a response over time
         bool spins = false;   // it takes a spin
         std::map<int, double> damping;  // of single modes, a share of critical; when shaken
+        std::optional<core::DampingLaw> law;  // or by the mass and the stiffness
         bool impact = false;
         QStringList solids;  // an impact's: the groups that may move as it starts
         std::map<QString, std::array<double, 3>> moving;

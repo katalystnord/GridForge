@@ -2852,6 +2852,28 @@ private slots:
                 }
             }
         }
+        // Or as measured at two frequencies; one share typed takes it back.
+        tree->setCurrentItem(findItem(tree, "Steps")->child(0));
+        QTRY_VERIFY(props->findChild<QLineEdit *>("dampingLaw0"));
+        const char *measured[] = {"200", "0.02", "1300", "0.03"};
+        for (int k = 0; k < 4; ++k)
+            QTest::keyClicks(props->findChild<QLineEdit *>(QString("dampingLaw%1").arg(k)), measured[k]);
+        props->findChild<QPushButton *>("setDampingLaw")->click();
+        const auto byLaw = [&] { return gf::core::readStudy(study, &error).setup.steps[0].dampingLaw; };
+        QTRY_VERIFY(byLaw());
+        QVERIFY(std::abs(byLaw()->share(1300) - 0.03) < 1e-9);
+        QTRY_VERIFY(props->findChild<QLabel *>("dampingLaw"));
+        QVERIFY(props->findChild<QLineEdit *>("edit:damping")->text().isEmpty());
+        insidePanel(w);
+        if (!screenshot.isEmpty()) {
+            for (QScrollArea *area : w.findChildren<QScrollArea *>())
+                if (area->isAncestorOf(props->findChild<QLabel *>("dampingLaw")))
+                    area->ensureWidgetVisible(props->findChild<QLabel *>("dampingLaw"), 0, 60);
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-damping-law.png");
+        }
+        QVERIFY2(gf::core::editStudy(study, "step:0", {{"damping", 0.02}}, &error), qPrintable(error));
+        QVERIFY(!byLaw());
         QVERIFY2(!gf::core::addItem(study, "step:0", QJsonObject{{"group", "Tip"}, {"force", QJsonObject{{"y", 10}}}}, &error).isEmpty(),
                  qPrintable(error));
         QVERIFY(w.openStudy(study));

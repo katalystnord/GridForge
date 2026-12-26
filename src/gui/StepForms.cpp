@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -240,6 +241,46 @@ StepEditForm::StepEditForm(const Context &context, QWidget *parent)
         };
         connect(set, &QPushButton::clicked, this, write);
         connect(share, &QLineEdit::returnPressed, this, write, Qt::QueuedConnection);  // the form goes with it
+    }
+    if (context.shaken) {
+        // As a test gives it: the damping at two of the natural frequencies.
+        auto *two = new QWidget(this);
+        auto *grid = new QGridLayout(two);
+        grid->setContentsMargins(0, 0, 0, 0);
+        std::array<QLineEdit *, 4> at{};
+        for (size_t k = 0; k < 4; ++k) {
+            at[k] = new QLineEdit(two);
+            at[k]->setObjectName(QString("dampingLaw%1").arg(k));
+            at[k]->setPlaceholderText(k % 2 ? tr("damping") : tr("Hz"));
+            at[k]->setMinimumWidth(48);
+            grid->addWidget(at[k], int(k / 2), int(k % 2));
+        }
+        auto *set = new QPushButton(tr("Set"), two);
+        set->setObjectName(QStringLiteral("setDampingLaw"));
+        set->setToolTip(tr("Every mode is then damped by the mass and the stiffness (Rayleigh's damping), so that these two get what was measured; "
+                           "a value typed at Damping, of critical takes it back"));
+        grid->addWidget(set, 1, 2);
+        form->addRow(new QLabel(tr("Damping measured at two frequencies"), this));
+        form->addRow(two);
+        if (context.law) {
+            auto *now = new QLabel(tr("By mass, %1 1/s, and stiffness, %2 s").arg(context.law->mass, 0, 'g', 4).arg(context.law->stiffness, 0, 'g', 4), this);
+            now->setObjectName(QStringLiteral("dampingLaw"));
+            now->setWordWrap(true);
+            form->addRow(now);
+        }
+        connect(set, &QPushButton::clicked, this, [this, at] {
+            std::array<double, 4> v{};
+            bool number = true;
+            for (size_t k = 0; k < 4 && number; ++k)
+                v[k] = at[k]->text().trimmed().toDouble(&number);
+            QString error = number ? QString() : tr("two frequencies, each with its damping, as numbers");
+            if (!number || !core::setDampingLaw(m_context.folder, m_context.index, v[0], v[1], v[2], v[3], &error)) {
+                emit problem(tr("Cannot set the damping: %1").arg(error));
+                return;
+            }
+            emit edited(tr("Damped by mass and stiffness: %1 at %2 Hz, %3 at %4 Hz").arg(v[1]).arg(v[0]).arg(v[3]).arg(v[2]),
+                        QString("step:%1").arg(m_context.index));
+        });
     }
     if (context.impact) {
         // Which part moves as it starts: a group of solids and its velocity.
