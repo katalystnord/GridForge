@@ -631,7 +631,8 @@ CASE(a_field_named_precise_keeps_its_small_differences)
     QString error;
     for (const bool precise : {false, true}) {
         s.precise = precise ? std::set<std::string>{"pressure"} : std::set<std::string>{};
-        const QString path = dir.filePath("p.vtkhdf");
+        // A file each: Windows does not let the one just read be replaced.
+        const QString path = dir.filePath(precise ? "precise.vtkhdf" : "p.vtkhdf");
         CHECK(gf::core::writeVtkHdf(s, path, &error));
         vtkNew<vtkHDFReader> reader;
         reader->SetFileName(qPrintable(path));
