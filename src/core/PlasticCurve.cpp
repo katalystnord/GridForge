@@ -2,6 +2,8 @@
 
 #include <QRegularExpression>
 
+#include <map>
+
 namespace gf::core {
 
 namespace {
@@ -84,7 +86,8 @@ std::optional<PlasticCurve> readPlasticText(const QString &text, QString *error)
 
 QString statedStressUnit(const PlasticCurve &curve)
 {
-    static const QRegularExpression unit("\\bUnits:\\s*(MPa|Pa)\\b");
+    // "GPa" was taken for not stated, and its numbers for MPa (review 2026-12-26).
+    static const QRegularExpression unit("\\bUnits:\\s*(GPa|MPa|kPa|Pa|N/mm\\^?2|N/mm\u00b2|N/m\\^?2|N/m\u00b2|ksi|psi)(?![A-Za-z0-9])");
     QString found;
     for (const QString &note : curve.notes) {
         const QRegularExpressionMatch m = unit.match(note);
@@ -100,12 +103,18 @@ PlasticCurve inStudyUnits(PlasticCurve curve, Units units)
     const QString wanted = units == Units::MetreNewtonSecond ? "Pa" : "MPa";
     if (stated.isEmpty() || stated == wanted)
         return curve;
-    const double factor = wanted == "Pa" ? 1e6 : 1e-6;
+    static const std::map<QString, double> pascals{{"GPa", 1e9}, {"MPa", 1e6}, {"kPa", 1e3}, {"Pa", 1},
+                                                   {"N/mm^2", 1e6}, {"N/mm2", 1e6}, {"N/mm\u00b2", 1e6},
+                                                   {"N/m^2", 1}, {"N/m2", 1}, {"N/m\u00b2", 1},
+                                                   {"ksi", 6894757.293168361}, {"psi", 6894.757293168361}};
+    const double factor = wanted == "Pa" ? pascals.at(stated) : pascals.at(stated) / 1e6;
+    if (factor == 1)
+        return curve;
     for (PlasticPoint &p : curve.points)
         p.stress *= factor;
     curve.notes << QString("Stresses converted by GridForge from %1 into the study's %2 (times %3). Units: %2 and "
                            "true plastic strain, for a model in %4, N, s.")
-                       .arg(stated, wanted, wanted == "Pa" ? "1e6" : "1e-6", wanted == "Pa" ? "m" : "mm");
+                       .arg(stated, wanted, stated == "MPa" ? "1e6" : stated == "Pa" ? "1e-6" : plasticNumber(factor), wanted == "Pa" ? "m" : "mm");
     return curve;
 }
 

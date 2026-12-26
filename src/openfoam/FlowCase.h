@@ -87,6 +87,11 @@ struct FlowCase {
     double timeStep = 0;
     // The solver, as the results name it, and the file `forces` writes.
     QString solver = "incompressibleFluid", forceFile = "forces.dat";
+    // The Reynolds number, where a length for it is known, and of what: a
+    // channel's inlet, its hydraulic diameter 4 A / P, P the part of its
+    // edge on a wall; a body in a stream, its largest extent.
+    double reynolds = 0;
+    bool body = false;
     // What each group was given, in words, for the job's log.
     QStringList said;
 };
@@ -96,6 +101,14 @@ struct FlowCase {
 // for what this solver does not do here.
 FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, QString *error,
                   Line line = Line::Foundation);
+
+// What a laminar flow at too high a Reynolds number, or a gas too fast to
+// be incompressible, is told; empty where there is nothing to say. A pipe's
+// flow is laminar to about 2300; a sphere's wake begins to shed eddies at
+// about 270 (Johnson and Patel, J. Fluid Mech. 378, 1999), a cylinder's sooner.
+constexpr double kLaminarChannel = 2300, kLaminarBody = 270;
+QString reynoldsWords(const FlowCase &flow);
+QString speedWords(const FlowCase &flow, double fastest);  // m/s
 
 // A surfaceFieldValue.dat as OpenFOAM writes it: each line's time (the
 // iteration, in a steady solve) and value, comments skipped.

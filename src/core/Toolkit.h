@@ -60,6 +60,7 @@ struct Toolkit {
     std::vector<ToolkitRequirement> requirements;  // "requires" in the manifest
     std::vector<ToolkitInstall> installs;          // "install" in the manifest
     QStringList notices;  // to be shown wherever the toolkit is described
+    QString contents;     // a study's own: what it holds (core/ToolkitTrust), so its steps are made again when that changes
     bool held = false;    // a study's own, not allowed yet: none of its programs started (core/ToolkitTrust)
 };
 

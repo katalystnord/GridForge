@@ -727,6 +727,35 @@ void LoadForm::setEdge(int edge)
     changed();
 }
 
+bool LoadForm::pending() const { return m_apply->isEnabled(); }
+
+void LoadForm::takeFrom(const LoadForm &other)
+{
+    if (QAbstractButton *b = m_kinds->button(other.m_kinds->checkedId()))
+        b->setChecked(true);
+    m_lastDirection = other.m_lastDirection;
+    m_reversed = other.m_reversed;
+    m_edge = other.m_edge;
+    m_placeChosen = other.m_placeChosen;
+    if (QAbstractButton *b = m_directions->button(m_lastDirection))
+        b->setChecked(true);
+    // The same form, so the same fields, by their names.
+    // A box's own field has none; its box has its text.
+    for (const QLineEdit *from : other.findChildren<QLineEdit *>())
+        if (auto *to = from->objectName().isEmpty() ? nullptr : findChild<QLineEdit *>(from->objectName()))
+            to->setText(from->text());
+    for (const QComboBox *from : other.findChildren<QComboBox *>())
+        if (auto *to = from->objectName().isEmpty() ? nullptr : findChild<QComboBox *>(from->objectName())) {
+            if (from->currentIndex() < to->count())
+                to->setCurrentIndex(from->currentIndex());
+            if (from->isEditable())
+                to->setCurrentText(from->currentText());
+        }
+    showKind();
+    if (other.pending())
+        changed();
+}
+
 bool LoadForm::wantsEdge() const { return m_lastDirection == Edge; }
 
 QString LoadForm::place() const { return m_place->currentData().toString(); }

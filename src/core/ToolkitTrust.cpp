@@ -71,12 +71,21 @@ QString toolkitContents(const Toolkit &t, const QString &studyFolder)
     for (const QString &f : files)
         if (!add(h, f, folder.filePath(f)))
             return {};
-    // The programs it starts from elsewhere in the study ("../../run").
-    const QString program = commandFor(t, {}).value(0);
-    if (QFileInfo(program).isFile() && within(QFileInfo(program).absoluteFilePath(), QFileInfo(studyFolder).absoluteFilePath())
-        && !within(QFileInfo(program).absoluteFilePath(), t.folder)
-        && !add(h, "command", program))
-        return {};
+    // The programs it starts from elsewhere in the study ("../../run"): its
+    // command's, and those it requires, which are asked their version as a
+    // study is opened.
+    std::vector<std::pair<QString, QString>> programs{{"command", commandFor(t, {}).value(0)}};
+    for (const ToolkitRequirement &r : t.requirements)
+        for (const QStringList &names : {r.oneOf, r.places})
+            for (const QString &name : names)
+                if (name.contains('/') || name.contains('\\'))
+                    programs.push_back({"requires " + name, folder.absoluteFilePath(name)});
+    for (const auto &[as, program] : programs) {
+        const QString whole = QDir::cleanPath(QFileInfo(program).absoluteFilePath());
+        if (QFileInfo(whole).isFile() && within(whole, QFileInfo(studyFolder).absoluteFilePath())
+            && !within(whole, t.folder) && !add(h, as, whole))
+            return {};
+    }
     return QString::fromLatin1(h.result().toHex());
 }
 
@@ -100,6 +109,7 @@ void holdUntrusted(ToolkitSet &set, const QString &studyFolder)
             allowed = trusted(), read = true;
         const QString contents = toolkitContents(t, studyFolder);
         t.held = contents.isEmpty() || !allowed.contains(contents);
+        t.contents = contents;
     }
 }
 
@@ -112,6 +122,8 @@ std::vector<Toolkit> heldToolkits(const ToolkitSet &set)
     return held;
 }
 
+static bool allow(const QString &contents, const QString &name, const QString &folder, QString *error);
+
 bool trustToolkit(const Toolkit &t, const QString &studyFolder, QString *error)
 {
     const QString contents = toolkitContents(t, studyFolder);
@@ -120,9 +132,26 @@ bool trustToolkit(const Toolkit &t, const QString &studyFolder, QString *error)
             *error = QString("%1 cannot be allowed: a file in %2 cannot be read, or a folder in it is a link").arg(t.name, t.folder);
         return false;
     }
+    return allow(contents, t.name, t.folder, error);
+}
+
+static QString scriptContents(const QByteArray &script)
+{
+    return "script:" + QString::fromLatin1(QCryptographicHash::hash(script, QCryptographicHash::Sha256).toHex());
+}
+
+bool scriptTrusted(const QByteArray &script) { return trusted().contains(scriptContents(script)); }
+
+bool trustScript(const QByteArray &script, const QString &path, QString *error)
+{
+    return allow(scriptContents(script), QFileInfo(path).fileName(), QFileInfo(path).absolutePath(), error);
+}
+
+static bool allow(const QString &contents, const QString &name, const QString &folder, QString *error)
+{
     QJsonObject toolkits = trusted();
-    toolkits[contents] = QJsonObject{{"name", t.name},
-                                     {"folder", t.folder},
+    toolkits[contents] = QJsonObject{{"name", name},
+                                     {"folder", folder},
                                      {"allowed", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
     const QString path = trustedToolkitsFile();
     QDir().mkpath(QFileInfo(path).absolutePath());

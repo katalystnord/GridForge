@@ -492,6 +492,33 @@ CASE(a_turbulence_model_that_ran_away_is_found)
     CHECK(omegaOverItsSources(parseField(text.arg("9").toUtf8()), {}, {}) == 0);
 }
 
+// Water at 1 m/s in a pipe is turbulent, and solved as laminar its drop was
+// 15 to 20 times too small, with "converged" the only word on it (review
+// 2026-12-26). The Reynolds number is the inlet's, by 4 A / P.
+CASE(a_laminar_flow_too_fast_to_be_one_is_warned_of)
+{
+    QString error;
+    const gf::openfoam::FlowCase slow = gf::openfoam::flowCase(pipeSetup(flowStep), pipeDual(), &error);
+    // The pipe is 10 mm across: D from the mesh's own inlet, a polygon.
+    const double expected = 0.1 * 10 / 1.005;
+    CHECK(error.isEmpty() && !slow.body && std::abs(slow.reynolds / expected - 1) < 0.05);
+    if (std::abs(slow.reynolds / expected - 1) >= 0.05)
+        std::printf("  (Reynolds %g, by hand %g)\n", slow.reynolds, expected);
+    CHECK(gf::openfoam::reynoldsWords(slow).isEmpty() && gf::openfoam::speedWords(slow, 500).isEmpty());
+    const char *fast = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 1000}],
+                           "outlets": [{"group": "Outlet"}]%1})";
+    const gf::openfoam::FlowCase quick =
+        gf::openfoam::flowCase(pipeSetup(QString(fast).arg("").toUtf8().constData()), pipeDual(), &error);
+    CHECK(quick.reynolds > 9000 && gf::openfoam::reynoldsWords(quick).contains("choose the turbulence model"));
+    const gf::openfoam::FlowCase modelled = gf::openfoam::flowCase(
+        pipeSetup(QString(fast).arg(R"(, "turbulence": "k-omega SST")").toUtf8().constData()), pipeDual(), &error);
+    CHECK(error.isEmpty() && modelled.reynolds > 9000 && gf::openfoam::reynoldsWords(modelled).isEmpty());
+    // Air at 150 m/s, 1.2 kg/m^3: its density changes.
+    const gf::openfoam::FlowCase air = gf::openfoam::flowCase(
+        pipeSetup(flowStep, R"({"Density": 1.2e-12, "KinematicViscosity": 15.1})"), pipeDual(), &error);
+    CHECK(gf::openfoam::speedWords(air, 150).contains("150 m/s") && gf::openfoam::speedWords(air, 90).isEmpty());
+}
+
 CASE(a_symmetry_plane_slides_and_more_faces_share_one_average)
 {
     // The wall a plane of symmetry instead (as if half a channel), and the

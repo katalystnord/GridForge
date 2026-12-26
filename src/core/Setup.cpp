@@ -24,6 +24,15 @@ QString nameKey(const QString &name)
     return out;
 }
 
+QString oneLine(const QString &text)
+{
+    QString out = text;
+    for (QChar &c : out)
+        if (c.category() == QChar::Other_Control || c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
+            c = ' ';
+    return out;
+}
+
 const Group *Setup::group(const QString &name) const
 {
     for (const Group &g : groups)
@@ -49,9 +58,40 @@ struct Fault {
 
 [[noreturn]] void fault(const QString &where, const QString &what) { throw Fault{where + ": " + what}; }
 
+// An object of the words it may have, and no other: "support" for
+// "supports" left the supports out of the deck, without a word (review
+// 2026-12-26).
+QJsonObject only(const QJsonValue &v, const QString &where, const QStringList &words)
+{
+    if (!v.isObject())
+        fault(where, "not an object of " + words.join(", "));
+    const QJsonObject o = v.toObject();
+    for (const QString &key : o.keys())
+        if (!words.contains(key))
+            fault((where.isEmpty() ? QString() : where + ".") + key, "not a word here; those are " + words.join(", "));
+    return o;
+}
+
+// Yes or no, and not "true" in quotes or 1, which read as no.
+bool flag(const QJsonObject &o, const char *key, const QString &where)
+{
+    if (o.contains(key) && !o[key].isBool())
+        fault((where.isEmpty() ? QString() : where + ".") + key, "true or false");
+    return o[key].toBool();
+}
+
+// A name goes into decks and cases: one line of it.
+void nameable(const QString &name, const QString &where)
+{
+    if (name != oneLine(name))
+        fault(where, "a name is one line of text; this one has a line end or another control character in it");
+}
+
 std::vector<int> numbers(const QJsonValue &v, const QString &where, const char *what)
 {
     std::vector<int> out;
+    if (!v.isUndefined() && !v.isArray())
+        fault(where, QString("its %1s are a list of numbers").arg(what));
     for (const QJsonValue &n : v.toArray()) {
         if (!n.isDouble() || n.toDouble() != std::floor(n.toDouble()))
             fault(where, QString("a %1 number is not a whole number").arg(what));
@@ -104,6 +144,9 @@ Movement movement(const QJsonValue &v, const QString &where)
 {
     Movement m;
     const QJsonObject o = v.toObject();
+    // A number alone, or a list, was no movement at all (review 2026-12-26).
+    if (!v.isObject() || o.isEmpty())
+        fault(where, "an object of x, y and z, one or more of them, as {\"y\": -1000}");
     for (auto it = o.begin(); it != o.end(); ++it) {
         if (!it.value().isDouble())
             fault(where + "." + it.key(), "not a number");
@@ -255,18 +298,22 @@ void needGroup(const Setup &s, const QString &name, const QString &where)
         fault(where, QString("no group \"%1\"").arg(name));
 }
 
-Support support(const Setup &s, const QJsonObject &o, const QString &where)
+Support support(const Setup &s, const QJsonValue &v, const QString &where)
 {
+    const QJsonObject o = only(v, where, {"group", "fixed", "symmetry", "displacement", "direction", "elastic"});
     Support out;
     out.group = o["group"].toString();
     needGroup(s, out.group, where);
-    out.fixed = o["fixed"].toBool();
-    out.symmetry = o["symmetry"].toBool();
+    out.fixed = flag(o, "fixed", where);
+    out.symmetry = flag(o, "symmetry", where);
+    if (int(out.fixed) + int(out.symmetry) + int(o.contains("displacement")) > 1)
+        fault(where, "says more than one of fixed, symmetry and a displacement");
     if (o.contains("displacement"))
         out.displacement = movement(o["displacement"], where + ".displacement");
     if (o.contains("elastic")) {
         if (out.fixed || out.symmetry || o.contains("displacement"))
             fault(where, "\"elastic\" stands alone: what is held as well does not give");
+        only(o["elastic"], where + ".elastic", {"stiffness", "stiffness along", "pushes only"});
         out.elastic = o["elastic"].toObject()["stiffness"].toDouble();
         if (!(*out.elastic > 0) || !std::isfinite(*out.elastic))
             fault(where + ".elastic.stiffness", "a number above 0, the pressure that moves the faces by one length");
@@ -409,7 +456,8 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     const QJsonArray inlets = st["inlets"].toArray();
     for (int k = 0; k < inlets.size(); ++k) {
         const QString at = where + QString(".inlets[%1]").arg(k);
-        const QJsonObject o = inlets[k].toObject();
+        const QJsonObject o = only(inlets[k], at, {"group", "speed", "total pressure", "profile", "turbulence intensity", "viscosity ratio",
+                                               "over time", "repeats"});
         Inlet inlet{o["group"].toString(), 0};
         const Group *g = faces(inlet.group, at, "an inlet");
         if (o.contains("total pressure")) {
@@ -466,7 +514,7 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     const QJsonArray outlets = st["outlets"].toArray();
     for (int k = 0; k < outlets.size(); ++k) {
         const QString at = where + QString(".outlets[%1]").arg(k);
-        const QJsonObject o = outlets[k].toObject();
+        const QJsonObject o = only(outlets[k], at, {"group", "pressure"});
         Outlet outlet{o["group"].toString(), 0};
         const Group *g = faces(outlet.group, at, "an outlet");
         if (o.contains("pressure")) {
@@ -479,7 +527,7 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
     }
     const QJsonArray symmetry = st["symmetry"].toArray();
     for (int k = 0; k < symmetry.size(); ++k) {
-        const QString name = symmetry[k].toObject()["group"].toString();
+        const QString name = only(symmetry[k], where + QString(".symmetry[%1]").arg(k), {"group"})["group"].toString();
         take(faces(name, where + QString(".symmetry[%1]").arg(k), "a symmetry plane"), "symmetry plane");
         step.symmetryPlanes << name;
     }
@@ -515,6 +563,11 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
 Setup read(const QJsonObject &o)
 {
     Setup s;
+    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "supports",
+                 "steps", "contact"});
+    for (const char *key : {"groups", "materials", "assign"})
+        if (o.contains(key) && !o[key].isObject())
+            fault(key, "not an object, by name");
     if (!o.contains("units"))
         fault("units", "missing; mm-N-s or m-N-s");
     const QString units = o["units"].toString();
@@ -528,7 +581,8 @@ Setup read(const QJsonObject &o)
     const QJsonObject groups = o["groups"].toObject();
     for (auto it = groups.begin(); it != groups.end(); ++it) {
         const QString where = "groups." + it.key();
-        const QJsonObject g = it.value().toObject();
+        nameable(it.key(), "groups");
+        const QJsonObject g = only(it.value(), where, {"faces", "solids", "signatures"});
         Group group{it.key(), numbers(g["faces"], where, "face"), numbers(g["solids"], where, "solid"), {}};
         if (group.faces.empty() && group.solids.empty())
             fault(where, "names no faces or solids");
@@ -571,7 +625,15 @@ Setup read(const QJsonObject &o)
     const QJsonObject materials = o["materials"].toObject();
     for (auto it = materials.begin(); it != materials.end(); ++it) {
         const QString where = "materials." + it.key();
-        const QJsonObject m = it.value().toObject();
+        nameable(it.key(), "materials");
+        const QJsonObject m =
+            only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
+                                     "tearing", "parents", "library"});
+        for (const char *key : {"card", "plastic"})
+            if (m.contains(key) && !m[key].isString())
+                fault(where + "." + key, "the name of a file in the study");
+        if (m.contains("values") && !m["values"].isObject())
+            fault(where + ".values", "not an object of values, by name");
         Material material{it.key(), m["card"].toString(), m["plastic"].toString(), {}};
         const QJsonObject values = m["values"].toObject();
         for (auto v = values.begin(); v != values.end(); ++v) {
@@ -744,7 +806,7 @@ Setup read(const QJsonObject &o)
             fault(key, "not a list");
     const QJsonArray supports = o["supports"].toArray();
     for (int i = 0; i < supports.size(); ++i)
-        s.supports.push_back(support(s, supports[i].toObject(), QString("supports[%1]").arg(i)));
+        s.supports.push_back(support(s, supports[i], QString("supports[%1]").arg(i)));
 
     const QJsonArray steps = o["steps"].toArray();
     if (steps.isEmpty())
@@ -765,6 +827,9 @@ Setup read(const QJsonObject &o)
                 fault(where + "." + key, "not a list");
         AnalysisStep step;
         step.name = st["name"].toString(QString("Step %1").arg(i + 1));
+        nameable(step.name, where + ".name");
+        for (const char *key : {"replace", "nonlinear geometry", "preload"})
+            flag(st, key, where);
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
             && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !isHeat(step))
@@ -1024,7 +1089,7 @@ Setup read(const QJsonObject &o)
             step.nonlinearGeometry = st["nonlinear geometry"].toBool();
         step.replace = st["replace"].toBool();
         if (st.contains("increments")) {
-            const QJsonObject inc = st["increments"].toObject();
+            const QJsonObject inc = only(st["increments"], where + ".increments", {"initial", "period", "min", "max"});
             const QString at = where + ".increments";
             auto number = [&](const char *key) -> std::optional<double> {
                 if (!inc.contains(key))
@@ -1049,7 +1114,10 @@ Setup read(const QJsonObject &o)
         const QJsonArray loads = st["loads"].toArray();
         for (int k = 0; k < loads.size(); ++k) {
             const QString at = where + QString(".loads[%1]").arg(k);
-            const QJsonObject l = loads[k].toObject();
+            const QJsonObject l = only(loads[k], at, {"group", "displacement", "force", "pressure", "gravity",
+                                                      "temperature", "heat flux", "film", "heat source", "direction",
+                                                      "moment", "spin", "bolt", "unbalance", "radiation", "at",
+                                                      "lags by", "over frequency", "over time", "repeats"});
             Load load;
             int kinds = 0;
             for (const char *key : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance", "temperature", "heat flux", "film",
@@ -1154,7 +1222,7 @@ Setup read(const QJsonObject &o)
                     load.kind = Load::Kind::Temperature;
                     load.temperature = valueOrTable(l["temperature"], at + ".temperature", l, step.overTime, &load.temperatures, kelvins);
                 } else if (l.contains("film")) {
-                    const QJsonObject film = l["film"].toObject();
+                    const QJsonObject film = only(l["film"], at + ".film", {"coefficient", "temperature"});
                     load.kind = Load::Kind::Film;
                     const bool changes = film["coefficient"].isArray();  // it may be off for a while
                     load.heat = valueOrTable(film["coefficient"], at + ".film.coefficient", l, step.overTime, &load.heats,
@@ -1204,7 +1272,7 @@ Setup read(const QJsonObject &o)
                 QJsonValue source = l["heat source"];
                 load.total = source.isObject();
                 if (load.total)
-                    source = source.toObject()["power"];
+                    source = source.toObject().size() == 1 ? source.toObject()["power"] : QJsonValue();
                 if (!source.isDouble() && !source.isArray())
                     fault(at + ".heat source", "a number, per volume, or {\"power\": the heat in all}");
                 load.kind = Load::Kind::HeatSource;
@@ -1222,7 +1290,9 @@ Setup read(const QJsonObject &o)
                 load.vector = movement(spin["axis"], at + ".spin.axis");
                 if (load.vector.x.value_or(0) == 0 && load.vector.y.value_or(0) == 0 && load.vector.z.value_or(0) == 0)
                     fault(at + ".spin.axis", "x, y and z along the axis, not all 0");
-                const Movement on = movement(spin["at"], at + ".spin.at");
+                // {} is the origin, as nothing said is.
+                const QJsonValue through = spin["at"];
+                const Movement on = through.isUndefined() || (through.isObject() && through.toObject().isEmpty()) ? Movement{} : movement(through, at + ".spin.at");
                 load.at = {on.x.value_or(0), on.y.value_or(0), on.z.value_or(0)};
                 // One spin a solid. ccx would add a second one's pull.
                 auto spins = [&](const Load &other, const QString &where) {
@@ -1334,7 +1404,8 @@ Setup read(const QJsonObject &o)
         const QJsonArray pairs = o["contact"].toArray();
         for (int i = 0; i < pairs.size(); ++i) {
             const QString where = QString("contact[%1]").arg(i);
-            const QJsonObject c = pairs[i].toObject();
+            const QJsonObject c = only(pairs[i], where, {"between", "method", "stiffness", "tied", "friction",
+                                                         "stick slope", "conductance"});
             const QJsonArray between = c["between"].toArray();
             if (between.size() != 2 || !between[0].isString() || !between[1].isString())
                 fault(where + ".between", "two groups of faces, the dependent first");
@@ -1620,6 +1691,29 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
     // Contact needs a surface on each side, so the solids are kept apart,
     // unless the mesh step says otherwise (and the deck then refuses).
     QJsonObject out = given;
+    // Its own words only, and numbers where it takes numbers: "Order" and
+    // "finer": "2" were passed over (review 2026-12-26).
+    static const QStringList known{"maxSize", "order", "throughWall", "finer", "apart", "elements", "hexCore",
+                                   "hexCoreRoom", "faceSizes", "solidSizes", "sizeFrom", "sizeFromScale", "targetError",
+                                   "regions", "around", "inside", "refine", "layers", "finiteVolume"};
+    for (const QString &key : given.keys()) {
+        QString why;
+        const QJsonValue v = given.value(key);
+        if (!known.contains(key))
+            why = "not a word of a mesh's; those are " + known.join(", ");
+        else if (QStringList{"maxSize", "finer", "hexCore", "hexCoreRoom", "targetError"}.contains(key)
+                 && !(v.isDouble() && std::isfinite(v.toDouble()) && v.toDouble() > 0))
+            why = v.toVariant().toString() + "; a number above 0";
+        else if (key == "apart" && !v.isBool())
+            why = "true or false";
+        else if ((key == "refine" || key == "layers" || key == "inside") && !v.isObject())
+            why = "not an object";
+        if (!why.isEmpty()) {
+            if (error)
+                *error = QString("the mesh's %1: %2").arg(key, why);
+            return {};
+        }
+    }
     // Whole numbers the mesher takes, refused when not one: an order of
     // 2.5 was read as the default (review 2026-11-28).
     if (given.contains("order") && !wholeNumber(given.value("order"), 1, 2)) {

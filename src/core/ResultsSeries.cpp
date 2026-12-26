@@ -1,6 +1,10 @@
 #include "core/ResultsSeries.h"
 #include "core/Hdf5.h"
+#include "core/FileWrite.h"
 
+#include <algorithm>
+#include <cmath>
+#include <string>
 #include <QDir>
 #include <QSaveFile>
 
@@ -86,7 +90,7 @@ QStringList writeVtuSeries(const ResultsSeries &series, const QString &dir, cons
 
     const QString path = QDir(dir).filePath(base + ".pvd");
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(pvd.toUtf8()) < 0 || !file.commit()) {
+    if (!file.open(QIODevice::WriteOnly) || !gf::core::writeAll(file, pvd.toUtf8()) || !file.commit()) {
         *error = QString("cannot write %1: %2").arg(path, file.errorString());
         return {};
     }
@@ -208,7 +212,8 @@ vtkSmartPointer<vtkUnstructuredGrid> setGrid(const SetMesh &m, vtkUnstructuredGr
 // The grid with its double fields as single-precision copies (the ids and
 // the points stay as they are). Solver results are not more precise than
 // that: ccx's .frd keeps six digits, its binary form is single precision.
-vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g)
+// `kept` stay double: singles would lose their differences.
+vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g, const std::set<std::string> &kept)
 {
     auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
     out->ShallowCopy(g);
@@ -216,7 +221,7 @@ vtkSmartPointer<vtkUnstructuredGrid> singlePrecision(vtkUnstructuredGrid *g)
                                        static_cast<vtkDataSetAttributes *>(out->GetCellData())}) {
         for (int a = data->GetNumberOfArrays() - 1; a >= 0; --a) {
             vtkDataArray *d = data->GetArray(a);
-            if (!d || d->GetDataType() != VTK_DOUBLE)
+            if (!d || d->GetDataType() != VTK_DOUBLE || (d->GetName() && kept.count(d->GetName())))
                 continue;
             vtkNew<vtkFloatArray> f;
             f->DeepCopy(d);  // converts each value, keeps the name and component names
@@ -360,7 +365,7 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
 
     std::vector<vtkSmartPointer<vtkUnstructuredGrid>> grids;
     for (const TimePoint &t : series.points)
-        grids.push_back(singlePrecision(t.grid));
+        grids.push_back(singlePrecision(t.grid, series.precise));
     const QStringList holes = fillHoles(grids);
 
     vtkNew<SeriesSource> source;
@@ -452,10 +457,13 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     if (written) {
         QString why;
         if (!clearObjectTimes(part, &why)) {
-            failure = "its times could not be cleared: " + why;
+            failure = "it is not whole, is the disk full? " + why;
             written = false;
         }
     }
+    // Whole, as HDF5 could read all of it: VTK's writer says it wrote a file
+    // whose last part never reached a full disk.
+    const bool whole = written;
     // Read back, its first time point: HDF5 may refuse part of a file
     // without VTK's writer saying so (2026-12-08: a set's link refused,
     // the file said written).
@@ -476,7 +484,10 @@ bool writeVtkHdf(const ResultsSeries &series, const QString &path, QString *erro
     }
     // What VTK's reader left open closed (core/Hdf5): open, the file
     // could not be moved into place on Windows.
-    closeLeftOpen(part);
+    // Not of a file that is not whole: walking through what HDF5 left open of
+    // it is a crash (review 2026-12-26).
+    if (whole)
+        closeLeftOpen(part);
     if (!written || (QFile::exists(path) && !QFile::remove(path)) || !QFile::rename(part, path)) {
         QFile::remove(part);
         *error = QString("cannot write %1%2").arg(path, failure.isEmpty() ? "" : ": " + failure.trimmed());

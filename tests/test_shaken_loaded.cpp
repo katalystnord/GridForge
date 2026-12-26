@@ -290,7 +290,9 @@ double swingByHand(const std::vector<Mode> &modes, double push, double hz, doubl
 int solvePulled(const QString &gfStudy, const QString &examples, const QString &out)
 {
     // Weight added to the pull bends the beam but does not make it stiffer: were any of
-    // it left in the shaking, the swing would show it. And a beam on springs at its end,
+    // it left in the shaking, the swing would show it: ccx lets a gravity before a swing
+    // over time swing it again, unless it is ended (2026-12-26); in z, for one the way of the
+    // shock's own is replaced by that. And a beam on springs at its end,
     // shaken alone and after a pull too small to tell.
     QJsonObject resting = example("shaken-beam"), barely = loaded("shaken-beam", {pulled(0.001)});
     for (QJsonObject *study : {&resting, &barely}) {
@@ -302,7 +304,7 @@ int solvePulled(const QString &gfStudy, const QString &examples, const QString &
     }
     const std::vector<std::pair<QString, QJsonObject>> studies{
         {"pulled", loaded("shaken-beam", {pulled(20000), QJsonObject{{"gravity", QJsonObject{{"y", 490500}}}}})},
-        {"shocked", loaded("shocked-beam", {pulled(20000)})}, {"resting", resting}, {"barely", barely}};
+        {"shocked", loaded("shocked-beam", {pulled(20000), QJsonObject{{"gravity", QJsonObject{{"z", 490500}}}}})}, {"resting", resting}, {"barely", barely}};
     std::vector<QProcess> runs(studies.size());
     for (size_t k = 0; k < studies.size(); ++k) {
         const QString folder = out + "/" + studies[k].first;

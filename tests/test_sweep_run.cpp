@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <QThread>
 
@@ -202,7 +203,12 @@ void a_geometry_is_drawn_for_each_case_and_other_faces_are_caught()
          "values": [0, 0, 3]})")).replace("\"parameters\"", "\"cases\": \"listed\", \"parameters\"");
     put(dir.filePath("plan.json"), p);
     const QStringList sweep{"sweep", dir.filePath("plan.json"), "-o", dir.filePath("out"), "--jobs", "3"};
+    // Gmsh runs any command a script holds: not before it is allowed.
     Ran r = gfStudy(sweep);
+    CHECK(r.code == 1 && r.said.contains("has not been allowed to: gf-study trust ") && !QFile::exists(dir.filePath("out/cases")));
+    r = gfStudy({"trust", dir.filePath("plan.json")});
+    CHECK(r.code == 0 && r.said.contains("allowed to run, until it changes: "));
+    r = gfStudy(sweep);
     const QJsonArray cases = json(dir.filePath("out/sweep.json"))["cases"].toArray();
     if (cases.size() != 3 || cases[1].toObject()["state"].toString() != "solved")
         std::printf("%s\n", qPrintable(r.said));
@@ -217,7 +223,33 @@ void a_geometry_is_drawn_for_each_case_and_other_faces_are_caught()
     gfStudy(sweep);
     CHECK(text(dir.filePath("out/cases/002/box.step")) == drawn);
     CHECK(QDir(dir.filePath("out/cases/002/steps/solve/runs")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 1);
+    // Changed, it is asked about again.
+    put(dir.filePath("box.geo"), text(dir.filePath("box.geo")) + "SystemCall \"echo\";\n");
+    CHECK(gfStudy(sweep).said.contains("has not been allowed to"));
 }
+
+#ifndef Q_OS_WIN
+// By the paths' text alone, a folder reached through a link was outside the
+// study, and the mesh check's cleaning took the study's geometry (review
+// 2026-12-26). And a folder that holds something else is left alone.
+void a_mesh_check_is_kept_out_of_the_study_and_of_others_folders()
+{
+    BoxStudy box;
+    const QDir dir(box.dir.path());
+    CHECK(QFile::link(box.folder, dir.filePath("link")));
+    const QByteArray part = text(box.folder + "/box.step");
+    Ran r = gfStudy({"converge", box.folder, "-o", dir.filePath("link/check")});
+    CHECK(r.code == 1 && r.said.contains("-o is a folder outside it"));
+    r = gfStudy({"converge", dir.filePath("link"), "-o", box.folder});
+    CHECK(r.code == 1 && !part.isEmpty() && text(box.folder + "/box.step") == part);
+    put(dir.filePath("mine/letter.txt"), "kept");
+    r = gfStudy({"converge", box.folder, "-o", dir.filePath("mine")});
+    CHECK(r.code == 1 && r.said.contains("holds something else") && text(dir.filePath("mine/letter.txt")) == "kept");
+    put(dir.filePath("plan.json"), plan(moduli));
+    r = gfStudy({"sweep", dir.filePath("plan.json"), "-o", dir.filePath("link/out")});
+    CHECK(r.code == 1 && r.said.contains("-o is a folder outside it"));
+}
+#endif
 
 #ifndef Q_OS_WIN  // where a program cannot be asked to stop, only ended
 // Stopped while its first cases solve (a stand-in that waits 60 s): soon
@@ -266,6 +298,8 @@ void what_may_vary_is_listed_as_a_plan_names_it()
 int main()
 {
     qputenv("GF_CCX", GF_FAKE_CCX);
+    QTemporaryDir trust;
+    qputenv("GF_TRUSTED_TOOLKITS", trust.filePath("trusted.json").toLocal8Bit());
     qputenv("FAKE_CCX_FROM", GF_FIXTURES "/calculix/box-setup");
     every_case_is_kept_and_a_second_go_leaves_them();
     a_case_that_fails_is_said_and_the_others_go_on();
@@ -273,6 +307,7 @@ int main()
     a_geometry_is_drawn_for_each_case_and_other_faces_are_caught();
     a_freecad_files_dimension_is_varied();
 #ifndef Q_OS_WIN
+    a_mesh_check_is_kept_out_of_the_study_and_of_others_folders();
     a_sweep_stopped_ends_its_solvers_and_goes_on_later();
 #endif
     what_may_vary_is_listed_as_a_plan_names_it();

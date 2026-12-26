@@ -32,8 +32,14 @@ struct Convergence {
     double order = 0;         // p, when converging; or climbing (0 where none above 0 fits)
     double extrapolated = 0;  // f0, when converging
     double band = 0;          // the finest mesh's GCI, a fraction, when converging
+    bool held = false;        // the order was above kMostOrder: the band is by 2, times 3 for 1.25
     // Whether the value settles as the mesh is refined.
-    bool settles() const { return kind == Kind::Converging || kind == Kind::Unchanged || kind == Kind::Scattered; }
+    // One found to converge faster than the elements can (`held`) only does
+    // if its wide band is small all the same.
+    bool settles() const
+    {
+        return (kind == Kind::Converging && (!held || band < 0.05)) || kind == Kind::Unchanged || kind == Kind::Scattered;
+    }
 };
 
 // From the three values, coarsest first, and the ratios between the
@@ -49,6 +55,12 @@ struct Convergence {
 // (David, 2026-12-24; the least order that Eca and Hoekstra's procedure
 // trusts, J. Comput. Phys. 262, 2014, as arXiv 2611.18763 gives it).
 constexpr double kLeastOrder = 0.5;
+// A higher order than the elements' own is a chance of three values, not a
+// rate: a plate's hole at order 7.3 was "within 1.1 %" of an answer 11.5 %
+// away (review 2026-12-26). More than a tenth above 2, the band takes the order
+// as 2 and the factor of safety 3 in place of 1.25, as Roache has it for an
+// order not confirmed.
+constexpr double kMostOrder = 2.2;
 // TooAlike: meshes whose element sizes differ by less than this tell nothing,
 // whatever their values do ("a minimum of r >= 1.1", NASA's NPARC tutorial,
 // www.grc.nasa.gov/www/wind/valid/tutorial/spatconv.html).

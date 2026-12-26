@@ -159,6 +159,7 @@ void values_are_read_as_typed()
     CHECK(!readValues("3 to 1 in 4", false, &p, &e) && e == "3 is not below 1");
     CHECK(!readValues("1, two", false, &p, &e) && e == "\"two\" is not a number" && p.values.empty());
     CHECK(!readValues("", false, &p, &e) && e.startsWith("no values yet"));
+    CHECK(!readValues("0,5", false, &p, &e) && e.startsWith("\"0,5\" can be one number or two") && p.values.empty());
 }
 
 void a_quantity_is_drawn_in_lines_along_one_parameter()

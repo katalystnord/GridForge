@@ -68,6 +68,7 @@
 
 #include <cmath>
 #include "core/Signals.h"
+#include "core/FileWrite.h"
 
 #include <csignal>
 #include <cstdio>
@@ -101,7 +102,7 @@ int refuse(const QString &why, int code)
 bool writeText(const QString &path, const QString &text)
 {
     QSaveFile f(path);
-    return f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit();
+    return f.open(QIODevice::WriteOnly) && gf::core::writeAll(f, text.toUtf8()) && f.commit();
 }
 
 QByteArray readAll(const QString &path)
@@ -301,6 +302,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
         if (cancelled)
             return refuse("cancelled: " + program + " had finished, its results not all read; its files are kept in work/case", 3);
     }
+    results.precise.insert("pressure");
     // The pressure the case was solved about, on top again.
     const double about = fluid.referencePressure * toPressure;
     for (gf::core::TimePoint &t : results.points)
@@ -487,6 +489,54 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                   .arg(progress.pressure, 0, 'g', 3)};
     if (!fits.text.isEmpty())
         notes << fits.text;
+    // What makes the flow another one than was meant: warned of, and in the
+    // results for whoever opens them.
+    double fastest = 0;
+    for (const gf::core::TimePoint &t : results.points)
+        if (vtkDataArray *a = t.grid->GetPointData()->GetArray("velocity"))
+            fastest = std::max(fastest, a->GetMaxNorm() * toMetres);
+    QStringList warnings;
+    for (const QString &words : {gf::openfoam::reynoldsWords(fluid), gf::openfoam::speedWords(fluid, fastest)})
+        if (!words.isEmpty())
+            warnings << words;
+    // Fluid coming in where it should leave: the outlet is too near a bend
+    // or an eddy, and its even pressure is not what is there.
+    double through = 0, back = 0;
+    for (const QString &name : fluid.outlets)
+        for (const gf::core::PolyPatch &x : dual.patches)
+            if (x.name == name)
+                for (int f = x.start; f < x.start + x.size; ++f) {
+                    const std::vector<int> &loop = dual.faces[size_t(f)];
+                    const double *v = nullptr;
+                    double value[3];
+                    if (vtkDataArray *a = results.points.empty()
+                                              ? nullptr
+                                              : results.points.back().grid->GetPointData()->GetArray("velocity")) {
+                        a->GetTuple(dual.nodeOfCell(dual.owner[size_t(f)]), value);
+                        v = value;
+                    }
+                    if (!v)
+                        continue;
+                    double flux = 0;
+                    const std::array<double, 3> &o = dual.points[size_t(loop[0])];
+                    for (size_t n = 1; n + 1 < loop.size(); ++n) {
+                        const std::array<double, 3> &a = dual.points[size_t(loop[n])], &b = dual.points[size_t(loop[n + 1])];
+                        for (int d = 0; d < 3; ++d) {
+                            const int i = (d + 1) % 3, j = (d + 2) % 3;
+                            flux += 0.5 * v[d] * ((a[i] - o[i]) * (b[j] - o[j]) - (a[j] - o[j]) * (b[i] - o[i]));
+                        }
+                    }
+                    (flux < 0 ? back : through) += std::abs(flux);
+                }
+    if (back > 0.01 * through)
+        warnings << QString("fluid comes in through the outlets, %1 % as much as leaves by them: an eddy reaches them, and "
+                            "their even pressure is not what is there. Move the outlet further from it")
+                        .arg(100 * back / std::max(through, back), 0, 'g', 2);
+    for (const QString &words : warnings)
+        say({{"type", "log"}, {"level", "warning"}, {"text", words}});
+    notes << warnings;
+    if (!progress.converged && !still)
+        warnings.prepend("the flow is not converged");
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
@@ -609,6 +659,7 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                              {"deck", "work/case/0/U"},
                              {"time points", times},
                              {"flow", summary},
+                             {"warnings", QJsonArray::fromStringList(warnings)},
                              {"notes", QJsonArray::fromStringList(notes)},
                              {"provenance", provenance}};
     if (!writeText(job.filePath("results/results.json"), QJsonDocument(report).toJson()))
@@ -700,6 +751,13 @@ std::optional<int> runSolver(const Runner &runner, const QString &program, const
     if (runner.native && uint(process.exitCode()) == 0xC0000135u)
         words = "a library it needs is not there; OpenCFD's OpenFOAM for Windows needs Microsoft MPI, which its "
                 "installer offers (msmpisetup.exe)";
+    // No FATAL ERROR: a floating point exception, whose log only holds the
+    // stack: the numbers grew without end.
+    if (words.isEmpty() && (log.contains("sigFpe") || log.contains("Floating point exception")))
+        words = program != "solidDisplacementFoam"
+                    ? "the numbers grew without end, as they do where the mesh is too coarse or uneven for the flow, or the flow "
+                      "too fast to be laminar: try a finer mesh, wall layers, or the turbulence model"
+                    : "the numbers grew without end: try a finer or a more even mesh";
     return refuse(QString("%1 stopped with exit code %2%3 (work/%4)")
                       .arg(program)
                       .arg(process.exitCode())

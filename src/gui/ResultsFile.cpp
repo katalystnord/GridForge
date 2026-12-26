@@ -253,6 +253,8 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
             double x[3], d[3];
             g->GetPoint(i, x);
             u->GetTuple(i, d);
+            if (std::isnan(d[0]))  // its step gave none
+                d[0] = d[1] = d[2] = 0;
             moved->SetPoint(i, x[0] + deform * d[0], x[1] + deform * d[1], x[2] + deform * d[2]);
         }
         out->SetPoints(moved);
@@ -455,6 +457,11 @@ ResultsFrame ResultsFile::frame(int k, const QString &field, double deform, cons
         }
     }
     f.largestDisplacement = largest > 0 ? std::sqrt(largest) : 0;
+    f.moves = largest >= 0;  // not over NaN alone
+    if (!f.moves) {
+        u = nullptr;
+        f.deform = 0;
+    }
     // The outside, undeformed; its point data (the field, the
     // displacements) comes with it.
     vtkNew<vtkDataSetSurfaceFilter> surface;

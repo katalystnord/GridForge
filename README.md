@@ -28,11 +28,13 @@ then Run anyway
 
 **Linux:** the AppImage (one file, ccx 2.24 inside, for distributions at
 least as new as Ubuntu 26.04), or the .deb packages for Ubuntu 26.04
-(`gridforge`, `gridforge-calculix` with ccx 2.24, and `gridforge-gmsh`,
-the Gmsh toolkit, with Gmsh from the archive):
+(`gridforge`; `gridforge-calculix`, with ccx 2.24; `gridforge-openfoam`,
+the toolkit for flow; and `gridforge-gmsh`, the Gmsh toolkit, with Gmsh
+from the archive):
 
     chmod +x GridForge-1.0.0-x86_64.AppImage && ./GridForge-1.0.0-x86_64.AppImage
-    sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb
+    sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb \
+        ./gridforge-openfoam_1.0.0-1_amd64.deb
 
 There is no macOS download.
 

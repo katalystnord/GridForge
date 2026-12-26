@@ -1,6 +1,8 @@
 #include "openfoam/PolyMeshWriter.h"
 
 #include "core/ApplicationInfo.h"
+#include "core/Setup.h"
+#include "core/FileWrite.h"
 
 #include <QDir>
 #include <QSaveFile>
@@ -37,7 +39,7 @@ namespace {
 bool write(const QString &path, const QString &text, QString *error)
 {
     QSaveFile f(path);
-    if (f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit())
+    if (f.open(QIODevice::WriteOnly) && gf::core::writeAll(f, text.toUtf8()) && f.commit())
         return true;
     *error = "cannot write " + path;
     return false;
@@ -103,7 +105,7 @@ bool writeCase(const gf::core::PolyMesh &mesh, const QString &folder, const QStr
 
     QString provenance;
     for (const QString &line : mesh.provenance)
-        provenance += "// " + line + '\n';
+        provenance += "// " + gf::core::oneLine(line) + '\n';
 
     return write(dir.filePath(at + "/points"), provenance + points, error)
            && write(dir.filePath(at + "/faces"), faces, error) && write(dir.filePath(at + "/owner"), owner, error)

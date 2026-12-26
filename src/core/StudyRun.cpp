@@ -49,6 +49,10 @@ QJsonObject toolkitWho(const Toolkit &toolkit)
         programs[program] = version.isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(version);
     if (!programs.isEmpty())
         who["programs"] = programs;
+    // A study's own is what it holds, whatever version it says: its script
+    // changed, and its step was "up to date" (review 2026-12-26).
+    if (!toolkit.contents.isEmpty())
+        who["contents"] = toolkit.contents;
     return who;
 }
 
@@ -589,7 +593,7 @@ bool writeRunRecord(const QString &folder, const StudyStep &step, const QJsonObj
     for (auto it = extra.begin(); it != extra.end(); ++it)
         record[it.key()] = it.value();
     QSaveFile f(QDir(folder).filePath("run.json"));
-    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(record).toJson()) < 0 || !f.commit())
+    if (!f.open(QIODevice::WriteOnly) || !gf::core::writeAll(f, QJsonDocument(record).toJson()) || !f.commit())
         return fail("cannot write " + f.fileName());
     if (error)
         error->clear();

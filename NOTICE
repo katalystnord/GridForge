@@ -186,6 +186,17 @@ The Microsoft Visual C++ runtime, from Visual Studio, redistributed under
   Microsoft's terms (licenses/Microsoft-Visual-Cpp-Runtime.txt).
   Windows: vcruntime140*.dll msvcp140*.dll concrt140.dll vcomp140.dll
 
+Libraries in the Linux AppImage, from Ubuntu
+
+Besides those above it carries the libraries they need there, among them
+Open MPI, UCX, GnuTLS, GLib, systemd's libraries, Kerberos and JBIG-KIT
+(GPL-2.0-or-later, through LibTIFF). Each one's copyright and license is
+in the AppImage, as Ubuntu gives it: usr/share/doc/<package>/copyright.
+The source of those under the GPL or LGPL, in the versions carried, is
+beside the AppImage on its release page
+(GridForge-<version>-linux-library-sources.tar). The .deb packages carry
+none of them: they use the system's.
+
 CalculiX, carried beside the CalculiX toolkit's adapter and run as a
 separate program (never linked into GridForge)
 
@@ -308,4 +319,5 @@ one (above). Gmsh (GPL-2.0-or-later, https://gmsh.info/) is run by the
 Gmsh toolkit's adapter, gf-gmsh, as a separate program, never linked; it
 is not carried: the toolkit uses the gmsh installed on the system
 (Ubuntu's gmsh package, or one named by GF_GMSH). OpenFOAM
-(GPL-3.0-or-later) will be run the same way.
+(GPL-3.0-or-later) is run the same way by the OpenFOAM toolkit's adapter,
+gf-openfoam, and is not carried either.

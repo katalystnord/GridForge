@@ -1171,10 +1171,11 @@ QJsonObject twoBoxesInContact(const std::vector<int> &touching, const char *cont
 {
     QJsonObject o = json(example);
     o["groups"] = QJsonObject{{"Both", QJsonObject{{"solids", QJsonArray{1, 2}}}},
+                              {"End", QJsonObject{{"faces", QJsonArray{1}}}},
                               {"Left face", QJsonObject{{"faces", QJsonArray{touching.front()}}}},
                               {"Right face", QJsonObject{{"faces", QJsonArray{touching.back()}}}}};
     o["assign"] = QJsonObject{{"Both", "Steel"}};
-    o["supports"] = QJsonArray{};
+    o["supports"] = QJsonArray{QJsonObject{{"group", "End"}, {"fixed", true}}};  // held somewhere
     o["steps"] = QJsonArray{QJsonObject{{"name", "Push"}, {"kind", "static"}}};
     o["contact"] = QJsonDocument::fromJson(QByteArray("[") + contact + "]").array();
     return o;
@@ -1300,6 +1301,32 @@ CASE(mortar_contact_is_hard_without_a_stiffness)
           && sb.value(sat + 2) == "2e+05" && sb.value(sat + 3) == "*CONTACT PAIR, INTERACTION=Contact1, TYPE=MORTAR");
 }
 
+// Among faces outside, the one inside was left out with no word: a force
+// of 100 N went on the others (review 2026-12-26).
+CASE(a_load_on_a_group_with_a_face_inside_the_mesh_names_that_face)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(false, &touching);
+    CHECK(touching.size() == 1);
+    if (touching.size() != 1)
+        return;
+    QJsonObject o = twoBoxesInContact(touching, "");
+    o.remove("contact");
+    QJsonObject groups = o["groups"].toObject();
+    groups["Some"] = QJsonObject{{"faces", QJsonArray{touching.front() == 3 ? 4 : 3, touching.front()}}};
+    o["groups"] = groups;
+    o["steps"] = QJsonDocument::fromJson(
+        R"([{"name": "Push", "kind": "static", "loads": [{"group": "Some", "force": {"x": 100}}]}])").array();
+    const Setup s = setup(o);
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error == QString("step Push: group \"Some\": face %1 is inside the part, between two solids, where a load does "
+                           "not act; take it out of the group").arg(touching.front()));
+    if (error.isEmpty() || !error.contains("inside the part"))
+        std::printf("  (%s)\n", qPrintable(error));
+}
+
 CASE(contact_on_solids_joined_where_they_touch_is_refused)
 {
     // Joined, the boxes share one face at x = 10: inside the mesh, with no
@@ -1311,6 +1338,7 @@ CASE(contact_on_solids_joined_where_they_touch_is_refused)
         return;
     QJsonObject o = twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6})");
     o["groups"] = QJsonObject{{"Both", QJsonObject{{"solids", QJsonArray{1, 2}}}},
+                              {"End", QJsonObject{{"faces", QJsonArray{1}}}},
                               {"Left face", QJsonObject{{"faces", QJsonArray{touching.front()}}}},
                               {"Right face", QJsonObject{{"faces", QJsonArray{1}}}}};
     const Setup s = setup(o);
@@ -1381,4 +1409,95 @@ int main()
     }
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
+}
+
+// What a later step gives a group again replaces what it had, and another
+// group's stays, for pressures and gravity as for forces (review 2026-12-26;
+// each checked with ccx 2.23 too, the reactions by hand).
+CASE(a_later_steps_load_replaces_its_own_groups_and_adds_to_the_others)
+{
+    auto steps = [](const char *loads1, const char *loads2, const char *more = "{}") {
+        return [=](QJsonObject &o) {
+            QJsonObject g = o["groups"].toObject();
+            g["Both"] = json(R"({"faces": [2, 4]})");
+            o["groups"] = g;
+            QJsonObject two = json(more);
+            two["name"] = "Two";
+            two["loads"] = QJsonDocument::fromJson(loads2).array();
+            o["steps"] = QJsonArray{QJsonObject{{"name", "One"}, {"loads", QJsonDocument::fromJson(loads1).array()}}, two};
+        };
+    };
+    auto second = [](const QString &deck, const char *card) { return block(deck.section("** step Two", 1), card); };
+    QString error;
+    // Pressures: Pulled's 10 stays under Both's 3 on the sides they share.
+    // ccx adds what one step gives a side twice.
+    QString deck = deckWith(steps(R"([{"group": "Pulled", "pressure": 10}])", R"([{"group": "Both", "pressure": 3}])"), &error);
+    std::map<QString, double> on;
+    for (const QString &line : second(deck, "*DLOAD"))
+        on[line.section(", ", 0, 1)] += line.section(", ", 2).toDouble();
+    std::map<double, int> sides;
+    for (const auto &[side, p] : on)
+        ++sides[p];
+    CHECK(error.isEmpty() && sides.size() == 2 && sides.count(13) && sides.count(3));
+    // Its own pressure again: the new one alone.
+    deck = deckWith(steps(R"([{"group": "Pulled", "pressure": 10}])", R"([{"group": "Pulled", "pressure": 3}])"), &error);
+    bool alone = !second(deck, "*DLOAD").isEmpty();
+    for (const QString &line : second(deck, "*DLOAD"))
+        alone = alone && line.endsWith(", 3");
+    CHECK(alone);
+    // A force in another direction: the old one ends.
+    deck = deckWith(steps(R"([{"group": "Pulled", "force": {"x": 1000}}])", R"([{"group": "Pulled", "force": {"y": 500}}])"), &error);
+    int ended = 0;
+    double along = 0;
+    for (const QString &line : second(deck, "*CLOAD")) {
+        ended += line.section(", ", 1, 1) == "1" && line.endsWith(", 0") ? 1 : 0;
+        along += line.section(", ", 1, 1) == "2" ? line.section(", ", 2).toDouble() : 0;
+    }
+    CHECK(ended > 0 && std::abs(along - 500) < 1e-9);
+    // Gravity the other way: ccx would add the two, and they would cancel.
+    auto heavy = [&](const char *g1, const char *g2) {
+        return [=](QJsonObject &o) {
+            steps(g1, g2)(o);
+            o["materials"] = json(R"({"Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3, "Density": 7.9e-9}}})");
+        };
+    };
+    deck = deckWith(heavy(R"([{"gravity": {"z": -9810}}])", R"([{"gravity": {"z": 9810}}])"), &error);
+    CHECK(second(deck, "*DLOAD") == QStringList({"EALL, GRAV, 0, 0, 0, -1", "EALL, GRAV, 9810, 0, 0, 1"}));
+    // Large displacements off again: ccx keeps them on until told.
+    deck = deckWith(
+        [&](QJsonObject &o) {
+            steps(R"([{"group": "Pulled", "pressure": 1}])", R"([{"group": "Pulled", "pressure": 2}])",
+                  R"({"nonlinear geometry": false})")(o);
+            QJsonArray s = o["steps"].toArray();
+            QJsonObject one = s[0].toObject();
+            one["nonlinear geometry"] = true;
+            s[0] = one;
+            o["steps"] = s;
+        },
+        &error);
+    CHECK(deck.section("** step Two", 1).contains("*STEP, NLGEOM=NO\n"));
+}
+
+// ccx solves a part nothing holds, 3.4e11 mm away, and says no word of it.
+CASE(a_part_that_can_still_move_is_not_solved)
+{
+    auto held = [](const char *supports) {
+        QString error;
+        const QString deck = deckWith(
+            [&](QJsonObject &o) {
+                o["supports"] = QJsonDocument::fromJson(supports).array();
+                o["steps"] = QJsonDocument::fromJson(R"([{"name": "Push", "loads": [{"group": "Pulled", "pressure": 1}]}])").array();
+            },
+            &error);
+        return deck.isEmpty() ? error : QString("held");
+    };
+    const QString after = ". Add a support, or a symmetry plane, that stops it";
+    CHECK(held("[]") == "step Push: the part is not held: nothing holds it" + after);
+    CHECK(held(R"([{"group": "Back", "symmetry": true}])")
+          == "step Push: the part is not held: it can still move along y, move along z, turn about x" + after);
+    CHECK(held(R"([{"group": "Back", "symmetry": true}, {"group": "Side", "symmetry": true}])")
+          == "step Push: the part is not held: it can still move along z" + after);
+    CHECK(held(R"([{"group": "Back", "symmetry": true}, {"group": "Side", "symmetry": true},
+                   {"group": "Bottom", "symmetry": true}])") == "held");
+    CHECK(held(R"([{"group": "Back", "fixed": true}])") == "held");
 }

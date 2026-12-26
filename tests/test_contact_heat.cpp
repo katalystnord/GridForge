@@ -112,6 +112,10 @@ CASE(a_heat_step_writes_every_contact_tied_with_its_conductance)
                    "solve a heat step for the temperatures alone");
     s.contacts[0].tied = true;
     s.contacts[0].stickSlope = 1e7;
+    gf::core::Support still;
+    still.group = "Sleeve outside";
+    still.fixed = true;
+    s.supports = {still};
     const QString deck = analysisInp(s, mesh, "mesh.inp", &error);
     CHECK(error.isEmpty() && deck.contains("*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TIED\n1e+07\n*FRICTION\n1, 1e+07\n" + cards));
 }

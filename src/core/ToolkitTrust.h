@@ -13,8 +13,8 @@
 namespace gf::core {
 
 // SHA-256 over every file in the toolkit's folder, with its path in it, and
-// over the program its command names where that is a file elsewhere in the
-// study. Empty if any cannot be read: never trusted.
+// over the programs its command and its "requires" name where those are files
+// elsewhere in the study. Empty if any cannot be read: never trusted.
 QString toolkitContents(const Toolkit &t, const QString &studyFolder);
 
 // Where the allowed ones are kept: the file GF_TRUSTED_TOOLKITS names, else
@@ -31,5 +31,13 @@ bool trustToolkit(const Toolkit &t, const QString &studyFolder, QString *error);
 
 // Why a held toolkit does not run, in words.
 QString heldWords(const Toolkit &t);
+
+// The Gmsh script that draws a parameter study's part is a program too:
+// Gmsh runs any command it holds (SystemCall), and has no switch against it.
+// So it is asked about as a toolkit is, once, until it changes (review
+// 2026-12-26: a sweep received from someone else ran theirs unasked). What
+// files a script reads by itself is not known, and not covered.
+bool scriptTrusted(const QByteArray &script);
+bool trustScript(const QByteArray &script, const QString &path, QString *error);
 
 } // namespace gf::core

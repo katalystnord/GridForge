@@ -3,6 +3,7 @@
 #include "core/ResultsSeries.h"
 
 #include "core/Study.h"
+#include "core/FileWrite.h"
 
 #include <QDir>
 #include <QJsonArray>
@@ -292,7 +293,7 @@ ComparisonRun runComparison(const Study &study, const StudyStep &step, const QSt
     const QString folder = QDir(study.folder).filePath(QString("steps/%1/runs/%2").arg(step.id).arg(run));
     QDir().mkpath(folder);
     QSaveFile csv(QDir(folder).filePath("compare.csv"));
-    if (!csv.open(QIODevice::WriteOnly) || csv.write(comparisonCsv(out.measured, out.predicted, out.comparison)) < 0
+    if (!csv.open(QIODevice::WriteOnly) || !gf::core::writeAll(csv, comparisonCsv(out.measured, out.predicted, out.comparison))
         || !csv.commit())
         return fail("cannot write " + csv.fileName());
     out.csv = csv.fileName();

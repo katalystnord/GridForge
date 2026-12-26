@@ -62,6 +62,10 @@ the cases beside it, and they are said to be old once the study is changed.
   geometry of the input step named by `geometry`. The script declares it
   with `DefineConstant[ r = 2.5 ];`, or Gmsh would not take it from
   outside; a script that does not is refused.
+  A Gmsh script can also run any program, so the first time the window
+  asks (Trust and Run), and `gf-study sweep` refuses until
+  `gf-study trust PLAN.json` allows it: once, until the script changes.
+  Files a script reads by itself are not looked at.
 - Or a **dimension in a FreeCAD file**, `"script": "plate.FCStd"`, its
   `constant` named as FreeCAD's expressions name it: see below.
 - Its values: `values`, or `from`, `to` and `steps` (how many, evenly).

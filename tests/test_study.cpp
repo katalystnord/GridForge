@@ -571,7 +571,7 @@ CASE(giving_a_group_a_material_moves_its_solids_and_says_from_where)
     CHECK(!giveMaterial(folder, "Ghost", "Brass", &note, &error) && error == "there is no group named Ghost");
 }
 
-CASE(a_material_given_a_group_that_would_split_another_is_refused)
+CASE(a_material_given_part_of_a_group_leaves_the_rest_its_own)
 {
     QTemporaryDir dir;
     const QString folder = dir.filePath("box");
@@ -587,14 +587,23 @@ CASE(a_material_given_a_group_that_would_split_another_is_refused)
     groups["Both"] = QJsonObject{{"solids", QJsonArray{1, 2}}};
     groups["One"] = QJsonObject{{"solids", QJsonArray{1}}};
     setup["groups"] = groups;
-    setup["materials"] = QJsonObject{{"Steel", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 210000}}}}}};
+    const QJsonObject values{{"values", QJsonObject{{"YoungsModulus", 210000}}}};
+    setup["materials"] = QJsonObject{{"Steel", values}, {"Brass", values}};
     setup["assign"] = QJsonObject{{"Both", "Steel"}};
     root["setup"] = setup;
     CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
     f.write(QJsonDocument(root).toJson());
     f.close();
-    CHECK(!giveMaterial(folder, "One", "Steel", &note, &error));
-    CHECK(error == "group Both, given Steel, holds solids that One does not: give them a group of their own first");
+    // The other solid of Both keeps what Both had, in a group of its own:
+    // refused, two solids could not be given two materials in the window
+    // (review 2026-12-26).
+    CHECK(giveMaterial(folder, "One", "Brass", &note, &error) && error.isEmpty());
+    {
+        const Setup now = readStudy(folder, &error).setup;
+        const std::map<QString, QString> given(now.assign.begin(), now.assign.end());
+        CHECK(given == (std::map<QString, QString>{{"One", "Brass"}, {"Both without One", "Steel"}}));
+        CHECK(now.group("Both without One") && now.group("Both without One")->solids == std::vector<int>{2});
+    }
 }
 
 // Change card...: the new card in place of the old, copied into inputs/;

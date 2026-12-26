@@ -177,7 +177,7 @@ bool reportQuality(const gf::mesh::Quality &quality, vtkUnstructuredGrid *grid, 
     const QString path = out.absoluteDir().filePath(out.completeBaseName() + ".quality.json");
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)
-        || file.write(QJsonDocument(gf::mesh::toJson(quality, grid)).toJson()) < 0 || !file.commit()) {
+        || !gf::core::writeAll(file, QJsonDocument(gf::mesh::toJson(quality, grid)).toJson()) || !file.commit()) {
         std::fprintf(stderr, "gf-study: cannot write %s\n", qPrintable(path));
         return false;
     }
@@ -321,7 +321,7 @@ gf::core::ResultsSeries meshWith(const QString &input, const gf::mesh::Recipe &r
     QSaveFile spec(job.filePath("job.json"));
     const QJsonObject jobJson{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "mesh"},
                               {"parameters", gf::mesh::recipeJson(recipe)}};
-    if (!spec.open(QIODevice::WriteOnly) || spec.write(QJsonDocument(jobJson).toJson()) < 0 || !spec.commit()) {
+    if (!spec.open(QIODevice::WriteOnly) || !gf::core::writeAll(spec, QJsonDocument(jobJson).toJson()) || !spec.commit()) {
         *error = "cannot write " + spec.fileName();
         return {};
     }
@@ -732,7 +732,7 @@ int compare(const QString &results, const QString &measuredPath, const QString &
     if (!out.isEmpty()) {
         QSaveFile csv(out);
         const QByteArray text = gf::core::comparisonCsv(measured, predicted, c);
-        if (!csv.open(QIODevice::WriteOnly) || csv.write(text) < 0 || !csv.commit()) {
+        if (!csv.open(QIODevice::WriteOnly) || !gf::core::writeAll(csv, text) || !csv.commit()) {
             std::fprintf(stderr, "gf-study: cannot write %s\n", qPrintable(out));
             return 1;
         }
@@ -1031,7 +1031,7 @@ int converge(const QString &setupFile, const QString &part, const QString &size,
                            {"method", kConvergenceMethod},
                            {"meshes", meshes},
                            {"verdicts", verdicts}};
-    if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(json).toJson()) < 0 || !report.commit()) {
+    if (!report.open(QIODevice::WriteOnly) || !gf::core::writeAll(report, QJsonDocument(json).toJson()) || !report.commit()) {
         std::fprintf(stderr, "gf-study: cannot write %s\n", qPrintable(report.fileName()));
         return 1;
     }
@@ -1064,7 +1064,7 @@ int deck(const QString &setupFile, const QString &part, const QString &size, con
     const QString deckPath = QDir(dir).filePath(QFileInfo(setupFile).completeBaseName() + ".inp");
     QSaveFile out(deckPath);
     if (!gf::calculix::writeMeshInp(mesh, meshPath, &error) || !out.open(QIODevice::WriteOnly)
-        || out.write(text.toUtf8()) < 0 || !out.commit()) {
+        || !gf::core::writeAll(out, text.toUtf8()) || !out.commit()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error.isEmpty() ? "cannot write " + deckPath : error));
         return 1;
     }
@@ -1236,7 +1236,7 @@ int refineStudy(const QString &path, const QString &from, const QString &targetT
         if (!error.isEmpty())
             return fail(error);
         QSaveFile out(file.fileName());
-        if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(after).toJson()) < 0 || !out.commit())
+        if (!out.open(QIODevice::WriteOnly) || !gf::core::writeAll(out, QJsonDocument(after).toJson()) || !out.commit())
             return fail("cannot write " + out.fileName());
         std::printf("refine: %s; pass %zu: %s (meshed by %s's error, under %s %%) and %s added\n", qPrintable(verdict.why),
                     passes.size(), qPrintable(mesh), qPrintable(solve), qPrintable(QString::number(target, 'g', 3)),
@@ -1352,17 +1352,24 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         return fail(error);
     const QDir from(QFileInfo(study.folder).absoluteFilePath());
     const QString to = QDir::cleanPath(QFileInfo(outDir).absoluteFilePath());
-    if ((to + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
+    if (gf::core::liesIn(to, from.absolutePath()))
         return fail("converge copies the study; -o is a folder outside it");
-    if ((QDir::cleanPath(from.absolutePath()) + "/").startsWith(to + "/"))
+    if (gf::core::liesIn(from.absolutePath(), to))
         // Its copies would be made over the study's own files.
         return fail("converge writes its studies there; -o is a folder the study does not lie in");
+    // A check's folder is known by its convergence.json, there from the
+    // start; anything else in a folder is someone's own.
+    if (const QDir there(to); there.exists() && !there.isEmpty() && !there.exists("convergence.json"))
+        return fail(to + " holds something else; -o is a new folder, or a mesh check's own");
     QString solve, mesh;
     for (const gf::core::StudyStep &s : study.steps)
-        if (s.kind == "solve")
-            solve = s.id;  // the last
-        else if (s.kind == "mesh")
-            mesh = s.id;
+        if (s.kind == "solve") {
+            solve = s.id;  // the last, and the mesh it is solved on
+            const auto on = s.inputs.find("mesh");
+            const gf::core::StudyStep *of =
+                on == s.inputs.end() || on->second.empty() ? nullptr : study.step(on->second.front().section('.', 0, 0));
+            mesh = of && of->kind == "mesh" ? of->id : QString();
+        }
     if (solve.isEmpty() || mesh.isEmpty())
         return fail("converge needs a study with a mesh and a solve step");
     QFile file(from.filePath("study.json"));
@@ -1381,6 +1388,12 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
     };
     std::vector<Solved> solved;
     bool flow = false;
+    if (!QDir(to).exists("convergence.json")) {
+        QDir().mkpath(to);
+        if (!gf::core::replaceFile(QDir(to).filePath("convergence.json"),
+                                   QJsonDocument(QJsonObject{{"study", from.absolutePath()}}).toJson(), &error))
+            return fail(error);
+    }
     for (int k = 0; k < 3; ++k) {
         const double finer = std::pow(ratio, k);
         std::printf("mesh %d of 3: every size over %s\n", k + 1, qPrintable(QString::number(finer, 'g', 4)));
@@ -1401,7 +1414,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
         QDir().mkpath(copy.absolutePath());
         QSaveFile written(copy.filePath("study.json"));
         if (!written.open(QIODevice::WriteOnly)
-            || written.write(QJsonDocument(gf::core::finerStudy(asked, finer)).toJson()) < 0 || !written.commit())
+            || !gf::core::writeAll(written, QJsonDocument(gf::core::finerStudy(asked, finer)).toJson()) || !written.commit())
             return fail("cannot write " + written.fileName());
         if (const int code = runStudy(copy.absolutePath(), {}, {}); code != 0)
             return code;
@@ -1466,7 +1479,7 @@ int convergeStudy(const QString &path, const QString &outDir, const QString &rat
                            {"verdicts", verdicts},
                            {"settles", settles},
                            {"fingerprint", fingerprint}};
-    if (!report.open(QIODevice::WriteOnly) || report.write(QJsonDocument(json).toJson()) < 0 || !report.commit())
+    if (!report.open(QIODevice::WriteOnly) || !gf::core::writeAll(report, QJsonDocument(json).toJson()) || !report.commit())
         return fail("cannot write " + report.fileName());
     std::printf("wrote %s\n", qPrintable(report.fileName()));
     return 0;
@@ -1678,9 +1691,9 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         return fail(error);
     const QDir from(QFileInfo(study.folder).absoluteFilePath());
     const QDir to(QDir::cleanPath(QFileInfo(outDir).absoluteFilePath()));
-    if ((to.absolutePath() + "/").startsWith(QDir::cleanPath(from.absolutePath()) + "/"))
+    if (gf::core::liesIn(to.absolutePath(), from.absolutePath()))
         return fail("sweep copies the study; -o is a folder outside it");
-    if ((QDir::cleanPath(from.absolutePath()) + "/").startsWith(to.absolutePath() + "/"))
+    if (gf::core::liesIn(from.absolutePath(), to.absolutePath()))
         return fail("sweep writes its cases there; -o is a folder the study does not lie in");
     // The plan itself may lie in it, as the window keeps it.
     const QStringList there = to.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
@@ -1689,10 +1702,13 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         return fail(to.absolutePath() + " holds something else; -o is a new folder, or a sweep's own");
     QString solve, mesh;
     for (const gf::core::StudyStep &s : study.steps)
-        if (s.kind == "solve")
-            solve = s.id;  // the last
-        else if (s.kind == "mesh")
-            mesh = s.id;
+        if (s.kind == "solve") {
+            solve = s.id;  // the last, and the mesh it is solved on
+            const auto on = s.inputs.find("mesh");
+            const gf::core::StudyStep *of =
+                on == s.inputs.end() || on->second.empty() ? nullptr : study.step(on->second.front().section('.', 0, 0));
+            mesh = of && of->kind == "mesh" ? of->id : QString();
+        }
     if (solve.isEmpty() || mesh.isEmpty())
         return fail("sweep needs a study with a mesh and a solve step");
     QFile file(from.filePath("study.json"));
@@ -1706,6 +1722,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     std::map<QString, QString> drawn;  // the geometry's file in the study, and its script
     gf::core::PartDrawer drawer;
     std::map<QString, std::vector<gf::core::ScriptConstant>> dimensions;  // each script's
+    std::map<QString, QByteArray> scripts;  // each as it was allowed to run
     for (const gf::core::SweepParameter &p : sweep.parameters) {
         if (p.geometry.isEmpty())
             continue;
@@ -1734,6 +1751,16 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         }
         if (drawn.count(name) && drawn[name] != script)
             return fail(QString("%1 is drawn by two scripts").arg(name));
+        if (!scripts.count(script)) {
+            QFile text(script);
+            if (!text.open(QIODevice::ReadOnly))
+                return fail(QString("parameter \"%1\": cannot read %2").arg(p.name, script));
+            scripts[script] = text.readAll();
+        }
+        if (!gf::core::isFreeCadFile(script) && !gf::core::scriptTrusted(scripts[script]))
+            return fail(QString("the plan's Gmsh script, %1, can run any program, and has not been allowed to: "
+                                "gf-study trust %2 allows it, if you trust who made it")
+                            .arg(p.script, planPath));
         drawn[name] = script;
         if (!gf::core::isFreeCadFile(script) && qEnvironmentVariable("GF_GMSH").isEmpty()
             && QStandardPaths::findExecutable("gmsh").isEmpty())
@@ -1745,6 +1772,18 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     std::vector<QJsonObject> studies;
     for (size_t k = 0; k < cases.size(); ++k) {
         studies.push_back(gf::core::caseStudy(asked, sweep, cases[k], &error));
+        // The faces of a part drawn anew have other areas than those the
+        // groups were made on; each case's faces are counted instead, below.
+        if (!drawn.empty() && error.isEmpty()) {
+            QJsonObject setup = studies.back()["setup"].toObject(), groups = setup["groups"].toObject();
+            for (const QString &group : groups.keys()) {
+                QJsonObject g = groups[group].toObject();
+                g.remove("signatures");
+                groups[group] = g;
+            }
+            setup["groups"] = groups;
+            studies.back()["setup"] = setup;
+        }
         if (error.isEmpty())
             gf::core::readStudyJson(studies.back(), from.absolutePath(), &error);
         if (!error.isEmpty())
@@ -1787,12 +1826,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         }
         QDir().mkpath(dir.absolutePath());
         for (const auto &[name, script] : drawn) {
-            QFile text(script);
-            if (!text.open(QIODevice::ReadOnly)) {
-                *why = "cannot read " + script;
-                return false;
-            }
-            const QByteArray lines = text.readAll();
+            const QByteArray lines = scripts.at(script);
             QJsonObject constants;
             std::map<QString, double> values;
             for (size_t p = 0; p < sweep.parameters.size(); ++p)
@@ -1829,13 +1863,13 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             if (!by.isEmpty())
                 now["drawn by"] = by;
             QSaveFile record(kept + ".json");
-            if (!record.open(QIODevice::WriteOnly) || record.write(QJsonDocument(now).toJson()) < 0 || !record.commit()) {
+            if (!record.open(QIODevice::WriteOnly) || !gf::core::writeAll(record, QJsonDocument(now).toJson()) || !record.commit()) {
                 *why = "cannot write " + record.fileName();
                 return false;
             }
         }
         QSaveFile written(dir.filePath("study.json"));
-        if (!written.open(QIODevice::WriteOnly) || written.write(QJsonDocument(studies[k]).toJson()) < 0
+        if (!written.open(QIODevice::WriteOnly) || !gf::core::writeAll(written, QJsonDocument(studies[k]).toJson())
             || !written.commit()) {
             *why = "cannot write " + written.fileName();
             return false;
@@ -1848,9 +1882,10 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         bool flow = false;
         if (m.why.isEmpty())
             m.values = solvedValues(gf::core::latestRun(one, solve).output("results"), study.setup, &flow, &m.why);
-        if (m.why.isEmpty()) {
-            const gf::core::ResultsSeries grid =
-                gf::core::readMeshFile(gf::core::latestRun(one, mesh).output("mesh"), &m.why);
+        QString unread;
+        if (const QString made = one.steps.empty() ? QString() : gf::core::latestRun(one, mesh).output("mesh");
+            !made.isEmpty()) {
+            const gf::core::ResultsSeries grid = gf::core::readMeshFile(made, &unread);
             for (const gf::core::NamedSet &set : grid.sets)
                 if (set.nodes) {
                     static const QRegularExpression face("^Face[0-9]+$"), solid("^Solid[0-9]+$");
@@ -1858,6 +1893,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                     m.solids += solid.match(set.name).hasMatch() ? 1 : 0;
                 }
         }
+        if (m.why.isEmpty())
+            m.why = unread;
         m.state = m.why.isEmpty() ? "solved" : "failed";
     };
     QJsonArray inputs;  // what varies: the study's own value of each
@@ -2000,6 +2037,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                     if (log.open(QIODevice::ReadOnly | QIODevice::Text))
                         for (const QString &line : QString::fromUtf8(log.readAll()).split('\n', Qt::SkipEmptyParts))
                             last = line.trimmed();
+                    read(k);  // its faces are counted all the same: other ones are often why
+                    made[k].values.clear();
                     made[k].state = "failed";
                     made[k].why = last.isEmpty() ? QString("gf-study run said nothing") : last;
                 }
@@ -2052,7 +2091,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     const auto first = std::find_if(made.begin(), made.end(), [](const Made &m) { return m.state == "solved"; });
     if (first != made.end())
         for (auto m = first + 1; m != made.end(); ++m)
-            if (m->state == "solved" && (m->faces != first->faces || m->solids != first->solids)) {
+            if (m->faces + m->solids > 0 && (m->faces != first->faces || m->solids != first->solids)) {
                 m->state = "failed";
                 m->why = QString("its geometry has %1 faces and %2 solids, case %3's %4 and %5, so its groups may not "
                                  "be on the same faces")
@@ -2132,6 +2171,26 @@ int fitFoamTo(const QString &path, const QString &poisson, const QString &terms,
 int trustStudy(const QString &path)
 {
     QString error;
+    // A parameter study's plan: the scripts that draw its part.
+    if (QFileInfo(path).isFile() && QFileInfo(path).fileName() != "study.json") {
+        const QStringList scripts = gf::core::planScripts(path, &error);
+        for (const QString &script : scripts) {
+            QFile text(script);
+            if (!text.open(QIODevice::ReadOnly))
+                error = "cannot read " + script;
+            else if (gf::core::trustScript(text.readAll(), script, &error))
+                std::printf("allowed to run, until it changes: %s\n", qPrintable(script));
+            if (!error.isEmpty())
+                break;
+        }
+        if (!error.isEmpty()) {
+            std::fprintf(stderr, "gf-study: %s: %s\n", qPrintable(path), qPrintable(error));
+            return 1;
+        }
+        if (scripts.isEmpty())
+            std::printf("the plan has no script to allow\n");
+        return 0;
+    }
     const gf::core::Study study = gf::core::readStudy(path, &error);
     if (!error.isEmpty()) {
         std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
@@ -2276,6 +2335,7 @@ int main(int argc, char *argv[])
                                      "  trust STUDY        a toolkit the study brings with it allowed to run "
                                      "(a program its maker chose), until it changes\n"
                                      "  size PART          the largest element suggested for a STEP or .brep, mm\n"
+                                     "  geometry PART --size H -o DIR   the part as GridForge numbers it (a .brep) with the sizes its mesher would use, for another mesher\n"
                                      "  sweep PLAN.json -o DIR   a study solved many times, some of its values "
                                      "changed from case to case: every case kept, and a table of what each gave\n"
                                      "  train DIR -o MODEL   a model trained on a sweep's cases, all on one mesh, "
@@ -2444,7 +2504,7 @@ int main(int argc, char *argv[])
                                            "not given takes the model's usual value.",
                                     "NAME=VALUE");
     parser.addOption(setOpt);
-    parser.addPositionalArgument("command", "convert, mesh, deck or solve");
+    parser.addPositionalArgument("command", "What to do: one of the commands above.");
     parser.addPositionalArgument("file", "The input file.");
     parser.process(app);
 

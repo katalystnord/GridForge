@@ -88,6 +88,7 @@ cd "$out"
     --deploy-deps-only "$kit/gf-calculix" \
     --deploy-deps-only "$kit/ccx" \
     --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/openfoam/gf-openfoam" \
+    --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/gmsh/gf-gmsh" \
     --desktop-file "$build/AppDir/usr/share/applications/gridforge.desktop" \
     --icon-file "$build/AppDir/usr/share/icons/hicolor/scalable/apps/gridforge.svg" \
     --plugin qt \

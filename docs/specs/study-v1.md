@@ -190,8 +190,12 @@ A thin wall is a face at least four times as wide (the root of its area)
 as the wall behind it is thick, measured from the face along its inward
 normal to the face opposite. Such a face, and the solid behind it, is
 meshed at its thickness over `throughWall` + 1: at half the thickness, a
-tetrahedron still spans the wall (measured on a 1.5 mm plate). The mesh's
-provenance names every face made finer.
+tetrahedron still spans the wall (measured on a 1.5 mm plate). A face
+larger than 20000 squares of that size, whose wall is thicker than 1.25 times
+its thinnest spot over most of its area, is made fine piece by piece instead,
+each by its own thickness (added 2026-12-26: the outside of an engine block is
+one face, thin only beside the bolt holes). The mesh's provenance names every face made finer, with its
+thinnest spot.
 
 A curved edge running close to another edge of the same face (the ring of a
 shaft's shoulder) is cut into pieces short enough that none reaches the edge
@@ -670,12 +674,15 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `modes` | a buckling step's number of buckling factors and mode shapes, a whole number, 1 or more; 1 if absent. A frequency step's number of lowest frequencies and mode shapes; 10 if absent. A frequency response's: 4.12; a response over time's: 4.13 |
 | `preload` | a buckling or a frequency step's: true takes the loads of the steps before it as a preload (ccx's `*STEP, PERTURBATION`), a buckling step's factors then on top of them; not on the first step; absent: false (added 2026-11-27) |
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
-| `increments` | initial, period, smallest, largest; absent: the solver's defaults |
+| `increments` | `initial`, `period`, `min`, `max`, times; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
 | `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
-A word in a step that this table does not have is refused, as is a list
+A word that this specification does not have is refused, in a step and
+everywhere else in the set-up and in a mesh step's parameters (added
+2026-12-26: `support` for `supports` left the part without supports), and so
+is a value of another kind, as a force given as a number. So is a list
 (`loads`, `supports`, ...) written without its brackets: such a load was
 dropped without a word before 2026-12-23.
 

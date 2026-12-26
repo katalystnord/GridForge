@@ -381,6 +381,7 @@ def a_model_takes_a_parts_dimension():
     with open(plan_file, "w") as f:
         json.dump(plan, f)
     where, model, out = (os.path.join(HERE, n) for n in ("dimension-sweep", "dimension-model", "dimension-asked"))
+    gf_study("trust", plan_file)
     gf_study("sweep", plan_file, "-o", where, "--jobs", "4")
     gf_study("train", where, "-o", model)
     said = json.load(open(os.path.join(model, "model.json")))

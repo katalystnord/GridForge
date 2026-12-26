@@ -19,6 +19,50 @@ License: LGPL-2+
 Comment: Copied from FreeCAD at commit ec74f4616e633f65cd1aca72fa13bd2869fe0ce5;
  each icon's metadata says "FreeCAD LGPL2+" (resources/icons/freecad/README.md).
 
+Files: resources/materials/freecad/*
+Copyright: FreeCAD's material card authors, each named in the card (General.Author)
+License: LGPL-2+
+Comment: Material cards from FreeCAD 26.3, commit
+ bdfd04f951df2520c80ef7229a83e37b1d89d4a2, unchanged; some say LGPL-2.1-or-later,
+ as the card itself says (General.License).
+
+Files: resources/materials/freecad/Standard/Aggregate/Concrete-EN-C35_45.FCMat
+       resources/materials/freecad/Standard/Aggregate/Concrete-Generic.FCMat
+       resources/materials/freecad/Standard/Aggregate/Reinforcement-FIB-B500.FCMat
+       resources/materials/freecad/Standard/Glass/Glass-E-GlassFibre.FCMat
+       resources/materials/freecad/Standard/Glass/Glass-Generic.FCMat
+       resources/materials/freecad/Standard/Glass/Glass-S2-GlassFibre.FCMat
+       resources/materials/freecad/Standard/Metal/Steel/CalculiX-Steel.FCMat
+       resources/materials/freecad/Standard/Metal/Steel/Steel-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/ABS-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/Acrylic-Glass-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PA6-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PC-Molded.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PET-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PLA-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PP-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PTFE-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PVC-Generic.FCMat
+       resources/materials/freecad/Standard/Wood/Wood-Generic.FCMat
+Copyright: Bernd Hahnebach, DaviKaur, Juergen Riegel, Michael Schloh von Bennewitz, Przemo Firszt, Uwe Stöhr, Yorik van Havre
+License: CC-BY-3.0
+Comment: Material cards from FreeCAD, unchanged; each names its author and license.
+
+Files: resources/materials/freecad/Standard/Default.FCMat
+       resources/materials/freecad/Standard/Metal/Aluminum/Aluminum-6061-T6.FCMat
+       resources/materials/freecad/Standard/Metal/Aluminum/Aluminum-7075-T6.FCMat
+Copyright: David Carter, FreeCAD
+License: CC-BY-4.0
+Comment: Material cards from FreeCAD, unchanged; each names its author and license.
+
+Files: resources/materials/freecad/Standard/Thermoplast/PEEK-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/PMMA-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/POM-Copolymer-Generic.FCMat
+       resources/materials/freecad/Standard/Thermoplast/POM-Homopolymer-Generic.FCMat
+Copyright: FreeCAD
+License: CC-BY-SA-4.0
+Comment: Material cards from FreeCAD, unchanged; each names its author and license.
+
 Files: netgen/*
 Copyright: Joachim Schoeberl and the NGSolve team, TU Wien
 License: LGPL-2.1
@@ -68,6 +112,18 @@ License: LGPL-2+
  .
  On Debian systems, the complete text of the GNU Library General Public
  License version 2 can be found in "/usr/share/common-licenses/LGPL-2".
+
+License: CC-BY-3.0
+ The license's text is at
+ https://creativecommons.org/licenses/by/3.0/legalcode
+
+License: CC-BY-4.0
+ The license's text is at
+ https://creativecommons.org/licenses/by/4.0/legalcode
+
+License: CC-BY-SA-4.0
+ The license's text is at
+ https://creativecommons.org/licenses/by-sa/4.0/legalcode
 
 License: GPL-2
  This program is free software; you can redistribute it and/or modify it

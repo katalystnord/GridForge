@@ -36,6 +36,9 @@ largest movements within 0.4 % of each other.
   whose foot stops dead, or swung against its stop. No load is needed beside it.
 - **A load let go**: give it in a static step before, and the opposite of it in this one, all at once.
   The swing is then told about where the load held the part; for small movements this is exact.
+- A gravity or a pressure in a static step before is ended as the swing starts (`*DLOAD, OP=NEW`):
+  ccx (2.23 and 2.24, checked) otherwise lets it swing the part a second time, without a word. On a
+  pulled beam knocked across, 0.233 mm for 0.0725; by hand 0.0727. A force before it does not do so.
 - The time step is made shorter where need be, so that a whole number of them fits
   between the times kept: ccx runs past the end otherwise.
 - The first time shown is the one the part has moved furthest at.

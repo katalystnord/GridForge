@@ -1,7 +1,9 @@
 #include "mesh/Layers.h"
+
 #include "core/SideFaces.h"
 
 #include "mesh/Boundary.h"
+#include "mesh/BoxGrid.h"
 
 #include <vtkCellData.h>
 #include <vtkCellType.h>
@@ -352,18 +354,41 @@ gf::core::ResultsSeries addLayers(const gf::core::ResultsSeries &mesh, const Lay
     // the room along its move, so that layers from both sides leave a
     // fifth of it between them for the tetrahedra (snappyHexMesh caps its
     // layers by their share of the distance to the middle likewise).
+    // Only a wall nearer than the move over four tenths counts: the triangles
+    // whose boxes the way there meets are all that need be asked.
+    double sides = 0;
+    std::vector<std::pair<V, V>> boxes;
+    for (const OutsideTriangle &t : out.triangles) {
+        V low = x[size_t(t.corners[0])], high = low;
+        for (vtkIdType c : t.corners)
+            for (size_t d = 0; d < 3; ++d)
+                low[d] = std::min(low[d], x[size_t(c)][d]), high[d] = std::max(high[d], x[size_t(c)][d]);
+        const double side = std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]});
+        sides += side;
+        for (size_t d = 0; d < 3; ++d)
+            low[d] -= 1e-6 * side, high[d] += 1e-6 * side;
+        boxes.emplace_back(low, high);
+    }
+    BoxGrid sorted(boxes.empty() ? 1 : sides / double(boxes.size()));
+    for (const auto &[low, high] : boxes)
+        sorted.add(low, high);
     for (vtkIdType v = 0; v < nodes; ++v) {
         if (!onWall[size_t(v)] || length(move[size_t(v)]) == 0)
             continue;
         const V u = unit(move[size_t(v)]);
         double nearest = -1;
-        for (const OutsideTriangle &t : out.triangles) {
+        const double reach = 1.000001 * length(move[size_t(v)]) / 0.4;
+        V low = x[size_t(v)], high = low;
+        for (size_t d = 0; d < 3; ++d)
+            (u[d] < 0 ? low : high)[d] += u[d] * reach;
+        sorted.touching(low, high, [&](int i) {
+            const OutsideTriangle &t = out.triangles[size_t(i)];
             if (std::find(t.corners.begin(), t.corners.end(), v) != t.corners.end())
-                continue;
+                return;
             const double h = rayHits(x[size_t(v)], u, x[size_t(t.corners[0])], x[size_t(t.corners[1])], x[size_t(t.corners[2])]);
             if (h > 0 && (nearest < 0 || h < nearest))
                 nearest = h;
-        }
+        });
         const double asked = length(move[size_t(v)]);
         if (nearest > 0 && asked > 0.4 * nearest) {
             scale[size_t(v)] = 0.4 * nearest / asked;

@@ -4,6 +4,7 @@
 // can do what a study needs and why another cannot, and refuse a broken
 // manifest with its reason.
 
+#include "core/StudyRun.h"
 #include "core/ToolkitTrust.h"
 #include "core/JobRunner.h"
 #include "core/Signals.h"
@@ -656,6 +657,24 @@ CASE(a_studys_own_toolkit_is_held_until_allowed_and_again_when_changed)
     write(a + "/run", "#!/bin/sh\necho other");
     write(a + "/run.exe", "MZ other");
     CHECK(held(a).size() == 1);
+    // A program it only "requires", beside it in the study, is run to ask
+    // its version: changed, it is asked about again (review 2026-12-26).
+    const QString c = study("c");
+    write(c + "/toolkits/own/toolkit.json",
+          QByteArray(manifest).replace(R"("requires": [])", R"("requires": [{"program": "../../helper"}])"));
+    write(c + "/helper", "#!/bin/sh");
+    CHECK(trustToolkit(held(c).front(), c, &error) && held(c).empty());
+    write(c + "/helper", "#!/bin/sh\necho other");
+    CHECK(held(c).size() == 1);
+    // What it holds is part of what made a step, whatever version it says.
+    ToolkitSet before = findToolkits({a + "/toolkits"}), after = findToolkits({b + "/toolkits"});
+    holdUntrusted(before, a), holdUntrusted(after, b);
+    CHECK(before.toolkits.front().contents != after.toolkits.front().contents);
+    CHECK(toolkitWho(before.toolkits.front()) != toolkitWho(after.toolkits.front()));
+    // A Gmsh script, the same way.
+    CHECK(!scriptTrusted("Box(1) = {0};"));
+    CHECK(trustScript("Box(1) = {0};", dir.filePath("box.geo"), &error) && scriptTrusted("Box(1) = {0};"));
+    CHECK(!scriptTrusted("Box(1) = {1};"));
     qunsetenv("GF_TRUSTED_TOOLKITS");
 }
 

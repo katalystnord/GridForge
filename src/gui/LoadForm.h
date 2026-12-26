@@ -86,6 +86,10 @@ public:
     void setEdge(int edge);
     // The mesh was made: the direction measured on it, said anew.
     void meshChanged() { showDirection(); }
+    // What another form of new faces was given, kept as one more is picked.
+    void takeFrom(const LoadForm &other);
+    // Whether something is chosen or typed that Apply would write.
+    bool pending() const;
     // Whether Edge is the direction chosen (an edge still wanted or given).
     bool wantsEdge() const;
 

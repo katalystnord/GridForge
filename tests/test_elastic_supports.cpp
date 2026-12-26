@@ -120,6 +120,7 @@ CASE(an_elastic_support_is_read_and_checked)
     CHECK(error.isEmpty() && setup.supports.size() == 3 && setup.supports[2].elastic == 11.2 && !setup.supports[0].elastic);
     for (double k : {0.0, -1.0})
         CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", k}}}}).startsWith("supports[0].elastic.stiffness: a number above 0"));
+    CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"along", 1}}}}).startsWith("supports[0].elastic.along: not a word here"));
     CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{}}}).startsWith("supports[0].elastic.stiffness"));
     CHECK(read({{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}, {"pushes only", 1}}}}) == "supports[0].elastic.pushes only: true or false");
     CHECK(!setup.supports[2].pushesOnly && setup.supports[2].elasticAlong == 0);
@@ -135,6 +136,24 @@ CASE(an_elastic_support_is_read_and_checked)
     step["supports"] = QJsonArray{QJsonObject{{"group", "Under"}, {"elastic", QJsonObject{{"stiffness", 1}}}}};
     gf::core::readSetup(with(study, "steps", QJsonArray{step})["setup"].toObject(), &error);
     CHECK(error.startsWith("steps[0].supports[0].elastic: an elastic support is there from the start"));
+}
+
+// A part nothing holds is refused before ccx gives it 3e11 mm (review
+// 2026-12-26); springs hold it square to their faces, and along them only
+// where they are given that too.
+CASE(springs_hold_a_part_the_ways_they_push)
+{
+    QString error;
+    auto deck = [&](const QJsonObject &elastic) {
+        const gf::core::Setup setup =
+            gf::core::readSetup(with(pad(), "supports", QJsonArray{QJsonObject{{"group", "Under"}, {"elastic", elastic}}})["setup"].toObject(), &error);
+        CHECK(error.isEmpty());
+        gf::core::ResultsSeries mesh = gf::mesh::meshStep(kBed + "/beam.step", gf::mesh::Recipe{10, 1}, &error);
+        gf::mesh::addGroupSets(mesh, setup, &error);
+        return analysisInp(setup, mesh, "mesh.inp", &error);
+    };
+    CHECK(deck({{"stiffness", 11.2}}).isEmpty() && error.contains("the part is not held: it can still move along"));
+    CHECK(!deck({{"stiffness", 11.2}, {"stiffness along", 1}}).isEmpty() && error.isEmpty());
 }
 
 CASE(springs_are_written_at_the_faces_points)

@@ -15,6 +15,7 @@
 #include <numeric>
 #include <numbers>
 #include <set>
+#include <vtkBoundingBox.h>
 
 #include <vtkCell.h>
 #include <vtkGenericCell.h>
@@ -26,6 +27,7 @@
 #include <vtkCellData.h>
 #include <vtkCellType.h>
 #include <vtkDataArray.h>
+#include <vtkMath.h>
 #include <vtkPointData.h>
 
 namespace gf::calculix {
@@ -654,6 +656,85 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
                   : QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nGFSPRINGS, %1\n").arg(inpNumber(setup.steps.front().startTemperature)));
 }
 
+// Nodes, and a way each is held in.
+using Held = std::set<std::pair<vtkIdType, std::array<double, 3>>>;
+
+// Which way a part can still move, held at these nodes in these directions;
+// empty when it cannot. ccx solves such a part all the same, with no
+// word: 1000 N on a box that nothing held moved it 3.4e11 mm, "solved"
+// (review 2026-12-26). Each held direction stops a motion of the whole, six
+// numbers (three along, three about the middle); what none of them stops is
+// free. Of each piece of the mesh by itself.
+QString freeToMove(vtkUnstructuredGrid *grid, const Held &held)
+{
+    std::vector<vtkIdType> piece(size_t(grid->GetNumberOfPoints()));
+    std::iota(piece.begin(), piece.end(), 0);
+    auto root = [&](vtkIdType p) {
+        while (piece[size_t(p)] != p)
+            p = piece[size_t(p)] = piece[size_t(piece[size_t(p)])];
+        return p;
+    };
+    std::set<vtkIdType> used;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        vtkIdType n;
+        const vtkIdType *p;
+        grid->GetCellPoints(c, n, p);
+        for (vtkIdType k = 1; k < n; ++k)
+            piece[size_t(root(p[k]))] = root(p[0]);
+        if (n > 0)
+            used.insert(p[0]);
+    }
+    std::map<vtkIdType, vtkBoundingBox> boxes;
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        boxes[root(p)].AddPoint(grid->GetPoint(p));
+    std::map<vtkIdType, std::array<std::array<double, 6>, 6>> stops;
+    for (vtkIdType p : used)
+        stops[root(p)];  // zeros: a piece nothing holds
+    for (const auto &[p, way] : held) {
+        const vtkIdType of = root(p);
+        const vtkBoundingBox &box = boxes[of];
+        double middle[3], x[3];
+        box.GetCenter(middle);
+        grid->GetPoint(p, x);
+        const double size = std::max(box.GetDiagonalLength(), 1e-300);
+        for (int k = 0; k < 3; ++k)
+            x[k] = (x[k] - middle[k]) / size;
+        // The motion at x of a turn w about the middle is w cross x; along
+        // the way held, that is w by x cross it.
+        const Vec turn = cross({x[0], x[1], x[2]}, way);
+        const std::array<double, 6> row{way[0], way[1], way[2], turn[0], turn[1], turn[2]};
+        for (size_t i = 0; i < 6; ++i)
+            for (size_t j = 0; j < 6; ++j)
+                stops[of][i][j] += row[i] * row[j];
+    }
+    for (auto &[of, m] : stops) {
+        double *a[6], v[6][6], *vectors[6], values[6];
+        for (size_t i = 0; i < 6; ++i)
+            a[i] = m[i].data(), vectors[i] = v[i];
+        vtkMath::JacobiN(a, 6, values, vectors);  // the largest first
+        std::array<double, 6> loose{};  // how much of each motion is free
+        bool any = false;
+        for (int k = 0; k < 6; ++k)
+            if (!(values[k] > 1e-13 * values[0])) {
+                any = true;
+                for (size_t i = 0; i < 6; ++i)
+                    loose[i] += v[i][k] * v[i][k];
+            }
+        if (!any)
+            continue;
+        if (!(values[0] > 0))
+            return "nothing holds it";
+        static const char *motions[6] = {"move along x", "move along y", "move along z",
+                                         "turn about x", "turn about y", "turn about z"};
+        QStringList named;
+        for (size_t i = 0; i < 6; ++i)
+            if (loose[i] > 0.1)
+                named << motions[i];
+        return "it can still " + (named.isEmpty() ? QString("move") : named.join(", "));
+    }
+    return {};
+}
+
 QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
               const std::vector<Bolt> &bolts)
 {
@@ -1193,6 +1274,40 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     // another group's at a shared edge, that one's share is written again.
     using NodeForces = std::map<std::pair<long long, int>, double>;
     std::map<QString, NodeForces> acting;
+    // The pressures, the same way (loadadd.f): each group's on each element
+    // side. And each group's gravity: ccx takes one in another direction for
+    // one more, beside the first (bodyadd.f).
+    using SidePressures = std::map<std::pair<long long, int>, double>;
+    std::map<QString, SidePressures> pressing;
+    std::map<QString, std::vector<std::array<double, 3>>> pulling;
+    Held held;
+    bool byHand = false;
+    auto hold = [&](const QString &group, bool fixed, bool symmetry, const gf::core::Movement &move) {
+        const gf::core::NamedSet *set = find(mesh, group, true);
+        if (!set)
+            return;
+        const int axis = symmetry && !fixed ? planeAxis(mesh, group) : -1;
+        const bool by[3] = {fixed || axis == 0 || move.x.has_value(), fixed || axis == 1 || move.y.has_value(),
+                            fixed || axis == 2 || move.z.has_value()};
+        for (auto p : set->members)
+            for (int d = 0; d < 3; ++d)
+                if (by[d])
+                    held.insert({vtkIdType(p), {double(d == 0), double(d == 1), double(d == 2)}});
+    };
+    // On springs: square to each face, and along it where they hold that too.
+    auto holdSupport = [&](const gf::core::Support &s) {
+        if (!s.elastic)
+            return hold(s.group, s.fixed, s.symmetry, s.displacement);
+        for (const OuterFace &f : outerFaces(mesh, setup, sides, s.group, &byNodes))
+            for (const GaussPoint &p : pointsOf(mesh.points.front().grid, f))
+                for (const auto &[n, share] : p.shape) {
+                    held.insert({n, p.normal});
+                    if (s.elasticAlong > 0)
+                        for (const auto &way : alongFace(p.normal))
+                            held.insert({n, way});
+                }
+    };
+    bool wasLarge = false;  // an earlier step's large displacements, which ccx keeps on until told NO
     std::map<QString, QString> spinning;  // each set's axis, as written
     std::set<QString> wasThrough;  // the groups whose force acts through a point
     // Heat over time from a steady state: that state first, a step of its own
@@ -1228,7 +1343,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // After it, supports and forces stand; heat's loads are given anew.
         const bool resumed = settled && step.overTime;
         if (step.replace)
-            acting.clear(), spinning.clear();
+            acting.clear(), spinning.clear(), pressing.clear(), pulling.clear();
         // Every material a load by mass acts on needs a density.
         auto needDensity = [&](const QString &on, const char *what) {
             for (const auto &[group, material] : setup.assign) {
@@ -1242,7 +1357,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     fault(QString("step %1: %2, but material %3 has no Density").arg(step.name, what, m->name));
             }
         };
+        // How a part swings is told alone: no load of a step before is
+        // ended, or written again, among those that swing.
+        if (gf::core::ofModes(step))
+            acting.clear(), pressing.clear(), pulling.clear();
         std::map<QString, NodeForces> set;  // by this step
+        std::map<QString, SidePressures> pressed;
+        std::map<QString, std::vector<std::array<double, 3>>> pulled;
         // A response over time's loads, each by its own table. ccx stops when two
         // with different ones meet at a node or on a face ("it is not allowed to
         // define two concentrated loads/fluxes with different amplitudes in one
@@ -1266,6 +1387,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             "the supports from the start are written again, as OP=NEW drops them too\n")
                         .arg(step.name);
         QString goesOn;  // an impact's steps after the first, and how many
+        QString gone;    // the card that ends the loads before a swing
         int more = 0;
         const bool buckle = step.kind == "buckle";
         if (buckle && step.loads.empty())
@@ -1357,7 +1479,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         const gf::core::Increments &inc = step.increments;
         const bool given = inc.initial || inc.period || inc.min || inc.max;
         const double period = inc.period.value_or(1);
-        QString stepLine = nlgeom ? "*STEP, NLGEOM" : "*STEP";
+        QString stepLine = nlgeom ? "*STEP, NLGEOM" : wasLarge ? "*STEP, NLGEOM=NO" : "*STEP";
         QString staticLines = "*STATIC\n";
         if (given) {
             const double smallest = inc.min.value_or(1e-5 * period);
@@ -1423,7 +1545,20 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             }
         } else {
             deck += stepLine + "\n" + staticLines;
+            wasLarge = nlgeom;
         }
+        // What holds it: the supports and movements up to here.
+        if (step.replace || &step == &steps.front()) {
+            held.clear();
+            for (const gf::core::Support &s : setup.supports)
+                holdSupport(s);
+        }
+        for (const gf::core::Support &s : step.supports)
+            holdSupport(s);
+        for (const gf::core::Load &l : step.loads)
+            if (l.kind == gf::core::Load::Kind::Displacement)
+                hold(l.group, false, false, l.displacement);
+        byHand = byHand || !step.raw.isEmpty();
         QString moves;
         // ccx's OP=NEW (boundarys.f) drops the start's supports with the
         // rest, so a replacing step holds them again.
@@ -1478,6 +1613,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                              step.dampingLaw ? byLaw : *step.damping > 0 ? QString("damping %1 of critical").arg(inpNumber(*step.damping)) : QString("no damping"),
                              step.preload ? "standing still under the loads before it" : step.moving.empty() ? "rest" : "a speed", step.preload ? ", PERTURBATION" : "");
             deck += lawCard;
+            // ccx (2.23 and 2.24, checked) lets the gravity and the pressures of
+            // the steps before swing it a second time; the forces it does not.
+            if (step.preload)
+                gone = QString("** step %1: the loads before it hold it as it stands, and are no part of the swing\n*DLOAD, OP=NEW\n").arg(step.name);
             // A mode on no line has none.
             if (*step.damping > 0 || !step.dampingByMode.empty())
                 deck += "*MODAL DAMPING\n";
@@ -1565,6 +1704,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         const std::vector<Part> &pieces = all[0];
         // Loads by tables are gathered first: where they meet, ccx takes only one.
         const bool gathered = swings || std::any_of(pieces.begin(), pieces.end(), [](const Part &p) { return p.unbalanced || !p.load.share.points.empty(); });
+        deck += gone;
         QString cloadsLater, dloadsLater;
         QString cloadsNow, dloadsNow;  // set aside when the later half begins
         bool later = false;
@@ -1600,6 +1740,22 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 && outerFaces(mesh, setup, sides, l.group, &byNodes).empty())
                 fault(QString("step %1: group \"%2\" has no face on the outside of the mesh for the load to act on")
                           .arg(step.name, l.group));
+            // Some of its faces inside, between two solids: the load went on
+            // the others alone, with no word (review 2026-12-26).
+            if (const gf::core::Group *g = setup.group(l.group);
+                g && !sides.empty()
+                && (l.kind == Kind::Pressure || l.kind == Kind::Force || l.kind == Kind::HeatFlux || l.kind == Kind::Film)) {
+                std::set<int> outside;
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
+                    if (const auto at = sides.find(gf::core::sideKey(f.corners)); at != sides.end())
+                        outside.insert(at->second);
+                for (int f : g->faces)
+                    if (!outside.empty() && !outside.count(f))
+                        fault(QString("step %1: group \"%2\": face %3 is inside the part, between two solids, where a "
+                                      "load does not act; take it out of the group")
+                                  .arg(step.name, l.group)
+                                  .arg(f));
+            }
             if (l.kind == Kind::Bolt) {
                 for (const Bolt &b : bolts)
                     if (b.group == l.group) {
@@ -1655,11 +1811,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 fluxCard += QString("%1, BF, %2\n")
                               .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(heat));
             } else if (l.kind == Kind::Pressure) {
-                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
-                    if (gathered)
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes)) {
+                    if (gathered) {
                         pressuresHere[half][{elementId(f.cell), f.side}].push_back({number - 2, l.pressure});
-                    else
-                        dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
+                        continue;
+                    }
+                    dloads += QString("%1, P%2, %3\n").arg(elementId(f.cell)).arg(f.side).arg(inpNumber(l.pressure));
+                    pressed[l.group][{elementId(f.cell), f.side}] += l.pressure;
+                }
             } else if (l.kind == Kind::Force) {
                 // Each node's share of each face it is on (outerFaces: a
                 // quadratic triangle's corners take none, an 8-node
@@ -1712,8 +1871,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 for (const auto &[id, p] : byId)
                     for (int d = 0; d < 3; ++d) {
                         const double more = l.at ? turns[p][size_t(d)] : 0;
-                        if (by[d] && (*by[d] != 0 || more != 0 || acting[l.group].count({id, d + 1}))) {
-                            const double share = *by[d] * weight[p] / total + more;
+                        // The group's force is this one now: what an earlier step gave it in
+                        // a direction not said here ends (0), as it does in one said to be 0.
+                        if (by[d].value_or(0) != 0 || more != 0 || acting[l.group].count({id, d + 1})) {
+                            const double share = by[d].value_or(0) * weight[p] / total + more;
                             if (gathered) {
                                 forcesHere[half][{id, d + 1}].push_back({number - 2, share});
                                 continue;
@@ -1788,9 +1949,24 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                         pulls[half].push_back({on, {x / size, y / size, z / size}, {{number - 2, size}}});
                     continue;
                 }
-                dloads += QString("%1, GRAV, %2, %3, %4, %5\n")
-                              .arg(l.group.isEmpty() ? QString("EALL") : inpName(l.group), inpNumber(size),
-                                   inpNumber(x / size), inpNumber(y / size), inpNumber(z / size));
+                auto gravity = [&](double g, const std::array<double, 3> &along) {
+                    dloads += QString("%1, GRAV, %2, %3, %4, %5\n")
+                                  .arg(on, inpNumber(g), inpNumber(along[0]), inpNumber(along[1]), inpNumber(along[2]));
+                };
+                const std::array<double, 3> along{x / size, y / size, z / size};
+                // An earlier step's in another direction ends first.
+                if (const auto before = pulling.find(l.group); before != pulling.end() && !buckle) {
+                    for (const std::array<double, 3> &was : before->second)
+                        if (std::abs(was[0] * along[0] + was[1] * along[1] + was[2] * along[2] - 1) > 1e-10) {
+                            gravity(0, was);
+                            deck += QString("** step %1: the gravity of an earlier step, in another direction, ends "
+                                            "here\n")
+                                        .arg(step.name);
+                        }
+                    pulling.erase(before);
+                }
+                gravity(size, along);
+                pulled[l.group].push_back(along);
             }
         }
         if (later) {
@@ -1925,6 +2101,32 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 for (const auto &[at, share] : forces)
                     acting[group][at] = share;
         }
+        if (!buckle) {
+            // The pressures of other groups on a side this step presses.
+            for (const auto &[group, sides] : pressed)
+                pressing.erase(group);  // the group's new pressure, not the old
+            SidePressures again;
+            for (const auto &[group, sides] : pressed)
+                for (const auto &[at, p] : sides)
+                    for (const auto &[other, held] : pressing)
+                        if (held.count(at))
+                            again[at] = 0;
+            for (auto &[at, sum] : again)
+                for (const auto &[other, held] : pressing)
+                    if (const auto kept = held.find(at); kept != held.end())
+                        sum += kept->second;
+            for (const auto &[at, sum] : again)
+                dloads += QString("%1, P%2, %3\n").arg(at.first).arg(at.second).arg(inpNumber(sum));
+            if (!again.empty())
+                deck += QString("** step %1: on %2 of its element sides the pressure of an earlier step is written "
+                                "again, which ccx would drop\n")
+                            .arg(step.name)
+                            .arg(again.size());
+            for (const auto &[group, sides] : pressed)
+                pressing[group] = sides;
+            for (const auto &[group, along] : pulled)
+                pulling[group] = along;
+        }
         // A replacing step writes each card, empty or not, with OP=NEW: on
         // the step's first card of its kind, the only one ccx reads it on.
         const QString op = step.replace ? ", OP=NEW" : "";
@@ -2032,6 +2234,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (!step.raw.isEmpty())
             deck += "** given by hand in the study:\n" + step.raw.join('\n') + "\n";
         const QString outputsAsked = deck.mid(outputsFrom);
+        // Not of a free part's natural frequencies or swing, or of one that
+        // flies, which are asked for as they are; nor where contact, bolts, or
+        // lines given by hand, may hold it.
+        if (!heatOnly && !frequency && !impact && !gf::core::ofModes(step) && !byHand
+            && ((setup.contacts.empty() && bolts.empty()) || held.empty()))
+            if (const QString free = freeToMove(mesh.points.front().grid, held); !free.isEmpty())
+                fault(QString("step %1: the part is not held: %2. Add a support, or a symmetry plane, that stops it")
+                          .arg(step.name, free));
         deck += "*END STEP\n";
         for (int k = 0; k < more; ++k)
             deck += goesOn + outputsAsked + "*END STEP\n";
