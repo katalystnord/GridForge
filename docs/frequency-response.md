@@ -144,6 +144,23 @@ The two halves stay in the file for ParaView; the window does not offer them.
 `results/over-frequency.csv` has both against the frequency. The window draws it by
 powers of ten, in the dock Over Frequency; a click shows that frequency.
 
+### What holds the part
+
+With `reaction` among the step's output, as Add Step sets it, the most each support pushes back with in the cycle is a column of
+`over-frequency.csv` and a curve in Over Frequency: what a mount or a bolt pattern must stand. After a
+step that loads the part first, it is the swing's alone.
+
+These forces need more modes than the movement does. A push that goes straight through a stiff part to its
+support is carried by modes far above the range, and what is left out is missing at every
+frequency alike. GridForge finds it from the balance of forces (the push, what the mass throws about, what holds it) and says how many
+newtons it is, where the loads are forces, moments and gravity. The beam below, 10 N at its end:
+
+| modes | left out | at 20 Hz; by hand 10.14 N | at the resonance; by hand 391.5 N |
+|---|---|---|---|
+| 20 | 0.72 N | 9.42 N | 391.1 N |
+| 50 | 0.28 N | 9.86 N | 391.1 N |
+| 150 | 0.10 N | 10.04 N | 391.1 N |
+
 ## Held to the answer by hand
 
 A steel beam 200 x 10 x 16 mm, fixed at one end, 10 N across the other, 20 to 1500 Hz,
@@ -171,4 +188,5 @@ The second bending is lower as solved because a beam 10 mm thick also shears.
   part's own static share is missing with too few. The Job log warns when they do not
   reach one and a half times the range.
 - A part shaken by its supports. (With contact it would need more of ccx's file than is in it.)
-- Reactions, and a part held nowhere: refused, not checked yet.
+- A part held nowhere: refused, not checked yet. Reactions in a [response over time](response-over-time.md).
+- The share of the load the modes leave out is told, not made up for, as Ansys' residual vectors do.

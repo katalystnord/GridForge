@@ -5,6 +5,7 @@
 #include "calculix/FrdToVtk.h"
 #include "calculix/InpSets.h"
 #include "gui/ResultsFile.h"
+#include "core/Stress.h"
 #include "core/Convergence.h"
 #include "core/TestCurve.h"
 #include "shear_flow.h"
@@ -208,6 +209,30 @@ CASE(what_has_torn_away_is_not_drawn)
     const vtkSmartPointer<vtkUnstructuredGrid> whole = r.model(0, "DISP (magnitude)"), rest = r.model(1, "DISP (magnitude)");
     CHECK(whole && whole->GetNumberOfCells() == 4 && rest && rest->GetNumberOfCells() == 3);
     CHECK(rest && rest->GetPointData()->GetArray("DISP"));
+}
+
+CASE(the_halves_of_a_cycle_are_not_offered)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString bar = QString(GF_FIXTURES) + "/calculix/bar-increments/bar";
+    gf::core::ResultsSeries s = gf::calculix::toSeries(gf::calculix::readFrd(bar + ".frd"), "bar.frd", &error);
+    for (gf::core::TimePoint &t : s.points)
+        for (const char *name : {gf::core::kCycleShapeName, "DISPI", "FORC", "FORCI"}) {
+            vtkSmartPointer<vtkDataArray> a;
+            a.TakeReference(t.grid->GetPointData()->GetArray("DISP")->NewInstance());
+            a->DeepCopy(t.grid->GetPointData()->GetArray("DISP"));
+            a->SetName(name);
+            t.grid->GetPointData()->AddArray(a);
+        }
+    const QString path = dir.filePath("results.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error));
+    ResultsFile r;
+    CHECK(r.open(path, &error));
+    const QStringList fields = r.fields();
+    CHECK(fields.contains(QString(gf::core::kCycleShapeName) + " (magnitude)"));
+    for (const char *half : {"DISP", "DISPI", "FORC", "FORCI"})
+        CHECK(!fields.contains(QString(half) + " (magnitude)"));
 }
 
 CASE(the_model_at_each_increment_carries_the_field_asked_for)

@@ -363,7 +363,17 @@ int main(int argc, char *argv[])
         notes << beyond;
     // Shaken: its table, and the natural frequencies it is made of.
     const bool swings = setup.steps.back().kind == gf::core::kResponseOverTime;
-    const gf::core::TimeTable shaken = swings ? gf::calculix::swingTable(results, setup) : gf::calculix::responseTable(results, setup);
+    gf::core::TimeTable shaken = swings ? gf::calculix::swingTable(results, setup) : gf::calculix::responseTable(results, setup);
+    {
+        QString leftOut;
+        const gf::core::TimeTable held = gf::calculix::supportForces(setup, solve.mesh, results, &leftOut);
+        for (qsizetype c = shaken.heads.isEmpty() ? 0 : 1; c < held.heads.size(); ++c) {
+            shaken.heads << held.heads[c];
+            shaken.columns.push_back(held.columns[size_t(c)]);
+        }
+        if (!leftOut.isEmpty())
+            notes << leftOut;
+    }
     std::vector<double> natural;
     if (gf::core::ofModes(setup.steps.back())) {
         QString why;

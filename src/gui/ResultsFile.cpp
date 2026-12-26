@@ -176,7 +176,7 @@ bool ResultsFile::open(const QString &path, QString *error)
             continue;
         // The two halves of a cycle: neither is a state of the part, and
         // ParaView has them.
-        if (const QString half = d->GetName(); shaken && (half == "DISP" || half == "DISPI" || half == "ERROR" || half == "ERRORI"))
+        if (const QString half = d->GetName(); shaken && (half == "DISP" || half == "DISPI" || half == "FORC" || half == "FORCI" || half == "ERROR" || half == "ERRORI"))
             continue;
         if (d->GetNumberOfComponents() == 1)
             m_fields << d->GetName();

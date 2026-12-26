@@ -55,6 +55,7 @@
 #include "calculix/ViewFactors.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
+#include "core/TimeTable.h"
 
 #include <QJsonArray>
 #include <QString>
@@ -92,6 +93,15 @@ QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
 // A foam fitted to a test and pressed or pulled further than that test went: how far, when
 // and in how many elements, from the movement (so whatever the step was asked to give).
 QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results);
+
+// What each group held still pushes the part with, in a frequency response that gives
+// reactions: the most in the cycle, a row a frequency as responseTable's. *note says where
+// the modes leave out a part of the load: ccx's reactions are the modes' alone, and what
+// the higher ones would have carried straight through is missing at every frequency alike.
+// It is told from the balance of what is pushed, moved and held, where the loads are
+// forces, moments and gravity and nothing else holds the part.
+gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,
+                                  QString *note);
 
 // What an impact has torn away by a time point: the mesh's elements marked torn in its
 // results (Impact's markTorn), and a group's share of its own volume, with how many.

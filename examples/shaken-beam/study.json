@@ -21,7 +21,7 @@
     "to": 1500,
     "damping": 0.02,
     "loads": [{"group": "Tip", "force": {"y": 10}}],
-    "output": ["displacement", "stress"]
+    "output": ["displacement", "reaction", "stress"]
    }
   ]
  },

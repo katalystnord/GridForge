@@ -531,6 +531,9 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
 endif()
 
 # A part shaken over a range of frequencies (docs/frequency-response.md).
+# NEGATIVE CHECKS, 2026-12-26, what holds a shaken part: red with the second half of the
+# cycle left out, the mass not counted, the balance told of a load not summed; and
+# test_results_file's with the force's halves offered as fields.
 # NEGATIVE CHECKS, 2026-12-26, damping by mass and stiffness: red with the two changed about
 # in the deck, a coefficient below 0 let through, the single modes'
 # kept beside it, no note of modes damped too much; the walkthrough's with the button dead.

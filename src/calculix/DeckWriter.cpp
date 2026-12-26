@@ -1,4 +1,5 @@
 #include "calculix/DeckWriter.h"
+#include "calculix/FrequencyResponse.h"
 #include "core/SideFaces.h"
 
 #include "calculix/InpWriter.h"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -1952,8 +1954,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
             if (ofHeat && !hot)
                 fault(QString("step %1: output \"%2\" is a heat or a thermal stress step's").arg(step.name, o));
-            if (gf::core::ofModes(step) && o != "displacement" && o != "stress")
-                fault(QString("step %1: output \"%2\"; a %3 gives displacement and stress").arg(step.name, o, step.kind));
+            if (gf::core::ofModes(step) && o != "displacement" && o != "stress" && !(step.response && o == "reaction"))
+                fault(QString("step %1: output \"%2\"; a %3 gives displacement%4 and stress")
+                          .arg(step.name, o, step.kind, step.response ? ", reaction" : ""));
             if (!ofHeat && heatOnly)
                 fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));
@@ -2062,6 +2065,105 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     for (int k = 0; k < 60; ++k)
         (left((least + most) / 2) > 0 ? least : most) = (least + most) / 2;
     return std::max(1.0, std::round(most));  // a start, said shortly
+}
+
+gf::core::TimeTable supportForces(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results,
+                                  QString *note)
+{
+    using Swing = std::array<std::complex<double>, 3>;  // x cos(wt) - y sin(wt), as ccx's halves
+    note->clear();
+    gf::core::TimeTable table;
+    if (setup.steps.empty() || !setup.steps.back().response || mesh.points.empty() || results.points.empty()
+        || !results.points.front().grid->GetPointData()->GetArray("FORC"))
+        return table;
+    const gf::core::AnalysisStep &step = setup.steps.back();
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    QStringList groups;
+    bool all = true;  // every support is a group held still, so what is held is all told
+    for (const auto *list : {&setup.supports, &step.supports})
+        for (const gf::core::Support &s : *list) {
+            if (s.elastic || !find(mesh, s.group, true))
+                all = false;
+            else if (!groups.contains(s.group))
+                groups << s.group;
+        }
+    if (groups.isEmpty())
+        return table;
+    table.heads << "frequency Hz";
+    for (const QString &g : groups)
+        table.heads << QString("force in %1 N").arg(g);
+    table.columns.resize(size_t(table.heads.size()));
+    // A node on two of them is held once.
+    std::set<vtkIdType> held;
+    for (const QString &g : groups)
+        held.insert(find(mesh, g, true)->members.begin(), find(mesh, g, true)->members.end());
+    const bool balanced = all && std::all_of(step.loads.begin(), step.loads.end(), [](const gf::core::Load &l) {
+        return l.kind == gf::core::Load::Kind::Force || l.kind == gf::core::Load::Kind::Moment || l.kind == gf::core::Load::Kind::Gravity;
+    });
+    auto sizeOf = [](const Swing &f) {
+        double rr = 0, ii = 0, ri = 0;
+        for (const auto &c : f)
+            rr += c.real() * c.real(), ii += c.imag() * c.imag(), ri += c.real() * c.imag();
+        return largestInCycle(rr, ii, ri);
+    };
+    double least = INFINITY, missing = 0, pushed = 0;
+    for (const gf::core::TimePoint &t : results.points) {
+        vtkPointData *pd = t.grid->GetPointData();
+        vtkDataArray *force[2] = {pd->GetArray("FORC"), pd->GetArray("FORCI")}, *moved[2] = {pd->GetArray("DISP"), pd->GetArray("DISPI")};
+        const std::vector<vtkIdType> to = pointsIn(grid, t.grid);
+        auto at = [&](vtkDataArray **halves, vtkIdType node) {
+            Swing v{};
+            if (halves[0] && halves[1] && to[size_t(node)] >= 0)
+                for (int d = 0; d < 3; ++d)
+                    v[size_t(d)] = {halves[0]->GetComponent(to[size_t(node)], d), halves[1]->GetComponent(to[size_t(node)], d)};
+            return v;
+        };
+        table.columns[0].push_back(t.time);
+        for (qsizetype g = 0; g < groups.size(); ++g) {
+            Swing sum{};
+            for (vtkIdType p : find(mesh, groups[g], true)->members)
+                for (size_t d = 0; d < 3; ++d)
+                    sum[d] += at(force, p)[d];
+            table.columns[size_t(g + 1)].push_back(force[0] && force[1] ? sizeOf(sum) : NAN);
+        }
+        if (!balanced || !force[0] || !force[1] || !moved[0] || !moved[1])
+            continue;
+        // Pushed, held and thrown about by its own mass: nothing is left over but what the modes leave out.
+        const double w = 2 * std::numbers::pi * t.time;
+        Swing over{}, thrown{}, push{};
+        for (vtkIdType p : held)
+            for (size_t d = 0; d < 3; ++d)
+                over[d] += at(force, p)[d];
+        double mass = 0;
+        for (const auto &[group, material] : setup.assign)
+            if (const gf::core::Material *m = setup.material(material); m && m->values.count("Density"))
+                for (vtkIdType c : cellsOf(mesh, group))
+                    for (const GaussPoint &p : pointsOf(grid, c)) {
+                        mass += p.size * m->values.at("Density");
+                        for (const auto &[node, share] : p.shape)
+                            for (size_t d = 0; d < 3; ++d)
+                                thrown[d] += w * w * p.size * m->values.at("Density") * share * at(moved, node)[d];
+                    }
+        for (const gf::core::Load &l : step.loads)
+            if (l.kind != gf::core::Load::Kind::Moment) {
+                const double size = (l.kind == gf::core::Load::Kind::Gravity ? mass : 1) * (l.share.points.empty() ? 1 : gf::core::valueAt(l.share.points, t.time)),
+                             lag = l.lag * std::numbers::pi / 180;
+                const std::array<double, 3> v{l.vector.x.value_or(0), l.vector.y.value_or(0), l.vector.z.value_or(0)};
+                for (size_t d = 0; d < 3; ++d)
+                    push[d] += size * v[d] * std::complex<double>(std::cos(lag), -std::sin(lag));
+            }
+        // Where the mass is thrown about least, the damping, which is in neither, matters least.
+        if (const double much = sizeOf(thrown); much < least) {
+            for (size_t d = 0; d < 3; ++d)
+                over[d] += thrown[d] + push[d];
+            least = much, missing = sizeOf(over), pushed = sizeOf(push);
+        }
+    }
+    if (pushed > 0 && missing > 0.02 * pushed)
+        *note = QString("the %1 modes leave out %2 N of the %3 N that push the part, so the forces in what holds it may be off by as much at every "
+                        "frequency: little at a resonance, much away from one; ask for more modes")
+                    .arg(step.modes).arg(missing, 0, 'g', 2).arg(pushed, 0, 'g', 3);
+    return table;
 }
 
 QStringList foamNotes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const gf::core::ResultsSeries &results)

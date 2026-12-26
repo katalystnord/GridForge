@@ -340,7 +340,13 @@ int solvePulled(const QString &gfStudy, const QString &examples, const QString &
                 swingByHand(free, 10, free[0].w / (2 * std::numbers::pi), 0.02));
     CHECK(std::abs(peak["most"].toDouble() / swingByHand(tight, 10, first, 0.02) - 1) < 0.01);
     CHECK(tables[0].columns[0][0] == 20 && std::abs(tables[0].columns[1][0] / swingByHand(tight, 10, 20, 0.02) - 1) < 0.01);
-    CHECK(reports[0]["notes"].toArray().size() == 1 && reports[0]["notes"].toArray()[0].toString().contains("what is told is the swing alone"));
+    // The swing's forces alone, not the pull: 10 N shakes it, 20000 N pulled.
+    CHECK(reports[0]["notes"].toArray().size() == 2
+          && reports[0]["notes"].toArray()[0].toString().contains("of the 10 N that push the part")
+          && reports[0]["notes"].toArray()[1].toString().contains("what is told is the swing alone"));
+    const QJsonObject held = response["peaks"].toArray()[2].toObject();
+    std::printf("its root holds %g N\n", held["most"].toDouble());
+    CHECK(held["quantity"] == "force in Root" && held["most"].toDouble() > 300 && held["most"].toDouble() < 450);
 
     const gf::core::TimeTable &t = tables[1];
     CHECK(t.rows() == 75 && std::abs(t.columns[0][0] - 0.0004) < 1e-12 && std::abs(t.columns[0].back() - 0.03) < 1e-12);

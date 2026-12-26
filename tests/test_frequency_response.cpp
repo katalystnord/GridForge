@@ -186,7 +186,7 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
     // *BOUNDARY would shake it.
     const QString modes = "*STEP\n*FREQUENCY, STORAGE=YES\n20\n", sum = "*STEP\n*STEADY STATE DYNAMICS\n20, 1500, 10, 3.\n*MODAL DAMPING\n1, 20, 0.02\n*CLOAD\n";
     CHECK(deck.contains(modes + "*END STEP\n") && deck.contains(sum));
-    CHECK(deck.endsWith("*NODE FILE\nU\n*EL FILE\nS\n*END STEP\n"));
+    CHECK(deck.endsWith("*NODE FILE\nU, RF\n*EL FILE\nS\n*END STEP\n"));
     s.steps[0].supports = s.supports;
     s.supports.clear();
     deck = analysisInp(s, mesh, "mesh.inp", &error);
@@ -307,8 +307,8 @@ CASE(the_deck_finds_the_modes_and_then_sums_them)
           == "step Shaken: a frequency response of a part held nowhere is not checked yet");
     CHECK(refused([](gf::core::Setup &t) { t.supports[0].fixed = false, t.supports[0].displacement.y = 0.5; })
               .startsWith("step Shaken: Root is moved by 0.5; a frequency response takes supports that hold still"));
-    CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "reaction"; })
-          == "step Shaken: output \"reaction\"; a frequency response gives displacement and stress");
+    CHECK(refused([](gf::core::Setup &t) { t.steps[0].output << "strain"; })
+          == "step Shaken: output \"strain\"; a frequency response gives displacement, reaction and stress");
     CHECK(refused([](gf::core::Setup &t) { t.contacts.push_back({"Root", "Tip", 1e6}); }).contains("of parts in contact needs a static step before it"));
 }
 
@@ -463,6 +463,60 @@ CASE(ccxs_two_halves_become_one_result_at_each_frequency)
     CHECK(responseTable(series, s).rows() == 0);
 }
 
+CASE(what_holds_a_shaken_part_is_told_with_what_the_modes_leave_out)
+{
+    // Moved whole by 0.001 mm, a quarter of a cycle behind by 0.002: its mass, 32000 mm3 of
+    // steel, pulls at what holds it by hand, and so does the push of 10 N along y.
+    QString error;
+    gf::core::Setup setup = beam({{"output", QJsonArray{"displacement", "reaction"}}}, &error);
+    gf::core::ResultsSeries mesh = gf::mesh::meshStep(QString(GF_EXAMPLES) + "/shaken-beam/beam.step", gf::mesh::Recipe{8, 2}, &error);
+    gf::mesh::addGroupSets(mesh, setup, &error);
+    const double hz = 100, w = 2 * std::numbers::pi * hz, thrown = 7.85e-9 * 32000 * w * w;
+    std::vector<vtkIdType> root;
+    for (const gf::core::NamedSet &s : mesh.sets)
+        if (s.nodes && s.name == "Root")
+            root = s.members;
+    CHECK(!root.empty());
+    auto shaken = [&](double short_) {
+        gf::core::ResultsSeries out;
+        gf::core::TimePoint t;
+        t.time = hz;
+        t.grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        t.grid->DeepCopy(mesh.points.front().grid);
+        const vtkIdType n = t.grid->GetNumberOfPoints();
+        for (const auto &[name, move, held] : {std::tuple{"DISP", 0.001, 0.0}, std::tuple{"DISPI", 0.002, 0.0}, std::tuple{"FORC", 0.0, -(10 - short_ + thrown * 0.001)},
+                                               std::tuple{"FORCI", 0.0, -thrown * 0.002}}) {
+            vtkNew<vtkDoubleArray> a;
+            a->SetName(name);
+            a->SetNumberOfComponents(3);
+            a->SetNumberOfTuples(n);
+            a->Fill(0);
+            for (vtkIdType p = 0; p < n; ++p)
+                a->SetComponent(p, 1, move);
+            for (vtkIdType p : root)
+                a->SetComponent(p, 1, move + held / double(root.size()));
+            t.grid->GetPointData()->AddArray(a);
+        }
+        out.points.push_back(t);
+        return out;
+    };
+    QString note;
+    gf::core::TimeTable table = supportForces(setup, mesh, shaken(0), &note);
+    CHECK(table.heads == QStringList({"frequency Hz", "force in Root N"}) && table.rows() == 1);
+    CHECK(table.rows() == 1 && std::abs(table.columns[1][0] / std::hypot(10 + thrown * 0.001, thrown * 0.002) - 1) < 1e-4);
+    CHECK(note.isEmpty());
+    supportForces(setup, mesh, shaken(1.5), &note);
+    CHECK(note.startsWith("the 20 modes leave out 1.5 N of the 10 N that push the part"));
+    // With a load whose push is not summed here, nothing is said of the balance.
+    setup.steps[0].loads.push_back(setup.steps[0].loads[0]);
+    setup.steps[0].loads.back().kind = gf::core::Load::Kind::Pressure;
+    CHECK(supportForces(setup, mesh, shaken(1.5), &note).rows() == 1 && note.isEmpty());
+    // No reactions asked for: none told.
+    gf::core::ResultsSeries without = shaken(0);
+    without.points[0].grid->GetPointData()->RemoveArray("FORC");
+    CHECK(supportForces(setup, mesh, without, &note).rows() == 0);
+}
+
 CASE(a_study_is_shaken_and_its_range_and_damping_edited)
 {
     QTemporaryDir dir;
@@ -603,6 +657,22 @@ Hand byHand(double hz, double damping, double second = 0)
     return h;
 }
 
+// The force at the root, N, 10 N at the end: that, and w w - 2 i z w wn times the mass each
+// mode throws, its mean along the beam 2 sigma / b.
+double rootByHand(double hz, double damping)
+{
+    std::complex<double> sum = 10;
+    const double w = 2 * std::numbers::pi * hz, mass = kDensity * kArea * kLength;
+    for (int n = 0; n < 4; ++n) {
+        const double b = kBeta[n], own = 2 * std::numbers::pi * naturalByHand(n);
+        const double sigma = (std::cosh(b) + std::cos(b)) / (std::sinh(b) + std::sin(b));
+        const double end = std::cosh(b) - std::cos(b) - sigma * (std::sinh(b) - std::sin(b));
+        sum += std::complex<double>(w * w, -2 * damping * w * own) * mass * (2 * sigma / b) * 10.0 * end
+               / (mass * std::complex<double>(own * own - w * w, 2 * damping * own * w));
+    }
+    return std::abs(sum);
+}
+
 int solveBeam(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -622,8 +692,8 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
     const QJsonObject response = QJsonDocument::fromJson(report.readAll()).object()["response"].toObject();
     QString error;
     const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &error);
-    CHECK(error.isEmpty() && table.columns.size() == 3 && table.rows() > 30);
-    if (table.columns.size() != 3 || table.rows() == 0)
+    CHECK(error.isEmpty() && table.columns.size() == 4 && table.rows() > 30);
+    if (table.columns.size() != 4 || table.rows() == 0)
         return 1;
     const QJsonArray rings = response["natural frequencies"].toArray();
     CHECK(rings.size() == 20);
@@ -647,6 +717,16 @@ int solveBeam(const QString &gfStudy, const QString &examples, const QString &ou
         }
     }
     CHECK(held > 15);
+    // What the root holds it with, by hand: the push and all the beam throws about. The
+    // modes leave the same 0.7 N of the push out everywhere, and it is told.
+    CHECK(table.heads.last() == "force in Root N");
+    const double carried = response["peaks"].toArray()[2].toObject()["most"].toDouble();
+    std::printf("the root holds %g N at %g Hz, by hand %g\n", carried, response["peaks"].toArray()[2].toObject()["at"].toDouble(), rootByHand(naturalByHand(0), 0.02));
+    CHECK(std::abs(carried / rootByHand(naturalByHand(0), 0.02) - 1) < 0.01);
+    for (size_t k = 0; k < table.rows(); ++k)
+        if (const double f = table.columns[0][k], by = rootByHand(f, 0.02), off = table.columns[3][k] - by; f < 100 || (f > 350 && f < 500))  // where its own shear does not count
+            CHECK(std::abs(off) < 0.8 && std::abs(off) > 0.6);
+    CHECK(said.contains("the 20 modes leave out 0.72 N of the 10 N that push the part"));
     // Its base shaken at 1 g instead, told against the base: each bit of the beam
     // pulled by its own mass. A mode's mean along the beam is 2 sigma / beta.
     QJsonObject study = example(), setup = study["setup"].toObject(), step = setup["steps"].toArray()[0].toObject();
