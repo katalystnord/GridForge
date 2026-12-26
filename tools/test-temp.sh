@@ -14,3 +14,9 @@ if [ -z "${TMPDIR:-}" ] && [ -d /var/tmp ]; then
         find "$tests_tmp" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} +
     fi
 fi
+
+# And a locale of UTF-8, as every desktop has: with none (a bare container) Qt
+# says so ahead of each answer the tests read (seen 2026-12-26).
+if [ "$(locale charmap 2>/dev/null)" != "UTF-8" ] && locale -a 2>/dev/null | grep -qi '^C\.utf-\{0,1\}8$'; then
+    export LC_ALL=C.UTF-8
+fi
