@@ -392,6 +392,12 @@ CASE(the_report_for_people_gives_the_verdict_first)
     const QStringList bad = summary(measure(grid({{corner[0], corner[2], corner[1], corner[3]},
                                                   quadraticCorner(0.8)})));
     CHECK(bad.value(0) == "NOT ready for a solver: 1 inverted element, 1 folded element");
+    // A solver takes a very flat one, and answers poorly there (review 2026-12-26).
+    const std::vector<P> flat = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 0.01}};
+    const gf::mesh::Quality one = measure(grid({regular, flat}));
+    CHECK(one.solverReady() && flatWords(one) == "1 element very flat, where the answer is poor");
+    CHECK(summary(one).value(0) == "ready for a solver: no inverted or folded elements, but " + flatWords(one));
+    CHECK(flatWords(measure(grid({regular, corner}))).isEmpty());
 }
 
 CASE(netgens_meshes_are_ready_for_a_solver)

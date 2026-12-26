@@ -1588,6 +1588,8 @@ void MainWindow::describeMesh(MeshDone &done)
                       .arg(grid->GetNumberOfPoints())
                       .arg(done.solverReady ? QCoreApplication::translate("gf::gui::MainWindow", "ready for a solver")
                                             : QCoreApplication::translate("gf::gui::MainWindow", "NOT ready for a solver"));
+    if (const QString flat = mesh::flatWords(quality); done.solverReady && !flat.isEmpty())
+        done.detail += ", " + flat;
     done.surface = mesh::outerSurface(done.mesh);
     done.edges = mesh::outerEdges(done.mesh);
 }

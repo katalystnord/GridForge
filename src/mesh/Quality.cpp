@@ -448,11 +448,17 @@ QString elementsInWords(vtkUnstructuredGrid *grid)
     return parts.isEmpty() ? last : parts.join(", ") + " and " + last;
 }
 
+QString flatWords(const Quality &q)
+{
+    return q.meanRatioBelow01 == 0 ? QString() : count(q.meanRatioBelow01, "element", "elements") + " very flat, where the answer is poor";
+}
+
 QStringList summary(const Quality &q)
 {
     QStringList lines;
     if (q.solverReady() && q.notMeasured == 0) {
-        lines << "ready for a solver: no inverted or folded elements";
+        const QString flat = flatWords(q);
+        lines << "ready for a solver: no inverted or folded elements" + (flat.isEmpty() ? QString() : ", but " + flat);
     } else if (q.solverReady()) {
         lines << "no inverted or folded elements among those checked; " + count(q.notMeasured, "cell", "cells")
                      + " not checked";

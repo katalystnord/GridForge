@@ -67,6 +67,11 @@ struct Quality {
 
 Quality measure(vtkUnstructuredGrid *grid);
 
+// The mesh is one a solver takes, and yet some elements are so flat (mean
+// ratio under 0.1) that the answer beside them is poor: how many, in words.
+// Empty: none.
+QString flatWords(const Quality &quality);
+
 // For agents: the report as JSON ("format": "gridforge-mesh-quality").
 // Cells are named by their "element id" where the grid has one.
 QJsonObject toJson(const Quality &quality, vtkUnstructuredGrid *grid);
