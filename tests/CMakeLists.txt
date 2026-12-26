@@ -655,6 +655,11 @@ endif()
 # hold left unsaid, and the window still asking for a contact pair.
 # Two struck metals named alike: the names written as given. (test_deck_writer: the
 # stick slope left to ccx.)
+# Tearing (2026-12-26): red with D3's sign not turned (the pulled bars, too), the outer faces
+# alone in the contact, the part that tears let on either side, loads and springs let on it,
+# what ccx leaves out of its results not counted, an unrepaired ccx let through, a law that tears at
+# nothing, and typed values lost. The shot plate: stopped by ccx without
+# struck-metal.patch; a crushed column without torn-contact.patch (by hand).
 add_executable(test_impact test_impact.cpp)
 target_link_libraries(test_impact PRIVATE gf_mesh gf_calculix)
 target_compile_definitions(test_impact PRIVATE GF_EXAMPLES="${CMAKE_SOURCE_DIR}/examples")
@@ -671,7 +676,13 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --glued $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/glued-bars)
     add_test(NAME ccx_lands_a_bar_on_a_springy_floor_as_by_hand
         COMMAND test_impact --landed $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/landed-bar)
-    set_tests_properties(ccx_lands_a_bar_on_a_springy_floor_as_by_hand ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
+    add_test(NAME ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand
+        COMMAND test_impact --pulled $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-bars)
+    add_test(NAME ccx_shoots_through_a_plate_that_tears
+        COMMAND test_impact --shot $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shot-plate)
+    set_tests_properties(ccx_shoots_through_a_plate_that_tears PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 1800)
+    set_tests_properties(ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand ccx_lands_a_bar_on_a_springy_floor_as_by_hand ccx_passes_a_blow_through_glued_bars_as_by_hand ccx_flies_one_bar_into_another_as_by_hand ccx_dents_two_bars_as_by_hand ccx_dents_two_bars_by_johnson_cook_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
 endif()
 

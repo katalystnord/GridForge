@@ -136,7 +136,7 @@ int main(int argc, char *argv[])
                                                           : QStandardPaths::findExecutable("ccx");
     if (ccx.isEmpty())
         return refuse("ccx not found: " + named, 2);
-    if (const QString step = gf::calculix::needsRepairs(setup); !step.isEmpty()) {
+    if (const QString why = gf::calculix::needsRepairs(setup); !why.isEmpty()) {
         QProcess asked;
         asked.setProcessChannelMode(QProcess::MergedChannels);
         gf::core::endsWithThisProcess(asked);
@@ -144,8 +144,7 @@ int main(int argc, char *argv[])
         asked.waitForFinished(10000);
         const QString says = QString::fromUtf8(asked.readAll()).simplified();
         if (!says.contains(gf::calculix::kRepaired))
-            return refuse(QString("step %1: shaking parts in contact, or bolted, needs the CalculiX that GridForge ships, with its repairs: the "
-                                  "released one gives wrong answers there without a word. %2 says \"%3\"").arg(step, ccx, says), 2);
+            return refuse(QString("%1. %2 says \"%3\"").arg(why, ccx, says), 2);
     }
     for (const char *old : {"job.sta", "job.cvg", "job.frd", "job.dat"})
         QFile::remove(work.filePath(old));
@@ -380,10 +379,13 @@ int main(int argc, char *argv[])
         notes << (swings ? gf::calculix::swingNotes(natural, shaken, setup.steps.back())
                          : gf::calculix::responseNotes(natural, setup.steps.back()));
     }
-    const gf::core::TimeTable struck =
-        impact ? gf::calculix::impactTable(results, setup, solve.mesh,
-                                           gf::calculix::impactRows(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup))
-               : gf::core::TimeTable();
+    gf::core::TimeTable struck;
+    if (impact) {
+        const std::vector<gf::calculix::ImpactRow> rows = gf::calculix::impactRows(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup);
+        gf::calculix::markTorn(results, setup, solve.mesh, rows);
+        struck = gf::calculix::impactTable(results, setup, solve.mesh, rows);
+    }
+    notes << gf::calculix::tearingNotes(results, setup);
     QJsonObject hit = gf::calculix::impactReport(struck, results, setup, solve.mesh);
     notes << gf::calculix::impactNotes(hit, struck, setup);
     if (impact)

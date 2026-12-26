@@ -232,7 +232,7 @@ CASE(the_deck_ties_each_pair_to_the_bolts_length)
         shaking["materials"] = materials;
         const gf::core::Setup kept = c.setup;
         c.setup = gf::core::readSetup(shaking, &c.error);
-        CHECK(c.error.isEmpty() && needsRepairs(c.setup) == c.setup.steps[1].name);
+        CHECK(c.error.isEmpty() && needsRepairs(c.setup).startsWith("step " + c.setup.steps[1].name));
         const QString made = c.deck(), modes = made.section("*FREQUENCY", 1).section("*END STEP", 0, 0), sum = made.section(swings ? "*MODAL DYNAMIC" : "*STEADY STATE DYNAMICS", 1);
         CHECK(modes.contains("*BOUNDARY, FIXED\nGFBOLTS, 1, 1\n"));
         CHECK(sum.contains("*BOUNDARY\nGFBOLTS, 1, 1, 0\n") && !sum.contains("FIXED") && made.count("*NODE PRINT, NSET=GFBOLTS") == 1);

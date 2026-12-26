@@ -128,7 +128,7 @@ CASE(both_of_its_steps_are_about_the_loaded_part)
         c.stiffness = 1e6;
         s.contacts.push_back(c);
         CHECK(analysisInp(s, mesh, "mesh.inp", &error).isEmpty() && error.contains("of parts in contact needs a static step before it"));
-        CHECK(needsRepairs(s) == s.steps.back().name);
+        CHECK(needsRepairs(s).startsWith("step " + s.steps.back().name + ": shaking parts in contact"));
         s = gf::core::readSetup(loaded(name, {pulled(20000)})["setup"].toObject(), &error);
         s.contacts.push_back(c);
         CHECK(analysisInp(s, mesh, "mesh.inp", &error).contains("*CONTACT PAIR") && error.isEmpty());

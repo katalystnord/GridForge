@@ -52,6 +52,17 @@ struct StrikeLaw {
     double rate = 1;             // 1/s
 };
 
+// Johnson and Cook's law for where a metal tears (study spec 4.3): each bit of plastic
+// strain uses up its share of (D1 + D2 exp(D3 triaxiality)) (1 + D4 ln(rate / reference
+// rate)), and at a whole one it tears. The signs are the 1985 paper's: D3 is below 0 for
+// most metals. ccx and Abaqus take it the other way round.
+struct TearLaw {
+    double d1 = 0, d2 = 0, d3 = 0, d4 = 0;
+    double rate = 1;  // 1/s
+};
+// The plastic strain it tears at, slowly, under one triaxiality: a third in a pulled bar.
+double strainAtTearing(const TearLaw &law, double triaxiality);
+
 struct Material {
     QString name;
     QString card;     // a FreeCAD .FCMat in the study, or empty
@@ -60,6 +71,7 @@ struct Material {
     // elastic material. A foam's stiffness is all here (no elastic values).
     std::vector<FoamTerm> hyperfoam;
     std::optional<StrikeLaw> strike;  // in place of a plastic curve, for an impact
+    std::optional<TearLaw> tears;     // beside either
     // Values given in the study itself, by FreeCAD's property names
     // ("YoungsModulus", "PoissonRatio", "Density"), in the study's units.
     // They fill or replace the card's, and are recorded as entered by hand.

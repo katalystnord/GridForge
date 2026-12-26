@@ -462,6 +462,18 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 put("jc reference rate", "Its reference rate", "1/s", &StrikeLaw::rate);
                 out.back().hint = "1";
             }
+            // Where it tears, for one that yields in an impact.
+            if (const auto &law = m->tears; law || (impact && (m->strike || !m->plastic.isEmpty()))) {
+                const QString none = law ? QString("needed") : QString("none: it never tears");
+                auto put = [&](const char *name, const char *label, const QString &unit, double TearLaw::*of, const QString &hint) {
+                    out.push_back({name, label, unit, law ? std::optional<double>(*law.*of) : std::nullopt, hint});
+                };
+                put("tear D1", "Tearing D1", {}, &TearLaw::d1, none);
+                put("tear D2", "Tearing D2", {}, &TearLaw::d2, none);
+                put("tear D3", "Tearing D3", {}, &TearLaw::d3, "0; most metals below");
+                put("tear D4", "Tearing D4", {}, &TearLaw::d4, "0");
+                put("tear reference rate", "Its reference rate", "1/s", &TearLaw::rate, m->strike ? QString::number(m->strike->rate) : QString("1"));
+            }
         }
     }
     return out;
@@ -1066,18 +1078,21 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
             return root;
         }
         Edit plain;
-        QJsonObject law = m.value("johnson cook").toObject();
-        for (const auto &[field, value] : edit)
-            if (!field.startsWith("jc "))
+        QJsonObject laws[2] = {m.value("johnson cook").toObject(), m.value("tearing").toObject()};
+        for (const auto &[field, value] : edit) {
+            const int which = field.startsWith("jc ") ? 0 : field.startsWith("tear ") ? 1 : -1;
+            if (which < 0)
                 plain[field] = value;
             else if (value)
-                law[field.mid(3)] = *value;
+                laws[which][field.section(' ', 1)] = *value;
             else
-                law.remove(field.mid(3));
-        if (law.isEmpty() || law.keys() == QStringList{"reference rate"})
-            m.remove("johnson cook");  // all blank: it springs back
-        else
-            m["johnson cook"] = law;
+                laws[which].remove(field.section(' ', 1));
+        }
+        for (int which : {0, 1})
+            if (laws[which].isEmpty() || laws[which].keys() == QStringList{"reference rate"})
+                m.remove(which == 0 ? "johnson cook" : "tearing");  // all blank: it springs back, or never tears
+            else
+                m[which == 0 ? "johnson cook" : "tearing"] = laws[which];
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
                                                                       "KinematicViscosity", "ThermalConductivity",
                                                                       "ThermalExpansionCoefficient", "SpecificHeat"}, &plain);

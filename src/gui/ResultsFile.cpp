@@ -28,6 +28,8 @@
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
+#include <vtkThreshold.h>
+#include <vtkCellData.h>
 
 #include <algorithm>
 #include <cmath>
@@ -229,6 +231,16 @@ vtkSmartPointer<vtkUnstructuredGrid> ResultsFile::model(int k, const QString &fi
     vtkUnstructuredGrid *g = modelBlock(m_reader);
     if (!g)
         return nullptr;
+    // What has torn away by then is not drawn (study spec 4.15).
+    vtkNew<vtkThreshold> whole;
+    if (vtkDataArray *torn = g->GetCellData()->GetArray("torn (derived)"); torn && torn->GetRange(0)[1] > 0) {
+        whole->SetInputData(g);
+        whole->SetInputArrayToProcess(0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_CELLS, "torn (derived)");
+        whole->SetThresholdFunction(vtkThreshold::THRESHOLD_LOWER);
+        whole->SetLowerThreshold(0.5);
+        whole->Update();
+        g = whole->GetOutput();
+    }
     auto out = vtkSmartPointer<vtkUnstructuredGrid>::New();
     out->ShallowCopy(g);
     if (vtkDataArray *u = deform != 0 && canDeform() ? g->GetPointData()->GetArray(m_displacement.toUtf8().constData())

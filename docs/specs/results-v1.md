@@ -59,6 +59,8 @@ them apart.
 | OpenFOAM | `displacement`, `stress`, `reaction` | a strength step |
 | OpenFOAM | `velocity`, `speed`, `pressure` | a flow |
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
+| ccx | `DUCT` | how much of what the tearing law lets a metal stretch is used up: 1 and it tears (study spec 4.3) |
+| GridForge | `torn (derived)`, on elements | 1 where the element has torn away by then, else 0 (study spec 4.15); the window leaves those out, in ParaView a Threshold at 0 does. An element gone before the first time kept is not in the file |
 | GridForge | `... in the cycle (derived)`, `displacement furthest out (derived)` | a shaken part's cycle (study spec 4.12) |
 
 A node ccx gave no value of a field has NaN there, and so has

@@ -1,0 +1,119 @@
+--- a/slavintpoints.f	2026-12-26 00:07:32.883529392 +0100
++++ b/slavintpoints.f	2026-12-26 00:07:32.885218980 +0100
+@@ -80,6 +80,13 @@
+         write(*,*) '*WARNING in slavintpoints'
+         write(*,*) '         element ',nelems,' on slave contact'
+         write(*,*) '         surface does not exist'
++!
++!       changed by Katalyst Nord for GridForge, 2026-12-26: a face whose
++!       element has been taken out (damage) has no contact points; without
++!       this the last face kept its old number of them, read as that of
++!       the next increment
++!
++        islavsurf(2,l+1)=nintpoint
+         return
+       endif
+       jfaces=ifaces-nelems*10
+--- a/precontact.c	2026-12-26 00:43:39.829626785 +0100
++++ b/precontact.c	2026-12-26 00:43:58.482324815 +0100
+@@ -21,6 +21,68 @@
+ #include <time.h>
+ #include "CalculiX.h"
+ 
++/* changed by Katalyst Nord for GridForge, 2026-12-26: a slave surface may
++   hold the inner faces of a part too, so that it is still in contact once
++   elements of it have been taken out (damage). A face between two elements
++   that are both there cannot be touched: it gets no contact points, and
++   costs no search, until its neighbor is gone. */
++
++typedef struct {ITG node[4],face;} slaveface;
++
++static int compareslaveface(const void *a,const void *b){
++  const slaveface *f=(const slaveface *)a,*g=(const slaveface *)b;
++  ITG k;
++  for(k=0;k<4;k++){
++    if(f->node[k]!=g->node[k]) return f->node[k]<g->node[k] ? -1 : 1;
++  }
++  return 0;
++}
++
++/* covered[l-first]=1 for each slave face l (first<=l<=last) that another one,
++   of an element still there, lies against node by node */
++
++static void coveredfaces(ITG first,ITG last,ITG *islavsurf,char *lakon,
++			 ITG *ipkon,ITG *kon,ITG *covered){
++
++  static const ITG tet[4][4]={{1,2,3,0},{1,2,4,0},{2,3,4,0},{1,3,4,0}},
++    wedge[5][4]={{1,2,3,0},{4,5,6,0},{1,2,4,5},{2,3,5,6},{1,3,4,6}},
++    hex[6][4]={{1,2,3,4},{5,6,7,8},{1,2,5,6},{2,3,6,7},{3,4,7,8},{1,4,5,8}};
++  const ITG *corner;
++  ITG l,k,m,n=0,elem,side,node;
++  slaveface *faces=NULL;
++  char *type;
++
++  NNEW(faces,slaveface,last-first+1);
++  for(l=first;l<=last;l++){
++    covered[l-first]=0;
++    elem=islavsurf[2*l-2]/10;
++    side=islavsurf[2*l-2]-10*elem-1;
++    if(ipkon[elem-1]<0) continue;
++    type=&lakon[8*(elem-1)+3];
++    if((type[0]=='4')||((type[0]=='1')&&(type[1]=='0'))){corner=tet[side];}
++    else if((type[0]=='6')||((type[0]=='1')&&(type[1]=='5'))){corner=wedge[side];}
++    else if((type[0]=='8')||(type[0]=='2')){corner=hex[side];}
++    else{continue;}
++    for(k=0;k<4;k++){
++      node=corner[k]==0 ? 0 : kon[ipkon[elem-1]+corner[k]-1];
++      for(m=k;(m>0)&&(faces[n].node[m-1]>node);m--)
++	faces[n].node[m]=faces[n].node[m-1];
++      faces[n].node[m]=node;
++    }
++    faces[n].face=l;
++    n++;
++  }
++  qsort(faces,n,sizeof(slaveface),compareslaveface);
++  for(k=0;k+1<n;k++){
++    if((compareslaveface(&faces[k],&faces[k+1])==0)&&
++       (islavsurf[2*faces[k].face-2]/10!=islavsurf[2*faces[k+1].face-2]/10)){
++      covered[faces[k].face-first]=1;
++      covered[faces[k+1].face-first]=1;
++    }
++  }
++  SFREE(faces);
++}
++
+ void precontact(ITG *ncont, ITG *ntie, char *tieset, ITG *nset, char *set,
+ 		ITG *istartset, ITG *iendset, ITG *ialset, ITG *itietri,
+ 		char *lakon, ITG *ipkon, ITG *kon, ITG *koncont, ITG *ne,
+@@ -35,7 +97,7 @@
+   /* authors: S. Rakotonanahary, S. Sitzmann and J. Hokkanen */
+ 
+   ITG i,j,ntrimax,*nx=NULL,*ny=NULL,*nz=NULL,im,
+-    l,nstart,kflag,ntri,ii;
++    l,nstart,kflag,ntri,ii,*covered=NULL;
+     
+   double *xo=NULL,*yo=NULL,*zo=NULL,*x=NULL,*y=NULL,*z=NULL,
+     *pslavsurf=NULL,*clearslavnode=NULL;
+@@ -137,13 +199,22 @@
+ 	    
+       /* loop over all slave faces belonging to the tie */
+ 	    
++      NNEW(covered,ITG,itiefac[2*i+1]-itiefac[2*i]+1);
++      coveredfaces(itiefac[2*i],itiefac[2*i+1],islavsurf,lakon,ipkon,kon,
++		   covered);
+       for(l=itiefac[2*i];l<=itiefac[2*i+1];l++){
++	if(covered[l-itiefac[2*i]]==1){
++	  islavsurf[2*l-1]=*nintpoint;
++	  islavsurf[2*l+1]=*nintpoint;
++	  continue;
++	}
+ 	RENEW(pslavsurf,double,3*(*nintpoint+ntri*66));		    
+ 	FORTRAN(slavintpoints,(ntie,itietri,ipkon,kon,
+ 			       lakon,straight,nintpoint,koncont,co,vold,
+ 			       xo,yo,zo,x,y,z,nx,ny,nz,islavsurf,imastop,
+ 			       mi,ncont,ipe,ime,pslavsurf,&ii,&l,&ntri));
+       }
++      SFREE(covered);
+     }else if(tieset[i*(81*3)+80]=='-'){
+       for(l=itiefac[2*i];l<=itiefac[2*i+1];l++){
+ 	islavsurf[2*l+1]=islavsurf[2*l-1];

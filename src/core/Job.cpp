@@ -82,6 +82,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         }
         if (const auto &law = m.strike)
             out["johnson cook"] = QJsonObject{{"A", law->a}, {"B", law->b}, {"n", law->n}, {"C", law->c}, {"reference rate", law->rate}};
+        if (const auto &law = m.tears)
+            out["tearing"] = QJsonObject{{"D1", law->d1}, {"D2", law->d2}, {"D3", law->d3}, {"D4", law->d4}, {"reference rate", law->rate}};
         if (!m.plastic.isEmpty()) {
             const QString inJob = "materials/" + fileName(m.name) + "-plastic.inp";
             QFile::remove(job.filePath(inJob));

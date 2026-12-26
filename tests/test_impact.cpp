@@ -4,6 +4,8 @@
 // sound takes along one, and the second goes on with all the speed of the first.
 
 #include "calculix/DeckWriter.h"
+#include "calculix/FrdReader.h"
+#include "calculix/FrdToVtk.h"
 #include "calculix/Impact.h"
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
@@ -23,6 +25,15 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <vtkCellData.h>
+#include <vtkDataArray.h>
+#include <vtkExtractCells.h>
+#include <vtkIdList.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkUnstructuredGrid.h>
+
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -256,6 +267,152 @@ CASE(its_law_is_typed_in_properties_and_taken_off_again)
     CHECK(s.materials[0].values.at("Density") == 7.8e-9 && s.materials[0].strike);
     CHECK(gf::core::editStudy(dir.path(), "material:Steel", {{"jc A", {}}, {"jc B", {}}, {"jc n", {}}, {"jc C", {}}}, &error));
     CHECK(fields() == "blank blank blank blank blank" && !gf::core::readStudy(dir.path(), &error).setup.materials[0].strike);
+}
+
+// Steel that yields by the law, and tears in the solids asked for.
+QJsonObject torn(const QJsonObject &tearing, const QStringList &which = {"Rod"})
+{
+    QJsonObject steel = with({})["materials"].toObject()["Steel"].toObject();
+    steel["johnson cook"] = QJsonObject{{"A", 792}, {"B", 510}, {"n", 0.26}, {"C", 0.014}, {"reference rate", 2}};
+    QJsonObject tears = steel;
+    tears["tearing"] = tearing;
+    QJsonObject assign{{"Hammer", "Steel"}, {"Rod", "Steel"}};
+    for (const QString &group : which)
+        assign[group] = "Tearing steel";
+    return {{"materials", QJsonObject{{"Steel", steel}, {"Tearing steel", tears}}}, {"assign", assign},
+            {"contact", one({{"between", QJsonArray{"Rod face", "Hammer face"}}})}};
+}
+const QJsonObject kTears{{"D1", 0.05}, {"D2", 3.44}, {"D3", -2.12}, {"D4", 0.002}};  // the 1985 paper's 4340 steel
+
+CASE(a_metal_tears_by_johnson_and_cooks_law)
+{
+    const QString deck = deckOf(with({}, torn(kTears)));
+    // ccx takes D3 the other way round from the paper.
+    CHECK(deck.count("*DAMAGE INITIATION, CRITERION=JOHNSON COOK\n0.05, 3.44, 2.12, 0.002, 0, 1.e10, 1.e9, 2\n1\n") == 1);
+    CHECK(deck.count("S, PEEQ, DUCT\n") == 50 && deck.count("*EL PRINT, ELSET=Rod, FREQUENCY=1000000000\nEVOL\n") == 50);
+    CHECK(!deck.contains("ELSET=Hammer, FREQUENCY"));
+    // Every face of every element of the part that tears: four to a tetrahedron. The hammer's outer ones alone.
+    vtkUnstructuredGrid *grid = mesh().points.front().grid;
+    qsizetype rod = 0;
+    for (const gf::core::NamedSet &set : mesh().sets)
+        if (set.name == "Rod" && !set.nodes)
+            rod = qsizetype(set.members.size());
+    auto faces = [&](const char *name) {
+        return deck.section(QString("*SURFACE, NAME=%1, TYPE=ELEMENT\n").arg(name), 1).section('*', 0, 0).split('\n', Qt::SkipEmptyParts).size();
+    };
+    CHECK(rod > 0 && rod < grid->GetNumberOfCells() && faces("Rod_face") == 4 * rod && faces("Hammer_face") < 100);
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}, torn(kTears)), &error);
+    CHECK(std::abs(gf::core::strainAtTearing(*s.materials[1].tears, 1 / 3.0) - 1.747) < 0.001);  // 0.05 + 3.44 exp(-2.12 / 3)
+    CHECK(needsRepairs(s).contains("Rod, which tears") && needsRepairs(gf::core::readSetup(with({}), &error)).isEmpty());
+}
+
+CASE(a_tearing_law_that_cannot_be_is_refused)
+{
+    QJsonObject odd = kTears;
+    odd["D5"] = 0.6;
+    CHECK(whyNot(with({}, torn(odd))).contains("tearing.D5"));
+    CHECK(whyNot(with({}, torn({{"D1", 0.1}}))).contains("tearing.D2: a number"));
+    CHECK(whyNot(with({}, torn({{"D1", -1}, {"D2", 0.5}}))).contains("above 0"));
+    QJsonObject setup = with({}), materials = setup["materials"].toObject(), steel = materials["Steel"].toObject();
+    steel["tearing"] = kTears;
+    materials["Steel"] = steel;
+    CHECK(whyNot(with({}, {{"materials", materials}})).contains("it needs a plastic curve or Johnson-Cook's law"));
+}
+
+CASE(what_is_not_checked_with_tearing_is_refused)
+{
+    QString why;
+    const QJsonObject swapped{{"between", QJsonArray{"Hammer face", "Rod face"}}}, tied{{"between", QJsonArray{"Rod face", "Hammer face"}}, {"tied", true}};
+    QJsonObject setup = torn(kTears);
+    setup["contact"] = one(swapped);
+    deckOf(with({}, setup), &why);
+    CHECK(why.contains("swap Hammer face and Rod face"));
+    setup["contact"] = one(tied);
+    deckOf(with({}, setup), &why);
+    CHECK(why.contains("joined to another is not checked"));
+    deckOf(with({}, torn(kTears, {"Rod", "Hammer"})), &why);
+    CHECK(why.contains("both tear"));
+    deckOf(with({{"loads", one({{"group", "Rod face"}, {"pressure", 1}})}}, torn(kTears)), &why);
+    CHECK(why.contains("a pressure on Rod, whose elements may tear away"));
+    setup = torn(kTears);
+    setup["supports"] = one({{"group", "Rod face"}, {"elastic", QJsonObject{{"stiffness", 10}}}});
+    deckOf(with({}, setup), &why);
+    CHECK(why.contains("an elastic support on Rod"));
+}
+
+CASE(what_has_torn_away_is_marked_and_weighed)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({{"over time", QJsonObject{{"duration", 2e-6}, {"keep every", 1e-6}}}}, torn(kTears)), &error);
+    std::vector<long long> rod;
+    vtkDataArray *ids = mesh().points.front().grid->GetCellData()->GetArray("element id");
+    for (const gf::core::NamedSet &set : mesh().sets)
+        if (set.name == "Rod" && !set.nodes)
+            for (vtkIdType c : set.members)
+                rod.push_back(ids ? static_cast<long long>(ids->GetTuple1(c)) : c + 1);
+    // As ccx prints them: a line to each element still there. The first is gone at the second time.
+    QString dat;
+    for (int k : {1, 2}) {
+        dat += QString("\n volume (element, volume) for set ROD and time  0.%1000000E-05\n\n").arg(k);
+        for (size_t n = k == 1 ? 0 : 1; n < rod.size(); ++n)
+            dat += QString("%1  1.000000E+00\n").arg(rod[n], 10);
+    }
+    const std::vector<ImpactRow> rows = impactRows(dat, s);
+    CHECK(rows.size() == 2 && rows[0].left.at("ROD").size() == rod.size() && rows[1].left.at("ROD").size() == rod.size() - 1);
+    gf::core::ResultsSeries results = mesh();
+    results.points.resize(2, results.points.front());
+    for (int k : {0, 1}) {
+        auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        grid->ShallowCopy(mesh().points.front().grid);
+        results.points[size_t(k)].grid = grid;
+        results.points[size_t(k)].time = (k + 1) * 1e-6;
+    }
+    markTorn(results, s, mesh(), rows);
+    int elements = -1;
+    CHECK(tornCells(mesh(), results.points[0].grid).empty() && tornCells(mesh(), results.points[1].grid).size() == 1);
+    CHECK(shareTorn(mesh(), results.points[1].grid, "Rod", &elements) > 0 && elements == 1);
+    CHECK(shareTorn(mesh(), results.points[1].grid, "Hammer", &elements) == 0 && elements == 0);
+    // Gone before the first time kept, it is not in ccx's results at all: torn all the same.
+    vtkNew<vtkExtractCells> withoutIt;
+    vtkNew<vtkIdList> kept;
+    for (vtkIdType c = 0; c < results.points[1].grid->GetNumberOfCells(); ++c)
+        if (results.points[1].grid->GetCellData()->GetArray(kTornName)->GetTuple1(c) == 0)
+            kept->InsertNextId(c);
+    withoutIt->SetInputData(results.points[1].grid);
+    withoutIt->SetCellList(kept);
+    withoutIt->Update();
+    CHECK(withoutIt->GetOutput()->GetNumberOfCells() == mesh().points.front().grid->GetNumberOfCells() - 1);
+    CHECK(tornCells(mesh(), withoutIt->GetOutput()).size() == 1);
+    // Where nothing tears, nothing is marked.
+    gf::core::ResultsSeries plain = mesh();
+    markTorn(plain, gf::core::readSetup(with({}), &error), mesh(), rows);
+    CHECK(!plain.points.front().grid->GetCellData()->GetArray(kTornName));
+}
+
+CASE(where_it_tears_is_typed_in_properties_and_taken_off_again)
+{
+    QTemporaryDir dir;
+    QJsonObject study = bars();
+    study["setup"] = with({}, torn(kTears));
+    QFile f(dir.filePath("study.json"));
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    f.close();
+    QFile::copy(QString(GF_EXAMPLES) + "/colliding-bars/bars.step", dir.filePath("bars.step"));
+    QString error;
+    auto fields = [&](const char *of) {
+        QStringList out;
+        for (const auto &field : gf::core::editableFields(gf::core::readStudy(dir.path(), &error), of))
+            if (field.name.startsWith("tear "))
+                out << (field.value ? QString::number(*field.value) : QString("blank"));
+        return out.join(' ');
+    };
+    CHECK(fields("material:Tearing steel") == "0.05 3.44 -2.12 0.002 2" && fields("material:Steel") == "blank blank blank blank blank");
+    CHECK(gf::core::editStudy(dir.path(), "material:Tearing steel", {{"tear D1", 0.1}, {"tear D4", {}}}, &error));
+    CHECK(fields("material:Tearing steel") == "0.1 3.44 -2.12 0 2");
+    CHECK(gf::core::editStudy(dir.path(), "material:Tearing steel", {{"tear D1", {}}, {"tear D2", {}}, {"tear D3", {}}}, &error));
+    CHECK(fields("material:Tearing steel") == "blank blank blank blank blank");
+    CHECK(gf::core::readStudy(dir.path(), &error).setup.materials[1].strike.has_value());  // the other law is kept
 }
 
 CASE(tied_parts_are_joined_node_by_node)
@@ -535,6 +692,108 @@ int glued(const QString &gfStudy, const QString &examples, const QString &out)
     return failures;
 }
 
+// A bar pulled slowly tells how near to tearing it comes. By hand the share used up is
+// the plastic strain over D1 + D2 exp(D3 / 3) where it is pulled one way alone.
+int pulled(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    CHECK(QFile::copy(examples + "/colliding-bars/bars.step", out + "/bars.step"));
+    QDir().mkpath(out + "/inputs");
+    QFile to(out + "/study.json"), curve(out + "/inputs/steel.inp");
+    CHECK(to.open(QIODevice::WriteOnly) && curve.open(QIODevice::WriteOnly));
+    curve.write("*PLASTIC\n400, 0\n1400, 1\n");
+    // Both bars held at one end, their other ends drawn out by a hundredth.
+    QJsonObject study = bars(), setup = with({}), groups = setup["groups"].toObject(), steel = setup["materials"].toObject()["Steel"].toObject();
+    groups["Held"] = QJsonObject{{"faces", QJsonArray{1, 7}}};
+    groups["Pulled"] = QJsonObject{{"faces", QJsonArray{2, 8}}};
+    steel["plastic"] = "inputs/steel.inp";
+    steel["tearing"] = QJsonObject{{"D1", 0.05}, {"D2", 0.4}, {"D3", -1.5}};
+    setup["groups"] = groups;
+    setup["materials"] = QJsonObject{{"Steel", steel}};
+    setup.remove("contact");
+    setup["supports"] = one({{"group", "Held"}, {"fixed", true}});
+    setup["steps"] = one({{"name", "Pull"}, {"kind", "static"}, {"output", QJsonArray{"displacement", "stress", "plastic strain"}},
+                          {"loads", one({{"group", "Pulled"}, {"displacement", QJsonObject{{"x", 1}, {"y", 0}, {"z", 0}}}})}});
+    study["setup"] = setup;
+    CHECK(to.write(QJsonDocument(study).toJson()) > 0);
+    to.close(), curve.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(500000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    QString error;
+    const gf::core::ResultsSeries s = toSeries(readFrd(out + "/steps/solve/runs/1/work/job.frd"), "job.frd", &error);
+    if (s.points.empty()) {
+        std::printf("%s\n", said.constData());
+        CHECK(!"results");
+        return failures;
+    }
+    vtkPointData *at = s.points.back().grid->GetPointData();
+    vtkDataArray *near = at->GetArray("DUCT"), *strain = at->GetArray("PE"), *stress = at->GetArray("STRESS");
+    CHECK(near && strain && stress);
+    if (!near || !strain || !stress)
+        return failures;
+    const double byHand = 0.05 + 0.4 * std::exp(-0.5);
+    double sum = 0;
+    int nodes = 0;
+    for (vtkIdType p = 0; p < near->GetNumberOfTuples(); ++p) {
+        const double x = stress->GetComponent(p, 0);
+        double across = 0;
+        for (int c = 1; c < 6; ++c)
+            across = std::max(across, std::abs(stress->GetComponent(p, c)));
+        if (strain->GetTuple1(p) > 0.002 && across < 0.002 * x)
+            sum += strain->GetTuple1(p) / near->GetTuple1(p), ++nodes;
+    }
+    std::printf("  tears at a strain of %.4f by hand, %.4f told (%d nodes)\n", byHand, sum / nodes, nodes);
+    CHECK(nodes > 50 && std::abs(sum / nodes / byHand - 1) < 0.01);
+    CHECK(said.contains("nothing would tear"));
+    return failures;
+}
+
+// A shot through a plate that tears easily (examples/shot-plate): what tears is gone, the
+// shot goes on through what lies behind, slower, and no energy comes from nowhere.
+int shot(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    for (const char *file : {"study.json", "parts.step"})
+        CHECK(QFile::copy(examples + "/shot-plate/" + file, out + "/" + file));
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", out});
+    CHECK(run.waitForFinished(1700000) && run.exitCode() == 0);
+    const QByteArray said = run.readAll();
+    QFile report(out + "/steps/solve/runs/1/results/results.json"), csv(out + "/steps/solve/runs/1/results/over-time.csv");
+    if (!report.open(QIODevice::ReadOnly) || !csv.open(QIODevice::ReadOnly)) {
+        std::printf("%s\n", said.constData());
+        CHECK(!"results");
+        return failures;
+    }
+    const QJsonObject hit = QJsonDocument::fromJson(report.readAll()).object()["impact"].toObject(), energy = hit["energy"].toObject(),
+                      gone = hit["torn"].toArray().at(0).toObject();
+    double left = 0;
+    for (const QJsonValue &p : hit["parts"].toArray())
+        if (p["group"].toString() == "Shot")
+            left = p["velocity at the end"].toArray()[2].toDouble();
+    std::printf("  the shot goes on at %.0f m/s; %d elements torn, %.0f %% of the plate; energy %.4g, at most %.4g, %.4g at the end\n", left / 1000,
+                gone["elements"].toInt(), gone["share %"].toDouble(), energy["at the start"].toDouble(), energy["most"].toDouble(),
+                energy["at the end"].toDouble());
+    CHECK(left < -250000 && left > -800000);
+    CHECK(gone["elements"].toInt() > 50 && gone["share %"].toDouble() > 5 && gone["share %"].toDouble() < 60);
+    CHECK(energy["most"].toDouble() < 1.02 * energy["at the start"].toDouble());
+    for (const QJsonValue &p : hit["parts"].toArray())
+        CHECK(p["velocity at the end"].toArray()[2].isDouble());  // of what is left of the plate, too
+    CHECK(said.contains("Plate tears, from") && said.contains("depends on the mesh"));
+    // What is torn stays torn.
+    QString why;
+    const gf::core::TimeTable table = gf::core::readTimeTable(QString::fromUtf8(csv.readAll()), &why);
+    const qsizetype at = table.heads.indexOf("torn from Plate %");
+    CHECK(at > 0 && std::is_sorted(table.columns[size_t(at)].begin(), table.columns[size_t(at)].end()));
+    return failures;
+}
+
 int solved(const QString &gfStudy, const QString &examples, const QString &out)
 {
     QDir(out).removeRecursively();
@@ -581,6 +840,10 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     if (argc == 5 && QString(argv[1]) == "--solved")
         return solved(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]) == "--pulled")
+        return pulled(argv[2], argv[3], argv[4]) ? 1 : 0;
+    if (argc == 5 && QString(argv[1]) == "--shot")
+        return shot(argv[2], argv[3], argv[4]) ? 1 : 0;
     if (argc == 5 && QString(argv[1]) == "--landed")
         return landed(argv[2], argv[3], argv[4]) ? 1 : 0;
     if (argc == 5 && QString(argv[1]) == "--glued")

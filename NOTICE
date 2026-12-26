@@ -214,7 +214,7 @@ OpenBLAS (Linux packages): BSD-3-Clause. https://www.openblas.net/
 GCC's runtime (libgfortran, libgcc, libgomp): Copyright (C) Free Software
   Foundation, Inc.; GPL-3.0 with the GCC Runtime Library Exception
   (licenses/GPL-3.0-only.txt, licenses/GCC-exception-3.1.txt).
-  Windows: libgfortran-*.dll libgcc_s_*.dll
+  Windows: libgfortran-*.dll libgcc_s_*.dll libgomp-*.dll
 libquadmath: Copyright (C) Free Software Foundation, Inc.; LGPL-2.1
   (licenses/LGPL-2.1-only.txt). Windows: libquadmath-*.dll
 winpthreads: Copyright (c) 2011 mingw-w64 project; MIT.

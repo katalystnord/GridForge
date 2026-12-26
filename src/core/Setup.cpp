@@ -646,6 +646,31 @@ Setup read(const QJsonObject &o)
             if (!material.hyperfoam.empty())
                 fault(at, "a hyperfoam does not yield");
         }
+        if (m.contains("tearing")) {
+            const QString at = where + ".tearing";
+            const QJsonObject o = m["tearing"].toObject();
+            for (const QString &key : o.keys())
+                if (!QStringList{"D1", "D2", "D3", "D4", "reference rate"}.contains(key))
+                    fault(at + "." + key, "not one of D1, D2, D3, D4, reference rate");
+            auto value = [&](const char *key, std::optional<double> without) {
+                if (!o.contains(key) && without)
+                    return *without;
+                if (!o[key].isDouble() || !std::isfinite(o[key].toDouble()))
+                    fault(at + "." + key, "a number");
+                return o[key].toDouble();
+            };
+            const TearLaw law{value("D1", {}), value("D2", {}), value("D3", 0.0), value("D4", 0.0),
+                              value("reference rate", material.strike ? material.strike->rate : 1.0)};
+            if (law.d4 < 0)
+                fault(at + ".D4", "0 or above");
+            if (!(law.rate > 0))
+                fault(at + ".reference rate", "above 0");
+            if (!(strainAtTearing(law, 1 / 3.0) > 0))
+                fault(at, QString("pulled, it would tear at a plastic strain of %1; that is above 0 (D1 + D2 exp(D3 / 3))").arg(strainAtTearing(law, 1 / 3.0)));
+            if (material.plastic.isEmpty() && !material.strike)
+                fault(at, "a metal tears where it has yielded far enough: it needs a plastic curve or Johnson-Cook's law as well");
+            material.tears = law;
+        }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
             if (!m["parents"].isArray() || material.card.isEmpty())
@@ -1406,6 +1431,8 @@ double valueOverTime(const ShareOverTime &table, double time, double without)
             return all[k - 1][1] + (all[k][1] - all[k - 1][1]) * (time - all[k - 1][0]) / (all[k][0] - all[k - 1][0]);
     return all.back()[1];
 }
+
+double strainAtTearing(const TearLaw &law, double triaxiality) { return law.d1 + law.d2 * std::exp(law.d3 * triaxiality); }
 
 bool ofModes(const AnalysisStep &step) { return step.kind == kFrequencyResponse || step.kind == kResponseOverTime; }
 

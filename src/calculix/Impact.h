@@ -12,6 +12,8 @@
 #include <QStringList>
 
 #include <array>
+#include <map>
+#include <set>
 #include <vector>
 
 namespace gf::calculix {
@@ -23,8 +25,16 @@ struct ImpactRow {
     double time = 0;
     std::vector<double> forces;
     double moving = 0;
+    std::map<QString, std::set<long long>> left;  // by its set's name in capitals: a part that tears, its elements still there
 };
 std::vector<ImpactRow> impactRows(const QString &dat, const gf::core::Setup &setup);
+
+// Marks in every time point the elements that have torn away by then, as cells' kTornName, 1
+// for torn; nothing where no material tears. Before the table, which leaves them out.
+void markTorn(gf::core::ResultsSeries &results, const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
+              const std::vector<ImpactRow> &rows);
+// How near to tearing the parts that may came, in a word each: all steps' materials that tear.
+QStringList tearingNotes(const gf::core::ResultsSeries &results, const gf::core::Setup &setup);
 
 // A row to each time kept: each pair's force, each part's speed, the largest
 // displacement and von Mises stress, and the energy in motion and in strain.

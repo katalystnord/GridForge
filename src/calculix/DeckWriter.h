@@ -62,16 +62,17 @@
 
 #include <array>
 #include <optional>
+#include <set>
 #include <vector>
 
 class vtkUnstructuredGrid;
 
 namespace gf::calculix {
 
-// The step that only a ccx with GridForge's repairs solves right, by its name;
-// empty where any does. Shaken by their modes, parts in contact or bolted come out
-// wrong of the released ccx, 2.24 too, without a word (tools/ccx-patches). A ccx
-// says that it carries them when asked its version (kRepaired).
+// Why only a ccx with GridForge's repairs will do (tools/ccx-patches), as a sentence to be
+// followed by what the ccx found says of itself; empty where any does. Shaken by their modes,
+// parts in contact or bolted come out wrong of the released ccx, 2.24 too; with parts that
+// tear it writes past its memory. A ccx says that it carries them when asked its version (kRepaired).
 QString needsRepairs(const gf::core::Setup &setup);
 inline constexpr const char *kRepaired = "with GridForge's repairs";
 
@@ -87,6 +88,12 @@ QJsonArray elasticReport(const gf::core::Setup &setup, const gf::core::ResultsSe
 // In words for the job's log, and what to be told of: a support that pulls.
 QStringList elasticWords(const QJsonArray &report);
 QStringList elasticNotes(const QJsonArray &report, gf::core::Units units);
+
+// What an impact has torn away by a time point: the mesh's elements marked torn in its
+// results (Impact's markTorn), and a group's share of its own volume, with how many.
+inline constexpr const char *kTornName = "torn (derived)";
+std::set<vtkIdType> tornCells(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at);
+double shareTorn(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at, const QString &group, int *elements);
 
 // An impact's (study spec 4.15), over the mesh its deck was written from: how fast
 // a group's solids go on the whole, by their volume; the energy in what is strained,

@@ -123,6 +123,46 @@ In the deck such a material is named with a number first (`JC1_Steel`): ccx tell
 their first 9 letters alone, and would give "Structural steel B" the values of "Structural steel A"
 without a word (its [issue 364](https://github.com/Dhondtguido/CalculiX/issues/364)).
 
+### Where it tears
+
+2026-12-26. A material that yields may also tear, by Johnson and Cook's second law, its values typed in
+its Properties. In an impact an element that has used up what the law lets it stretch is
+taken out; the window no longer draws it, the notes say how much of the part is gone, and
+the table when. In a slow step nothing is taken out (ccx cannot go on once a piece hangs
+loose), but the results tell how near to tearing each place comes, and say so where it would.
+
+How others do it (looked at 2026-12-25): Radioss takes the element out once the law is used up;
+Abaqus counts that as where tearing begins, and may spend some energy before the element
+goes. They differ in the sign of D3: the 1985 paper and
+[Radioss](https://help.altair.com/hwsolvers/rad/topics/solvers/rad/fail_johnson_starter_r.htm) print it
+below 0 for most metals, ccx and
+[Abaqus](https://ceae-server.colorado.edu/v2016/books/usb/pt05ch24s02abm42.html) take it the other way round. GridForge takes the paper's, and turns it in the deck.
+
+Two bars drawn out slowly by a hundredth, D1 0.05, D2 0.4, D3 -1.5
+(`ccx_tells_how_near_a_pulled_bar_is_to_tearing_as_by_hand`): pulled one way, a third for the
+triaxiality, it tears at a plastic strain of 0.05 + 0.4 exp(-0.5) = 0.2926 by hand; from the share
+told used up, 0.2926.
+
+A hard steel shot 1.5 mm across at 900 m/s through 2 mm of a steel that tears early
+(`examples/shot-plate`, ccx 2.24 with the repairs, 2026-12-26): it goes on at 475 m/s, 122 of the
+plate's 347 elements gone. That is no measured case, only a check that it goes through and that the energy
+never grows.
+
+An element that is crushed without tearing makes ccx's steps in time ever smaller: a tougher plate
+under the same shot was not halfway in ten minutes. Slower blows, and a coarser mesh where it is crushed, help.
+
+**What tears depends on the mesh.** An element goes whole, and a finer mesh stretches further where it
+tears, so it tears sooner. Constants are fitted for a size of element; solve on a finer mesh before
+trusting the size of a hole or the speed left. The results say so.
+
+It needs the CalculiX that GridForge ships: the released 2.23 gives the law to another part, and
+the released 2.24 may stop in the middle ([what was wrong](upstream/ccx-torn-contact.md)). GridForge
+refuses to run it on one without the repairs.
+
+Every face of a part that tears is in the contact, inner ones too. With its outer faces alone, a
+block that crushed a short column tore the first layer and then went on through the rest
+unhindered.
+
 ### Parts joined to each other
 
 A tied contact joins two parts in an impact too, a head on its handle. ccx takes no tied
@@ -143,7 +183,8 @@ mm to the hand calculation (`ccx_lands_a_bar_on_a_springy_floor_as_by_hand`).
 
 ## What it does not do yet
 
-- How a metal warms, and softens, as it yields.
+- How a metal warms, and softens, as it yields; so D5 of the tearing law is not taken.
+- Two parts that both tear hitting each other; loads, ties and elastic supports on a part that tears.
 - Mortar contact and bolts in an impact.
 - The force in an elastic support during an impact.
 - The force through tied faces: ccx tells none.

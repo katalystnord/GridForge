@@ -18,6 +18,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
+#include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkNew.h>
@@ -182,6 +183,31 @@ CASE(a_field_its_step_did_not_give_is_no_value_and_not_an_earlier_steps)
         if (!error.contains("holds no reactions"))
             std::printf("  (%s)\n", qPrintable(error));
     }
+}
+
+CASE(what_has_torn_away_is_not_drawn)
+{
+    QTemporaryDir dir;
+    QString error;
+    gf::core::ResultsSeries s;
+    {
+        const QString bar = QString(GF_FIXTURES) + "/calculix/bar-increments/bar";
+        s = gf::calculix::toSeries(gf::calculix::readFrd(bar + ".frd"), "bar.frd", &error);
+    }
+    for (size_t k = 0; k < s.points.size(); ++k) {
+        vtkNew<vtkIntArray> torn;
+        torn->SetName("torn (derived)");
+        for (vtkIdType c = 0; c < s.points[k].grid->GetNumberOfCells(); ++c)
+            torn->InsertNextValue(k > 0 && c == 0 ? 1 : 0);  // the first, from the second time on
+        s.points[k].grid->GetCellData()->AddArray(torn);
+    }
+    const QString path = dir.filePath("results.vtkhdf");
+    CHECK(gf::core::writeVtkHdf(s, path, &error));
+    ResultsFile r;
+    CHECK(r.open(path, &error));
+    const vtkSmartPointer<vtkUnstructuredGrid> whole = r.model(0, "DISP (magnitude)"), rest = r.model(1, "DISP (magnitude)");
+    CHECK(whole && whole->GetNumberOfCells() == 4 && rest && rest->GetNumberOfCells() == 3);
+    CHECK(rest && rest->GetPointData()->GetArray("DISP"));
 }
 
 CASE(the_model_at_each_increment_carries_the_field_asked_for)

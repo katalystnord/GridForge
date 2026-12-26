@@ -635,6 +635,17 @@ in an impact step (4.15): `"johnson cook": {"A": 792, "B": 510, "n": 0.26, "C": 
 (A + B strain^n) (1 + C ln(rate / reference rate)); slower than the reference rate, ccx
 takes 1 + C (rate / reference rate - 1) for the second factor. A and n above 0, B and C 0 or above.
 
+**Tearing** (added 2026-12-26), beside `plastic` or `johnson cook`, by Johnson and Cook's second law (1985):
+`"tearing": {"D1": 0.05, "D2": 3.44, "D3": -2.12, "D4": 0.002, "reference rate": 1}`. Each bit of
+plastic strain uses up its share of (D1 + D2 exp(D3 triaxiality)) (1 + D4 ln(rate / reference rate)),
+the triaxiality being the mean stress over the von Mises stress (1/3 in a pulled bar), and
+at a whole one the metal tears. D1 and D2 are needed; D3 and D4 are 0 if absent, the reference
+rate `johnson cook`'s, or 1. **D3 is as the 1985 paper prints it, below 0 for most metals**; ccx's and Abaqus' decks
+carry it with the other sign, and the deck writer turns it. Refused: another key (D5, by temperature,
+too: no warming is followed), D4 below 0, and a law by which a pulled bar tears at a strain of 0 or less.
+In an impact step (4.15) elements that tear are taken out; a static step tells how near to
+tearing it comes and takes nothing out; other steps leave the law out.
+
 ### 4.4 Assigning materials
 
 `"assign"` gives each group of solids its material. Every solid has
@@ -1198,16 +1209,19 @@ dependent faces, said in the deck. Friction is taken. A tied pair is written as 
 within a tenth of an element's side, and needs neither `stiffness` nor `stick slope`. An elastic support is taken, and stands in for a contact pair: a part may land on it alone. Mortar contact,
 supports that move, bolts and hyperfoams are refused: not
 checked. A plastic material dents for good, by its curve as measured; a metal's yielding later
-when it is struck fast is in Johnson-Cook's law (4.3) alone. Every material needs a density. No `increments`, `nonlinear geometry`, `replace`
+when it is struck fast is in Johnson-Cook's law (4.3) alone. Every material needs a density. A material that tears (4.3) loses elements: its faces are to be
+the dependent side of a contact, whose surface is then every face of all the part's elements, and a contact
+between two such parts, tied faces, loads and elastic supports on one are refused: not checked. No `increments`, `nonlinear geometry`, `replace`
 or `supports` of its own.
 
 The deck has one ccx step to each time kept: ccx 2.23 passes over `*TIME POINTS` in explicit
 steps. `results/over-time.csv`, a row a time kept: `time s`, `force between A and B N` for
 each pair, `speed of G mm/s` for each group given a material (of all of it, by its volume),
 `largest displacement mm`, `largest plastic strain %` (with a plastic material), `largest von
-Mises stress MPa`, `energy in strain mJ` (what would spring back), `energy in motion mJ` (m, Pa and J in m-N-s). results.json's `"impact"`: `contacts` (`between`, `most`
+Mises stress MPa`, `torn from G %` (of its volume, for each part that may tear), `energy in strain mJ` (what would spring back), `energy in motion mJ` (m, Pa and J in m-N-s). results.json's `"impact"`: `contacts` (`between`, `most`
 and `most at`, `from` and `to` the times kept at which they press, `times touching`, `impulse`), `parts` (`group`,
-`velocity at the end`), `peaks`, `table`, and without loads `energy` (`at the start`, `most`,
+`velocity at the end`), `torn` (for each part that may tear `group`, `share %` and `elements` at the end, and `from`, the first time kept at which some
+are gone), `peaks`, `table`, and without loads `energy` (`at the start`, `most`,
 `at the end`, and `dents`: true where some went into plastic strain). See [docs/impact.md](../impact.md).
 
 ## 5. Settled with the approval (2026-11-17)

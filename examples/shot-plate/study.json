@@ -1,0 +1,137 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Plate": {
+    "solids": [
+     1
+    ]
+   },
+   "Shot": {
+    "solids": [
+     2
+    ]
+   },
+   "Plate top": {
+    "faces": [
+     6
+    ]
+   },
+   "Plate edge": {
+    "faces": [
+     1,
+     2,
+     3,
+     4
+    ]
+   },
+   "Shot skin": {
+    "faces": [
+     7,
+     9
+    ]
+   }
+  },
+  "materials": {
+   "Plate steel": {
+    "values": {
+     "YoungsModulus": 200000,
+     "PoissonRatio": 0.3,
+     "Density": 7.83e-09
+    },
+    "johnson cook": {
+     "A": 792,
+     "B": 510,
+     "n": 0.26,
+     "C": 0.014
+    },
+    "tearing": {
+     "D1": 0.1,
+     "D2": 0.4,
+     "D3": -1.5
+    }
+   },
+   "Hard steel": {
+    "values": {
+     "YoungsModulus": 210000,
+     "PoissonRatio": 0.3,
+     "Density": 7.85e-09
+    }
+   }
+  },
+  "assign": {
+   "Plate": "Plate steel",
+   "Shot": "Hard steel"
+  },
+  "contact": [
+   {
+    "between": [
+     "Plate top",
+     "Shot skin"
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "group": "Plate edge",
+    "fixed": true
+   }
+  ],
+  "steps": [
+   {
+    "name": "Hit",
+    "kind": "impact",
+    "over time": {
+     "duration": 4e-06,
+     "keep every": 5e-07
+    },
+    "moving": [
+     {
+      "group": "Shot",
+      "velocity": {
+       "z": -900000
+      }
+     }
+    ],
+    "output": [
+     "displacement",
+     "stress"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "parts.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 1.0,
+    "order": 2
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "calculix"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  }
+ ]
+}

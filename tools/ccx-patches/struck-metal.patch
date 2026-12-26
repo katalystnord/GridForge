@@ -1,0 +1,34 @@
+--- a/umat_johnson_cook.f	2026-12-26 00:20:26.070214971 +0100
++++ b/umat_johnson_cook.f	2026-12-26 00:20:26.137965183 +0100
+@@ -20,7 +20,7 @@
+      &     temp,a,b,c,dep,ebulk3,eff_um,eff_um2,
+      &     eff_um3,eff_hard,eff_al,um,um2,um3,al,xm,ee,xn,un,ep,
+      &     hard,svminv,rhs,p,svm,syield,syield0,constant,
+-     &     epsdot0,tmelt,ttransition
++     &     epsdot0,tmelt,ttransition,deplow
+ !     
+       data newton,toler/40,1.d-6/ 
+ !     
+@@ -134,11 +134,21 @@
+ !     newton iteration 
+ !     
+         dep=(svm-syield0)/um3
++!
++!       changed by Katalyst Nord for GridForge, 2026-12-26: deplow is the
++!       largest increment known to be too small. A Newton step that falls
++!       below it goes back to it; without this, in a very short time
++!       increment (nonlingeo.c takes one of 1.2e-20 at the start of each
++!       explicit step) the search went to negative plastic strains and
++!       did not come back
++!
++        deplow=0.d0
+         do k=1,newton 
+           call userhard(syield,hard,ep+dep,dep,dtime,a,b,xn,c,
+      &         epsdot0,constant)
+           rhs=svm-um3*dep-syield
+-          dep=dep+rhs/(um3+hard)  
++          if(rhs.gt.0.d0) deplow=max(deplow,dep)
++          dep=max(dep+rhs/(um3+hard),deplow)
+           if(dabs(rhs).le.dabs(toler*syield0)+toler) exit
+         end do
+ !

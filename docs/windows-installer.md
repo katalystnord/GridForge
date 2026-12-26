@@ -89,9 +89,9 @@ installs for an organization.
      a pair (asked for 4, ccx gives 95786.14 and 95791.25): its shape is
      any mix of the two, so the check compares its factor and not its
      shape.
-   ccx.exe (16.8 MB, ARPACK inside) needs six MSYS2 DLLs beside it:
-   libblas, liblapack, libgfortran-5, libgcc_s_seh-1, libquadmath-0
-   and libwinpthread-1.
+   ccx.exe (16.8 MB, ARPACK inside) needs seven MSYS2 DLLs beside it:
+   libblas, liblapack, libgfortran-5, libgcc_s_seh-1, libgomp-1 (since
+   ccx 2.24), libquadmath-0 and libwinpthread-1.
 2. The install tree: GridForge, gf-study, the CalculiX toolkit's
    adapter and manifest, the materials and icons, Qt's plugins
    (windeployqt), the DLLs of VTK, OpenCASCADE, TBB, yaml-cpp and

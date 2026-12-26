@@ -692,6 +692,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     const gf::core::AnalysisStep *hot =
         !setup.steps.empty() && gf::core::isHeat(setup.steps.front()) ? &setup.steps.front() : nullptr;
     const bool heatOnly = hot && hot->kind == "heat";
+    // Tearing: in an impact elements go; in static steps how near is told. Others leave it out.
+    const bool watchesTearing = !setup.steps.empty() && std::all_of(setup.steps.begin(), setup.steps.end(), [](const gf::core::AnalysisStep &step) {
+        return step.kind == gf::core::kImpact || step.kind == "static";
+    });
+    const bool anyTears = watchesTearing && std::any_of(setup.assign.begin(), setup.assign.end(), [&](const auto &a) {
+        const gf::core::Material *m = setup.material(a.second);
+        return m && m->tears;
+    });
     // ccx tells its Johnson-Cook materials apart by the first 9 letters of their
     // names alone, and gives the first that fits without a word (2.23 and 2.24,
     // solidsections.f; its issue 364): each gets a number before its name.
@@ -815,6 +823,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*PLASTIC, HARDENING=JOHNSON COOK\n%1, %2, %3, 1, 1.e10, 1.e9\n*RATE DEPENDENT, TYPE=JOHNSON COOK\n%4, %5\n")
                              .arg(inpNumber(law->a), inpNumber(law->b), inpNumber(law->n), inpNumber(law->c), inpNumber(law->rate));
         }
+        if (const auto &law = m.tears; law && watchesTearing) {
+            text += QString("** material %1: tears where its plastic strain has used up D1 + D2 exp(D3 triaxiality), D1 %2, D2 %3, D3 %4 (ccx "
+                            "takes the third the other way round)%5\n")
+                        .arg(m.name, inpNumber(law->d1), inpNumber(law->d2), inpNumber(law->d3),
+                             impact ? QString("; an element that has is taken out") : QString("; here only how near it comes is told, and nothing is taken out"));
+            materials += QString("*DAMAGE INITIATION, CRITERION=JOHNSON COOK\n%1, %2, %3, %4, 0, 1.e10, 1.e9, %5\n%6\n")
+                             .arg(inpNumber(law->d1), inpNumber(law->d2), inpNumber(law->d3 == 0 ? 0 : -law->d3), inpNumber(law->d4), inpNumber(law->rate),
+                                  impact ? QString("1") : QString("1.e30"));
+        }
         if (used && largeName.isEmpty() && (foam || !m.plastic.isEmpty() || m.strike)) {
             largeName = m.name;
             largeWhy = foam ? "is a hyperfoam" : "is plastic";
@@ -841,6 +858,26 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         for (const auto &[group, material] : setup.assign)
             if (const gf::core::Material *m = setup.material(material); m && !m->values.count("Density"))
                 fault(QString("step %1: an impact needs the mass, but material %2 has no Density").arg(setup.steps.front().name, m->name));
+        if (anyTears) {
+            const auto sides = gf::core::sideFaces(mesh.points.front().grid);
+            std::map<vtkIdType, QString> tearing;
+            for (const auto &[group, material] : setup.assign)
+                if (const gf::core::Material *m = setup.material(material); m && m->tears)
+                    for (vtkIdType cell : cellsOf(mesh, group))
+                        tearing[cell] = group;
+            bool byNodes = false;
+            auto on = [&](const QString &group, const char *what) {
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, group, &byNodes))
+                    if (const auto it = tearing.find(f.cell); it != tearing.end())
+                        fault(QString("step %1: %2 on %3, whose elements may tear away, is not checked yet").arg(setup.steps.front().name, what, it->second));
+            };
+            for (const gf::core::Load &l : setup.steps.front().loads)
+                if (l.kind == gf::core::Load::Kind::Force || l.kind == gf::core::Load::Kind::Pressure || l.kind == gf::core::Load::Kind::Moment)
+                    on(l.group, l.kind == gf::core::Load::Kind::Pressure ? "a pressure" : "a force");
+            for (const gf::core::Support &s : setup.supports)
+                if (s.elastic)
+                    on(s.group, "an elastic support");
+        }
     }
 
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
@@ -928,6 +965,21 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = modulus.find(cell);
             return it == modulus.end() ? 0 : it->second;
         };
+        // Of a part that tears, every face of every element, inner ones too: with its outer
+        // ones alone what hits it goes on unhindered through what lies behind the first to go.
+        std::map<vtkIdType, QString> tearing;  // each element's part
+        if (impact)
+            for (const auto &[group, material] : setup.assign)
+                if (const gf::core::Material *m = setup.material(material); m && m->tears)
+                    for (vtkIdType cell : cellsOf(mesh, group))
+                        tearing[cell] = group;
+        auto tears = [&](const QString &group) -> QString {
+            if (!tearing.empty())
+                for (const OuterFace &f : outerFaces(mesh, setup, sides, group, &byNodes))
+                    if (const auto it = tearing.find(f.cell); it != tearing.end())
+                        return it->second;
+            return {};
+        };
         std::set<QString> surfaces;
         auto surface = [&](const QString &group, int pair) {
             if (!surfaces.insert(group).second)
@@ -939,6 +991,15 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                           .arg(pair)
                           .arg(group));
             QString out = QString("*SURFACE, NAME=%1, TYPE=ELEMENT\n").arg(inpName(group));
+            if (const QString part = tears(group); !part.isEmpty()) {
+                out.prepend(QString("** %1 tears: every face of its elements is in the contact, so that what hits it meets what lies behind "
+                                    "the first to go\n").arg(part));
+                for (const auto &[cell, of] : tearing)
+                    if (of == part)
+                        for (int side = 1; side <= mesh.points.front().grid->GetCell(cell)->GetNumberOfFaces(); ++side)
+                            out += QString("%1, S%2\n").arg(elementIds ? static_cast<long long>(elementIds->GetTuple1(cell)) : cell + 1).arg(side);
+                return out;
+            }
             for (const OuterFace &f : faces)
                 out += QString("%1, S%2\n")
                            .arg(elementIds ? static_cast<long long>(elementIds->GetTuple1(f.cell)) : f.cell + 1)
@@ -948,6 +1009,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         for (size_t i = 0; i < setup.contacts.size(); ++i) {
             gf::core::Contact c = setup.contacts[i];
             const int pair = static_cast<int>(i + 1);
+            if (const QString theirs = tears(c.independent), ours = tears(c.dependent); !theirs.isEmpty() || (c.tied && !ours.isEmpty())) {
+                if (c.tied)
+                    fault(QString("contact %1: %2 tears; a part that tears joined to another is not checked yet").arg(pair).arg(theirs.isEmpty() ? ours : theirs));
+                if (!ours.isEmpty())
+                    fault(QString("contact %1: %2 and %3 both tear; ccx follows tearing on one side of a contact. Take it off the harder one")
+                              .arg(pair).arg(ours, theirs));
+                fault(QString("contact %1: %2 tears, so its faces are the dependent side: swap %3 and %4").arg(pair).arg(theirs, c.dependent, c.independent));
+            }
             if (impact && c.tied) {
                 // ccx takes no tied contact pair in explicit steps (its
                 // calcstabletimeinccont.f); its *TIE joins node by node.
@@ -1885,6 +1954,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             node << "V";
         if (impact && !largeName.isEmpty() && !element.contains("PEEQ"))
             element << "PEEQ";  // where it dents for good
+        if (anyTears)
+            element << "DUCT";  // how near to tearing
         const qsizetype outputsFrom = deck.size();
         const QString when = impact          ? QString(", FREQUENCY=1000000000")
                              : swings        ? QString(", FREQUENCY=%1").arg(gf::core::fittedSteps(*step.overTime).perKept)
@@ -1908,6 +1979,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 if (!c.tied)
                     deck += QString("*CONTACT PRINT, SLAVE=%1, MASTER=%2, FREQUENCY=1000000000\nCF\n").arg(inpName(c.dependent), inpName(c.independent));
             deck += "*EL PRINT, ELSET=EALL, TOTALS=ONLY, FREQUENCY=1000000000\nELKE\n";
+            // A line for each element still there: what has none has torn.
+            for (const auto &[group, material] : setup.assign)
+                if (const gf::core::Material *m = setup.material(material); m && m->tears)
+                    deck += QString("*EL PRINT, ELSET=%1, FREQUENCY=1000000000\nEVOL\n").arg(inpName(group));
         }
         if (!bolts.empty() && step.kind != "frequency" && !gf::core::ofModes(step))
             deck += "*NODE PRINT, NSET=GFBOLTS\nU, RF\n";
@@ -1927,9 +2002,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 
 QString needsRepairs(const gf::core::Setup &setup)
 {
-    for (const gf::core::AnalysisStep &step : setup.steps)
+    const QString ships = QString(" needs the CalculiX that GridForge ships, with its repairs: the released one ");
+    for (const gf::core::AnalysisStep &step : setup.steps) {
         if (gf::core::ofModes(step) && (!setup.contacts.empty() || gf::core::tightensBolts(setup)))
-            return step.name;
+            return QString("step %1: shaking parts in contact, or bolted,").arg(step.name) + ships + "gives wrong answers there without a word";
+        for (const auto &[group, material] : setup.assign)
+            if (const gf::core::Material *m = setup.material(material); m && m->tears && (step.kind == gf::core::kImpact || step.kind == "static"))
+                return QString("step %1: %2, which tears,").arg(step.name, group) + ships + "may stop in the middle, or give the law to another part";
+    }
     return {};
 }
 
@@ -1974,6 +2054,37 @@ std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf
     return std::max(1.0, std::round(most));  // a start, said shortly
 }
 
+std::set<vtkIdType> tornCells(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at)
+{
+    std::set<vtkIdType> out;
+    vtkDataArray *torn = at->GetCellData()->GetArray(kTornName), *ids = at->GetCellData()->GetArray("element id");
+    if (!torn)
+        return out;
+    // ccx writes no element that was gone before the first time kept: absent is torn too.
+    std::set<long long> there;
+    for (vtkIdType c = 0; c < at->GetNumberOfCells(); ++c)
+        if (torn->GetTuple1(c) == 0)
+            there.insert(ids ? static_cast<long long>(ids->GetTuple1(c)) : c + 1);
+    vtkDataArray *own = mesh.points.front().grid->GetCellData()->GetArray("element id");
+    for (vtkIdType c = 0; c < mesh.points.front().grid->GetNumberOfCells(); ++c)
+        if (!there.count(own ? static_cast<long long>(own->GetTuple1(c)) : c + 1))
+            out.insert(c);
+    return out;
+}
+
+double shareTorn(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at, const QString &group, int *elements)
+{
+    const std::set<vtkIdType> torn = tornCells(mesh, at);
+    double whole = 0, gone = 0;
+    *elements = 0;
+    for (vtkIdType c : cellsOf(mesh, group)) {
+        for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c))
+            (torn.count(c) ? gone : whole) += p.size;
+        *elements += torn.count(c) ? 1 : 0;
+    }
+    return gone + whole > 0 ? gone / (gone + whole) : 0;
+}
+
 std::array<double, 3> meanVelocity(const gf::core::ResultsSeries &mesh, vtkUnstructuredGrid *at, const QString &group)
 {
     std::array<double, 3> sum{};
@@ -1982,8 +2093,9 @@ std::array<double, 3> meanVelocity(const gf::core::ResultsSeries &mesh, vtkUnstr
     if (!speeds)
         return sum;
     const std::vector<vtkIdType> to = pointsIn(mesh.points.front().grid, at);
+    const std::set<vtkIdType> torn = tornCells(mesh, at);
     for (vtkIdType c : cellsOf(mesh, group))
-        for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c)) {
+        for (const GaussPoint &p : torn.count(c) ? std::vector<GaussPoint>{} : pointsOf(mesh.points.front().grid, c)) {
             whole += p.size;
             for (const auto &[node, share] : p.shape)
                 if (to[size_t(node)] >= 0)
@@ -2001,6 +2113,7 @@ double strainEnergy(const gf::core::Setup &setup, const gf::core::ResultsSeries 
     if (!stress || stress->GetNumberOfComponents() != 6)
         return NAN;
     const std::vector<vtkIdType> to = pointsIn(mesh.points.front().grid, at);
+    const std::set<vtkIdType> torn = tornCells(mesh, at);
     double sum = 0;
     for (const auto &[group, material] : setup.assign) {
         const gf::core::Material *m = setup.material(material);
@@ -2008,7 +2121,7 @@ double strainEnergy(const gf::core::Setup &setup, const gf::core::ResultsSeries 
             return NAN;
         const double e = m->values.at("YoungsModulus"), nu = m->values.at("PoissonRatio");
         for (vtkIdType c : cellsOf(mesh, group))
-            for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c)) {
+            for (const GaussPoint &p : torn.count(c) ? std::vector<GaussPoint>{} : pointsOf(mesh.points.front().grid, c)) {
                 double s[6] = {};
                 for (const auto &[node, share] : p.shape)
                     if (to[size_t(node)] >= 0)

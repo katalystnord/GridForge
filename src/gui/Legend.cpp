@@ -36,6 +36,7 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"DISP (magnitude)", {"Displacement", Kind::Length}},
         {"displacement (magnitude)", {"Displacement", Kind::Length}},
         {"PE", {"Equivalent plastic strain", Kind::None}},
+        {"DUCT", {"How near to tearing (1: it tears)", Kind::None}},
         {"CPRESS", {"Contact pressure", Kind::Stress}},
         {"COPEN", {"Contact opening", Kind::Length}},
         {"FORC (magnitude)", {"Force", Kind::Force}},

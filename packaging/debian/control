@@ -57,7 +57,7 @@ Depends: ${shlibs:Depends},
 Description: CalculiX toolkit for the GridForge workbench
  Lets GridForge solve structural studies with CalculiX: the toolkit's
  manifest, its adapter, and CalculiX CrunchiX (ccx) 2.24, built from its
- released source, run as a separate program.
+ released source with GridForge's small repairs, run as a separate program.
 
 Package: gridforge-gmsh
 Architecture: amd64
