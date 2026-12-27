@@ -111,6 +111,9 @@ public:
     // results.json's own words for a trained model's prediction, a line
     // each (core::predictionWords); empty for a solve.
     QStringList prediction() const { return m_prediction; }
+    // A quick look's own words for how it was made coarse; empty for a
+    // study's own solve (core/QuickLook).
+    QString quickLook() const { return m_quickLook; }
     // The field to show first: plastic strain, else von Mises stress, else
     // the first offered.
     QString preferredField() const;
@@ -157,7 +160,7 @@ private:
     std::vector<QString> m_names;
     QStringList m_provenance;
     QString m_show;  // the field results.json asks to be shown first ("show")
-    QString m_solver, m_trust;
+    QString m_solver, m_trust, m_quickLook;
     QStringList m_prediction;
     QStringList m_fields;
     QString m_displacement;  // the point field of displacements, if any

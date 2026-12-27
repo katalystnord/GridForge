@@ -52,6 +52,9 @@ QString nextStep(const WindowState &s)
                    ? QStringLiteral("This is a prediction, not a solve. The same values are solved too: Open the Solved "
                                     "One, in the Prediction dock.")
                    : QStringLiteral("This is a prediction, not a solve. Solve This One, in the Prediction dock, checks it.");
+    if (s.outcome == O::QuickLook)
+        return QStringLiteral("This is a quick look, on elements twice as large: the shape is close, a peak in the stress may "
+                              "read low. Press Run (F5) for the study's own solve.");
     if (s.outcome == O::Cancelled)
         return QStringLiteral("Run %1 cancelled; its files are kept. Press Run (F5) to solve again.").arg(s.run);
     if (s.outcome == O::Failed)

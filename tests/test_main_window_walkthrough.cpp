@@ -5062,6 +5062,47 @@ private slots:
         QVERIFY2(said().startsWith("Checked before the study was changed:"), qPrintable(said()));
     }
 
+    // Run, Quick Look (gf-study look): solved beside the study and shown,
+    // told for what it is wherever it is seen, until the study's own solve.
+    void a_quick_look_is_never_taken_for_the_studys_own_solve()
+    {
+        stand_in_ccx(false);
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        auto *look = w.findChild<QAction *>("quickLook");
+        QVERIFY(look);
+        QTRY_VERIFY2_WITH_TIMEOUT(look->isEnabled(), qPrintable(look->toolTip()), 30000);
+        const QJsonObject before = w.study().setupJson;
+        look->trigger();
+        QVERIFY(!look->isEnabled() && !w.findChild<QAction *>("run")->isEnabled());
+        auto caption = [&] {
+            vtkRenderer *r = w.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->GetRenderers()->GetFirstRenderer();
+            auto *c = vtkTextActor::SafeDownCast(r->GetActors2D()->GetItemAsObject(2));
+            return c ? QString(c->GetInput()) : QString();
+        };
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTRY_VERIFY2_WITH_TIMEOUT(caption().contains("QUICK LOOK: elements twice as large"),
+                                  qPrintable(caption() + "\n" + w.findChild<QPlainTextEdit *>("messages")->toPlainText()
+                                             + w.findChild<QPlainTextEdit *>("job")->toPlainText()), 30000);
+        QVERIFY2(hint->text().startsWith("This is a quick look"), qPrintable(hint->text()));
+        QCOMPARE(findItem(tree, "Results")->text(1), QString("a quick look, coarse"));
+        QVERIFY(look->isEnabled());
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(500);
+            w.grab().save(screenshot.chopped(4) + "-look.png");
+        }
+        // Nothing of the study's own touched.
+        QCOMPARE(w.study().setupJson, before);
+        QVERIFY(!QFile::exists(study + "/steps/solve") && QFile::exists(study + "-look/steps/solve/runs/1/run.json"));
+        w.findChild<QAction *>("run")->trigger();
+        QTRY_VERIFY2_WITH_TIMEOUT(hint->text().startsWith("Run 1 solved"), qPrintable(hint->text()), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!caption().contains("QUICK LOOK") && caption().contains("run 1"), 10000);
+    }
+
     // Run, Parameter Study (gf-study sweep): what varies chosen in its dock,
     // the cases counted as they are typed, solved beside the study, listed
     // and drawn; a case opened and the way back; told as old once the study

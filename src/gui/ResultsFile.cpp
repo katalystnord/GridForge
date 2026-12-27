@@ -119,6 +119,7 @@ bool ResultsFile::open(const QString &path, QString *error)
             m_names.push_back(n.toString());
         m_solver = listed.value("solver").toString();
         m_trust = listed.value("trust").toString();
+        m_quickLook = listed.value("quick look").toString();
         m_show = listed.value("show").toString();
         QJsonObject over = listed.value("flow").toObject().value("over time").toObject();
         if (over.isEmpty())

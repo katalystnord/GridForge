@@ -432,6 +432,7 @@ private:
     StudyRun m_studyRun;          // gf-study run or refine (gui/StudyProcess)
     StatusQuery m_statusQuery;    // gf-study status, for the Runs item
     class SweepPanel *m_sweep = nullptr;  // the Parameter Study dock
+    bool m_restLook = false;    // it is gf-study look: a quick look
     bool m_restSweep = false;   // it is gf-study sweep: the dock's plan run
     void sweepStudy(const QString &plan, const QString &folder, int jobs);
     void trainModel(const QString &sweep, const QString &model);
@@ -444,11 +445,16 @@ private:
     enum class Predicting { No, Asked, Solving, Training } m_restPredict = Predicting::No;  // it is that dock's
     void runForPrediction(Predicting what, const QStringList &arguments);
     void showPrediction(const QString &resultsFile);
+    // The study solved on a coarse mesh beside it, and that shown.
+    void quickLook();
+    void showQuickLook(const QString &resultsFile);
     // Read on the worker, drawn when read; `reading` said meanwhile.
     void readResultsFile(const QString &resultsFile, const QString &reading);
     bool m_restCheck = false;   // it is gf-study converge: a check against the mesh
     core::MeshCheck m_meshCheck;  // the study's last one, read as it opens and as one ends
     QAction *m_checkMesh = nullptr;
+    QAction *m_quickLook = nullptr;
+    QString m_quickLookTip;
     bool m_restRefine = false;  // it is gf-study refine: the study read again after
     QString m_refineVerdict;    // its "refine: stopped: ..." line, said when it ends
     // Whether the study has steps after its first solve that the window

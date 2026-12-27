@@ -1,3 +1,4 @@
+#include "core/QuickLook.h"
 #include "core/ToolkitTrust.h"
 #include "core/ProcessTree.h"
 #include "gui/MainWindow.h"
@@ -806,6 +807,15 @@ void MainWindow::buildActions()
         d.setDoubleValue(5);
         if (d.exec() == QDialog::Accepted && !m_study.folder.isEmpty())
             refineStudy(d.doubleValue());
+    });
+    m_quickLook = run->addAction(tr("&Quick Look"));
+    m_quickLook->setObjectName(QStringLiteral("quickLook"));
+    m_quickLook->setToolTip(tr("Solve the study on elements twice as large, beside it, to see sooner whether its loads and "
+                               "supports do what was meant; the study itself is not touched (gf-study look)"));
+    m_quickLookTip = m_quickLook->toolTip();
+    connect(m_quickLook, &QAction::triggered, this, [this] {
+        if (!unapplied())
+            quickLook();
     });
     m_checkMesh = run->addAction(tr("&Check Against the Mesh..."));
     m_checkMesh->setObjectName(QStringLiteral("checkMesh"));
@@ -2332,6 +2342,9 @@ void MainWindow::updateActions()
     m_refine->setEnabled(!m_study.stepsOf("solve").empty() && m_changedGroup.isEmpty() && !jobRunning()
                          && !m_meshRun.running() && !m_studyRun.running());
     m_checkMesh->setEnabled(m_refine->isEnabled());
+    const QString noLook = core::whyNoQuickLook(m_study);
+    m_quickLook->setEnabled(m_refine->isEnabled() && noLook.isEmpty());
+    m_quickLook->setToolTip(noLook.isEmpty() ? m_quickLookTip : tr("Not for this study: %1").arg(noLook));
     // Refined by the stress error: not where there is no stress.
     const QString noStress = core::whyNotRefined(m_study.setup);
     m_refine->setEnabled(m_refine->isEnabled() && noStress.isEmpty());
@@ -2558,7 +2571,7 @@ void MainWindow::runRest(const QStringList &again)
                    Tone::Detail);
         say(tr("Running %1 again...").arg(again.join(", ")));
     }
-    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restRefine = m_restCheck = m_restSweep = m_restLook = false;
     m_restPredict = Predicting::No;
     startStudyProcess(arguments);
 }
@@ -2575,7 +2588,7 @@ void MainWindow::checkAgainstMesh()
     }
     appendLine(m_job, tr("Checked against its mesh, by gf-study converge %1 -o %2").arg(m_study.folder, folder), Tone::Detail);
     say(tr("Checking the study against its mesh, on three of them..."));
-    m_restRefine = m_restSweep = false;
+    m_restRefine = m_restSweep = m_restLook = false;
     m_restPredict = Predicting::No;
     m_restCheck = true;
     startStudyProcess({"converge", m_study.folder, "-o", folder});
@@ -2588,7 +2601,7 @@ void MainWindow::sweepStudy(const QString &plan, const QString &folder, int jobs
         return;
     appendLine(m_job, tr("A parameter study, by gf-study sweep %1 -o %2").arg(plan, folder), Tone::Detail);
     say(tr("Solving the parameter study..."));
-    m_restRefine = m_restCheck = false;
+    m_restRefine = m_restCheck = m_restLook = false;
     m_restSweep = true;
     m_restPredict = Predicting::No;
     // Of the study varied, which need not be the one open (a case of it).
@@ -2600,7 +2613,7 @@ void MainWindow::trainModel(const QString &sweep, const QString &model)
 {
     appendLine(m_job, tr("A model trained, by gf-study train %1 -o %2").arg(sweep, model), Tone::Detail);
     say(tr("Training a model on the solved cases..."));
-    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restRefine = m_restCheck = m_restSweep = m_restLook = false;
     m_restPredict = Predicting::Training;
     m_training = model;
     m_progressText.clear();
@@ -2654,7 +2667,7 @@ void MainWindow::runForPrediction(Predicting what, const QStringList &arguments)
     if (!allowOwnToolkits(m_predict->study()) || (what == Predicting::Solving && !allowScripts(arguments.value(1))))
         return;
     appendLine(m_job, tr("By gf-study %1").arg(arguments.join(' ')), Tone::Detail);
-    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restRefine = m_restCheck = m_restSweep = m_restLook = false;
     m_restPredict = what;
     // Of the study asked about, which need not be the one open.
     m_progressText.clear();
@@ -2670,6 +2683,30 @@ void MainWindow::showPrediction(const QString &resultsFile)
     }
     m_outcome = WindowState::Outcome::Predicted;
     readResultsFile(resultsFile, tr(" reading the prediction... "));
+    updateActions();
+    updateNextStep();
+}
+
+void MainWindow::quickLook()
+{
+    if (!allowOwnToolkits(m_study.folder))
+        return;
+    appendLine(m_job, tr("A quick look, by gf-study look %1").arg(m_study.folder), Tone::Detail);
+    say(tr("A quick look, on elements twice as large..."));
+    m_restRefine = m_restCheck = m_restSweep = false;
+    m_restPredict = Predicting::No;
+    m_restLook = true;
+    startStudyProcess({"look", m_study.folder});
+}
+
+void MainWindow::showQuickLook(const QString &resultsFile)
+{
+    for (QTreeWidgetItem *i : m_tree->findItems(tr("Results"), Qt::MatchExactly)) {
+        i->setText(1, tr("a quick look, coarse"));
+        i->setToolTip(1, resultsFile);
+    }
+    m_outcome = WindowState::Outcome::QuickLook;
+    readResultsFile(resultsFile, tr(" reading the quick look... "));
     updateActions();
     updateNextStep();
 }
@@ -2700,7 +2737,7 @@ void MainWindow::refineStudy(double targetError)
                Tone::Detail);
     say(tr("Refining the study by its error, under %1 %...").arg(target));
     m_restRefine = true;
-    m_restCheck = m_restSweep = false;
+    m_restCheck = m_restSweep = m_restLook = false;
     m_restPredict = Predicting::No;
     m_refineVerdict.clear();
     startStudyProcess({"refine", "--target-error", target, m_study.folder});
@@ -2907,6 +2944,30 @@ void MainWindow::onRestFinished(int exitCode)
         else if (const QString made = latestPrediction(m_study.folder); here && !made.isEmpty()) {
             say(tr("Predicted, not solved: see the Prediction dock"), Tone::Warning);
             showPrediction(made);
+        }
+        updateActions();
+        updateNextStep();
+        return;
+    }
+    if (m_restLook) {
+        const QString folder = core::quickLookFolder(m_studyRun.folder());
+        if (m_studyRun.stopped())
+            say(tr("The quick look was stopped"), Tone::Warning);
+        else if (exitCode != 0)
+            say(tr("The quick look failed (exit code %1): see the Job dock").arg(exitCode), Tone::Problem);
+        else if (!here)
+            say(tr("The quick look at %1 is solved, in %2").arg(m_studyRun.folder(), folder), Tone::Done);
+        else {
+            QString error;
+            const core::Study coarse = core::readStudy(folder, &error);
+            const std::vector<const core::StudyStep *> solves = coarse.stepsOf("solve");
+            const QString made = solves.empty() ? QString() : core::latestRun(coarse, solves.front()->id).output("results");
+            if (made.isEmpty()) {
+                say(tr("The quick look cannot be shown: %1").arg(error.isEmpty() ? tr("no results in %1").arg(folder) : error), Tone::Problem);
+            } else {
+                say(tr("A quick look, not the study's own solve; it is kept in %1").arg(folder), Tone::Warning);
+                showQuickLook(made);
+            }
         }
         updateActions();
         updateNextStep();

@@ -435,6 +435,19 @@ target_compile_definitions(test_sweep_run PRIVATE GF_FIXTURES="${CMAKE_CURRENT_S
     GF_FAKE_FREECADCMD="$<TARGET_FILE:gf_fake_freecadcmd>")
 add_dependencies(test_sweep_run gf-study gf-calculix gf_fake_ccx gf_fake_freecadcmd)
 add_test(NAME a_parameter_study_is_run_and_every_case_kept COMMAND test_sweep_run)
+# A quick look at a study: made coarse, solved beside it, and labelled.
+add_executable(test_quick_look test_quick_look.cpp)
+target_link_libraries(test_quick_look PRIVATE gf_core)
+target_compile_definitions(test_quick_look PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    GF_STUDY="$<TARGET_FILE:gf-study>" GF_FAKE_CCX="$<TARGET_FILE:gf_fake_ccx>")
+add_dependencies(test_quick_look gf-study gf-calculix gf_fake_ccx)
+add_test(NAME a_quick_look_is_solved_beside_the_study COMMAND test_quick_look)
+# NEGATIVE CHECK, 2026-12-28: each planted and seen red. test_quick_look: the
+# largest element, a refined group or a region left at its size; straight
+# elements kept; the thin wall asked for as before; a look at an impact, or at a
+# quick look; somebody's own folder written into. The walkthrough's
+# a_quick_look_is_never_taken_for_the_studys_own_solve: the view saying nothing
+# of it; the status bar calling it solved.
 # A FreeCAD file's dimensions, by FreeCAD itself where there is one.
 add_executable(test_drawn_part test_drawn_part.cpp)
 target_link_libraries(test_drawn_part PRIVATE gf_mesh)

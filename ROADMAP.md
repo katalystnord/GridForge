@@ -738,6 +738,8 @@ sign that warns of it. A larger study on 2026-12-26 (section 9): a coarse Calcul
 solve beats the network on every kind of part, and a flow started from its
 nearest solved neighbor needs about half the iterations, without AI.
 Recommended first, for David to decide.
+The coarse solve is built (2026-12-28): Run, Quick Look, and `gf-study look`
+([docs/quick-look.md](docs/quick-look.md)).
 
 ## Phase 7: More toolkits (M each)
 

@@ -419,6 +419,7 @@ struct Setup {
     std::vector<Support> supports;      // from the start
     std::vector<AnalysisStep> steps;
     std::vector<Contact> contacts;
+    QString quickLook;  // how it was made coarse, if it is a quick look (core/QuickLook); else empty
 
     const Group *group(const QString &name) const;
     const Material *material(const QString &name) const;

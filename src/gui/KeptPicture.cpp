@@ -283,8 +283,10 @@ FrameWords frameWords(const ResultsFile &results, const ResultsFrame &frame, con
     // The view says what it shows (tenet 9): the step, run and solver,
     // the increment and the shape's scale.
     const QStringList predicted = results.prediction();
-    const QString source =
+    QString source =
         predicted.isEmpty() ? resultsSource(results.path(), results.solver(), results.trust()) : predicted.join("\n");
+    if (!results.quickLook().isEmpty())
+        source.prepend(tr("QUICK LOOK: %1").arg(results.quickLook()) + "\n");
     const QString when = predicted.isEmpty() ? point.trimmed() : shape;
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.
@@ -298,7 +300,7 @@ FrameWords frameWords(const ResultsFile &results, const ResultsFrame &frame, con
                             + (beyond.isEmpty() ? QString() : "\n" + beyond)
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
-    out.warns = !predicted.isEmpty();
+    out.warns = !predicted.isEmpty() || !results.quickLook().isEmpty();
     if (frame.held)
         out.labels = scale.bands > 0 ? bandLabels(scale) : legendLabels(scale.lo, scale.hi);
     return out;

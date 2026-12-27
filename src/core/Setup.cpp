@@ -731,7 +731,10 @@ Setup read(const QJsonObject &o)
 {
     Setup s;
     only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "supports",
-                 "steps", "contact"});
+                 "steps", "contact", "quick look"});
+    if (o.contains("quick look") && o["quick look"].toString().isEmpty())
+        fault("quick look", "words saying how the study was made coarse");
+    s.quickLook = o["quick look"].toString();
     for (const char *key : {"groups", "materials", "assign"})
         if (o.contains(key) && !o[key].isObject())
             fault(key, "not an object, by name");

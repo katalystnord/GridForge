@@ -33,6 +33,7 @@
 #include "calculix/JobProgress.h"
 #include "core/ApplicationInfo.h"
 #include "core/Job.h"
+#include "core/QuickLook.h"
 #include "core/Setup.h"
 #include "core/Temperature.h"
 #include "core/TimeTable.h"
@@ -432,6 +433,8 @@ int main(int argc, char *argv[])
     notes << gf::calculix::readingNotes(results, setup);
     for (const QString &note : notes)
         results.provenance << "note: " + note;
+    if (!setup.quickLook.isEmpty())
+        results.provenance.prepend(gf::core::quickLookWords(setup.quickLook));
     results.provenance << gf::core::unitsLine(gf::core::unitsName(setup.units));
     results.provenance << QString("toolkit: gf-calculix (%1 %2, build %3)")
                               .arg(gf::core::applicationName(), gf::core::applicationVersion(),
@@ -471,6 +474,8 @@ int main(int argc, char *argv[])
                              {"provenance", provenance}};
     if (anyName)
         report["time point names"] = names;
+    if (!setup.quickLook.isEmpty())
+        report["quick look"] = setup.quickLook;
     if (!bolted.isEmpty()) {
         report["bolts"] = bolted;
         for (const QString &line : gf::calculix::boltWords(bolted, setup.units))

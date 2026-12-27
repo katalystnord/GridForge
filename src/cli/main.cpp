@@ -83,6 +83,7 @@
 #include "core/FoamFit.h"
 #include "core/TimeTable.h"
 #include "core/ReducedModel.h"
+#include "core/QuickLook.h"
 #include "core/Refine.h"
 #include "core/StudyEdit.h"
 #include "core/StudyOutline.h"
@@ -1721,6 +1722,67 @@ int predictWith(const QString &folder, const QStringList &set, const QString &ou
 // others go on; a case already made is up to date and left. What each gave
 // is in DIR/table.csv for a spreadsheet, and in DIR/sweep.json with where
 // it came from. 1 if any case failed.
+// A study's files copied to another folder, without its runs, its study.json
+// and those `except`, which the copy has of its own.
+bool copyStudyFiles(const QDir &from, const QDir &to, const std::function<bool(const QString &)> &except, QString *why)
+{
+    QDirIterator files(from.absolutePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QString source = files.next(), name = from.relativeFilePath(source);
+        if (name.startsWith("steps/") || name == "study.json" || except(name))
+            continue;
+        const QString target = to.filePath(name);
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        QFile::remove(target);
+        if (!QFile::copy(source, target)) {
+            *why = "cannot copy " + source + " to " + target;
+            return false;
+        }
+    }
+    return QDir().mkpath(to.absolutePath());
+}
+
+int lookAtStudy(const QString &path)
+{
+    auto fail = [](const QString &why) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(why));
+        return 1;
+    };
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty())
+        return fail(error);
+    auto object = [](const QString &file) {
+        QFile f(file);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    };
+    const QDir from(study.folder), to(gf::core::quickLookFolder(study.folder));
+    const QJsonObject coarse = gf::core::quickLookStudy(object(from.filePath("study.json")), &error);
+    if (!error.isEmpty())
+        return fail("no quick look: " + error);
+    // Somebody's own folder of that name is left alone.
+    if (to.exists() && !to.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)
+        && !object(to.filePath("study.json"))["setup"].toObject().contains("quick look"))
+        return fail(to.absolutePath() + " holds something else, and a quick look is kept there");
+    // The study.json first: a copy cut short is then still known for a quick look.
+    QDir().mkpath(to.absolutePath());
+    if (!gf::core::replaceFile(to.filePath("study.json"), QJsonDocument(coarse).toJson(), &error)
+        || !copyStudyFiles(from, to, [](const QString &) { return false; }, &error))
+        return fail(error);
+    if (const int code = runStudy(to.absolutePath(), {}, {}); code != 0)
+        return code;
+    const gf::core::Study made = gf::core::readStudy(to.absolutePath(), &error);
+    bool flow = false;
+    if (error.isEmpty())
+        for (const gf::core::FlowValue &v :
+             solvedValues(gf::core::latestRun(made, made.stepsOf("solve").front()->id).output("results"), made.setup, &flow, &error))
+            std::printf("%s: %s %s\n", qPrintable(v.quantity), qPrintable(QString::number(v.value, 'g', 4)), qPrintable(v.unit));
+    if (!error.isEmpty())
+        return fail(error);
+    std::printf("%s\n", qPrintable(gf::core::quickLookWords(made.setup.quickLook)));
+    return 0;
+}
+
 int sweepStudy(const QString &planPath, const QString &outDir, const QString &jobsText)
 {
     auto fail = [](const QString &why) {
@@ -1870,20 +1932,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         if (!drawn.empty())
             drawer.willReach(to.absolutePath());
         const QDir dir = caseDir(k);
-        QDirIterator files(from.absolutePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-        while (files.hasNext()) {
-            const QString source = files.next(), name = from.relativeFilePath(source);
-            if (name.startsWith("steps/") || name == "study.json" || drawn.count(name))
-                continue;
-            const QString target = dir.filePath(name);
-            QDir().mkpath(QFileInfo(target).absolutePath());
-            QFile::remove(target);
-            if (!QFile::copy(source, target)) {
-                *why = "cannot copy " + source + " to " + target;
-                return false;
-            }
-        }
-        QDir().mkpath(dir.absolutePath());
+        if (!copyStudyFiles(from, dir, [&](const QString &name) { return drawn.count(name) > 0; }, why))
+            return false;
         for (const auto &[name, script] : drawn) {
             const QByteArray lines = scripts.at(script);
             QJsonObject constants;
@@ -2469,6 +2519,9 @@ int main(int argc, char *argv[])
                                      "run record and log\n"
                                      "  status STUDY   each step: up to date (from which run), or out of "
                                      "date and what changed\n"
+                                     "  look STUDY   a quick look at a part's strength or vibration: the study solved by CalculiX on elements "
+                                     "twice as large, in STUDY-look beside it; the study is not touched, and the results say "
+                                     "what they are\n"
                                      "  picture STUDY   every picture kept with the study (Results, Save Picture, "
                                      "in the window) drawn again from its step's latest run, into the study's pictures/ "
                                      "or -o DIR\n"
@@ -2694,6 +2747,7 @@ int main(int argc, char *argv[])
             {"train", out},
             {"status", QStringList{}},
             {"picture", out},
+            {"look", QStringList{"verbose"}},
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
@@ -2809,6 +2863,8 @@ int main(int argc, char *argv[])
         return runStudy(args[1], parser.value(jobsOpt), parser.values(againOpt));
     if (args.size() == 2 && args[0] == "status")
         return studyStatus(args[1]);
+    if (args.size() == 2 && args[0] == "look")
+        return lookAtStudy(args[1]);
     if (args.size() == 2 && args[0] == "picture")
         return drawPictures(args[1], parser.value(outOpt));
     if (args.size() == 2 && args[0] == "refine")

@@ -51,7 +51,8 @@ struct WindowState {
     // cannot be traced (tenet 10).
     // Predicted: a trained model's results shown, not solved.
     bool predictionSolved = false;  // the same values solved too
-    enum class Outcome { None, Solved, Unrecorded, Predicted, Cancelled, Failed } outcome = Outcome::None;
+    // QuickLook: the study solved on a coarse mesh, beside it.
+    enum class Outcome { None, Solved, Unrecorded, Predicted, QuickLook, Cancelled, Failed } outcome = Outcome::None;
 };
 
 QString nextStep(const WindowState &s);

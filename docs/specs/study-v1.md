@@ -432,6 +432,10 @@ will be the test of it.
 }
 ```
 
+`"quick look"` (added 2026-12-28), words saying how the study was made
+coarse, is there only in the copy `gf-study look` makes and solves
+([quick-look.md](../quick-look.md)); its results carry them on.
+
 ### 4.1 Units
 
 One consistent system per study, named, never mixed: `"mm-N-s"`
