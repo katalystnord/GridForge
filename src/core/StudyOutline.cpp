@@ -329,7 +329,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     const bool hot = !setup.steps.empty() && isHeat(setup.steps.front());
     // Temperatures alone need nothing held.
     const bool electric = isElectric(setup);
-    bool held = flow || electric || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
+    const bool sound = isAcoustic(setup);
+    bool held = flow || electric || sound || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
         for (const Load &l : st.loads)
@@ -382,6 +383,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else if (st.kind == "buckle")
             detail = (st.modes == 1 ? QString("buckling, 1 mode") : QString("buckling, %1 modes").arg(st.modes))
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
+        else if (st.kind == kAcousticResonance)
+            detail = st.modes == 1 ? QString("acoustic resonance, the lowest") : QString("acoustic resonance, the %1 lowest").arg(st.modes);
         else if (st.kind == "frequency")
             detail = (st.modes == 1 ? QString("natural frequencies, 1 mode")
                                     : QString("natural frequencies, %1 modes").arg(st.modes))
@@ -444,6 +447,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                             : number(p.volts) + (p.volts == 0 ? " V, ground" : " V"),
                                      p.amps ? "current" : "potential", QString("potential:%1:%2").arg(i).arg(k), {}});
         }
+        for (qsizetype k = 0; k < st.open.size(); ++k)
+            item.children.push_back({"Opening: " + st.open[k], "open to the air: no sound pressure there", "opening", QString("opening:%1:%2").arg(i).arg(k), {}});
+        if (sound)
+            item.children.push_back({"Walls", "every other face: rigid, all sound thrown back", "walls", {}, {}});
         if (electric)
             item.children.push_back({"Other faces", st.kind == kElectricField ? "no charge on them: the field runs along them"
                                                                               : "insulated: no current through them", "walls", {}, {}});
@@ -498,6 +505,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         else
             steps.status = "missing",
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
+    } else if (sound) {
+        steps.status = "done";  // it rings by itself
     } else if (electric) {
         const std::vector<Potential> &held = setup.steps.front().potentials;
         const bool driven = electricDriven(setup.steps.front());
@@ -680,7 +689,7 @@ std::vector<int> facesOf(const Setup &setup, const QString &key)
         return groupFaces(key.mid(6));
     if (kind == "support" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.supports.size())
         return groupFaces(setup.supports[size_t(i)].group);
-    if ((kind == "support" || kind == "load" || kind == "potential") && parts.size() == 3 && ok && ok2 && i >= 0 && k >= 0
+    if ((kind == "support" || kind == "load" || kind == "potential" || kind == "opening") && parts.size() == 3 && ok && ok2 && i >= 0 && k >= 0
         && size_t(i) < setup.steps.size()) {
         const AnalysisStep &st = setup.steps[size_t(i)];
         if (kind == "support" && size_t(k) < st.supports.size())
@@ -689,6 +698,8 @@ std::vector<int> facesOf(const Setup &setup, const QString &key)
             return groupFaces(st.loads[size_t(k)].group);
         if (kind == "potential" && size_t(k) < st.potentials.size())
             return groupFaces(st.potentials[size_t(k)].group);
+        if (kind == "opening" && k < st.open.size())
+            return groupFaces(st.open[k]);
     }
     if (kind == "contact" && parts.size() == 2 && ok && i >= 0 && size_t(i) < setup.contacts.size()) {
         std::vector<int> both = groupFaces(setup.contacts[size_t(i)].dependent);

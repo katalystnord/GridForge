@@ -25,6 +25,7 @@ struct WindowState {
     bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
     bool electric = false;          // its one step is an electric field
     bool current = false;           // or an electric current
+    bool sound = false;             // or an acoustic resonance
     int potentials = 0;             // how many groups are held at one
     bool potentialsDiffer = false;  // at two or more, or a current given beside one
     bool hasInlet = true, hasOutlet = true;

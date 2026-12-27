@@ -9,7 +9,7 @@
   "stages": [
     {
       "stage": "solve",
-      "kinds": ["electric.static", "electric.current"],
+      "kinds": ["electric.static", "electric.current", "acoustic.modes"],
       "features": [],
       "trust": "solved",
       "repeatable": true

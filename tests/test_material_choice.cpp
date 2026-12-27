@@ -102,6 +102,12 @@ CASE(an_electric_field_needs_the_permittivity_alone)
     CHECK(neededValues(withSteps({"electric field"})) == QStringList{"RelativePermittivity"});
 }
 
+CASE(an_acoustic_resonance_needs_the_speed_of_sound_alone)
+{
+    CHECK(neededValues(withSteps({"acoustic resonance"})) == QStringList{"SpeedOfSound"});
+    CHECK(valueUnit("SpeedOfSound", Units::MillimetreNewtonSecond) == "m/s" && valueLabel("SpeedOfSound") == "Speed of sound");
+}
+
 CASE(an_electric_current_needs_the_conductivity_alone)
 {
     CHECK(neededValues(withSteps({"electric current"})) == QStringList{"ElectricalConductivity"});

@@ -60,6 +60,7 @@ them apart.
 | OpenFOAM | `velocity`, `speed`, `pressure` | a flow |
 | openCFS | `potential` | an electric field or current, V (study spec 4.16, 4.17) |
 | GridForge | `electric field`, `field strength` | from openCFS's potential, V per the study's length: at a node, the mean of its elements by their volumes |
+| openCFS | `sound pressure` | an acoustic resonance (4.18): its shape, the largest made 1 by GridForge |
 | GridForge | `current density`, `heat made` | the same way, A per the study's length squared and mW/mm3 or W/m3 |
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
 | ccx | `DUCT` | how much of what the tearing law lets a metal stretch is used up: 1 and it tears (study spec 4.3) |
@@ -103,7 +104,7 @@ read; a program reads results.json.
 | `show` | the field shown first, if it is said |
 
 By the kind of step also `"heat"` (study spec 4.11), `"flow"` (4.10), `"electric"` (4.16), `"current"` (4.17), `"response"` (4.12,
-4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1), `"bolts"` (4.14), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
+4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1; an acoustic resonance's, 4.18, has no share of mass), `"bolts"` (4.14), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
 what it was trained over, and the error measured on cases kept from it.
 
 ## 5. Read with

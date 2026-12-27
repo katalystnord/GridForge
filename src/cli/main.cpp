@@ -1288,6 +1288,15 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
             values.push_back({"strongest field in " + l["material"].toString(), "V/m", l["field V/m"].toDouble()});
         return values;
     }
+    if (gf::core::isAcoustic(setup)) {
+        error->clear();
+        for (const QJsonValue &m : report["modes"].toArray())
+            if (values.size() < 3)
+                values.push_back({QString("resonance %1").arg(m["mode"].toInt()), "Hz", m["frequency"].toDouble()});
+        if (values.empty())
+            *error = results + ": no resonances to compare";
+        return values;
+    }
     if (const gf::core::AnalysisStep &last = setup.steps.back(); last.kind == "frequency" || last.kind == "buckle") {
         error->clear();
         // The last time points are the modes, each one's time its frequency

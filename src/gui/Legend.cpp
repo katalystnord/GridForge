@@ -59,6 +59,8 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"electric field (magnitude)", {"Electric field", Kind::Field}},
         {"current density (magnitude)", {"Current density", Kind::Current}},
         {"heat made", {"Heat made", Kind::HeatMade}},
+        // A resonance's (opencfs/AcousticCase): a shape has no size of its own.
+        {"sound pressure", {"Sound pressure, its largest 1", Kind::None}},
     };
     const auto it = known.find(field);
     if (it == known.end())

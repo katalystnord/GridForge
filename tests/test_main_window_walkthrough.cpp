@@ -814,6 +814,42 @@ private slots:
         QVERIFY(findItem(tree, "Potential: Inner sphere"));
     }
 
+    // An acoustic resonance (study spec 4.18): the organ pipe's example
+    // without its mouth; an end clicked is offered to be opened, nothing else.
+    void an_organ_pipes_mouth_is_opened_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/organ-pipe", to = dir.filePath("pipe");
+        QDir().mkpath(to);
+        QVERIFY(QFile::copy(from + "/pipe.step", to + "/pipe.step") && QFile::copy(from + "/study.json", to + "/study.json"));
+        QString error;
+        QVERIFY(gf::core::removeItem(to, "opening:0:0", &error));
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(to));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
+        QCOMPARE(w.findChild<QLabel *>("nextStep")->text(), QString("Mesh ready. Faces open to the air: click them, then Open in Properties. "
+                                                                    "Press Run (F5) to find what it rings at with openCFS."));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(findItem(tree, "Walls") && !findItem(tree, "Supports") && !findItem(tree, "Opening: Mouth"));
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 1000, 0, 0));
+        auto *props = w.findChild<QWidget *>("properties");
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 2"));
+        QVERIFY(!props->findChild<QToolButton *>("kind:move") && !props->findChild<QLineEdit *>("potentialValue"));
+        clickLaidOut(props->findChild<QPushButton *>("applyOpening"));
+        QTRY_VERIFY(findItem(tree, "Opening: Mouth"));
+        QCOMPARE(findItem(tree, "Opening: Mouth")->text(1), QString("open to the air: no sound pressure there"));
+        tree->setCurrentItem(findItem(tree, "Opening: Mouth"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-opening.png");
+        }
+        clickLaidOut(w.findChild<QWidget *>("properties")->findChild<QPushButton *>("removeOpening"));
+        QTRY_VERIFY(!findItem(tree, "Opening: Mouth"));
+    }
+
     // An electric current (study spec 4.17): the busbar's example without
     // what drives it; the end it enters by clicked and given its amperes.
     void an_electric_current_is_given_in_amperes_in_the_window()

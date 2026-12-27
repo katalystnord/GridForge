@@ -516,7 +516,7 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!addMaterial(folder, "Steel", {{"YoungsModulus", 1}}, {}, &error)
           && error == "there is a material named Steel already");
     CHECK(!addMaterial(folder, "Bare", {{"PoissonRatio", 0.3}}, {}, &error)
-          && error == "a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity or its electrical conductivity");
+          && error == "a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity or its speed of sound");
     CHECK(!assignMaterial(folder, "Ghost", "Steel", &error) && error == "there is no group named Ghost");
     CHECK(!assignMaterial(folder, "Part", "Brass", &error) && error == "there is no material named Brass");
     CHECK(addFaceGroup(folder, "Top", {6}, &error));
@@ -1124,7 +1124,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current or thermal stress, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, acoustic resonance or thermal stress, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // A frequency step: ten modes to start with, its shapes the one
     // output, and its modes the one thing to edit.
@@ -2238,6 +2238,36 @@ CASE(a_study_is_made_an_electric_current_and_its_amperes_kept_in_its_step)
     CHECK(!addStep(folder, "Field", &error, "electric field") && error == "an electric current is the only step of its study");
     CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Out"}, {"fixed", true}}, &error).isEmpty()
           && error == "an electric current step takes potentials and a current, not supports or loads");
+}
+
+CASE(a_study_is_made_an_acoustic_resonance_and_its_openings_kept_in_its_step)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("pipe");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/pipe.step", 1, &error) && error.isEmpty());
+    CHECK(addFaceGroup(folder, "Mouth", {3}, &error));
+    CHECK(addStep(folder, "Ringing", &error, "acoustic resonance") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.step("solve")->by == "opencfs" && s.step("solve")->parameters["kind"] == "acoustic.modes");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Mouth"}}, &error) == "opening:0:0");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Mouth"}, {"fixed", true}}, &error).isEmpty()
+          && error == "an acoustic resonance step takes openings, not supports or loads");
+    CHECK(editStudy(folder, "step:0", {{"modes", 4.0}}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(s.setup.steps[0].modes == 4 && s.setup.steps[0].open == QStringList{"Mouth"});
+    CHECK(facesOf(s.setup, "opening:0:0") == std::vector<int>{3});
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Ringing | acoustic resonance, the 4 lowest\n"
+                                                    "    Opening: Mouth | open to the air: no sound pressure there\n"
+                                                    "    Walls | every other face: rigid, all sound thrown back"));
+    const std::vector<EditableField> fields = editableFields(s, "step:0");
+    CHECK(fields.size() == 1 && fields[0].name == "modes" && fields[0].value == 4);
+    CHECK(!editStudy(folder, "step:0", {{"preload", 1.0}}, &error));
+    CHECK(addMaterial(folder, "Air", {{"SpeedOfSound", 343.0}}, {}, &error) && error.isEmpty());
+    // A group renamed keeps its opening.
+    CHECK(renameGroup(folder, "Mouth", "Open end", &error) && readStudy(folder, &error).setup.steps[0].open == QStringList{"Open end"});
+    CHECK(!addStep(folder, "More", &error) && error == "an acoustic resonance is the only step of its study");
+    CHECK(removeItem(folder, "opening:0:0", &error) && readStudy(folder, &error).setup.steps[0].open.isEmpty());
 }
 
 CASE(a_compare_step_the_study_cannot_take_is_refused)

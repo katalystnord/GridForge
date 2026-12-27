@@ -542,7 +542,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field and electric current are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current and acoustic resonance are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -562,7 +562,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
           == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
-             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity");
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
@@ -714,7 +714,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field and electric current are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current and acoustic resonance are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -1203,6 +1203,37 @@ const char *capacitor = R"({
 })";
 
 // A current (study spec 4.17): the same, one group given its amperes.
+// What a space rings at (study spec 4.18): the faces open to the air, and how
+// many of the lowest.
+CASE(an_acoustic_resonance_step_is_read_with_its_openings)
+{
+    QString error;
+    auto step = [&](const QByteArray &steps, const QByteArray &air = "343") {
+        QJsonObject o = json(capacitor);
+        o["steps"] = QJsonDocument::fromJson("[" + steps + "]").array();
+        o["materials"] = json(R"({"Oil": {"values": {"SpeedOfSound": )" + air + "}}}");
+        return readSetup(o, &error);
+    };
+    const Setup s = step(R"({"name": "R", "kind": "acoustic resonance", "modes": 6, "openings": [{"group": "Outer"}]})");
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].modes == 6 && s.steps[0].open == QStringList{"Outer"});
+    CHECK(isAcoustic(s) && byOpenCfs(s) && !isElectric(s) && s.material("Oil")->values.at("SpeedOfSound") == 343);
+    CHECK(step(R"({"kind": "acoustic resonance"})").steps[0].modes == 10 && error.isEmpty());
+    step(R"({"kind": "acoustic resonance", "modes": 0})");
+    CHECK(error == "steps[0].modes: 0; an acoustic resonance step finds 1 or more modes, a whole number");
+    step(R"({"kind": "acoustic resonance", "openings": [{"group": "Gap"}]})");
+    CHECK(error == "steps[0].openings[0]: an opening is a group of faces; group \"Gap\" has none");
+    step(R"({"kind": "acoustic resonance", "openings": [{"group": "Outer"}, {"group": "Both"}]})");
+    CHECK(error == "steps[0].openings[1]: face 1 is in \"Outer\" and in \"Both\"; it is one opening's");
+    step(R"({"kind": "acoustic resonance", "potentials": []})");
+    CHECK(error == "steps[0].potentials: an acoustic resonance step has none");
+    step(R"({"kind": "electric field"}, {"name": "B", "kind": "acoustic resonance"})");
+    CHECK(error == "steps[1]: an acoustic resonance step is the only step of its set-up");
+    step(R"({"kind": "static", "openings": []})");
+    CHECK(error == "steps[0].openings: only an acoustic resonance step has them");
+    step(R"({"kind": "acoustic resonance"})", "0");
+    CHECK(error == "materials.Oil.values.SpeedOfSound: 0; it is above 0");
+}
+
 CASE(an_electric_current_step_is_read_with_its_current)
 {
     QString error;

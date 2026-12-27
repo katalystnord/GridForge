@@ -61,7 +61,7 @@ QString nextStep(const WindowState &s)
         if (s.freecadGroups > 0)
             return QStringLiteral("Mesh ready. Add the %1 named in FreeCAD: Study, Add Groups From FreeCAD.")
                 .arg(s.freecadGroups == 1 ? QStringLiteral("group") : QStringLiteral("%1 groups").arg(s.freecadGroups));
-        if (s.fluid && !s.flow)
+        if (s.fluid && !s.flow && !s.sound)
             return QStringLiteral("The fluid is meshed. Give the study its flow: Study, Add Step, Flow.");
         if (s.flow && !s.hasMaterial)
             return QStringLiteral(
@@ -72,6 +72,11 @@ QString nextStep(const WindowState &s)
             return QStringLiteral("Where the fluid leaves: click the outlet's faces, then choose Outlet in Properties.");
         if (s.flow)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the flow with %1.").arg(s.toolkit));
+        if (s.sound && !s.hasMaterial)
+            return QStringLiteral("Say what fills the space, with its speed of sound: Study, Add Material. Air at 20 \u00b0C has 343 m/s.");
+        if (s.sound)
+            return ready(QStringLiteral("Mesh ready. Faces open to the air: click them, then Open in Properties. Press Run (F5) to find "
+                                        "what it rings at with %1.").arg(s.toolkit));
         if (s.current && !s.hasMaterial)
             return QStringLiteral("Say what the conductor is made of, with its electrical conductivity: Study, Add Material.");
         if (s.current && s.potentials == 0)

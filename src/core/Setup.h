@@ -261,6 +261,10 @@ inline const QString kElectrostatic = QStringLiteral("electric.static");  // wha
 // face insulated; one group may be given its current in place of its potential.
 inline const QString kElectricCurrent = QStringLiteral("electric current");
 inline const QString kElectricConduction = QStringLiteral("electric.current");
+// What the air in a closed or partly open space rings at (study spec 4.18): every
+// face a rigid wall but the openings.
+inline const QString kAcousticResonance = QStringLiteral("acoustic resonance");
+inline const QString kAcousticModes = QStringLiteral("acoustic.modes");
 struct Potential {
     QString group;
     double volts = 0;
@@ -311,6 +315,7 @@ struct AnalysisStep {
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
     std::vector<Potential> potentials;  // "electric field", "electric current": what is held at a potential
+    QStringList open;                  // "acoustic resonance": the groups of faces open to the air
     std::vector<Moving> moving;        // "impact", "response over time": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.
@@ -409,6 +414,10 @@ bool loadsSet(const Setup &setup);
 // potentials, or a current and a potential it leaves by.
 bool isElectric(const AnalysisStep &step);
 bool isElectric(const Setup &setup);
+bool isAcoustic(const Setup &setup);
+// One of openCFS's, the only step of its study: electric, or acoustic.
+bool byOpenCfs(const AnalysisStep &step);
+bool byOpenCfs(const Setup &setup);
 bool electricDriven(const AnalysisStep &step);
 
 // A name as a solver tells names apart: upper case, and every mark but a

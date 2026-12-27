@@ -1410,6 +1410,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         showFlowForm(m_editKey, entry);
         return;
     }
+    if (!entry.isEmpty() && m_editKey.startsWith("opening:")) {
+        showOpeningForm(m_editKey, entry);
+        return;
+    }
     if (!entry.isEmpty() && m_editKey.startsWith("potential:")) {
         showPotentialForm(m_editKey, entry);
         return;
@@ -1571,7 +1575,7 @@ void MainWindow::showStepEditing(int index)
         moving[m.group] = m.velocity;
     auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
                                    int(step.supports.size()),
-                                   step.kind == "flow" || core::isElectric(step) || step.kind == "heat" || step.kind == "frequency" ? 0.0
+                                   step.kind == "flow" || core::byOpenCfs(step) || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
@@ -2055,6 +2059,7 @@ void MainWindow::updateNextStep()
         s.hasInlet = !m_study.setup.steps.front().inlets.empty();
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
     }
+    s.sound = core::isAcoustic(m_study.setup);
     if (isElectric()) {
         const core::AnalysisStep &st = m_study.setup.steps.front();
         s.current = st.kind == core::kElectricCurrent;
@@ -3266,6 +3271,29 @@ bool MainWindow::isElectric() const
     return core::isElectric(m_study.setup);
 }
 
+// Faces open to the air, in an acoustic resonance (study spec 4.18): there is
+// nothing to give but which.
+void MainWindow::showOpeningForm(const QString &key, const QJsonObject &entry)
+{
+    if (!key.isEmpty()) {
+        const core::Group *g = m_study.setup.group(entry["group"].toString());
+        lightFaces(g ? g->faces : std::vector<int>{});
+    }
+    auto *note = new QLabel(tr("Open to the air: the sound pressure is 0 there. Every other face is a rigid wall. A real opening "
+                               "rings a little lower than this: the air just outside it moves along."), m_properties);
+    note->setWordWrap(true);
+    m_propertyForm->addRow(note);
+    auto *button = new QPushButton(key.isEmpty() ? tr("Open") : tr("Close (delete)"), m_properties);
+    button->setObjectName(key.isEmpty() ? QStringLiteral("applyOpening") : QStringLiteral("removeOpening"));
+    m_propertyForm->addRow(button);
+    connect(button, &QPushButton::clicked, this, [this, key] {
+        if (key.isEmpty())
+            applyCondition([](const QString &group, QString *) { return QJsonObject{{"group", group}}; }, key);
+        else
+            removeCondition(key);
+    });
+}
+
 void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
 {
     if (!key.isEmpty()) {
@@ -3366,6 +3394,10 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
 {
     if (isFlow()) {
         showFlowForm(key, entry);
+        return;
+    }
+    if (core::isAcoustic(m_study.setup)) {
+        showOpeningForm(key, entry);
         return;
     }
     if (isElectric()) {

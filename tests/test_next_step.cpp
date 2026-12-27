@@ -96,6 +96,17 @@ int main()
         e.potentials = 2, e.potentialsDiffer = true;
         check(e, "Mesh ready. Press Run (F5) to solve the electric field with openCFS.");
     }
+    // An acoustic resonance (4.18): what fills it is all it needs, in the
+    // fluid inside a part as well.
+    {
+        WindowState a = s;
+        a.sound = a.fluid = true;
+        a.toolkit = "openCFS";
+        a.hasMaterial = false;
+        check(a, "Say what fills the space, with its speed of sound: Study, Add Material. Air at 20 \u00b0C has 343 m/s.");
+        a.hasMaterial = true;
+        check(a, "Mesh ready. Faces open to the air: click them, then Open in Properties. Press Run (F5) to find what it rings at with openCFS.");
+    }
     // An electric current (4.17): what it is made of, where it leaves, what drives it.
     {
         WindowState e = s;

@@ -1,0 +1,32 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Air": {"solids": [1]},
+   "Mouth": {"faces": [2]}
+  },
+  "materials": {
+   "Air at 20 °C": {"values": {"SpeedOfSound": 343}}
+  },
+  "assign": {"Air": "Air at 20 °C"},
+  "steps": [
+   {
+    "name": "Ringing",
+    "kind": "acoustic resonance",
+    "modes": 6,
+    "openings": [
+     {"group": "Mouth"}
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "pipe.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 15, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "opencfs"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "acoustic.modes"}}
+ ]
+}

@@ -278,6 +278,7 @@ private:
     void applyCondition(const std::function<QJsonObject(const QString &, QString *)> &entryOn, const QString &key);
     void removeCondition(const QString &key);
     bool isFlow() const;
+    void showOpeningForm(const QString &key, const QJsonObject &entry);
     bool isElectric() const;
     void showGroupEditing(const QString &group);
     // The study opened again (after an edit), the tree's row with this key

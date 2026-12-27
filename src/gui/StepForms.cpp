@@ -48,6 +48,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
     kind->addItem(tr("Electric field"), core::kElectricField);
     kind->addItem(tr("Electric current"), core::kElectricCurrent);
+    kind->addItem(tr("Acoustic resonance"), core::kAcousticResonance);
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
     about->setWordWrap(true);
@@ -64,6 +65,12 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                               "space, air, an insulator. It gives the capacitance, the charges and where the field is strongest. The "
                               "study's one step; the solve goes to openCFS. The conductors themselves are not meshed. What fills "
                               "each solid needs a relative permittivity."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kAcousticResonance) {
+            about->setText(tr("Acoustic resonance: the frequencies the air, or another fluid, in a space rings at by itself, and where its sound "
+                              "is loud at each. The part is the space, not what is round it; its faces are rigid walls, and some may be open. "
+                              "The study's one step; the solve goes to openCFS. What fills it needs a speed of sound."));
             return;
         }
         if (kind->currentData().toString() == core::kElectricCurrent) {
@@ -156,6 +163,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         else if (k == core::kElectricCurrent)
             emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick the faces the current leaves by next, "
                            "and hold them at 0 V, ground.").arg(named),
+                        key);
+        else if (k == core::kAcousticResonance)
+            emit edited(tr("%1 is the study's one step now, its 10 lowest resonances, and the solve goes to openCFS. Pick the faces open "
+                           "to the air next; with none it is a closed space.").arg(named),
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),

@@ -2,7 +2,8 @@
 // gf-opencfs): an electric field step (study spec 4.16) as its input, what it
 // cannot do refused by name, and the field, energy and charges from a
 // potential known by hand: two slabs between plates, exact on any mesh. An
-// electric current step (4.17) the same way, the slabs two metals in a row.
+// electric current step (4.17) the same way, the slabs two metals in a row; an
+// acoustic resonance step (4.18) with the shapes of a box, known by hand.
 //
 //   test_opencfs                       the cases below
 //   test_opencfs --solve GF_STUDY EXAMPLES FOLDER
@@ -11,10 +12,12 @@
 
 #include "core/ResultsSeries.h"
 #include "core/Setup.h"
+#include "core/StudyEdit.h"
 #include "core/Toolkit.h"
 #include "mesh/Boundary.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
+#include "opencfs/AcousticCase.h"
 #include "opencfs/ElectricCase.h"
 
 #include <QDir>
@@ -25,11 +28,13 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <vtkCell.h>
 #include <vtkDataArray.h>
 #include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -107,7 +112,114 @@ Slabs slabs(int order, const QByteArray &potentials = R"([{"group": "Left", "pot
     return out;
 }
 
+// The two boxes as a space: 20 x 10 x 10 mm.
+Slabs space(const QByteArray &openings = "[]", const QByteArray &near = R"({"SpeedOfSound": 343})", const QByteArray &far = R"({"SpeedOfSound": 343})")
+{
+    Slabs s = slabs(2);
+    QString error;
+    AnalysisStep step;
+    step.name = "Ringing -- twice";
+    step.kind = kAcousticResonance;
+    step.modes = 3;
+    for (const QJsonValue &v : QJsonDocument::fromJson(openings).array())
+        step.open << v.toString();
+    s.setup.steps = {step};
+    if (near == far)
+        for (auto &[group, name] : s.setup.assign)
+            name = "Vacuum";  // one fluid in both
+    for (auto &m : s.setup.materials) {
+        m.values.clear();
+        const QJsonObject given = QJsonDocument::fromJson(m.name == "Vacuum" ? near : far).object();
+        for (const QString &k : given.keys())
+            m.values[k] = given[k].toDouble();
+    }
+    return s;
+}
+
 } // namespace
+
+// The box rings at c/2 x sqrt((l/20)^2 + (m/10)^2 + (n/10)^2) per mm, its
+// pressure a cosine along each side. Given those shapes at the nodes and a
+// 0 Hz one, out of order: the 0 Hz one left out, the lowest first, each largest
+// made 1, and each frequency found again from its shape alone.
+CASE(a_box_of_airs_shapes_give_back_their_frequencies)
+{
+    const Slabs s = space();
+    QString error;
+    const AcousticCase made = acousticCase(s.setup, s.mesh, &error);
+    CHECK(made.ok() && error.isEmpty() && made.closed == 1);
+    CHECK(made.input.contains("<numModes>4</numModes>") && !made.input.contains("soundSoft") && !made.input.contains("Ringing -- twice"));
+    CHECK(made.materials.contains(QString::number(343.0 * 343.0)));
+    vtkUnstructuredGrid *grid = s.mesh.points.front().grid;
+    // Five elements to a wavelength, by the longest edge there is.
+    double longest = 0;
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+        for (int a = 0; a < 4; ++a)
+            for (int b = 0; b < a; ++b) {
+                double x[3], y[3];
+                grid->GetPoint(grid->GetCell(c)->GetPointId(a), x);
+                grid->GetPoint(grid->GetCell(c)->GetPointId(b), y);
+                longest = std::max(longest, std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]));
+            }
+    CHECK(near(made.resolved, 343 / (5 * longest * 1e-3)));
+    const double pi = std::numbers::pi, second = 343 / 0.02, first = 343 / 0.04;
+    std::vector<std::vector<double>> shapes(3);
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+        const double x = grid->GetPoint(p)[0];
+        shapes[0].push_back(-0.02 * std::cos(2 * pi * x / 20));
+        shapes[1].push_back(7);
+        shapes[2].push_back(-5 * std::cos(pi * x / 20));
+    }
+    std::vector<Resonance> found;
+    const ResultsSeries r = acousticResults(s.mesh, made, 2, {second, -1e-9, first}, shapes, 1e-3, &found, &error);
+    CHECK(error.isEmpty() && r.points.size() == 2 && found.size() == 2);
+    if (found.size() != 2) {
+        std::printf("  %s\n", qPrintable(error));
+        return;
+    }
+    CHECK(found[0].frequency == first && found[1].frequency == second);
+    std::printf("  from their shapes: %.6g Hz for %.6g, %.6g for %.6g\n", found[0].checked, first, found[1].checked, second);
+    // A cosine followed by 5 mm elements bends a little too much: never lower,
+    // and higher the fewer elements there are to its wave (8 here, then 4).
+    CHECK(near(found[0].checked, first, 2e-3) && near(found[1].checked, second, 3e-2));
+    CHECK(found[0].checked > first && found[1].checked > second);
+    CHECK(r.points[0].name == "mode 1, 8575 Hz" && r.points[0].time == first);
+    vtkDataArray *pressure = r.points[0].grid->GetPointData()->GetArray("sound pressure");
+    double range[2] = {0, 0};
+    if (pressure)
+        pressure->GetRange(range);
+    CHECK(pressure && near(range[1], 1) && near(range[0], -1));
+    // A space that is closed must have its 0 Hz: without it, something is amiss.
+    acousticResults(s.mesh, made, 2, {second, first}, {shapes[0], shapes[2]}, 1e-3, &found, &error);
+    CHECK(error.startsWith("openCFS gave no resonance at 0 Hz"));
+}
+
+// One space open at an end has no 0 Hz resonance; two fluids that meet need
+// their densities, in kg/m3 in the case whatever the study's units.
+CASE(openings_and_two_fluids_are_written_as_openCFS_takes_them)
+{
+    QString error;
+    const Slabs open = space(R"(["Left"])");
+    AcousticCase made = acousticCase(open.setup, open.mesh, &error);
+    CHECK(made.ok() && made.closed == 0 && made.input.contains("<numModes>3</numModes>"));
+    CHECK(made.input.section("<bcsAndLoads>", 1).section("</bcsAndLoads>", 0, 0).contains("<soundSoft name=\"e1\"/>")
+          && made.input.section("<surfRegionList>", 1).section("</surfRegionList>", 0, 0).contains("<surfRegion name=\"e1\"/>"));
+    const Slabs bare = space("[]", R"({"SpeedOfSound": 343, "Density": 1.2e-12})", R"({"SpeedOfSound": 1482})");
+    CHECK(!acousticCase(bare.setup, bare.mesh, &error).ok()
+          && error == "\"Glass -- hard\" needs its density: where two fluids meet, the sound that passes goes by it");
+    const Slabs two = space("[]", R"({"SpeedOfSound": 343, "Density": 1.2e-12})", R"({"SpeedOfSound": 1482, "Density": 998e-12})");
+    made = acousticCase(two.setup, two.mesh, &error);
+    CHECK(made.ok() && made.regions == 2);
+    double lightest = 1e9, heaviest = 0;
+    for (double d : made.density) {
+        lightest = std::min(lightest, d);
+        heaviest = std::max(heaviest, d);
+    }
+    CHECK(near(lightest, 1.2) && near(heaviest, 998));
+    const Slabs none = space("[]", "{}", "{}");
+    CHECK(!acousticCase(none.setup, none.mesh, &error).ok()
+          && error == QString("\"Vacuum\" needs its speed of sound, in m/s, for an acoustic resonance: 343 in air at 20 \u00b0C"));
+}
 
 // By hand: 1000 V over 10 mm at a relative 1 and 10 mm at 4 is a field of
 // 1000 / (10 + 10/4) = 80 V/mm in the first, 20 in the second; the plates hold
@@ -269,6 +381,22 @@ CASE(a_results_file_that_is_not_there_is_said)
 namespace {
 
 // 4 pi e0 / (1/a - 1/b), an eighth of it modeled: a = 10 mm, b = 20 mm.
+// An organ pipe, 1 m of air closed at one end (examples/organ-pipe): odd
+// multiples of c / 4L. The same with its mouth closed: multiples of c / 2L,
+// the one at 0 Hz left out.
+int soundsAsByHand(const QJsonObject &results, bool open)
+{
+    CHECK(results["warnings"].toArray().isEmpty());
+    const QJsonArray modes = results["modes"].toArray();
+    CHECK(modes.size() == 6 && results["time point names"].toArray().size() == 6);
+    for (int k = 0; k < modes.size(); ++k) {
+        const double hand = open ? 343.0 / 4 * (2 * k + 1) : 343.0 / 2 * (k + 1), got = modes[k].toObject()["frequency"].toDouble();
+        std::printf("%s, resonance %d: %.6g Hz, by hand %.6g: %+.4f %%\n", open ? "open at one end" : "closed", k + 1, got, hand, 100 * (got / hand - 1));
+        CHECK(near(got, hand, 1e-3));
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 int solveExample(const QString &gfStudy, const QString &examples, const QString &folder)
 {
     const std::optional<QString> cfs = namedProgram("cfs");
@@ -276,11 +404,16 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         std::printf("no openCFS (GF_CFS): skipped\n");
         return 77;
     }
-    const bool bar = QDir(examples).dirName() == "copper-busbar";
+    const bool bar = QDir(examples).dirName() == "copper-busbar", pipe = QDir(examples).dirName().startsWith("organ-pipe");
+    const bool shut = QDir(folder).dirName().endsWith("closed");  // its mouth closed
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
-    for (const char *f : {"study.json", bar ? "bar.step" : "gap.step"})
+    for (const char *f : {"study.json", bar ? "bar.step" : pipe ? "pipe.step" : "gap.step"})
         CHECK(QFile::copy(examples + "/" + f, folder + "/" + f));
+    if (shut) {
+        QString error;
+        CHECK(removeItem(folder, "opening:0:0", &error) && error.isEmpty());
+    }
     QProcess run;
     run.setProcessChannelMode(QProcess::MergedChannels);
     run.start(gfStudy, {"run", folder});
@@ -294,6 +427,8 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
     QFile file(report);
     CHECK(file.open(QIODevice::ReadOnly));
     const QJsonObject results = QJsonDocument::fromJson(file.readAll()).object();
+    if (pipe)
+        return soundsAsByHand(results, !shut);
     CHECK(results["warnings"].toArray().isEmpty());
     if (bar) {
         // A quarter ring, 10 to 30 mm from its axis and 5 mm thick, carrying

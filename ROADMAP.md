@@ -541,6 +541,10 @@ fitted to. Steps seen so far:
   just touches (a wheel on one line) is refused by name: Netgen never came
   to an end on a ball resting on one point.
 
+- **maxSize is a size aimed for, not the largest edge (found 2026-12-27):** the study spec says
+  "the largest element edge", and Netgen goes past it: a box's longest edges were 1.8 to 2.3
+  times it, a long pipe's 1.7 to 3.4 times, and there 40 and 20 mm gave nearly the same mesh.
+  To settle: the spec's words, or a mesh held to them.
 - **Open fault (2026-12-27):** gf-openfoam died once of a damaged heap
   ("malloc(): unsorted double linked list corrupted") as it read the 120 times kept of
   examples/square-cylinder, on python-toolkits. Not seen again: 16 replays of
@@ -769,6 +773,9 @@ Recommended first, for David to decide.
   Electric fields built 2026-12-26, for after 1.0, without a form in the
   window yet ([docs/electric-fields.md](docs/electric-fields.md)); then
   sound, sound with structure, magnetic fields, each held to a known answer.
+  Electric currents ([docs/electric-currents.md](docs/electric-currents.md)) and what a
+  space rings at ([docs/sound.md](docs/sound.md)) built 2026-12-27, both with their
+  forms in the window.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
 

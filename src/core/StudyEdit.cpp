@@ -274,6 +274,10 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             const AnalysisStep &st = study.setup.steps[i];
             if (isElectric(st))
                 return out;  // its potentials are all there is
+            if (st.kind == kAcousticResonance) {
+                out.push_back({"modes", "Resonances, the lowest", {}, double(st.modes), {}});
+                return out;
+            }
             if (isHeat(st)) {
                 out.push_back({"start temperature", "Temperature before", kCelsius, toCelsius(st.startTemperature), {}});
                 out.push_back({"over time", "Temperatures", {}, st.overTime ? 1.0 : 0.0, {}, {"steady", "over time"}});
@@ -441,13 +445,14 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                   std::tuple{"ThermalExpansionCoefficient", "Thermal expansion", QString("1/K")},
                   std::tuple{"SpecificHeat", "Specific heat", valueUnit("SpecificHeat", study.setup.units)},
                   std::tuple{"RelativePermittivity", "Relative permittivity", QString()},
-                  std::tuple{"ElectricalConductivity", "Electrical conductivity", QString("S/m")}}) {
+                  std::tuple{"ElectricalConductivity", "Electrical conductivity", QString("S/m")},
+                  std::tuple{"SpeedOfSound", "Speed of sound", QString("m/s")}}) {
                 if (foam && QString(name) != "Density")
                     continue;
                 // Heat's values, a fluid's and an electric field's, where the study is one, or
                 // has them.
                 if ((QString(name).startsWith("Thermal") || QString(name) == "KinematicViscosity"
-                     || QString(name) == "SpecificHeat" || QString(name) == "RelativePermittivity" || QString(name) == "ElectricalConductivity")
+                     || QString(name) == "SpecificHeat" || QString(name) == "RelativePermittivity" || QString(name) == "ElectricalConductivity" || QString(name) == "SpeedOfSound")
                     && !m->values.count(name)
                     && !neededValues(study.setup).contains(name))
                     continue;
@@ -867,7 +872,8 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     step.remove(name);
                 continue;
             }
-            if ((buckle || frequency) != (name == "modes" || name == "preload"))
+            const bool sound = kind == kAcousticResonance;
+            if (sound ? name != "modes" : (buckle || frequency) != (name == "modes" || name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
                 if (!value || (*value != 0 && *value != 1))
@@ -1110,7 +1116,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 m[which == 0 ? "johnson cook" : "tearing"] = laws[which];
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
                                                                       "KinematicViscosity", "ThermalConductivity",
-                                                                      "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity"}, &plain);
+                                                                      "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound"}, &plain);
         if (!changed)
             return {};
         if (changed->isEmpty())
@@ -1339,8 +1345,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
     if (named.isEmpty())
         return refuse("a material needs a name");
     if (card.isEmpty() && !values.count("YoungsModulus") && !values.count("ThermalConductivity") && !values.count("RelativePermittivity")
-        && !values.count("ElectricalConductivity"))
-        return refuse("a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity or its electrical conductivity");
+        && !values.count("ElectricalConductivity") && !values.count("SpeedOfSound"))
+        return refuse("a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity or its speed of sound");
     const Study before = readStudy(folder, error);
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
@@ -1396,7 +1402,7 @@ bool makeFlow(const QString &folder, const QString &name, const Study &before, Q
                               .arg(st.name));
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("the study is a flow already");
-    if (isElectric(before.setup))
+    if (byOpenCfs(before.setup))
         return refuse(QString("an %1 is the only step of its study").arg(before.setup.steps.front().kind));
     return rewriteStudy(
         folder,
@@ -1425,9 +1431,9 @@ bool makeFlow(const QString &folder, const QString &name, const Study &before, Q
         error);
 }
 
-// A study made an electric field or current (study spec 4.16, 4.17): that step its only one,
+// A study made an electric field or current or an acoustic resonance (study spec 4.16 to 4.18): that step its only one,
 // its solve steps openCFS's; its mesh stays as it is, either order will do.
-bool makeElectric(const QString &folder, const QString &name, const QString &kind, const Study &before, QString *error)
+bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind, const Study &before, QString *error)
 {
     auto refuse = [&](const QString &why) {
         if (error)
@@ -1440,7 +1446,7 @@ bool makeElectric(const QString &folder, const QString &name, const QString &kin
         const AnalysisStep &st = before.setup.steps.front();
         if (st.kind == kind)
             return refuse(QString("the study is an %1 already").arg(kind));
-        if (isElectric(st))
+        if (byOpenCfs(st))
             return refuse(QString("an %1 is the only step of its study").arg(st.kind));
         if (st.kind == "flow")
             return refuse("a flow is the only step of its study");
@@ -1461,7 +1467,7 @@ bool makeElectric(const QString &folder, const QString &name, const QString &kin
                 if (s["kind"] != "solve")
                     continue;
                 QJsonObject parameters = s["parameters"].toObject();
-                parameters["kind"] = kind == kElectricField ? kElectrostatic : kElectricConduction;
+                parameters["kind"] = kind == kElectricField ? kElectrostatic : kind == kElectricCurrent ? kElectricConduction : kAcousticModes;
                 s["parameters"] = parameters;
                 s["by"] = QJsonObject{{"toolkit", "opencfs"}};
                 steps[k] = s;
@@ -1486,14 +1492,14 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
         return refuse("a step needs a name");
     const bool heat = kind == "heat" || kind == "thermal stress", swings = kind == kResponseOverTime,
                response = kind == kFrequencyResponse || swings, impact = kind == kImpact;
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && !heat && !response && !impact)
-        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current or thermal stress, not %1").arg(kind));
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && kind != kAcousticResonance && !heat && !response && !impact)
+        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, acoustic resonance or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
-    if (kind == kElectricField || kind == kElectricCurrent)
-        return makeElectric(folder, named, kind, before, error);
-    if (isElectric(before.setup))
+    if (kind == kElectricField || kind == kElectricCurrent || kind == kAcousticResonance)
+        return makeOpenCfs(folder, named, kind, before, error);
+    if (byOpenCfs(before.setup))
         return refuse(QString("an %1 is the only step of its study").arg(before.setup.steps.front().kind));
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named && kind != "heat" && kind != "thermal stress" && !((response || impact) && !loadsSet(before.setup)))
@@ -2117,7 +2123,7 @@ void eachUse(QJsonObject &setup, const QString &group,
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
         const QString name = step.value("name").toString();
-        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials"}) {
+        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials", "openings"}) {
             QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();
@@ -2326,6 +2332,8 @@ std::optional<Slot> slotOf(const QString &key)
             return Slot{p[1].toInt(), p[0] == "symmetry" ? QString("symmetry") : p[0] + "s", p[2].toInt()};
     if (p.value(0) == "potential" && p.size() == 3)
         return Slot{p[1].toInt(), "potentials", p[2].toInt()};
+    if (p.value(0) == "opening" && p.size() == 3)
+        return Slot{p[1].toInt(), "openings", p[2].toInt()};
     return std::nullopt;
 }
 
@@ -2338,6 +2346,7 @@ QString keyOf(const Slot &s)
                          : s.list == "outlets"  ? QString("outlet")
                          : s.list == "symmetry" ? QString("symmetry")
                          : s.list == "potentials" ? QString("potential")
+                         : s.list == "openings" ? QString("opening")
                                                   : QString("support");
     return QString("%1:%2:%3").arg(kind).arg(s.step).arg(s.index);
 }
@@ -2382,6 +2391,13 @@ QString listFor(const QJsonObject &entry, int step, QString *error, const QStrin
             return "potentials";
         if (error)
             *error = QString("an %1 step takes potentials%2, not supports or loads").arg(kind, kind == kElectricCurrent ? " and a current" : "");
+        return {};
+    }
+    if (kind == kAcousticResonance) {
+        if (entry.size() == 1 && entry.contains("group"))
+            return "openings";
+        if (error)
+            *error = "an acoustic resonance step takes openings, not supports or loads";
         return {};
     }
     if (kind == "flow") {

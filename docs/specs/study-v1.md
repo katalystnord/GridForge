@@ -1315,6 +1315,32 @@ volts squared over the power, where two different potentials are held; and `larg
 material the largest `current density A/m2` in any one element, and where. All are of the part
 modeled. See [docs/electric-currents.md](../electric-currents.md).
 
+### 4.18 Acoustic resonance (added 2026-12-27)
+
+A step of kind `acoustic resonance` finds the frequencies the air, or another fluid, in a
+space rings at by itself, and the shape of its sound pressure at each. The solids are the
+space, not what is round it. It is its study's only step:
+
+```json
+{"name": "Ringing", "kind": "acoustic resonance", "modes": 6, "openings": [{"group": "Mouth"}]}
+```
+
+| field | meaning |
+|---|---|
+| `modes` | how many of the lowest resonances, a whole number, 1 or more; 10 if absent |
+| `openings` | groups of faces open to the air, where the sound pressure is 0. Each face in one group at most; none, a closed space |
+
+Every other face is a rigid wall. Each solid's material needs a `SpeedOfSound`, above 0, in m/s
+in either system of units; no FreeCAD card gives one. Where solids are filled with different
+fluids each needs its `Density` as well; one fluid alone rings at frequencies its density is
+no part of. Supports, loads, contact, `raw` and any other step are refused.
+
+Its solve step asks for the kind `acoustic.modes`; openCFS solves it. Each resonance is a time
+point, its time the frequency in Hz and its name `mode 1, 85.75 Hz`, with `sound pressure`, its
+largest made 1: a shape has no size of its own. results.json's `"modes"`: each `mode` and its
+`frequency`. In a space with no opening the pressure rising everywhere at once, at 0 Hz, is no
+resonance and is left out. See [docs/sound.md](../sound.md).
+
 ## 5. Settled with the approval (2026-11-17)
 
 1. Units: mm-N-s and m-N-s only in version 1 (David, 2026-11-17).
