@@ -200,6 +200,11 @@ add_test(NAME material_cards_are_read_in_the_studys_units COMMAND test_material_
 # test (test_mesh_to_ccx, and ccx_presses_a_foam_past_its_test_and_it_is_told): red with a
 # turn taken for a stretch, the widening told as a pull, terms typed judged, the note
 # not made.
+# NEGATIVE CHECKS, 2026-12-27, each seen red: PZT-8's d31 as its source prints it, the poling's
+# sense lost, the shear coupling left out along the poling, the free permittivity for the clamped.
+add_executable(test_ceramic test_ceramic.cpp)
+target_link_libraries(test_ceramic PRIVATE gf_core)
+add_test(NAME a_piezo_ceramic_is_turned_to_its_poling COMMAND test_ceramic)
 add_executable(test_foam_fit test_foam_fit.cpp)
 target_link_libraries(test_foam_fit PRIVATE gf_core)
 target_compile_definitions(test_foam_fit PRIVATE GF_EXAMPLES="${PROJECT_SOURCE_DIR}/examples")
