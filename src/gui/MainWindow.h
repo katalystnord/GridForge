@@ -297,6 +297,7 @@ private:
     void renameShown();
     void renamed(const QString &key, const QString &from, const QString &to);
     void deleteShown();
+    void saveShownCard();  // the material chosen in the tree, into My cards
     void newStudyFrom(const QString &geometry);
     void removeCondition(const QString &key);
     bool isFlow() const;
@@ -611,7 +612,7 @@ private:
     QList<QAction *> m_sliceShown, m_deformShown;  // shown in a flow's results, and in the others'
     SliceAsk sliceAsk() const;
     QAction *m_addFreecadGroups = nullptr;
-    QAction *m_addMaterial = nullptr;
+    QAction *m_addMaterial = nullptr, *m_saveCard = nullptr;
     // The material window's Favorites and Recent (core::cardKey's), kept
     // in the settings with the layout.
     QStringList m_materialFavorites, m_materialRecent;

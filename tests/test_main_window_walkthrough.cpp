@@ -792,7 +792,7 @@ private slots:
             emit tree->customContextMenuRequested(tree->visualItemRect(findItem(tree, item)).center());
             return names;
         };
-        QCOMPARE(menuOf("Steel"), (QStringList{"addMaterial", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Steel"), (QStringList{"saveCard", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Materials"), QStringList{"addMaterial"});
         QCOMPARE(menuOf("Step 1"), (QStringList{"addStep", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Geometry"), QStringList{"replaceGeometry"});
@@ -832,6 +832,54 @@ private slots:
         QCOMPARE(gf::core::readStudy(study, &error).setup.assign.at("Part"), QString("Stainless"));
         tree->setCurrentItem(findItem(tree, "Geometry"));
         QVERIFY(!w.findChild<QAction *>("deleteItem")->isEnabled() && !w.findChild<QAction *>("renameItem")->isEnabled());
+    }
+
+    // A material typed in one study is saved to the user's cards and is there to
+    // choose, with its values, in the material window.
+    void a_material_is_saved_to_my_cards_and_offered_again()
+    {
+#ifndef Q_OS_LINUX
+        QSKIP("the user's own folder is moved by XDG_DATA_HOME");
+#endif
+        QTemporaryDir dir;
+        const QByteArray was = qgetenv("XDG_DATA_HOME");
+        const auto back = qScopeGuard([&] { was.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", was); });
+        qputenv("XDG_DATA_HOME", dir.filePath("data").toLocal8Bit());
+        const QString study = dir.filePath("one");
+        QString error;
+        QVERIFY(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 10, &error)
+                && gf::core::addMaterial(study, "Our steel", {{"YoungsModulus", 211000}, {"PoissonRatio", 0.29}, {"SpeedOfSound", 5000}}, {}, &error));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(!w.findChild<QAction *>("saveCard")->isEnabled());
+        tree->setCurrentItem(findItem(tree, "Our steel"));
+        QTRY_VERIFY(w.findChild<QPushButton *>("saveCardButton"));
+        QVERIFY(w.findChild<QAction *>("saveCard")->isEnabled());
+        QTest::qWait(50);  // the form laid out
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-card-top.png");
+        w.findChild<QScrollArea *>("propertiesScroll")->ensureWidgetVisible(w.findChild<QPushButton *>("saveCardButton"));
+        QTRY_VERIFY(!w.findChild<QPushButton *>("saveCardButton")->visibleRegion().isEmpty());
+        w.findChild<QPushButton *>("saveCardButton")->click();
+        const QString file = dir.filePath("data/GridForge/materials/Our steel.FCMat");
+        QVERIFY(QFileInfo::exists(file));
+        const QString said = w.findChild<QPlainTextEdit *>("messages")->toPlainText();
+        QVERIFY(said.contains("Our steel saved to your cards") && said.contains("no place for it: speed of sound"));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-card.png");
+
+        bool offered = false;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto *cards = w.findChild<gf::gui::MaterialWindow *>("materialWindow")) {
+                offered = !cards->findChild<QTreeWidget *>("materialTree")->findItems("Our steel", Qt::MatchExactly | Qt::MatchRecursive).isEmpty();
+                cards->reject();
+            }
+        });
+        w.findChild<QAction *>("addMaterial")->trigger();
+        QVERIFY(offered);
     }
 
     // A study's folder or its study.json dropped on the window or on the view is opened;

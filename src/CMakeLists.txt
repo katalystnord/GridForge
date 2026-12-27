@@ -20,6 +20,7 @@ add_library(gf_core STATIC
     core/Examples.cpp
     core/MaterialLibrary.cpp
     core/MaterialImport.cpp
+    core/MaterialSave.cpp
     core/MaterialSearch.cpp
     core/MaterialChoice.cpp
     core/Job.cpp

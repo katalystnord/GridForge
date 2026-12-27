@@ -400,6 +400,7 @@ directions, coloured by kind, the selected one in ember.
   The Study tree has its own menu (2026-12-27): what belongs to the item, Rename
   (F2, in place; materials, groups and steps) and Delete (the Delete key), a material
   taken off its solids too. A study or a part's geometry dropped on the window is opened.
+  A material is saved to the user's cards for other studies (docs/material-window.md).
   Contact pairs (2026-11-27): ccx's face-to-face penalty contact between
   two groups of faces, with a stiffness and friction if any (study spec
   4.9); the mesher keeps touching solids apart for it (a face each, nodes

@@ -273,6 +273,16 @@ target_link_libraries(test_material_import PRIVATE gf_core)
 target_compile_definitions(test_material_import PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME material_cards_are_imported_into_the_users_library COMMAND test_material_import)
+add_executable(test_material_save test_material_save.cpp)
+target_link_libraries(test_material_save PRIVATE gf_core)
+target_compile_definitions(test_material_save PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_studys_material_is_kept_as_a_card_of_the_users COMMAND test_material_save)
+# NEGATIVE CHECKS, 2026-12-27, a material kept as a card, each seen red: the density written in
+# the study's unit; a metre study taken for millimetres; a taken name written over; the same
+# card kept twice; the maker of the card it came from left out; what is left out, or the plastic
+# curve's loss, not said; a card the reader refuses left there; a file name with a slash. And
+# FreeCAD 26.3 read all ten values of such a card as written.
 # NEGATIVE CHECKS, 2026-12-19, importing cards: the 7 cases written first,
 # all red against a stub. Then an identical card copied again: red.
 # NEGATIVE CHECKS, 2026-12-19, the material library: the 10 cases written

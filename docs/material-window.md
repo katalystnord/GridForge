@@ -295,6 +295,25 @@ for the card's state (step 5).
   card when GridForge ships newer ones, and then says whether it
   changed. Recent and Favorites use the same keys.
 
+## A material saved to My cards (2026-12-27)
+
+"Save to my cards", beside Change card... in Properties, in the Study menu and
+on a right-click in the tree, keeps the study's material as a card in the
+user's library, for other studies (core/MaterialSave). COMSOL has it as
+[Add to Library](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_materials.25.58.html),
+on the material too.
+
+- The card is FreeCAD's `.FCMat`, in FreeCAD's own models: FreeCAD 26.3 read
+  all ten values of one as written (2026-12-27).
+- Its description says the study, the day and where each value came from; when
+  the material was from a card, that card's author and license too.
+- Nothing is written over: a taken name becomes "Steel 2" (`Steel-2.FCMat`),
+  as an import's does, and the same values are not kept twice.
+- A card has no place for the speed of sound, a plastic curve, values against
+  temperature or the laws of an impact: Messages names what stays in the
+  study. A foam's terms and a ceramic are no card's.
+- The study's material stays as it was, not linked to the new card.
+
 ## The plastic curve (David chose the full pattern, 2026-12-22)
 
 How programs take a plastic curve in, checked 2026-12-22 in their own

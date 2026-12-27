@@ -36,6 +36,7 @@
 #include "core/LoadChoice.h"
 #include "core/MaterialChoice.h"
 #include "core/MaterialImport.h"
+#include "core/MaterialSave.h"
 #include "core/MaterialCard.h"
 #include "core/FoamFit.h"
 #include "core/PlasticCurve.h"
@@ -726,6 +727,10 @@ void MainWindow::buildActions()
     m_addMaterial->setObjectName(QStringLiteral("addMaterial"));
     m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, or a hyperfoam by its terms, for a group of solids"));
     connect(m_addMaterial, &QAction::triggered, this, &MainWindow::addMaterialFromWindow);
+    m_saveCard = studyMenu->addAction(tr("Save Material to My Cards"));
+    m_saveCard->setObjectName(QStringLiteral("saveCard"));
+    m_saveCard->setToolTip(tr("The material chosen in the Study tree, its values as a card to choose in other studies"));
+    connect(m_saveCard, &QAction::triggered, this, &MainWindow::saveShownCard);
     m_addStep = studyMenu->addAction(tr("Add Step..."));
     m_addStep->setObjectName(QStringLiteral("addStep"));
     m_addStep->setToolTip(tr("A static, buckling or natural frequency step after the last; what a step changes stays for the next, "
@@ -2292,6 +2297,8 @@ void MainWindow::updateActions()
     m_hideSolid->setEnabled(m_solidSurfaces && !m_picked.empty() && m_layouts->currentIndex() == 0);
     m_showSolids->setEnabled(!m_hidden.empty());
     const QString chosen = selectedKey(), sort = chosen.section(':', 0, 0);
+    const core::Material *shown = sort == "material" ? m_study.setup.material(chosen.section(':', 1)) : nullptr;
+    m_saveCard->setEnabled(shown && core::canBeCard(*shown));
     m_renameItem->setEnabled(QStringList{"group", "material", "step"}.contains(sort) && chosen.contains(':'));
     m_deleteItem->setEnabled(m_renameItem->isEnabled() || (chosen.contains(':') && QStringList{"contact", "compare", "support", "load", "inlet", "outlet", "symmetry", "potential", "opening", "poling"}.contains(sort)));
     const bool meshed = !m_mesh.points.empty();
@@ -3643,7 +3650,7 @@ void MainWindow::treeMenu(const QPoint &at)
     // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
     const std::map<QString, std::vector<QAction *>> own{
         {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
-        {"materials", {m_addMaterial}},      {"material", {m_addMaterial}},
+        {"materials", {m_addMaterial}},      {"material", {m_saveCard}},
         {"groups", {m_addFreecadGroups}},    {"contacts", {m_addContact}},
         {"steps", {m_addStep}},              {"step", {m_addStep}},
         {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
@@ -3723,6 +3730,22 @@ void MainWindow::deleteShown()
     }
     openStudy(m_study.folder);
     say(tr("Deleted: %1%2. Undo brings it back").arg(title, note), Tone::Done);
+}
+
+void MainWindow::saveShownCard()
+{
+    const QString name = selectedKey().section(':', 1);
+    const core::SavedCard saved =
+        core::saveMaterialCard(m_study.setup, m_study.folder, name, core::userMaterialFolder().path);
+    if (!saved.error.isEmpty()) {
+        say(tr("Cannot save %1 to your cards: %2").arg(name, saved.error), Tone::Problem);
+        return;
+    }
+    say(saved.already ? tr("%1 is among your cards already: %2").arg(name, saved.path)
+                      : tr("%1 saved to your cards, for Add Material in any study: %2").arg(name, saved.path),
+        Tone::Done);
+    if (!saved.left.isEmpty())
+        say(tr("Not in the card, which has no place for it: %1. It stays in this study").arg(saved.left.join(", ")), Tone::Warning);
 }
 
 void MainWindow::newStudyFrom(const QString &geometry)
@@ -4516,7 +4539,17 @@ void MainWindow::showMaterialEditing(const QString &material)
                                        m_properties);
         change->setObjectName(QStringLiteral("changeCard"));
         change->setToolTip(tr("Another card in place of this one; values typed over the old card are dropped"));
-        m_propertyForm->addRow(QString(), change);
+        auto *cardRow = new QWidget(m_properties);
+        auto *cardLayout = new WrapLayout(cardRow);
+        cardLayout->addWidget(change);
+        if (core::canBeCard(*m)) {
+            auto *save = new QPushButton(tr("Save to my cards"), cardRow);
+            save->setObjectName(QStringLiteral("saveCardButton"));
+            save->setToolTip(m_saveCard->toolTip());
+            connect(save, &QPushButton::clicked, this, &MainWindow::saveShownCard);
+            cardLayout->addWidget(save);
+        }
+        m_propertyForm->addRow(QString(), cardRow);
         // The link to the library's card it was chosen from (step 5): the
         // study's copy against it, as ANSYS and COMSOL say.
         QString libraryPath;
