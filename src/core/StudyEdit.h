@@ -142,6 +142,11 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
 // no solids.
 bool assignMaterial(const QString &folder, const QString &group, const QString &material, QString *error);
 
+// A material named anew, wherever the study uses it; and one taken out, off the
+// solids it was given to too (named in *from).
+bool renameMaterial(const QString &folder, const QString &from, const QString &to, QString *error);
+bool deleteMaterial(const QString &folder, const QString &name, QString *error, QStringList *from = nullptr);
+
 // A material's name from `base` (a chosen card's name), not yet taken:
 // "base", else "base 2", "base 3", ...
 QString freeMaterialName(const Setup &setup, const QString &base);

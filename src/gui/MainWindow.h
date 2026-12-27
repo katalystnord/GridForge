@@ -218,6 +218,9 @@ protected:
     // A click in the view (pressed and let go without moving) picks a face.
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    // A study, or a part's geometry, dropped on the window: opened, or a new study's.
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     static void describeMesh(MeshDone &done);
@@ -289,6 +292,12 @@ private:
     // What a form gives for the faces picked, or for the item at `key`, put in
     // the study's one step: a flow's, an electric field's.
     void applyCondition(const std::function<QJsonObject(const QString &, QString *)> &entryOn, const QString &key);
+    // The study tree's own menu, and what it, F2 and Delete do to its item.
+    void treeMenu(const QPoint &at);
+    void renameShown();
+    void renamed(const QString &key, const QString &from, const QString &to);
+    void deleteShown();
+    void newStudyFrom(const QString &geometry);
     void removeCondition(const QString &key);
     bool isFlow() const;
     void showOpeningForm(const QString &key, const QJsonObject &entry);
@@ -532,6 +541,8 @@ private:
     vtkSmartPointer<vtkPolyData> m_outside, m_outsideEdges;      // the same with no solid hidden
     vtkSmartPointer<vtkPolyData> m_solidSurfaces, m_solidEdges;  // every solid's own sides; none if there is one solid
     std::set<int> m_hidden;                                      // the solids hidden in the view
+    QAction *m_renameItem = nullptr, *m_deleteItem = nullptr;
+    QTreeWidgetItem *m_renaming = nullptr;  // the tree's item being named anew in place
     QAction *m_hideSolid = nullptr, *m_showSolids = nullptr;
     QLabel *m_hiddenSays = nullptr;
     QPoint m_rightAt{-1, -1};

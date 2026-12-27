@@ -82,6 +82,9 @@
 #include <QProgressDialog>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMimeData>
+#include <QDropEvent>
+#include <QDragEnterEvent>
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
@@ -473,16 +476,17 @@ void MainWindow::buildDocks()
             chosen(item);
     });
 
-    // A step under Runs: Run Again, from its own menu too.
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
-        QTreeWidgetItem *item = m_tree->itemAt(at);
-        if (!item || item->data(0, Qt::UserRole + 1).toString() != "run")
+    connect(m_tree, &QWidget::customContextMenuRequested, this, &MainWindow::treeMenu);
+    // Named anew in place, as FreeCAD's tree does.
+    connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int column) {
+        if (item != m_renaming || column != 0)
             return;
-        m_tree->setCurrentItem(item);
-        QMenu menu(this);
-        menu.addAction(m_runAgain);
-        menu.exec(m_tree->viewport()->mapToGlobal(at));
+        m_renaming = nullptr;
+        // Once the editor is done with the item: the tree is made again.
+        QTimer::singleShot(0, this, [this, key = item->data(0, Qt::UserRole).toString(), to = item->text(0)] {
+            renamed(key, key.startsWith("step:") ? m_study.setup.steps.at(size_t(key.mid(5).toInt())).name : key.section(':', 1), to);
+        });
     });
 
     m_properties = new QWidget(this);
@@ -618,13 +622,10 @@ void MainWindow::buildActions()
     connect(create, &QAction::triggered, this, [this] {
         const QString geometry = QFileDialog::getOpenFileName(
             this, tr("The geometry to study"), {}, tr("Geometry (*.step *.stp *.brep *.brp)"));
-        if (geometry.isEmpty())
-            return;
-        const QString folder =
-            QFileDialog::getExistingDirectory(this, tr("An empty folder for the study"), QFileInfo(geometry).absolutePath());
-        if (!folder.isEmpty())
-            newStudy(geometry, folder);
+        if (!geometry.isEmpty())
+            newStudyFrom(geometry);
     });
+    setAcceptDrops(true);
     QMenu *examples = file->addMenu(tr("New Study from an &Example"));
     examples->setObjectName(QStringLiteral("examplesMenu"));
     examples->setToolTipsVisible(true);
@@ -663,6 +664,21 @@ void MainWindow::buildActions()
     }
     connect(m_undo, &QAction::triggered, this, [this] { stepBack(false); });
     connect(m_redo, &QAction::triggered, this, [this] { stepBack(true); });
+
+    edit->addSeparator();
+    m_renameItem = edit->addAction(tr("Rena&me"));
+    m_renameItem->setObjectName(QStringLiteral("renameItem"));
+    m_renameItem->setShortcut(Qt::Key_F2);
+    m_deleteItem = edit->addAction(icon("pqDelete"), tr("&Delete"));
+    m_deleteItem->setObjectName(QStringLiteral("deleteItem"));
+    m_deleteItem->setShortcut(QKeySequence::Delete);
+    for (QAction *a : {m_renameItem, m_deleteItem}) {
+        a->setShortcutContext(Qt::WidgetShortcut);  // in the tree: Delete in a field is the field's
+        a->setToolTip(tr("What is chosen in the Study tree"));
+        m_tree->addAction(a);
+    }
+    connect(m_renameItem, &QAction::triggered, this, &MainWindow::renameShown);
+    connect(m_deleteItem, &QAction::triggered, this, &MainWindow::deleteShown);
 
     QMenu *view = menuBar()->addMenu(tr("&View"));
     for (QDockWidget *d : findChildren<QDockWidget *>())
@@ -2275,6 +2291,9 @@ void MainWindow::updateActions()
 {
     m_hideSolid->setEnabled(m_solidSurfaces && !m_picked.empty() && m_layouts->currentIndex() == 0);
     m_showSolids->setEnabled(!m_hidden.empty());
+    const QString chosen = selectedKey(), sort = chosen.section(':', 0, 0);
+    m_renameItem->setEnabled(QStringList{"group", "material", "step"}.contains(sort) && chosen.contains(':'));
+    m_deleteItem->setEnabled(m_renameItem->isEnabled() || (chosen.contains(':') && QStringList{"contact", "compare", "support", "load", "inlet", "outlet", "symmetry", "potential", "opening", "poling"}.contains(sort)));
     const bool meshed = !m_mesh.points.empty();
     m_addFreecadGroups->setEnabled(meshed && !freecadGroupsFile().isEmpty());
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
@@ -3357,11 +3376,16 @@ void MainWindow::showPicked()
     // when the field is left empty.
     name->setPlaceholderText(groupFor(m_picked));
     name->setToolTip(tr("Left empty: %1").arg(name->placeholderText()));
-    m_propertyForm->addRow(tr("Group"), name);
+    // In one row, and how to pick more said on the face pointed at: what the faces are
+    // to be comes next, and is what they were picked for.
     auto *buttons = new QWidget(m_properties);
     auto *row = new QHBoxLayout(buttons);
-    row->setContentsMargins(0, 6, 0, 6);
-    auto *make = new QPushButton(icon("pqApply"), tr("Make group"), buttons);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->addWidget(name, 1);
+    m_propertyForm->addRow(tr("Group"), buttons);
+    picked->setToolTip(tr("Ctrl+click adds a face or takes it out; a click where there is no model lets the pick go."));
+    auto *make = new QPushButton(icon("pqApply"), tr("Make"), buttons);
+    make->setToolTip(tr("Make these faces a group by this name, and nothing else yet"));
     make->setObjectName(QStringLiteral("makeGroup"));
     // Plain: the form below is where the faces usually go, and its Apply
     // is the one lit.
@@ -3370,22 +3394,20 @@ void MainWindow::showPicked()
     const core::StudyStep *mesh = m_study.step(m_meshStepId);
     if (m_picked.size() > 1 && mesh && mesh->by == "gridforge" && !mesh->parameters.contains("inside")
         && !mesh->parameters.contains("around")) {
-        auto *inside = new QPushButton(tr("Fluid inside"), buttons);
+        auto *inside = new QPushButton(tr("Mesh the fluid inside"), m_properties);
         inside->setObjectName(QStringLiteral("fluidInside"));
         inside->setToolTip(tr("Mesh the space inside the part instead of the part, for a flow through it: from face %1, "
                               "the first picked, which the fluid touches, closed flat at the openings in %2")
                                .arg(m_picked.front())
                                .arg(facesText({m_picked.begin() + 1, m_picked.end()})));
-        row->addWidget(inside);
+        auto *own = new QWidget(m_properties);  // its own width, on the left
+        auto *line = new QHBoxLayout(own);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->addWidget(inside);
+        line->addStretch();
+        m_propertyForm->addRow(own);
         connect(inside, &QPushButton::clicked, this, [this] { meshFluidInside(m_picked); });
     }
-    row->addStretch();
-    m_propertyForm->addRow(buttons);  // as Apply: its own width, on the left
-    auto *hint = new QLabel(tr("Ctrl+click adds a face or takes it out; a click where there is no model lets "
-                               "the pick go."),
-                            m_properties);
-    hint->setWordWrap(true);
-    m_propertyForm->addRow(hint);
     connect(make, &QPushButton::clicked, this, &MainWindow::makeGroup);
     connect(name, &QLineEdit::returnPressed, this, &MainWindow::makeGroup, Qt::QueuedConnection);
     showLoadForm({}, {});
@@ -3607,6 +3629,146 @@ void MainWindow::showFlowForm(const QString &key, const QJsonObject &entry)
     });
     connect(form, &FlowForm::refused, this, [this](const QString &why) { say(tr("Cannot paste: %1").arg(why), Tone::Problem); });
     connect(form, &FlowForm::removeClicked, this, [this, key] { removeCondition(key); });
+}
+
+void MainWindow::treeMenu(const QPoint &at)
+{
+    QTreeWidgetItem *item = m_tree->itemAt(at);
+    if (!item)
+        return;
+    m_tree->setCurrentItem(item);
+    const QString kind = item->data(0, Qt::UserRole + 1).toString();
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("treeMenu"));
+    // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
+    const std::map<QString, std::vector<QAction *>> own{
+        {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
+        {"materials", {m_addMaterial}},      {"material", {m_addMaterial}},
+        {"groups", {m_addFreecadGroups}},    {"contacts", {m_addContact}},
+        {"steps", {m_addStep}},              {"step", {m_addStep}},
+        {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
+        {"run", {m_runAgain}},               {"results", {m_savePicture, m_saveFilm, m_openParaView, m_compareTest}}};
+    if (const auto of = own.find(kind); of != own.end())
+        for (QAction *a : of->second)
+            menu.addAction(a);
+    if (m_deleteItem->isEnabled()) {
+        menu.addSeparator();
+        if (m_renameItem->isEnabled())
+            menu.addAction(m_renameItem);
+        menu.addAction(m_deleteItem);
+    }
+    if (!menu.isEmpty())
+        menu.exec(m_tree->viewport()->mapToGlobal(at));
+}
+
+void MainWindow::renameShown()
+{
+    QTreeWidgetItem *item = m_tree->currentItem();
+    if (!item || !m_renameItem->isEnabled())
+        return;
+    m_renaming = nullptr;
+    item->setFlags(item->flags() | Qt::ItemIsEditable);
+    m_renaming = item;
+    m_tree->editItem(item, 0);
+}
+
+void MainWindow::renamed(const QString &key, const QString &from, const QString &to)
+{
+    const QString sort = key.section(':', 0, 0);
+    QString error;
+    if (to.trimmed() == from)
+        openStudy(m_study.folder);  // spaces typed round it, gone again
+    else if (sort == "group"      ? core::renameGroup(m_study.folder, from, to, &error)
+             : sort == "material" ? core::renameMaterial(m_study.folder, from, to, &error)
+                                  : core::renameStep(m_study.folder, key.mid(5).toInt(), to, &error)) {
+        openStudy(m_study.folder);
+        say(tr("%1 renamed %2, wherever the study uses it").arg(from, to.trimmed()), Tone::Done);
+    } else {
+        openStudy(m_study.folder);  // its name as it was
+        say(tr("Cannot rename %1: %2").arg(from, error), Tone::Problem);
+        selectKey(key);
+        return;
+    }
+    selectKey(sort == "step" ? key : sort + ":" + to.trimmed());
+}
+
+void MainWindow::deleteShown()
+{
+    if (!m_deleteItem->isEnabled() || !m_tree->currentItem())
+        return;
+    const QString key = selectedKey(), sort = key.section(':', 0, 0), name = key.section(':', 1);
+    const QString title = m_tree->currentItem()->text(0);
+    QString error, note;
+    bool gone = false;
+    if (sort == "group") {
+        gone = core::deleteGroup(m_study.folder, name, &error);
+    } else if (sort == "material") {
+        QStringList from;
+        gone = core::deleteMaterial(m_study.folder, name, &error, &from);
+        if (!from.isEmpty())
+            note = tr("; %1 has no material now").arg(from.join(", "));
+    } else if (sort == "step") {
+        gone = core::deleteStep(m_study.folder, name.toInt(), &error);
+        note = tr(", with what was set in it");
+    } else if (sort == "contact") {
+        gone = core::removeContact(m_study.folder, name.toInt(), &error);
+    } else if (sort == "compare") {
+        gone = core::removeComparison(m_study.folder, name, &error);
+    } else {
+        gone = core::removeItem(m_study.folder, key, &error);
+    }
+    if (!gone) {
+        say(tr("Cannot delete %1: %2").arg(title, error), Tone::Problem);
+        return;
+    }
+    openStudy(m_study.folder);
+    say(tr("Deleted: %1%2. Undo brings it back").arg(title, note), Tone::Done);
+}
+
+void MainWindow::newStudyFrom(const QString &geometry)
+{
+    const QString folder =
+        QFileDialog::getExistingDirectory(this, tr("An empty folder for the study"), QFileInfo(geometry).absolutePath());
+    if (!folder.isEmpty())
+        newStudy(geometry, folder);
+}
+
+namespace {
+
+// What a drag holds that the window opens: a study's folder, or a part's geometry; else empty.
+QString openable(const QMimeData *data)
+{
+    if (data->urls().size() != 1 || !data->urls().front().isLocalFile())
+        return {};
+    const QFileInfo file(data->urls().front().toLocalFile());
+    if (file.isDir())
+        return QFileInfo::exists(QDir(file.filePath()).filePath("study.json")) ? file.absoluteFilePath() : QString();
+    if (file.fileName() == "study.json")
+        return file.absolutePath();
+    return QStringList{"step", "stp", "brep", "brp"}.contains(file.suffix().toLower()) ? file.absoluteFilePath() : QString();
+}
+
+} // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (!openable(event->mimeData()).isEmpty())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    const QString what = openable(event->mimeData());
+    if (what.isEmpty())
+        return;
+    event->acceptProposedAction();
+    // Once the other program's drag is over: a dialog in it would hold that program.
+    QTimer::singleShot(0, this, [this, what] {
+        if (QFileInfo(what).isDir())
+            openStudy(what);
+        else
+            newStudyFrom(what);
+    });
 }
 
 void MainWindow::removeCondition(const QString &key)

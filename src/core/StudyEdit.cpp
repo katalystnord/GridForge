@@ -1942,6 +1942,72 @@ bool addFoamMaterial(const QString &folder, const QString &name, const std::vect
         error);
 }
 
+namespace {
+
+// The study with its materials and who has which changed by `change`, which
+// says why not in what it returns.
+bool withMaterials(const QString &folder, const std::function<QString(QJsonObject &materials, QJsonObject &assign)> &change, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study, setup = root.value("setup").toObject();
+            QJsonObject materials = setup.value("materials").toObject(), assign = setup.value("assign").toObject();
+            if (const QString why = change(materials, assign); !why.isEmpty()) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            }
+            setup["materials"] = materials;
+            setup["assign"] = assign;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+} // namespace
+
+bool renameMaterial(const QString &folder, const QString &from, const QString &to, QString *error)
+{
+    const QString named = to.trimmed();
+    return withMaterials(
+        folder,
+        [&](QJsonObject &materials, QJsonObject &assign) {
+            if (!materials.contains(from))
+                return QString("there is no material named %1").arg(from);
+            if (named.isEmpty())
+                return QString("a material needs a name");
+            if (named != from && materials.contains(named))
+                return QString("there is a material named %1 already").arg(named);
+            materials[named] = materials.take(from);
+            for (const QString &group : assign.keys())
+                if (assign[group].toString() == from)
+                    assign[group] = named;
+            return QString();
+        },
+        error);
+}
+
+bool deleteMaterial(const QString &folder, const QString &name, QString *error, QStringList *from)
+{
+    return withMaterials(
+        folder,
+        [&](QJsonObject &materials, QJsonObject &assign) {
+            if (!materials.contains(name))
+                return QString("there is no material named %1").arg(name);
+            materials.remove(name);
+            for (const QString &group : assign.keys())
+                if (assign[group].toString() == name) {
+                    assign.remove(group);
+                    if (from)
+                        *from << group;
+                }
+            return QString();
+        },
+        error);
+}
+
 bool assignMaterial(const QString &folder, const QString &group, const QString &material, QString *error)
 {
     return rewriteStudy(

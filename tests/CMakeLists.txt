@@ -1494,6 +1494,9 @@ add_test(NAME supports_and_loads_are_drawn_where_and_how_they_act COMMAND test_m
 # (test_markers); a pick kept on a face no longer seen, the last part hidden too, a face poled
 # the wrong way, steel offered a poling (test_main_window_walkthrough). Not caught: the click's
 # locator kept from before a part was hidden; the right face was still found.
+# The same day, the tree's menu and drops, each seen red: a material renamed or deleted but left
+# on its solids, the menu for the item chosen before, Delete offered for the geometry, any
+# folder taken for a study.
 # NEGATIVE CHECKS, 2026-11-18, markers: the 2 cases red against a stub.
 # Then each rule broken, the test run, restored: cones not into the solid;
 # arrows always out of the faces; a pressure drawn outward; a fixed support

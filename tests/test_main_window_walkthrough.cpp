@@ -74,6 +74,10 @@
 #include <QTest>
 #include <QInputDialog>
 #include <QMenuBar>
+#include <QUrl>
+#include <QMimeData>
+#include <QDropEvent>
+#include <QDragEnterEvent>
 #include <QMenu>
 #include <QMessageBox>
 #include <QThread>
@@ -758,6 +762,111 @@ private slots:
     // An electric field set up from the window (study spec 4.16): the
     // capacitor's example without its ground; the status bar asks for it, a
     // face clicked is offered a potential, not a support or load.
+    // The tree's own menu, by what is under it; an item named anew in place, and deleted,
+    // a material off its solids too; Undo.
+    void the_tree_has_a_menu_and_its_items_are_renamed_and_deleted()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("two");
+        QString error;
+        QVERIFY(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error)
+                && gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}, {}, &error)
+                && gf::core::addGroup(study, gf::core::Group{"Both", {}, {1, 2}, {}}, &error) && gf::core::assignMaterial(study, "Both", "Steel", &error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto menuOf = [&](const QString &item) {
+            QStringList names;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto *menu = w.findChild<QMenu *>("treeMenu")) {
+                    for (QAction *a : menu->actions())
+                        if (!a->isSeparator())
+                            names << a->objectName();
+                    menu->close();
+                }
+            });
+            emit tree->customContextMenuRequested(tree->visualItemRect(findItem(tree, item)).center());
+            return names;
+        };
+        QCOMPARE(menuOf("Steel"), (QStringList{"addMaterial", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Materials"), QStringList{"addMaterial"});
+        QCOMPARE(menuOf("Step 1"), (QStringList{"addStep", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Geometry"), QStringList{"replaceGeometry"});
+
+        auto rename = [&](const QString &item, const QString &to) {
+            tree->setCurrentItem(findItem(tree, item));
+            w.findChild<QAction *>("renameItem")->trigger();
+            auto *editor = tree->viewport()->findChild<QLineEdit *>();
+            QVERIFY(editor);
+            QCOMPARE(editor->text(), item);
+            editor->selectAll();
+            QTest::keyClicks(editor, to);
+            QTest::keyClick(editor, Qt::Key_Return);
+            QTRY_VERIFY(messages->toPlainText().contains(item + " renamed " + to));  // written, the tree made again
+        };
+        rename("Steel", "Stainless");
+        QTRY_VERIFY(findItem(tree, "Stainless") && !findItem(tree, "Steel"));
+        QCOMPARE(gf::core::readStudy(study, &error).setup.assign.at("Both"), QString("Stainless"));
+        rename("Both", "Part");
+        QTRY_VERIFY(findItem(tree, "Part") && !findItem(tree, "Both"));
+        rename("Step 1", "Pull");
+        QTRY_VERIFY(findItem(tree, "Pull") && !findItem(tree, "Step 1"));
+        QCOMPARE(tree->currentItem()->text(0), QString("Pull"));
+
+        auto remove = [&](const QString &item) {
+            tree->setCurrentItem(findItem(tree, item));
+            w.findChild<QAction *>("deleteItem")->trigger();
+        };
+        remove("Part");  // the material is on it
+        QVERIFY(findItem(tree, "Part") && messages->toPlainText().contains("Cannot delete Part"));
+        remove("Stainless");
+        QTRY_VERIFY(!findItem(tree, "Stainless"));
+        QVERIFY(messages->toPlainText().contains("Deleted: Stainless; Part has no material now"));
+        QVERIFY(gf::core::readStudy(study, &error).setup.assign.empty() && error.isEmpty());
+        w.findChild<QAction *>("undo")->trigger();
+        QTRY_VERIFY(findItem(tree, "Stainless"));
+        QCOMPARE(gf::core::readStudy(study, &error).setup.assign.at("Part"), QString("Stainless"));
+        tree->setCurrentItem(findItem(tree, "Geometry"));
+        QVERIFY(!w.findChild<QAction *>("deleteItem")->isEnabled() && !w.findChild<QAction *>("renameItem")->isEnabled());
+    }
+
+    // A study's folder or its study.json dropped on the window or on the view is opened;
+    // what the window cannot open is not taken.
+    void a_study_dropped_on_the_window_is_opened()
+    {
+        QTemporaryDir dir;
+        QString error;
+        for (const char *name : {"one", "two"})
+            QVERIFY(gf::core::createStudy(dir.filePath(name), QString(GF_FIXTURES) + "/step/box.step", 10, &error));
+        MainWindow w;
+        w.show();
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto drop = [&](QWidget *on, const QString &file) {
+            QMimeData data;
+            data.setUrls({QUrl::fromLocalFile(file)});
+            QDragEnterEvent enter({5, 5}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            enter.ignore();
+            QApplication::sendEvent(on, &enter);
+            if (enter.isAccepted()) {
+                QDropEvent event({5, 5}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(on, &event);
+            }
+            return enter.isAccepted();
+        };
+        QVERIFY(drop(&w, dir.filePath("one")));
+        QTRY_VERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Opened " + dir.filePath("one") + "\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(!view->acceptDrops());  // so a drag over it is the window's, which takes them
+        QVERIFY(drop(view, dir.filePath("two/study.json")));
+        QTRY_VERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Opened " + dir.filePath("two") + "\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY(!drop(view, dir.path()) && !drop(&w, QString(GF_FIXTURES) + "/step/README.md"));
+    }
+
     // Two cubes joined at x = 10: the far one hidden from its menu, the face between
     // them is there to click, faces out of the near one, and is still one of both.
     void a_solid_is_hidden_and_the_face_behind_it_picked()
