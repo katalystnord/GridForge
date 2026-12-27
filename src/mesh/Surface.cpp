@@ -30,16 +30,21 @@ struct OuterFace {
     std::vector<vtkIdType> corners;
     std::vector<vtkIdType> middles;
     bool quadratic = false;
+    int solid = 0, other = 0;  // whose side it is, and what it is joined to; if asked for
 };
 
 // The solid elements' faces nothing else shares, in the order first met,
 // so the same mesh gives the same surface. Tetrahedra by their own table
 // (as since the window was first drawn); hexahedra and wedges by VTK's
 // faces, whose normals point out of the cell (CellChecks).
-std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
+//
+// Told each element's solid, also those two solids share, once out of each.
+std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid, const std::vector<int> &solidOf = {})
 {
     using Key = std::vector<vtkIdType>;
     std::map<Key, std::pair<int, OuterFace>> seen;  // sorted corners -> count, face
+    std::map<Key, OuterFace> across;                // the same face out of a second solid
+    int solid = 0;                                  // the element's now
     std::vector<Key> order;
     // VTK's faces of a tetrahedron, normals outward, and its middle nodes:
     // point 4 on edge 0-1, 5 on 1-2, 6 on 0-2, 7 on 0-3, 8 on 1-3, 9 on 2-3.
@@ -54,6 +59,10 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
         auto [at, fresh] = seen.try_emplace(key, 0, f);
         if (fresh)
             order.push_back(key);
+        if (fresh)
+            at->second.second.solid = solid;
+        else if (at->second.second.solid != solid)
+            across.insert({key, f}).first->second.solid = solid;
         ++at->second.first;
     };
     // The linear triangles of tetrahedra and wedges, sorted: a cube's square
@@ -104,6 +113,7 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
     };
     for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
         const int type = grid->GetCellType(c);
+        solid = solidOf.empty() ? 0 : solidOf[size_t(c)];
         if (type == VTK_TETRA || type == VTK_QUADRATIC_TETRA) {
             vtkIdType n;
             const vtkIdType *p;
@@ -140,8 +150,14 @@ std::vector<OuterFace> outerFaces(vtkUnstructuredGrid *grid)
     }
     std::vector<OuterFace> out;
     for (const Key &key : order)
-        if (const auto &[count, f] = seen.at(key); count == 1)
+        if (const auto &[count, f] = seen.at(key); count == 1) {
             out.push_back(f);
+        } else if (const auto second = across.find(key); second != across.end()) {
+            out.push_back(f);
+            out.back().other = second->second.solid;
+            out.push_back(second->second);
+            out.back().other = f.solid;
+        }
     return out;
 }
 
@@ -163,9 +179,31 @@ std::vector<std::array<vtkIdType, 3>> triangles(const OuterFace &f)
             {m[0], m[1], m[2]}, {m[0], m[2], m[3]}};
 }
 
-} // namespace
+// The solid each element is of, by the Solid<n> sets.
+std::vector<int> solidOfCells(const gf::core::ResultsSeries &mesh)
+{
+    std::vector<int> out;
+    if (mesh.points.empty() || !mesh.points.front().grid)
+        return out;
+    out.assign(size_t(mesh.points.front().grid->GetNumberOfCells()), 0);
+    for (const gf::core::NamedSet &s : mesh.sets) {
+        bool ok = false;
+        const int solid = !s.nodes && s.name.startsWith("Solid") ? s.name.mid(5).toInt(&ok) : 0;
+        for (vtkIdType c : ok ? s.members : std::vector<vtkIdType>{})
+            if (c >= 0 && c < vtkIdType(out.size()))
+                out[size_t(c)] = solid;
+    }
+    return out;
+}
 
-vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh)
+vtkSmartPointer<vtkIntArray> named(const char *name)
+{
+    auto out = vtkSmartPointer<vtkIntArray>::New();
+    out->SetName(name);
+    return out;
+}
+
+vtkSmartPointer<vtkPolyData> surfaceOf(const gf::core::ResultsSeries &mesh, const std::vector<int> &solidOf)
 {
     auto out = vtkSmartPointer<vtkPolyData>::New();
     if (mesh.points.empty() || !mesh.points.front().grid)
@@ -188,13 +226,12 @@ vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh)
     }
 
     vtkNew<vtkCellArray> drawn;
-    vtkNew<vtkIntArray> face;
-    face->SetName("face");
+    const auto face = named("face"), solid = named("solid"), other = named("other");
     // The face each side is on, where the mesh says (core/SideFaces): a
     // cap's triangle with every corner on a curved face's rim was taken
     // for the curved face.
     const std::map<gf::core::SideKey, int> said = gf::core::sideFaces(grid);
-    for (const OuterFace &f : outerFaces(grid)) {
+    for (const OuterFace &f : outerFaces(grid, solidOf)) {
         const auto &c = f.corners;
         // Else the face all its corners lie on; the lowest if several do.
         const auto at = said.find(gf::core::sideKey(c));
@@ -208,14 +245,20 @@ vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh)
         for (const std::array<vtkIdType, 3> &t : triangles(f)) {
             drawn->InsertNextCell({t[0], t[1], t[2]});
             face->InsertNextValue(on);
+            solid->InsertNextValue(f.solid);
+            other->InsertNextValue(f.other);
         }
     }
     out->SetPolys(drawn);
     out->GetCellData()->AddArray(face);
+    if (!solidOf.empty()) {
+        out->GetCellData()->AddArray(solid);
+        out->GetCellData()->AddArray(other);
+    }
     return out;
 }
 
-vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh)
+vtkSmartPointer<vtkPolyData> edgesOf(const gf::core::ResultsSeries &mesh, const std::vector<int> &solidOf)
 {
     auto out = vtkSmartPointer<vtkPolyData>::New();
     if (mesh.points.empty() || !mesh.points.front().grid)
@@ -223,11 +266,12 @@ vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh)
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
     out->SetPoints(grid->GetPoints());
     vtkNew<vtkCellArray> lines;
-    std::set<std::pair<vtkIdType, vtkIdType>> drawn;
-    for (const OuterFace &f : outerFaces(grid))
+    const auto solid = named("solid"), other = named("other");
+    std::set<std::array<vtkIdType, 4>> drawn;
+    for (const OuterFace &f : outerFaces(grid, solidOf))
         for (size_t k = 0; k < f.corners.size(); ++k) {
             const vtkIdType a = f.corners[k], b = f.corners[(k + 1) % f.corners.size()];
-            if (!drawn.insert({std::min(a, b), std::max(a, b)}).second)
+            if (!drawn.insert({std::min(a, b), std::max(a, b), f.solid, f.other}).second)
                 continue;  // the face beside it drew it
             if (f.quadratic) {
                 lines->InsertNextCell({a, f.middles[k]});
@@ -235,8 +279,57 @@ vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh)
             } else {
                 lines->InsertNextCell({a, b});
             }
+            for (int k2 = 0; k2 < (f.quadratic ? 2 : 1); ++k2) {
+                solid->InsertNextValue(f.solid);
+                other->InsertNextValue(f.other);
+            }
         }
     out->SetLines(lines);
+    if (!solidOf.empty()) {
+        out->GetCellData()->AddArray(solid);
+        out->GetCellData()->AddArray(other);
+    }
+    return out;
+}
+
+} // namespace
+
+vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh) { return surfaceOf(mesh, {}); }
+vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh) { return edgesOf(mesh, {}); }
+vtkSmartPointer<vtkPolyData> solidSurfaces(const gf::core::ResultsSeries &mesh) { return surfaceOf(mesh, solidOfCells(mesh)); }
+vtkSmartPointer<vtkPolyData> solidEdges(const gf::core::ResultsSeries &mesh) { return edgesOf(mesh, solidOfCells(mesh)); }
+
+vtkSmartPointer<vtkPolyData> withoutSolids(vtkPolyData *every, const std::set<int> &hidden)
+{
+    auto out = vtkSmartPointer<vtkPolyData>::New();
+    vtkDataArray *solid = every->GetCellData()->GetArray("solid"), *other = every->GetCellData()->GetArray("other");
+    vtkDataArray *face = every->GetCellData()->GetArray("face");
+    out->SetPoints(every->GetPoints());
+    if (!solid || !other)
+        return out;
+    const bool lines = every->GetNumberOfLines() > 0;
+    vtkNew<vtkCellArray> cells;
+    const auto kept = named("face");
+    std::set<std::pair<vtkIdType, vtkIdType>> drawn;  // an edge two of the faces kept share, once
+    for (vtkIdType c = 0; c < every->GetNumberOfCells(); ++c) {
+        const int joined = int(other->GetComponent(c, 0));
+        if (hidden.count(int(solid->GetComponent(c, 0))) || (joined > 0 && !hidden.count(joined)))
+            continue;
+        vtkIdType n = 0;
+        const vtkIdType *ids = nullptr;
+        every->GetCellPoints(c, n, ids);
+        if (lines && !drawn.insert({std::min(ids[0], ids[1]), std::max(ids[0], ids[1])}).second)
+            continue;
+        cells->InsertNextCell(n, ids);
+        if (face)
+            kept->InsertNextValue(int(face->GetComponent(c, 0)));
+    }
+    if (lines)
+        out->SetLines(cells);
+    else
+        out->SetPolys(cells);
+    if (face)
+        out->GetCellData()->AddArray(kept);
     return out;
 }
 

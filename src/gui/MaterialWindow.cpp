@@ -1,4 +1,5 @@
 #include "gui/MaterialWindow.h"
+#include "core/Ceramic.h"
 
 #include "core/MaterialImport.h"
 #include "core/MaterialSearch.h"
@@ -25,6 +26,8 @@
 namespace gf::gui {
 
 namespace {
+
+const QString ceramicLibrary = QStringLiteral("Piezoelectric ceramics");
 
 const QStringList rangeKeys = {"", "YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
                                "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"};
@@ -216,9 +219,23 @@ const core::LibraryCard *MaterialWindow::chosen() const
     return m_shown < 0 ? nullptr : &m_cards[m_shown];
 }
 
+bool MaterialWindow::isCeramic(const core::LibraryCard &card) { return card.library == ceramicLibrary; }
+
 void MaterialWindow::load()
 {
     m_cards = core::readLibrary(m_context.libraries, m_context.units);
+    if (m_context.ceramics) {
+        std::vector<core::LibraryCard> first;
+        for (const core::Ceramic &c : core::ceramics()) {
+            core::LibraryCard card;
+            card.card.name = c.name;
+            card.library = card.libraryId = ceramicLibrary;
+            card.path = c.name;
+            card.card.values["Density"] = {c.density * (m_context.units == core::Units::MetreNewtonSecond ? 1 : 1e-12), QStringLiteral("TP-226")};
+            first.push_back(card);
+        }
+        m_cards.insert(m_cards.begin(), first.begin(), first.end());
+    }
     m_shown = -1;
     fillTree();
 }
@@ -239,7 +256,7 @@ void MaterialWindow::fillTree()
         item->setToolTip(0, c.path);
         if (tickable)
             item->setCheckState(0, Qt::Unchecked);
-        const QString why = core::unusableReason(c, m_context.needed);
+        const QString why = isCeramic(c) ? QString() : core::unusableReason(c, m_context.needed);
         if (!why.isEmpty()) {
             item->setForeground(0, toneColour(c.card.ok() ? Tone::Detail : Tone::Problem));
             item->setToolTip(0, c.path + "\n" + why);
@@ -280,7 +297,9 @@ void MaterialWindow::fillTree()
                 branches[path] = new QTreeWidgetItem(parent, {part});
             parent = branches[path];
         }
-        cardItem(parent, i, true);
+        cardItem(parent, i, !isCeramic(c))->setToolTip(0, isCeramic(c) ? tr("Poled ceramic, %1").arg(c.card.name) : c.path);
+        if (isCeramic(c))
+            parent->setExpanded(true);
     }
     // A library with no cards yet is still shown, so the user's own is
     // there to import into.
@@ -333,6 +352,30 @@ void MaterialWindow::show(const core::LibraryCard *card)
     m_buttons->button(QDialogButtonBox::Ok)->setEnabled(card && card->card.ok());
     if (!card) {
         m_about->setText(tr("Choose a card on the left."));
+        return;
+    }
+    m_favorite->setEnabled(!isCeramic(*card));
+    if (isCeramic(*card)) {
+        const core::Ceramic &c = *core::ceramic(card->card.name);
+        QStringList about{QString("<b>%1</b>").arg(c.name), tr("Poled piezoelectric ceramic. Typical numbers at room temperature, from Morgan Electro Ceramics' TP-226; they vary from batch to batch."),
+                          tr("Its poling is lost at %1 \u00b0C.").arg(c.curie)};
+        if (!c.note.isEmpty())
+            about << c.note.toHtmlEscaped();
+        m_about->setText(about.join("<br>"));
+        const std::tuple<QString, double, QString> rows[] = {
+            {tr("Strain along the poling for a field, d33"), c.d33 * 1e12, "pm/V"}, {tr("Strain across it, d31"), c.d31 * 1e12, "pm/V"},
+            {tr("Shear, d15"), c.d15 * 1e12, "pm/V"}, {tr("Young's modulus across the poling, joined"), 1e-9 / c.s11, "GPa"},
+            {tr("Young's modulus along it, joined"), 1e-9 / c.s33, "GPa"}, {tr("Relative permittivity along it, free"), c.k33, ""},
+            {tr("Relative permittivity across it, free"), c.k11, ""}, {tr("Density"), c.density, "kg/m3"}};
+        m_values->setRowCount(int(std::size(rows)));
+        for (int r = 0; r < int(std::size(rows)); ++r) {
+            const auto &[label, number, unit] = rows[r];
+            m_values->setItem(r, 0, cell(label));
+            m_values->setItem(r, 1, cell(QString::number(number, 'g', 4)));
+            m_values->setItem(r, 2, cell(unit));
+            m_values->setItem(r, 3, cell(tr("needed")));
+            m_values->setItem(r, 4, cell(QStringLiteral("TP-226")));
+        }
         return;
     }
     m_favorite->setText(m_favorites.contains(core::cardKey(*card)) ? tr("Remove from Favorites")
@@ -429,7 +472,8 @@ void MaterialWindow::accept()
 {
     if (m_shown < 0 || !m_cards[m_shown].card.ok())
         return;
-    m_recent = core::remembered(m_recent, core::cardKey(m_cards[m_shown]));
+    if (!isCeramic(m_cards[m_shown]))
+        m_recent = core::remembered(m_recent, core::cardKey(m_cards[m_shown]));
     QDialog::accept();
 }
 

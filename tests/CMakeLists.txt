@@ -1488,6 +1488,12 @@ add_executable(test_markers test_markers.cpp)
 target_link_libraries(test_markers PRIVATE gf_gui)
 target_compile_definitions(test_markers PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME supports_and_loads_are_drawn_where_and_how_they_act COMMAND test_markers)
+# NEGATIVE CHECKS, 2026-12-27, parts hidden and ceramic poled in the window, each seen red:
+# a joined face shown whoever is hidden, or facing into the part seen, and an edge two faces
+# share drawn twice (test_outer_surface); a face nobody sees given an arrow, a solid poled twice
+# (test_markers); a pick kept on a face no longer seen, the last part hidden too, a face poled
+# the wrong way, steel offered a poling (test_main_window_walkthrough). Not caught: the click's
+# locator kept from before a part was hidden; the right face was still found.
 # NEGATIVE CHECKS, 2026-11-18, markers: the 2 cases red against a stub.
 # Then each rule broken, the test run, restored: cones not into the solid;
 # arrows always out of the faces; a pressure drawn outward; a fixed support

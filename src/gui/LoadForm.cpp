@@ -114,6 +114,8 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
         QToolButton *b = choiceButton(kindTexts[k], QString("kind:") + kindNames[k], in);
         b->setToolTip(kindTips[k]);
         b->setVisible(k == int(Kind::Unbalance) ? m_context.lags : !m_context.shaken || (k != int(Kind::Move) && k != int(Kind::Bolt)));
+        if (m_context.piezo)
+            b->setVisible(k == int(Kind::Fixed) || k == int(Kind::Axes) || k == int(Kind::Symmetry) || k == int(Kind::Force) || k == int(Kind::Pressure));
         m_kinds->addButton(b, k);
         in->layout()->addWidget(b);
     }
@@ -121,7 +123,7 @@ LoadForm::LoadForm(const Context &context, const core::LoadChoice &start, const 
     form->addRow(tr("Load"), rows[1]);
     form->addRow(tr("Heat"), rows[2]);
     form->setRowVisible(rows[0], m_context.mechanical);
-    form->setRowVisible(rows[1], m_context.mechanical);
+    form->setRowVisible(rows[1], m_context.mechanical && !(m_context.piezo && m_context.steps.isEmpty()));
     form->setRowVisible(rows[2], m_context.heat);
 
     // Where: from the start, or in a step.
@@ -578,7 +580,7 @@ void LoadForm::showKind()
     form->setRowVisible(m_forceBox, (k == int(Kind::Force) || k == int(Kind::Moment) || k == int(Kind::Unbalance)) && byComponents);
     for (QLabel *l : m_componentUnit)
         l->setText(k == int(Kind::Moment) ? turning : k == int(Kind::Unbalance) ? tr("g mm") : m_context.force);
-    form->setRowVisible(m_through, k == int(Kind::Force));
+    form->setRowVisible(m_through, k == int(Kind::Force) && !m_context.piezo);
     form->setRowVisible(m_pushes, k == int(Kind::Elastic));
     form->setRowVisible(m_alongRow, k == int(Kind::Elastic) && m_pushes->currentIndex() == 0);
     m_alongUnit->setText(tr("%1/%2").arg(m_context.stress, m_context.length));

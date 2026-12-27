@@ -51,6 +51,7 @@ public:
         // Heat's loads offered (a heat or a thermal stress step), and the
         // supports and forces with them (not in a heat step).
         bool heat = false, mechanical = true;
+        bool piezo = false;   // a piezoelectric step: no more than it takes (study spec 4.20)
         bool shaken = false;  // a frequency response: nothing is moved by a given distance
         bool overTime = false;  // the step's: heat's values may change
         bool lags = false;      // a frequency response: a load may come behind the others

@@ -322,6 +322,15 @@ MainWindow::MainWindow(QWidget *parent)
     renderer->AddObserver(vtkCommand::StartEvent, this, &MainWindow::placeLegend);
     vtkNew<vtkLightKit> lights;  // a key, fill and back light, as ParaView's light kit
     lights->AddLightsToRenderer(renderer);
+    // What is drawn over all of it, by the same camera and lights.
+    vtkNew<vtkRenderer> over;
+    window->SetNumberOfLayers(2);
+    over->SetLayer(1);
+    over->InteractiveOff();
+    over->SetActiveCamera(renderer->GetActiveCamera());
+    lights->AddLightsToRenderer(over);
+    window->AddRenderer(over);
+    m_over = over;
     m_view->setRenderWindow(window);
     m_view->installEventFilter(this);
     m_view->setMouseTracking(true);  // the face under the mouse, before a click
@@ -353,6 +362,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_progress->setMaximumWidth(160);
     m_progress->setVisible(false);
     statusBar()->addPermanentWidget(m_progress);
+    m_hiddenSays = new QLabel(this);
+    m_hiddenSays->setObjectName(QStringLiteral("hiddenSolids"));
+    m_hiddenSays->setToolTip(tr("Not drawn, and still in the study. View, Show All Solids brings them back."));
+    m_hiddenSays->hide();
+    statusBar()->addPermanentWidget(m_hiddenSays);
     m_units = new QLabel(this);
     m_units->setObjectName(QStringLiteral("units"));
     statusBar()->addPermanentWidget(m_units);
@@ -653,6 +667,29 @@ void MainWindow::buildActions()
     QMenu *view = menuBar()->addMenu(tr("&View"));
     for (QDockWidget *d : findChildren<QDockWidget *>())
         view->addAction(d->toggleViewAction());
+    view->addSeparator();
+    // Space as FreeCAD's, and only in the view: elsewhere it presses a button.
+    m_hideSolid = view->addAction(tr("Hide Picked Solid"));
+    m_hideSolid->setObjectName(QStringLiteral("hideSolid"));
+    m_hideSolid->setShortcut(Qt::Key_Space);
+    m_hideSolid->setShortcutContext(Qt::WidgetShortcut);
+    m_hideSolid->setToolTip(tr("Not drawn, so that the face it is joined by can be picked; it stays in the study"));
+    m_view->addAction(m_hideSolid);
+    connect(m_hideSolid, &QAction::triggered, this, [this] {
+        std::set<int> hidden = m_hidden;
+        for (int v : solidsOf(m_picked))
+            hidden.insert(v);
+        if (std::any_of(m_picked.begin(), m_picked.end(), [this](int f) { return mesh::solidsOfFace(m_mesh, f).empty(); }) || hidden == m_hidden)
+            return;
+        const std::vector<int> shown = shownSolids();
+        if (std::all_of(shown.begin(), shown.end(), [&](int v) { return hidden.count(v) > 0; }))
+            say(tr("Not hidden: nothing would be left to see."), Tone::Warning);
+        else
+            hideSolids(hidden);
+    });
+    m_showSolids = view->addAction(tr("Show All Solids"));
+    m_showSolids->setObjectName(QStringLiteral("showSolids"));
+    connect(m_showSolids, &QAction::triggered, this, [this] { hideSolids({}); });
     QMenu *studyMenu = menuBar()->addMenu(tr("&Study"));
     m_replaceGeometry = studyMenu->addAction(tr("Replace Geometry..."));
     m_replaceGeometry->setObjectName(QStringLiteral("replaceGeometry"));
@@ -1076,6 +1113,101 @@ void MainWindow::exaggerate()
     m_view->renderWindow()->Render();
 }
 
+void MainWindow::drawSurface()
+{
+    m_drawn = vtkSmartPointer<vtkPolyData>::New();
+    {
+        vtkNew<vtkPoints> points;
+        points->SetDataTypeToDouble();
+        vtkNew<vtkCellArray> triangles;
+        vtkIdType n = 0;
+        const vtkIdType *ids;
+        vtkCellArray *polys = m_surface->GetPolys();
+        polys->InitTraversal();
+        while (polys->GetNextCell(n, ids)) {
+            const vtkIdType first = points->GetNumberOfPoints();
+            for (vtkIdType k = 0; k < n; ++k)
+                points->InsertNextPoint(m_surface->GetPoint(ids[k]));
+            triangles->InsertNextCell({first, first + 1, first + 2});
+        }
+        m_drawn->SetPoints(points);
+        m_drawn->SetPolys(triangles);
+    }
+}
+
+std::vector<int> MainWindow::shownSolids() const
+{
+    std::vector<int> out;
+    for (int v = 1; mesh::solidSignature(m_mesh, v); ++v)
+        if (!m_hidden.count(v))
+            out.push_back(v);
+    return out;
+}
+
+void MainWindow::hideSolids(const std::set<int> &hidden)
+{
+    if (!m_solidSurfaces || !m_meshActor || hidden == m_hidden)
+        return;
+    m_hidden = hidden;
+    m_surface = hidden.empty() ? m_outside : mesh::withoutSolids(m_solidSurfaces, hidden);
+    drawSurface();
+    m_surfaceLocator = nullptr;
+    m_hovered = 0;
+    vtkPolyDataMapper::SafeDownCast(m_meshActor->GetMapper())->SetInputData(m_drawn);
+    vtkPolyDataMapper::SafeDownCast(m_edgesActor->GetMapper())
+        ->SetInputData(hidden.empty() ? m_outsideEdges : mesh::withoutSolids(m_solidEdges, hidden));
+    m_renderer->ResetCameraClippingRange();  // else what comes back may be cut off
+    m_hiddenSays->setText(tr("Hidden: %1").arg(solidsText({hidden.begin(), hidden.end()})));
+    m_hiddenSays->setVisible(!hidden.empty());
+    // A face no longer seen is no longer picked.
+    vtkDataArray *face = m_surface->GetCellData()->GetArray("face");
+    std::set<int> seen;
+    for (vtkIdType c = 0; face && c < face->GetNumberOfTuples(); ++c)
+        seen.insert(int(face->GetComponent(c, 0)));
+    const size_t before = m_picked.size();
+    std::erase_if(m_picked, [&](int f) { return !seen.count(f); });
+    if (m_picked.size() != before)
+        showPick(true);
+    else
+        lightFaces(m_lit);
+    refreshMarkers();
+    updateActions();
+}
+
+void MainWindow::solidMenu(const QPoint &at)
+{
+    const int face = faceAt(at);
+    const std::vector<int> shown = shownSolids();
+    auto *menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("solidMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    for (int v : face > 0 ? mesh::solidsOfFace(m_mesh, face) : std::vector<int>{}) {
+        if (m_hidden.count(v) || shown.size() < 2)
+            continue;
+        QString name = tr("Solid %1").arg(v);
+        for (const auto &[group, material] : m_study.setup.assign)
+            if (const core::Group *g = m_study.setup.group(group); g && std::count(g->solids.begin(), g->solids.end(), v))
+                name += QString(" (%1)").arg(material);
+        connect(menu->addAction(tr("Hide %1").arg(name)), &QAction::triggered, this, [this, v] {
+            std::set<int> hidden = m_hidden;
+            hidden.insert(v);
+            hideSolids(hidden);
+        });
+        connect(menu->addAction(tr("Show Only %1").arg(name)), &QAction::triggered, this, [this, v, shown] {
+            std::set<int> hidden = m_hidden;
+            hidden.insert(shown.begin(), shown.end());
+            hidden.erase(v);
+            hideSolids(hidden);
+        });
+    }
+    if (!m_hidden.empty())
+        menu->addAction(m_showSolids);
+    if (menu->isEmpty())
+        delete menu;
+    else
+        menu->popup(m_view->mapToGlobal(at));
+}
+
 void MainWindow::setCamera(double dx, double dy, double dz, double ux, double uy, double uz)
 {
     vtkCamera *c = m_renderer->GetActiveCamera();
@@ -1295,7 +1427,9 @@ bool MainWindow::openStudy(const QString &path)
         m_meshActor = nullptr;
         m_edgesActor->UnRegister(nullptr);
         m_edgesActor = nullptr;
-        m_surface = nullptr;
+        m_surface = m_outside = m_outsideEdges = m_solidSurfaces = m_solidEdges = nullptr;
+        m_hidden.clear();
+        m_hiddenSays->hide();
         m_drawn = nullptr;
         m_surfaceLocator = nullptr;
         m_hovered = 0;
@@ -1412,6 +1546,10 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     }
     if (!entry.isEmpty() && m_editKey.startsWith("opening:")) {
         showOpeningForm(m_editKey, entry);
+        return;
+    }
+    if (!entry.isEmpty() && m_editKey.startsWith("poling:")) {
+        showPoling(m_editKey, entry);
         return;
     }
     if (!entry.isEmpty() && m_editKey.startsWith("potential:")) {
@@ -1702,6 +1840,10 @@ void MainWindow::describeMesh(MeshDone &done)
         done.detail += ", " + flat;
     done.surface = mesh::outerSurface(done.mesh);
     done.edges = mesh::outerEdges(done.mesh);
+    if (std::count_if(done.mesh.sets.begin(), done.mesh.sets.end(), [](const core::NamedSet &s) { return !s.nodes && s.name.startsWith("Solid"); }) > 1) {
+        done.solidSurfaces = mesh::solidSurfaces(done.mesh);
+        done.solidEdges = mesh::solidEdges(done.mesh);
+    }
 }
 
 void MainWindow::onMeshRunEnded(const core::MeshEnd &end)
@@ -1792,31 +1934,19 @@ void MainWindow::meshArrived(const MeshDone &done)
     // The surface with its edges, as ParaView's "Surface With Edges": the
     // outer faces of the elements, each knowing its geometry face, so a
     // face can be picked and a group's faces lit (in ember).
-    m_surface = done.surface;
+    m_surface = m_outside = done.surface;
+    m_outsideEdges = done.edges;
+    m_solidSurfaces = done.solidSurfaces;
+    m_solidEdges = done.solidEdges;
+    m_hidden.clear();  // a new mesh is shown whole
+    m_hiddenSays->hide();
     m_surfaceLocator = nullptr;
     // Drawn with three points of its own per triangle, coloured by point:
     // colours given per triangle (cell scalars) were not drawn at all on a
     // software GL (Mesa's llvmpipe, 2026-11-17) once the faces' own edges
     // were off. Triangle k drawn is triangle k of the surface, so a pick
     // still names its face.
-    m_drawn = vtkSmartPointer<vtkPolyData>::New();
-    {
-        vtkNew<vtkPoints> points;
-        points->SetDataTypeToDouble();
-        vtkNew<vtkCellArray> triangles;
-        vtkIdType n = 0;
-        const vtkIdType *ids;
-        vtkCellArray *polys = m_surface->GetPolys();
-        polys->InitTraversal();
-        while (polys->GetNextCell(n, ids)) {
-            const vtkIdType first = points->GetNumberOfPoints();
-            for (vtkIdType k = 0; k < n; ++k)
-                points->InsertNextPoint(m_surface->GetPoint(ids[k]));
-            triangles->InsertNextCell({first, first + 1, first + 2});
-        }
-        m_drawn->SetPoints(points);
-        m_drawn->SetPolys(triangles);
-    }
+    drawSurface();
     m_hovered = 0;
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(m_drawn);
@@ -2068,6 +2198,27 @@ void MainWindow::updateNextStep()
         s.potentials = int(std::count_if(st.potentials.begin(), st.potentials.end(), [](const core::Potential &p) { return !p.amps; }));
         s.potentialsDiffer = core::electricDriven(st);
     }
+    if (core::isPiezo(m_study.setup)) {
+        const core::AnalysisStep &st = m_study.setup.steps.front();
+        s.piezo = true;
+        s.rings = st.kind == core::kPiezoResonance;
+        std::set<int> poled;
+        for (const core::Poling &p : st.poling)
+            if (const core::Group *g = m_study.setup.group(p.group))
+                poled.insert(g->solids.begin(), g->solids.end());
+        s.allPoled = true;
+        for (int v = 1; mesh::solidSignature(m_mesh, v); ++v)
+            if (isCeramic(v)) {
+                s.hasCeramic = true;
+                s.allPoled = s.allPoled && poled.count(v);
+            }
+        std::set<double> volts;
+        for (const core::Potential &p : st.potentials)
+            if (!p.unconnected)
+                volts.insert(p.volts);
+        s.potentials = int(st.potentials.size());
+        s.potentialsDiffer = volts.size() > 1;
+    }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = core::loadsSet(m_study.setup);
     if (!m_study.setup.steps.empty() && core::isHeat(m_study.setup.steps.front())) {
@@ -2122,6 +2273,8 @@ void MainWindow::updateNextStep()
 
 void MainWindow::updateActions()
 {
+    m_hideSolid->setEnabled(m_solidSurfaces && !m_picked.empty() && m_layouts->currentIndex() == 0);
+    m_showSolids->setEnabled(!m_hidden.empty());
     const bool meshed = !m_mesh.points.empty();
     m_addFreecadGroups->setEnabled(meshed && !freecadGroupsFile().isEmpty());
     m_addMaterial->setEnabled(!m_study.folder.isEmpty());
@@ -3049,6 +3202,16 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                     pickAt(e->position().toPoint(), e->modifiers() & Qt::ControlModifier);
                 m_pressedAt = {-1, -1};
             }
+        } else if (e->button() == Qt::RightButton && m_solidSurfaces && m_layouts->currentIndex() == 0) {
+            if (event->type() == QEvent::MouseButtonPress) {
+                m_rightAt = e->position().toPoint();
+            } else if (m_rightAt.x() >= 0) {
+                // The same for the solid's menu, once the view has the release.
+                const QPoint at = e->position().toPoint();
+                if ((at - m_rightAt).manhattanLength() < 4)
+                    QTimer::singleShot(0, this, [this, at] { solidMenu(at); });
+                m_rightAt = {-1, -1};
+            }
         }
     }
     return QMainWindow::eventFilter(watched, event);  // the view still gets it
@@ -3111,6 +3274,12 @@ void MainWindow::pickAt(const QPoint &at, bool add)
         else
             m_picked.erase(at);
     }
+    showPick(add);
+}
+
+void MainWindow::showPick(bool add)
+{
+    m_hideSolid->setEnabled(m_solidSurfaces && !m_picked.empty());
     // The pick, not a tree item, is what Properties shows now.
     const QSignalBlocker quiet(m_tree);
     m_tree->setCurrentItem(nullptr);
@@ -3295,13 +3464,113 @@ void MainWindow::showOpeningForm(const QString &key, const QJsonObject &entry)
     });
 }
 
+// Which way ceramic is poled (study spec 4.20): straight out of the face picked, or
+// into it (David, 2026-12-27); the solid is the one seen that the face is of.
+void MainWindow::showPoling(const QString &key, const QJsonObject &entry)
+{
+    auto *buttons = new QWidget(m_properties);
+    auto *row = new WrapLayout(buttons);
+    auto button = [&](const QString &text, const char *name) {
+        auto *b = new QPushButton(text, buttons);
+        b->setObjectName(QLatin1String(name));
+        row->addWidget(b);
+        return b;
+    };
+    if (key.isEmpty()) {
+        std::vector<int> ceramic;
+        for (int v : solidsOf(m_picked))
+            if (!m_hidden.count(v) && isCeramic(v))
+                ceramic.push_back(v);
+        if (ceramic.empty()) {
+            delete buttons;
+            return;  // of a metal's face there is no poling to say
+        }
+        connect(button(tr("Out of this face"), "poleOut"), &QPushButton::clicked, this, [this] { pole(false); });
+        connect(button(tr("Into it"), "poleInto"), &QPushButton::clicked, this, [this] { pole(true); });
+        buttons->setToolTip(tr("Which way %1 is poled: square to the face picked, by the arrow drawn through it").arg(solidsText(ceramic)));
+        m_propertyForm->addRow(tr("Poled"), buttons);
+        return;
+    }
+    std::vector<int> faces;
+    if (const core::Group *g = m_study.setup.group(entry["group"].toString()))
+        for (int v : g->solids)
+            for (int f : mesh::facesOfSolid(m_mesh, v))
+                faces.push_back(f);
+    lightFaces(faces);
+    connect(button(tr("The other way"), "poleReverse"), &QPushButton::clicked, this, [this, key, entry] {
+        QJsonObject along = entry["along"].toObject(), turned{{"group", entry["group"]}};
+        for (const QString &k : along.keys())
+            along[k] = along[k].toDouble() == 0 ? 0 : -along[k].toDouble();
+        turned["along"] = along;
+        if (auto d = core::parseDirection(entry["direction"].toString())) {
+            d->reversed = !d->reversed;
+            turned["direction"] = core::directionText(*d);
+        }
+        QString error;
+        if (core::replaceItem(m_study.folder, key, turned, &error).isEmpty()) {
+            say(tr("Cannot apply: %1").arg(error), Tone::Problem);
+            return;
+        }
+        openStudy(m_study.folder);
+        selectKey(key);
+    });
+    connect(button(tr("Delete"), "removePoling"), &QPushButton::clicked, this, [this, key] { removeCondition(key); });
+    m_propertyForm->addRow(buttons);
+    auto *note = new QLabel(tr("To pole it another way, click the face it is to point out of."), m_properties);
+    note->setWordWrap(true);
+    m_propertyForm->addRow(note);
+}
+
+bool MainWindow::isCeramic(int solid) const
+{
+    for (const auto &[group, material] : m_study.setup.assign)
+        if (const core::Group *g = m_study.setup.group(group); g && std::count(g->solids.begin(), g->solids.end(), solid))
+            if (const core::Material *m = m_study.setup.material(material); m && !m->ceramic.isEmpty())
+                return true;
+    return false;
+}
+
+void MainWindow::pole(bool into)
+{
+    QString problem;
+    std::vector<int> ceramic;
+    for (int v : solidsOf(m_picked))
+        if (!m_hidden.count(v) && isCeramic(v))
+            ceramic.push_back(v);
+    auto n = mesh::outwardNormal(m_outside, m_picked, &problem);
+    if (!n && !m_hidden.empty())
+        n = mesh::outwardNormal(m_surface, m_picked, &problem);
+    if (!n) {
+        say(tr("Cannot pole it: %1").arg(problem), Tone::Problem);
+        return;
+    }
+    for (double &x : *n)
+        x = std::abs(x) < 1e-12 ? 0 : into ? -x : x;
+    core::Direction d;
+    d.from = core::Direction::From::Normal;
+    d.number = m_picked.front();
+    d.reversed = into;
+    const QString now = core::poleSolids(m_study.folder, groupForSolids(ceramic), ceramic, *n, core::directionText(d), &problem);
+    if (now.isEmpty()) {
+        say(tr("Cannot pole it: %1").arg(problem), Tone::Problem);
+        return;
+    }
+    openStudy(m_study.folder);
+    if (selectKey(now))
+        say(tr("%1 in study.json: %2").arg(tr("Added"), itemWords(m_tree->currentItem())), Tone::Done);
+}
+
 void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
 {
     if (!key.isEmpty()) {
         const core::Group *g = m_study.setup.group(entry["group"].toString());
         lightFaces(g ? g->faces : std::vector<int>{});
     }
-    auto *form = new PotentialForm(!key.isEmpty(), entry, core::takesCurrent(m_study.setup.steps.front()), m_properties);
+    auto *form = new PotentialForm(!key.isEmpty(), entry,
+                                   core::isPiezo(m_study.setup) ? (m_study.setup.steps.front().kind == core::kPiezoResonance ? PotentialForm::Of::RingingElectrode : PotentialForm::Of::Electrode)
+                                   : core::takesCurrent(m_study.setup.steps.front()) ? PotentialForm::Of::Current
+                                                                                    : PotentialForm::Of::Field,
+                                   m_properties);
     m_propertyForm->addRow(form);
     connect(form, &PotentialForm::applyClicked, this, [this, form, key] {
         applyCondition([form](const QString &group, QString *problem) { return form->entry(group, problem); }, key);
@@ -3405,6 +3674,11 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
         showPotentialForm(key, entry);
         return;
     }
+    const bool piezo = core::isPiezo(m_study.setup), rings = piezo && m_study.setup.steps.front().kind == core::kPiezoResonance;
+    if (piezo && key.isEmpty() && placed.isEmpty() && !so) {
+        showPoling({}, {});
+        showPotentialForm({}, {});
+    }
     // The faces it acts on: the picked ones, or its group's.
     std::vector<int> faces = m_picked;
     if (!key.isEmpty()) {
@@ -3425,8 +3699,10 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
     const bool metres = m_study.setup.units == core::Units::MetreNewtonSecond;
     context.length = metres ? "m" : "mm";
     context.stress = metres ? "Pa" : "MPa";
+    context.piezo = piezo;
     for (const core::AnalysisStep &st : m_study.setup.steps)
-        context.steps << st.name;
+        if (!rings)  // it takes no load
+            context.steps << st.name;
     // Where it is, or where a new one goes: the step chosen in the Steps
     // dock, else the first.
     QString place = QString("step:%1").arg(std::max(0, m_steps ? m_steps->currentColumn() : 0));
@@ -3459,7 +3735,10 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
                 *problem = faces.empty() ? QString("no faces") : QString("the mesh is not made yet");
             return std::nullopt;
         }
-        const auto n = mesh::outwardNormal(m_surface, faces, problem);
+        // A face between two solids has a normal out of the one shown.
+        auto n = mesh::outwardNormal(m_outside, faces, problem);
+        if (!n && !m_hidden.empty())
+            n = mesh::outwardNormal(m_surface, faces, problem);
         if (!n)
             return std::nullopt;
         return core::Vec3{(*n)[0], (*n)[1], (*n)[2]};
@@ -3951,6 +4230,7 @@ std::optional<core::LibraryCard> MainWindow::chooseMaterialCard(bool offerBlank,
     context.favorites = m_materialFavorites;
     context.recent = m_materialRecent;
     context.offerBlank = offerBlank;
+    context.ceramics = offerBlank && core::isPiezo(m_study.setup);
     MaterialWindow window(context, this);
     window.setObjectName(QStringLiteral("materialWindow"));
     const int answer = window.exec();
@@ -3978,8 +4258,9 @@ void MainWindow::addMaterialFromWindow()
         return;
     const QString name = core::freeMaterialName(m_study.setup, chosen->card.name);
     QString error;
-    if (!core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen),
-                           core::parentCards(materialLibraries(), chosen->path))) {
+    if (MaterialWindow::isCeramic(*chosen) ? !core::addCeramic(m_study.folder, name, chosen->card.name, &error)
+                                           : !core::addMaterial(m_study.folder, name, {}, chosen->path, &error, core::cardKey(*chosen),
+                                                                core::parentCards(materialLibraries(), chosen->path))) {
         say(tr("Cannot add the material: %1").arg(error), Tone::Problem);
         return;
     }
@@ -5372,6 +5653,7 @@ void MainWindow::showLayer(int layout)
     if (auto *vcr = findChild<QToolBar *>(QStringLiteral("vcrToolbar")))
         vcr->setVisible(layout == 1);
     m_renderer->RemoveAllViewProps();
+    m_over->RemoveAllViewProps();
     if (layout == 1 && !m_resultsView.empty()) {
         m_resultsView.addTo(m_renderer);
         // No mesh drawn yet to have placed the camera: as it would.
@@ -5382,6 +5664,8 @@ void MainWindow::showLayer(int layout)
         m_renderer->AddActor(m_edgesActor);
         if (m_markersActor)
             m_renderer->AddActor(m_markersActor);
+        if (m_polingActor)
+            m_over->AddActor(m_polingActor);
     }
     m_view->renderWindow()->Render();
 }
@@ -5430,14 +5714,22 @@ void MainWindow::refreshMarkers()
         m_markersActor->Delete();
         m_markersActor = nullptr;
     }
-    const std::vector<Marker> markers = markersFor(m_study, m_step ? m_step->currentIndex() : 0, m_surface);
+    if (m_polingActor) {
+        m_over->RemoveActor(m_polingActor);
+        m_polingActor->Delete();
+        m_polingActor = nullptr;
+    }
+    const std::vector<Marker> markers = markersFor(m_study, m_step ? m_step->currentIndex() : 0, m_surface, [this](int solid) -> std::optional<std::array<double, 3>> {
+        const auto s = m_hidden.count(solid) ? std::nullopt : mesh::solidSignature(m_mesh, solid);
+        return s ? std::optional(s->centre) : std::nullopt;
+    });
     if (markers.empty()) {
         m_view->renderWindow()->Render();
         return;
     }
     // One size for all, a part of the model's (not scaled by the load).
     double b[6];
-    m_surface->GetBounds(b);
+    m_outside->GetBounds(b);
     const double length = 0.15 * std::sqrt((b[1] - b[0]) * (b[1] - b[0]) + (b[3] - b[2]) * (b[3] - b[2])
                                            + (b[5] - b[4]) * (b[5] - b[4]));
     // Coloured by kind (ANSYS, PrePoMax), each far from ember, which is
@@ -5452,10 +5744,12 @@ void MainWindow::refreshMarkers()
             return {235, 200, 40};
         if (role == "heat")
             return {40, 180, 160};
+        if (role == "poling")
+            return {120, 200, 60};
         return {210, 70, 170};  // pressure
     };
     const QString selected = selectedKey();
-    vtkNew<vtkAppendPolyData> all;
+    vtkNew<vtkAppendPolyData> all, poled;
     for (const Marker &m : markers) {
         vtkSmartPointer<vtkPolyDataAlgorithm> source;
         // Both sources lie along +x; placed, turned onto the direction, sized.
@@ -5470,7 +5764,7 @@ void MainWindow::refreshMarkers()
             arrow->SetTipLength(0.3);
             source = arrow;
             for (int k = 0; k < 3; ++k)
-                start[k] = m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
+                start[k] = m.role == "poling" ? m.at[k] - 0.5 * length * m.direction[k] : m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
         } else if (m.shape == Marker::Shape::Line) {
             // As it lies: neither turned nor sized.
             vtkNew<vtkLineSource> line;
@@ -5526,20 +5820,26 @@ void MainWindow::refreshMarkers()
         for (vtkIdType i = 0; i < piece->GetNumberOfPoints(); ++i)
             colours->InsertNextTypedTuple(c.data());
         piece->GetPointData()->SetScalars(colours);
-        all->AddInputData(piece);
+        (m.role == "poling" ? poled : all)->AddInputData(piece);
     }
-    all->Update();
-    vtkNew<vtkPolyDataMapper> mapper;
-    mapper->SetInputConnection(all->GetOutputPort());
-    mapper->SetScalarModeToUsePointData();
-    mapper->SetColorModeToDirectScalars();
-    vtkNew<vtkActor> actor;
-    actor->SetMapper(mapper);
-    actor->PickableOff();  // a click goes through to the face under it
-    m_markersActor = actor;
-    actor->Register(nullptr);
-    if (m_layouts->currentIndex() == 0)
-        m_renderer->AddActor(actor);
+    // The polings' go through their solids: drawn over all, else never seen.
+    for (const bool over : {false, true}) {
+        vtkAppendPolyData *pieces = over ? poled : all;
+        if (pieces->GetNumberOfInputConnections(0) == 0)
+            continue;
+        pieces->Update();
+        vtkNew<vtkPolyDataMapper> mapper;
+        mapper->SetInputConnection(pieces->GetOutputPort());
+        mapper->SetScalarModeToUsePointData();
+        mapper->SetColorModeToDirectScalars();
+        vtkNew<vtkActor> actor;
+        actor->SetMapper(mapper);
+        actor->PickableOff();  // a click goes through to the face under it
+        (over ? m_polingActor : m_markersActor) = actor;
+        actor->Register(nullptr);
+        if (m_layouts->currentIndex() == 0)
+            (over ? m_over : m_renderer)->AddActor(actor);
+    }
     m_view->renderWindow()->Render();
 }
 

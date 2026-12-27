@@ -16,6 +16,8 @@
 #include <vtkPolyData.h>
 
 #include <array>
+#include <functional>
+#include <optional>
 #include <vector>
 
 namespace gf::gui {
@@ -23,7 +25,7 @@ namespace gf::gui {
 struct Marker {
     enum class Shape { Arrow, Cone, Turn, Line };
     Shape shape = Shape::Arrow;
-    QString role;                    // "support", "move", "force", "moment", "pressure"
+    QString role;                    // "support", "move", "force", "moment", "pressure", "poling"
     QString key;                     // the item it shows ("load:0:1")
     std::array<double, 3> at{};      // on the faces: their centre
     std::array<double, 3> direction{};  // unit; a cone points along it, its tip at `at`;
@@ -34,7 +36,10 @@ struct Marker {
 
 // The markers for what holds in step `step` (set there or kept from
 // before, as the Steps dock shows it). None without a surface.
-std::vector<Marker> markersFor(const gf::core::Study &study, int step, vtkPolyData *surface);
+// A poled solid's arrow goes through its centre, where `solidCentre` says; one it gives none for
+// is not drawn.
+std::vector<Marker> markersFor(const gf::core::Study &study, int step, vtkPolyData *surface,
+                               const std::function<std::optional<std::array<double, 3>>(int solid)> &solidCentre = {});
 
 // The edge nearest a click in the view, from the edges' segments as drawn
 // (x1, y1, x2, y2 in the view's pixels, with each segment's edge): the

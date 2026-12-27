@@ -779,8 +779,8 @@ Recommended first, for David to decide.
   ([docs/magnetic-fields.md](docs/magnetic-fields.md)); still open there: a coil closed
   on itself, permanent magnets, iron that saturates, the force on a part. Piezoelectric ceramic
   ([docs/piezoelectric.md](docs/piezoelectric.md)): the format, the solve and four ceramics built
-  2026-12-27; its form in the window next, with a way to hide a part so that a face
-  between two can be picked.
+  2026-12-27, with its form in the window: poled out of a face clicked, and a part hidden to reach a face
+  between two.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
 

@@ -51,6 +51,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -118,6 +119,8 @@ struct MeshDone {
     QStringList summary;
     bool solverReady = false;
     vtkSmartPointer<vtkPolyData> surface, edges;
+    // Of a mesh of several solids: every side of each, for hiding some.
+    vtkSmartPointer<vtkPolyData> solidSurfaces, solidEdges;
 };
 
 class MainWindow : public QMainWindow
@@ -248,6 +251,13 @@ private:
     QString selectedKey() const;
     int faceAt(const QPoint &at);  // the geometry face drawn there; 0 if none
     void hover(int face);
+    // Solids hidden in the view, so that a face between two can be seen and
+    // picked; they stay in the study. The menu for the one under a click.
+    void hideSolids(const std::set<int> &hidden);
+    void solidMenu(const QPoint &at);
+    std::vector<int> shownSolids() const;
+    void drawSurface();
+    void showPick(bool keepTyped);
     void pickAt(const QPoint &at, bool add);
     void lightFaces(const std::vector<int> &faces);
     void showPicked();
@@ -272,6 +282,9 @@ private:
     // A flow's condition on faces (study spec 4.10): inlet, outlet or
     // plane of symmetry, in place of the load form.
     void showFlowForm(const QString &key, const QJsonObject &entry);
+    void showPoling(const QString &key, const QJsonObject &entry);
+    void pole(bool into);
+    bool isCeramic(int solid) const;
     void showPotentialForm(const QString &key, const QJsonObject &entry);
     // What a form gives for the faces picked, or for the item at `key`, put in
     // the study's one step: a flow's, an electric field's.
@@ -511,10 +524,17 @@ private:
     vtkActor *m_edgesActor = nullptr;    // the mesh's element edges, drawn over it
     ResultsView m_resultsView;  // the results drawn: model, legend, caption (gui/ResultsView)
     vtkActor *m_markersActor = nullptr;  // the supports' and loads' arrows and cones
+    vtkActor *m_polingActor = nullptr;   // which way ceramic is poled, drawn over what is before it
     vtkActor *m_edgesPickActor = nullptr;  // the geometry's edges, drawn while one is picked
     vtkSmartPointer<vtkPolyData> m_geometryEdges;
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
+    vtkSmartPointer<vtkPolyData> m_outside, m_outsideEdges;      // the same with no solid hidden
+    vtkSmartPointer<vtkPolyData> m_solidSurfaces, m_solidEdges;  // every solid's own sides; none if there is one solid
+    std::set<int> m_hidden;                                      // the solids hidden in the view
+    QAction *m_hideSolid = nullptr, *m_showSolids = nullptr;
+    QLabel *m_hiddenSays = nullptr;
+    QPoint m_rightAt{-1, -1};
     vtkSmartPointer<vtkPolyData> m_drawn;    // the same triangles as drawn, three points each
     size_t m_meshOwnSets = 0;
     QString m_meshDetail;    // the mesh in words, as the tree says it (MeshDone::detail)
@@ -528,6 +548,7 @@ private:
 
     QVTKOpenGLNativeWidget *m_view = nullptr;
     vtkRenderer *m_renderer = nullptr;
+    vtkRenderer *m_over = nullptr;  // drawn after it, over it
     QTabBar *m_layouts = nullptr;
     QHBoxLayout *m_viewBar = nullptr;  // the row over the view: tabs, step, result controls
     QToolBar *m_resultsBar = nullptr;

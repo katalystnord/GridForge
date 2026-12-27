@@ -10,6 +10,7 @@
 #include "core/StudyEdit.h"
 #include "gui/Markers.h"
 #include "mesh/Mesher.h"
+#include "mesh/Groups.h"
 #include "mesh/Surface.h"
 
 #include <QDir>
@@ -102,6 +103,34 @@ std::pair<int, int> sideOf(const std::array<double, 3> &at)
 }
 
 } // namespace
+
+// The ceramic strip on steel: one arrow along its poling, through its middle; none for a
+// solid not seen, and none, not one at the origin, for a load on a face nobody sees.
+CASE(a_poling_is_an_arrow_through_its_solid_and_a_face_inside_has_none)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString study = QDir(dir.path()).filePath("strip");
+    CHECK(core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 5, &error) && core::addStep(study, "P", &error, core::kPiezo));
+    CHECK(core::addCeramic(study, "C", "PZT-5H", &error) && !core::addCeramic(study, "C", "PZT-4", &error) && error.contains("already"));
+    CHECK(!core::addCeramic(study, "D", "PZT-9", &error));
+    CHECK(core::poleSolids(study, "Near", {1}, {0, 0, 2}, "outward normal of face 6", &error) == "poling:0:0");
+    CHECK(core::poleSolids(study, "Other", {1}, {0, -1, 0}, {}, &error) == "poling:0:0");  // the same solid: turned
+    const core::ResultsSeries m = mesh::meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", mesh::Recipe{5, 1}, &error);
+    int bond = 1;
+    while (mesh::solidsOfFace(m, bond).size() != 2)
+        ++bond;
+    CHECK(core::addGroup(study, core::Group{"Bond", {bond}, {}, {}}, &error));
+    CHECK(!core::addItem(study, "step:0", QJsonObject{{"group", "Bond"}, {"pressure", 1}}, &error).isEmpty());
+    CHECK(core::addItem(study, "step:0", QJsonObject{{"group", "Bond"}, {"fixed", true}}, &error).isEmpty() && error.contains("from the start"));
+    const core::Study s = core::readStudy(study, &error);
+    CHECK(s.setup.steps.size() == 1 && s.setup.steps[0].poling.size() == 1 && s.setup.steps[0].poling[0].group == "Near" && s.setup.groups.size() == 2);
+    auto centre = [&](int solid) { return std::optional(mesh::solidSignature(m, solid)->centre); };
+    const auto drawn = gui::markersFor(s, 0, mesh::outerSurface(m), centre);
+    CHECK(drawn.size() == 1 && drawn[0].role == "poling" && drawn[0].key == "poling:0:0" && drawn[0].direction[1] == -1 && drawn[0].at == *centre(1));
+    CHECK(gui::markersFor(s, 0, mesh::outerSurface(m), [](int) { return std::optional<std::array<double, 3>>(); }).empty());
+    CHECK(gui::markersFor(s, 0, mesh::withoutSolids(mesh::solidSurfaces(m), {2})).size() == 1);  // uncovered: the pressure's
+}
 
 CASE(the_box_studys_symmetry_and_pull_are_drawn_where_they_act)
 {

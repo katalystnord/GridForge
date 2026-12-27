@@ -79,6 +79,15 @@ QString components(const Movement &m)
     return parts.join(", ");
 }
 
+QString polingWords(const Poling &p)
+{
+    if (p.direction)
+        return (p.direction->from == Direction::From::Axis ? "along " : "") + directionText(*p.direction);
+    Movement m;
+    m.x = p.along[0], m.y = p.along[1], m.z = p.along[2];
+    return "along " + components(m);
+}
+
 // A displacement or force as the user gave it: "2 mm along +z, others
 // free", "50 N, inward normal of face 6", or by components as typed.
 QString directed(const Movement &m, const std::optional<Direction> &d, const QString &unit, bool displacement)
@@ -284,7 +293,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     bool anyPlastic = false;  // or a hyperfoam: either turns on large displacements
     for (const Material &m : setup.materials) {
         QStringList detail;
-        detail << (m.card.isEmpty() ? QString("values in the study") : "card " + QFileInfo(m.card).fileName());
+        detail << (!m.ceramic.isEmpty() ? "piezoelectric ceramic " + m.ceramic : m.card.isEmpty() ? QString("values in the study") : "card " + QFileInfo(m.card).fileName());
         if (!m.plastic.isEmpty()) {
             detail << "plastic";
             anyPlastic = true;
@@ -330,6 +339,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     // Temperatures alone need nothing held.
     const bool electric = isElectric(setup);
     const bool sound = isAcoustic(setup);
+    const bool piezo = isPiezo(setup), rings = piezo && setup.steps.front().kind == kPiezoResonance;
     bool held = flow || electric || sound || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
@@ -342,7 +352,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             supports.children.push_back(support(setup.supports[i], u, QString("support:%1").arg(i)));
         supports.status = "done";
         out.push_back(supports);
-    } else if (!held && !setup.steps.empty() && ofModes(setup.steps.back())) {
+    } else if (!held && !setup.steps.empty() && (rings || ofModes(setup.steps.back()))) {
         OutlineItem supports{"Supports", "none: it swings free", "supports", "supports", {}};
         supports.status = "done";
         out.push_back(supports);
@@ -385,6 +395,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                      + (st.preload ? QString(", preloaded by the steps before") : QString());
         else if (st.kind == kAcousticResonance)
             detail = st.modes == 1 ? QString("acoustic resonance, the lowest") : QString("acoustic resonance, the %1 lowest").arg(st.modes);
+        else if (st.kind == kPiezoResonance)
+            detail = st.modes == 1 ? QString("piezoelectric resonance, the lowest") : QString("piezoelectric resonance, the %1 lowest").arg(st.modes);
         else if (st.kind == "frequency")
             detail = (st.modes == 1 ? QString("natural frequencies, 1 mode")
                                     : QString("natural frequencies, %1 modes").arg(st.modes))
@@ -442,10 +454,16 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             item.children.push_back({"Walls", "every other face: the fluid still on it", "walls", {}, {}});
         for (size_t k = 0; k < st.potentials.size(); ++k) {
             const Potential &p = st.potentials[k];
-            item.children.push_back({(p.amps ? "Current: " : "Potential: ") + p.group,
-                                     p.amps ? number(std::abs(*p.amps)) + (*p.amps > 0 ? " A into the part" : " A out of the part")
+            item.children.push_back({(p.amps ? "Current: " : piezo ? "Electrode: " : "Potential: ") + p.group,
+                                     p.unconnected ? QString("unconnected: its potential settles itself")
+                                     : rings ? QString("joined, 0 V")
+                                     : p.amps ? number(std::abs(*p.amps)) + (*p.amps > 0 ? " A into the part" : " A out of the part")
                                             : number(p.volts) + (p.volts == 0 ? " V, ground" : " V"),
                                      p.amps ? "current" : "potential", QString("potential:%1:%2").arg(i).arg(k), {}});
+        }
+        for (size_t k = 0; k < st.poling.size(); ++k) {
+            const Poling &p = st.poling[k];
+            item.children.push_back({"Poled: " + p.group, polingWords(p), "poling", QString("poling:%1:%2").arg(i).arg(k), {}});
         }
         for (qsizetype k = 0; k < st.open.size(); ++k)
             item.children.push_back({"Opening: " + st.open[k], "open to the air: no sound pressure there", "opening", QString("opening:%1:%2").arg(i).arg(k), {}});

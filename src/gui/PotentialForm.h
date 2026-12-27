@@ -22,8 +22,10 @@ class PotentialForm : public QWidget
     Q_OBJECT
 public:
     // `editing` one that is there, as `entry` has it; else one for new faces.
-    // `current`: a current's, which may be given in place of the potential.
-    PotentialForm(bool editing, const QJsonObject &entry, bool current, QWidget *parent = nullptr);
+    // A current may be given in place of its potential.
+    // An electrode's may be unconnected instead; what rings is joined, at 0 V, or that.
+    enum class Of { Field, Current, Electrode, RingingElectrode };
+    PotentialForm(bool editing, const QJsonObject &entry, Of of, QWidget *parent = nullptr);
 
     // The entry study.json holds for it on `group`; empty, with *problem, if
     // what is typed is no potential.
@@ -38,6 +40,8 @@ signals:
 
 private:
     bool amps() const;
+    bool loose() const;
+    Of m_of = Of::Field;
     QComboBox *m_what = nullptr;  // a current's: "potential" or "current"
     QLineEdit *m_value = nullptr;
 };

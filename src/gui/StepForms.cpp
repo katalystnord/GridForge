@@ -50,6 +50,8 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Electric current"), core::kElectricCurrent);
     kind->addItem(tr("Magnetic field"), core::kMagneticField);
     kind->addItem(tr("Acoustic resonance"), core::kAcousticResonance);
+    kind->addItem(tr("Piezoelectric"), core::kPiezo);
+    kind->addItem(tr("Piezoelectric resonance"), core::kPiezoResonance);
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
     about->setWordWrap(true);
@@ -72,6 +74,18 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             about->setText(tr("Acoustic resonance: the frequencies the air, or another fluid, in a space rings at by itself, and where its sound "
                               "is loud at each. The part is the space, not what is round it; its faces are rigid walls, and some may be open. "
                               "The study's one step; the solve goes to openCFS. What fills it needs a speed of sound."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kPiezo) {
+            about->setText(tr("Piezoelectric: how far a part of piezoelectric ceramic, alone or bonded to metal, moves under a voltage, and the "
+                              "voltage or the charge it gives when pressed. The study's one step; the solve goes to openCFS. Each ceramic "
+                              "solid is poled along a direction and has electrodes; the part is held as in a static step."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kPiezoResonance) {
+            about->setText(tr("Piezoelectric resonance: the frequencies a part of piezoelectric ceramic, alone or bonded to metal, rings at. They "
+                              "differ with its electrodes joined and unconnected. The study's one step; the solve goes to openCFS. Every "
+                              "other material needs a density."));
             return;
         }
         if (kind->currentData().toString() == core::kMagneticField) {
@@ -172,6 +186,9 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         else if (k == core::kElectricCurrent || k == core::kMagneticField)
             emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick the faces the current leaves by next, "
                            "and hold them at 0 V, ground.").arg(named),
+                        key);
+        else if (k == core::kPiezo || k == core::kPiezoResonance)
+            emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Choose the ceramic next: Study, Add Material.").arg(named),
                         key);
         else if (k == core::kAcousticResonance)
             emit edited(tr("%1 is the study's one step now, its 10 lowest resonances, and the solve goes to openCFS. Pick the faces open "

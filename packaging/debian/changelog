@@ -2,8 +2,8 @@ gridforge (1.1.0-1~dev1) resolute; urgency=medium
 
   * On the way to GridForge 1.1.0, not a release: CalculiX 2.24 with its
     faults mended, toolkits written in Python, Undo, examples to start
-    from, and electric fields, currents, their magnetic fields and
-    acoustic resonances with openCFS.
+    from, and electric fields, currents, their magnetic fields, acoustic
+    resonances and piezoelectric ceramic with openCFS.
 
  -- David <david@katalystnord.com>  Sat, 26 Dec 2026 22:02:53 +0100
 

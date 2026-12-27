@@ -17,6 +17,7 @@
 
 #include <array>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace gf::mesh {
@@ -33,6 +34,17 @@ vtkSmartPointer<vtkPolyData> outerSurface(const gf::core::ResultsSeries &mesh);
 // elements as they are, not the four triangles a quadratic face is drawn
 // with.
 vtkSmartPointer<vtkPolyData> outerEdges(const gf::core::ResultsSeries &mesh);
+
+// Every side of every solid, for a mesh of several: as outerSurface's and
+// outerEdges', and where two solids are joined, their face twice, once out of
+// each. Each cell carries "solid", the one it is a side of, and "other", the one it is joined to
+// there; 0 on the outside. Solids as the mesh's Solid<n> element sets number them.
+vtkSmartPointer<vtkPolyData> solidSurfaces(const gf::core::ResultsSeries &mesh);
+vtkSmartPointer<vtkPolyData> solidEdges(const gf::core::ResultsSeries &mesh);
+
+// What is seen of them with some solids hidden: the others' outside, and the
+// faces they were joined to a hidden one by.
+vtkSmartPointer<vtkPolyData> withoutSolids(vtkPolyData *every, const std::set<int> &hidden);
 
 // The outward normal of geometry faces, measured on outerSurface's
 // triangles (area weighted): for a load along a face's normal. None, with

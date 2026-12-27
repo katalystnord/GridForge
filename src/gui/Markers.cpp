@@ -5,6 +5,8 @@
 #include "core/StudyOutline.h"
 #include "mesh/Surface.h"
 
+#include <vtkCellData.h>
+#include <vtkDataArray.h>
 #include <algorithm>
 #include <cmath>
 
@@ -40,11 +42,23 @@ Marker arrow(const QString &role, const Vec &d, const Vec &centre, const Vec &no
 
 } // namespace
 
-std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *surface)
+std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *surface,
+                               const std::function<std::optional<std::array<double, 3>>(int solid)> &solidCentre)
 {
     std::vector<Marker> out;
     if (!surface || step < 0 || step >= int(study.setup.steps.size()))
         return out;
+    const std::vector<core::Poling> &poling = study.setup.steps[size_t(step)].poling;
+    for (size_t k = 0; solidCentre && k < poling.size(); ++k) {
+        Vec v = poling[k].along;
+        const double size = std::sqrt(dot(v, v));
+        const core::Group *g = study.setup.group(poling[k].group);
+        for (double &x : v)
+            x /= size;
+        for (int solid : g ? g->solids : std::vector<int>{})
+            if (const auto at = solidCentre(solid))
+                out.push_back({Marker::Shape::Arrow, "poling", QString("poling:%1:%2").arg(step).arg(k), *at, v, {}, true});
+    }
     // What holds in the step, as the Steps dock shows it: set there or kept.
     for (const core::StepTable::Row &row : core::stepTable(study).rows) {
         if (step >= int(row.cells.size()) || row.cells[step].key.isEmpty())
@@ -77,6 +91,13 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
         const core::Group *g = study.setup.group(entry["group"].toString());
         if (!g || g->faces.empty())
             continue;  // gravity, or a group of solids: nothing to draw on a face
+        // None of its faces seen: between two solids, or a hidden one's.
+        vtkDataArray *seen = surface->GetCellData()->GetArray("face");
+        bool any = false;
+        for (vtkIdType c = 0; seen && !any && c < seen->GetNumberOfTuples(); ++c)
+            any = std::find(g->faces.begin(), g->faces.end(), int(seen->GetComponent(c, 0))) != g->faces.end();
+        if (!any)
+            continue;
         const Vec centre = mesh::centreOf(surface, g->faces);
         const Vec normal = mesh::meanNormal(surface, g->faces);
         const core::LoadChoice c = core::choiceOf(entry, key.startsWith("support:"));

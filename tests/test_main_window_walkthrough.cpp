@@ -13,6 +13,7 @@
 #include "core/ProcessTree.h"
 #include "core/Study.h"
 #include "core/StudyEdit.h"
+#include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 #include "gui/CurvePlot.h"
@@ -757,6 +758,179 @@ private slots:
     // An electric field set up from the window (study spec 4.16): the
     // capacitor's example without its ground; the status bar asks for it, a
     // face clicked is offered a potential, not a support or load.
+    // Two cubes joined at x = 10: the far one hidden from its menu, the face between
+    // them is there to click, faces out of the near one, and is still one of both.
+    void a_solid_is_hidden_and_the_face_behind_it_picked()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("two");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/twoboxes.step", 3, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *says = w.findChild<QLabel *>("hiddenSolids");
+        auto *hide = w.findChild<QAction *>("hideSolid"), *all = w.findChild<QAction *>("showSolids");
+        QVERIFY(!hide->isEnabled() && !all->isEnabled() && !says->isVisible());
+        w.findChild<QAction *>("pqXMinus")->trigger();  // from far along +x
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 20, 3, 3));
+        const QString end = propertyValue(props, "Picked");
+        QVERIFY(end.startsWith("face "));
+
+        QTest::mouseClick(view, Qt::RightButton, {}, onScreen(w, 20, 3, 3));
+        QMenu *menu = nullptr;
+        QTRY_VERIFY((menu = w.findChild<QMenu *>("solidMenu")) && menu->isVisible());
+        QCOMPARE(menu->actions().size(), 2);  // hide it, or show only it
+        QVERIFY(menu->actions().at(0)->text().startsWith("Hide Solid "));
+        menu->actions().at(0)->trigger();
+        menu->close();
+        QTRY_VERIFY(!w.findChild<QMenu *>("solidMenu"));
+        QVERIFY(says->isVisible() && says->text().startsWith("Hidden: solid "));
+        QCOMPARE(propertyValue(props, "Picked"), QString());  // its end went with it
+
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 3, 3));
+        const QString bond = propertyValue(props, "Picked");
+        QVERIFY(bond.startsWith("face ") && bond != end);
+        QCOMPARE(gf::mesh::solidsOfFace(w.mesh(), bond.mid(5).toInt()).size(), size_t(2));
+        if (!screenshot.isEmpty()) {
+            w.findChild<QAction *>("pqIsometricView")->trigger();
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-hidden.png");
+            w.findChild<QAction *>("pqXMinus")->trigger();
+        }
+        hide->trigger();  // the bond is of both: the near one is the last
+        QVERIFY(says->isVisible() && w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("nothing would be left to see"));
+
+        all->trigger();
+        QVERIFY(!says->isVisible() && !all->isEnabled());
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 20, 3, 3));
+        QCOMPARE(propertyValue(props, "Picked"), end);
+        // Space, as FreeCAD has it.
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        view->setFocus();
+        QVERIFY(view->hasFocus() && hide->isEnabled());
+        QTest::keyClick(view, Qt::Key_Space);
+        QTRY_VERIFY(says->isVisible());
+    }
+
+    // The ceramic strip on steel (examples/piezo-strip) by clicks: poled out of a face, an
+    // electrode on it and one between the two parts, held at its end.
+    void a_piezo_strip_is_set_up_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString study = dir.filePath("strip");
+        QString error;
+        QVERIFY2(gf::core::createStudy(study, QString(GF_EXAMPLES) + "/piezo-strip/strip.step", 2, &error), qPrintable(error));
+        QVERIFY2(gf::core::addStep(study, "Bending", &error, gf::core::kPiezo), qPrintable(error));
+        MainWindow w;
+        w.resize(1400, 1000);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QVERIFY2(hint->text().startsWith("Choose the ceramic"), qPrintable(hint->text()));
+
+        // The ceramic from the material window, as it goes on every solid; steel for the other.
+        QTimer::singleShot(0, &w, [&] {
+            auto *cards = w.findChild<gf::gui::MaterialWindow *>("materialWindow");
+            QVERIFY(cards);
+            auto *list = cards->findChild<QTreeWidget *>();
+            QTreeWidgetItem *first = list->topLevelItem(0);
+            while (first && first->text(0) != "Piezoelectric ceramics")
+                first = list->itemBelow(first);
+            QVERIFY(first && first->childCount() == 4);
+            list->setCurrentItem(first->child(0));
+            if (!screenshot.isEmpty())
+                QTest::qWait(200), cards->grab().save(screenshot.chopped(4) + "-ceramics.png");
+            cards->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        });
+        w.findChild<QAction *>("addMaterial")->trigger();
+        QTRY_VERIFY(findItem(tree, "PZT-4"));
+        QCOMPARE(findItem(tree, "PZT-4")->text(1), QString("piezoelectric ceramic PZT-4"));
+        QVERIFY2(gf::core::addMaterial(study, "Steel", {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}}, {}, &error), qPrintable(error));
+        QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Base", {}, {2}, {}}, &error), qPrintable(error));
+        QString note;
+        QVERIFY2(gf::core::giveMaterial(study, "Base", "Steel", &note, &error), qPrintable(error));
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY2(hint->text().startsWith("Say which way the ceramic is poled"), qPrintable(hint->text()));
+
+        w.findChild<QAction *>("pqZMinus")->trigger();  // from above
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, 1));
+        QVERIFY(props->findChild<QPushButton *>("poleOut") && props->findChild<QLineEdit *>("potentialValue"));
+        QTRY_VERIFY(props->findChild<QToolButton *>("kind:force")->isVisibleTo(props) && !props->findChild<QToolButton *>("kind:elastic")->isVisibleTo(props));
+        if (!screenshot.isEmpty())
+            w.grab().save(screenshot.chopped(4) + "-pick.png");
+        clickLaidOut(props->findChild<QPushButton *>("poleOut"));
+        QTreeWidgetItem *poled = nullptr;
+        QTRY_VERIFY((poled = findItem(tree, "Poled: Part without Base")));
+        QCOMPARE(poled->text(1), QString("outward normal of face 6"));
+        auto now = [&] { return gf::core::readStudy(study, &error).setup.steps.at(0); };
+        QCOMPARE(now().poling.at(0).along, (std::array<double, 3>{0, 0, 1}));
+        clickLaidOut(props->findChild<QPushButton *>("poleReverse"));
+        QTRY_COMPARE(now().poling.at(0).along, (std::array<double, 3>{0, 0, -1}));
+        // Out of the same face again: the same poling turned, not a second one.
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, 1));
+        clickLaidOut(props->findChild<QPushButton *>("poleOut"));
+        QTRY_COMPARE(now().poling.at(0).along, (std::array<double, 3>{0, 0, 1}));
+        QCOMPARE(now().poling.size(), size_t(1));
+        QVERIFY2(hint->text().startsWith("Give the ceramic its electrodes"), qPrintable(hint->text()));
+
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, 1));
+        QTest::keyClicks(props->findChild<QLineEdit *>("potentialValue"), "200");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_VERIFY(findItem(tree, "Electrode: Face 6"));
+        QCOMPARE(findItem(tree, "Electrode: Face 6")->text(1), QString("200 V"));
+
+        // The steel hidden from below; the bond under it an electrode, unconnected, then at 0 V.
+        w.findChild<QAction *>("pqZPlus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, -1));
+        QVERIFY(!props->findChild<QPushButton *>("poleOut"));  // steel is not poled
+        w.findChild<QAction *>("hideSolid")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, 0));
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 5"));
+        auto *what = props->findChild<QComboBox *>("potentialWhat");
+        what->setCurrentIndex(1);
+        QVERIFY(!props->findChild<QLineEdit *>("potentialValue")->isVisibleTo(props));
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_VERIFY(findItem(tree, "Electrode: Face 5"));
+        QVERIFY(findItem(tree, "Electrode: Face 5")->text(1).startsWith("unconnected"));
+        QVERIFY(w.findChild<QLabel *>("hiddenSolids")->isVisible());  // still hidden once applied
+        props->findChild<QComboBox *>("potentialWhat")->setCurrentIndex(0);
+        auto *value = props->findChild<QLineEdit *>("potentialValue");
+        value->clear();
+        QTest::keyClicks(value, "0");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_COMPARE(findItem(tree, "Electrode: Face 5")->text(1), QString("0 V, ground"));
+        if (!screenshot.isEmpty()) {
+            w.findChild<QAction *>("showSolids")->trigger();
+            w.findChild<QAction *>("pqIsometricView")->trigger();
+            QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 10, 1, 1));
+            QTest::qWait(200);
+            w.grab().save(screenshot.chopped(4) + "-strip.png");
+        }
+
+        QVERIFY2(hint->text().startsWith("Hold the part"), qPrintable(hint->text()));
+        w.findChild<QAction *>("showSolids")->trigger();
+        w.findChild<QAction *>("pqXPlus")->trigger();
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 0, 1, 0.5));
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, onScreen(w, 0, 1, -0.5));
+        QTest::mouseClick(props->findChild<QToolButton *>("kind:fixed"), Qt::LeftButton);
+        clickLaidOut(props->findChild<QPushButton *>("applyLoad"));
+        QTRY_VERIFY2(hint->text().startsWith("Mesh ready. Press Run (F5) to solve with openCFS"), qPrintable(hint->text()));
+        const gf::core::Setup made = gf::core::readStudy(study, &error).setup;
+        QVERIFY2(error.isEmpty() && made.supports.size() == 1 && made.supports[0].fixed, qPrintable(error));
+        QVERIFY(gf::core::readStudy(study, &error).step("solve")->parameters["kind"] == gf::core::kPiezoStatic);
+    }
+
     void an_electric_field_is_set_up_in_the_window()
     {
         QTemporaryDir dir;

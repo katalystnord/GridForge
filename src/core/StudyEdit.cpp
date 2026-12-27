@@ -252,7 +252,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
     } else if (p.value(0) == "potential" && p.size() == 3) {
         const int i = p[1].toInt(), k = p[2].toInt();
         if (i >= 0 && i < int(study.setup.steps.size()) && k >= 0 && k < int(study.setup.steps[i].potentials.size()))
-            if (const Potential &at = study.setup.steps[i].potentials[k]; at.amps)
+            if (const Potential &at = study.setup.steps[i].potentials[k]; at.unconnected)
+                return out;
+            else if (at.amps)
                 out.push_back({"current", "Current into the part", "A", *at.amps, {}});
             else
                 out.push_back({"potential", "Potential", "V", at.volts, {}});
@@ -274,7 +276,9 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             const AnalysisStep &st = study.setup.steps[i];
             if (isElectric(st))
                 return out;  // its potentials are all there is
-            if (st.kind == kAcousticResonance) {
+            if (st.kind == kPiezo)
+                return out;
+            if (st.kind == kAcousticResonance || st.kind == kPiezoResonance) {
                 out.push_back({"modes", "Resonances, the lowest", {}, double(st.modes), {}});
                 return out;
             }
@@ -427,6 +431,8 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 return QString("%1%2 in %3")
                     .arg(QString::number(it->second.value, 'g', 6), unit.isEmpty() ? QString() : " " + unit, file);
             };
+            if (!m->ceramic.isEmpty())
+                return out;  // all its numbers are the table's
             // A foam's stiffness is its terms (study spec 4.3): mu1, alpha1,
             // nu1, ... in place of Young's modulus and Poisson's ratio.
             for (size_t i = 0; i < m->hyperfoam.size(); ++i) {
@@ -875,7 +881,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                     step.remove(name);
                 continue;
             }
-            const bool sound = kind == kAcousticResonance;
+            const bool sound = kind == kAcousticResonance || kind == kPiezoResonance;
             if (sound ? name != "modes" : (buckle || frequency) != (name == "modes" || name == "preload"))
                 return fail(QString("%1 has no %2 to edit").arg(key, name));
             if (name == "preload") {
@@ -1443,8 +1449,9 @@ bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind
             *error = why;
         return false;
     };
-    if (!before.setup.supports.empty() || !before.setup.contacts.empty())
-        return refuse(withArticle(kind) + " takes no supports or contact; delete them first");
+    const bool piezo = kind == kPiezo || kind == kPiezoResonance;
+    if ((!piezo && !before.setup.supports.empty()) || !before.setup.contacts.empty())
+        return refuse(withArticle(kind) + (piezo ? " takes no contact; delete it first" : " takes no supports or contact; delete them first"));
     if (!before.setup.steps.empty()) {
         const AnalysisStep &st = before.setup.steps.front();
         if (st.kind == kind)
@@ -1470,7 +1477,7 @@ bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind
                 if (s["kind"] != "solve")
                     continue;
                 QJsonObject parameters = s["parameters"].toObject();
-                parameters["kind"] = kind == kElectricField ? kElectrostatic : kind == kElectricCurrent ? kElectricConduction : kind == kMagneticField ? kMagnetostatic : kAcousticModes;
+                parameters["kind"] = kind == kElectricField ? kElectrostatic : kind == kElectricCurrent ? kElectricConduction : kind == kMagneticField ? kMagnetostatic : kind == kPiezo ? kPiezoStatic : kind == kPiezoResonance ? kPiezoModes : kAcousticModes;
                 s["parameters"] = parameters;
                 s["by"] = QJsonObject{{"toolkit", "opencfs"}};
                 steps[k] = s;
@@ -1495,12 +1502,12 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
         return refuse("a step needs a name");
     const bool heat = kind == "heat" || kind == "thermal stress", swings = kind == kResponseOverTime,
                response = kind == kFrequencyResponse || swings, impact = kind == kImpact;
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && kind != kMagneticField && kind != kAcousticResonance && !heat && !response && !impact)
-        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, magnetic field, acoustic resonance or thermal stress, not %1").arg(kind));
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && kind != kMagneticField && kind != kAcousticResonance && kind != kPiezo && kind != kPiezoResonance && !heat && !response && !impact)
+        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, magnetic field, acoustic resonance, piezoelectric, piezoelectric resonance or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
-    if (kind == kElectricField || kind == kElectricCurrent || kind == kMagneticField || kind == kAcousticResonance)
+    if (kind == kElectricField || kind == kElectricCurrent || kind == kMagneticField || kind == kAcousticResonance || kind == kPiezo || kind == kPiezoResonance)
         return makeOpenCfs(folder, named, kind, before, error);
     if (byOpenCfs(before.setup))
         return refuse(withArticle(before.setup.steps.front().kind) + " is the only step of its study");
@@ -1844,6 +1851,57 @@ bool removeContact(const QString &folder, int index, QString *error)
             return root;
         },
         error);
+}
+
+bool addCeramic(const QString &folder, const QString &name, const QString &ceramic, QString *error)
+{
+    const QString named = name.trimmed();
+    if (named.isEmpty() || readStudy(folder, error).setup.material(named)) {
+        if (error)
+            *error = named.isEmpty() ? QString("a material needs a name") : QString("there is a material named %1 already").arg(named);
+        return false;
+    }
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), materials = setup.value("materials").toObject();
+            materials[named] = QJsonObject{{"ceramic", ceramic}};
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+QString poleSolids(const QString &folder, const QString &group, const std::vector<int> &solids, const std::array<double, 3> &along,
+                   const QString &direction, QString *error)
+{
+    const Study before = readStudy(folder, error);
+    if (!isPiezo(before.setup) || solids.empty()) {
+        if (error)
+            *error = solids.empty() ? "no solids to pole" : "only a piezoelectric step has poled solids";
+        return {};
+    }
+    const std::set<int> these(solids.begin(), solids.end());
+    QString in = group;
+    for (const Group &g : before.setup.groups)
+        if (g.faces.empty() && std::set<int>(g.solids.begin(), g.solids.end()) == these)
+            in = g.name;
+    const bool make = !before.setup.group(in);
+    if (make && !addGroup(folder, Group{in, {}, solids, {}}, error))
+        return {};
+    QJsonObject entry{{"group", in}, {"along", QJsonObject{{"x", along[0]}, {"y", along[1]}, {"z", along[2]}}}};
+    if (!direction.isEmpty())
+        entry["direction"] = direction;
+    QString key;
+    const std::vector<Poling> &now = before.setup.steps.front().poling;
+    for (size_t k = 0; k < now.size(); ++k)
+        if (const Group *g = before.setup.group(now[k].group); g && std::set<int>(g->solids.begin(), g->solids.end()) == these)
+            key = QString("poling:0:%1").arg(k);
+    key = key.isEmpty() ? addItem(folder, "step:0", entry, error) : replaceItem(folder, key, entry, error);
+    if (key.isEmpty() && make)
+        deleteGroup(folder, in, nullptr);  // as it was
+    return key;
 }
 
 bool addFoamMaterial(const QString &folder, const QString &name, const std::vector<FoamTerm> &terms,
@@ -2337,6 +2395,8 @@ std::optional<Slot> slotOf(const QString &key)
         return Slot{p[1].toInt(), "potentials", p[2].toInt()};
     if (p.value(0) == "opening" && p.size() == 3)
         return Slot{p[1].toInt(), "openings", p[2].toInt()};
+    if (p.value(0) == "poling" && p.size() == 3)
+        return Slot{p[1].toInt(), "poling", p[2].toInt()};
     return std::nullopt;
 }
 
@@ -2350,6 +2410,7 @@ QString keyOf(const Slot &s)
                          : s.list == "symmetry" ? QString("symmetry")
                          : s.list == "potentials" ? QString("potential")
                          : s.list == "openings" ? QString("opening")
+                         : s.list == "poling"   ? QString("poling")
                                                   : QString("support");
     return QString("%1:%2:%3").arg(kind).arg(s.step).arg(s.index);
 }
@@ -2395,6 +2456,18 @@ QString listFor(const QJsonObject &entry, int step, QString *error, const QStrin
             return "potentials";
         if (error)
             *error = QString("%1 step takes potentials%2, not supports or loads").arg(withArticle(kind), current ? " and a current" : "");
+        return {};
+    }
+    if (kind == kPiezo || kind == kPiezoResonance) {
+        if (entry.contains("along"))
+            return "poling";
+        if (entry.contains("potential") || entry.contains("unconnected"))
+            return "potentials";
+        if (kind == kPiezo && (entry.contains("force") || entry.contains("pressure")))
+            return "loads";
+        if (error)
+            *error = kind == kPiezo ? "a piezoelectric step takes electrodes, polings, forces and pressures; what holds the part holds from the start, in every step"
+                                    : "a piezoelectric resonance step takes electrodes and polings; what holds the part holds from the start, in every step";
         return {};
     }
     if (kind == kAcousticResonance) {

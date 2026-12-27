@@ -2,7 +2,7 @@
 
 David's go on 2026-12-27, the last of four after current, sound and magnetic fields. How far
 a part moves under a voltage, what it gives when pressed, and what it rings at, alone
-or bonded to metal. The format is study spec 4.20. No form in the window yet.
+or bonded to metal. The format is study spec 4.20.
 
 ## The ceramics
 
@@ -24,6 +24,17 @@ Every result with PZT-8 says so.
 turns a coordinate system. Here a direction is given, by numbers or from a face's normal as
 a force's is (David, 2026-12-27), and the stiffness, coupling and permittivity are
 turned to it before openCFS sees them. Rings poled outwards from their middle are not taken yet.
+
+In the window: Study, Add Step, Piezoelectric; Add Material lists the ceramics first; then a face
+of the ceramic is clicked, and Out of this face poles it, an arrow drawn through the part. The same
+face, or another, is made an electrode in the same place.
+
+## A face between two parts
+
+An electrode is often where ceramic meets metal. A right-click on a part hides it (Space hides the
+picked one, as FreeCAD's; Ansys has [F9](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/wb_sim/ds_shortcut_keys.html)
+for it), and the face behind is clicked as any other. Hidden parts stay in the study; the status bar
+names them, and View, Show All Solids brings them back.
 
 ## Joined or unconnected
 

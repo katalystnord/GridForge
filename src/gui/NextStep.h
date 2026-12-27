@@ -27,6 +27,9 @@ struct WindowState {
     bool current = false;           // or an electric current
     bool magnetic = false;          // and the magnetic field it makes
     bool sound = false;             // or an acoustic resonance
+    bool piezo = false;             // or of piezoelectric ceramic
+    bool rings = false;             // what it rings at
+    bool hasCeramic = false, allPoled = false;
     int potentials = 0;             // how many groups are held at one
     bool potentialsDiffer = false;  // at two or more, or a current given beside one
     bool hasInlet = true, hasOutlet = true;

@@ -42,6 +42,7 @@ public:
         QStringList needed;  // core::neededValues of the study
         QStringList favorites, recent;  // core::cardKey's
         bool offerBlank = false;        // "Blank material": no card, values typed
+        bool ceramics = false;          // the piezoelectric ceramics (core/Ceramic) too, first
     };
 
     explicit MaterialWindow(const Context &context, QWidget *parent = nullptr);
@@ -52,6 +53,8 @@ public:
     QStringList recent() const { return m_recent; }
     // True when closed by "Blank material" (chosen() is then null).
     bool blank() const { return m_blank; }
+    // Whether a card is one of the ceramics; its name is core::ceramic's.
+    static bool isCeramic(const core::LibraryCard &card);
 
 public slots:
     // Copies cards and folders of cards into the user's library, shows

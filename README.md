@@ -137,6 +137,10 @@ it solves out of the box, as the Windows installer does; its source is
 offered on each release page beside them. NOTICE lists it, and the libraries it brings
 (SPOOLES, ARPACK, LAPACK, BLAS and the GCC runtime).
 
+The numbers of the piezoelectric ceramics PZT-4, PZT-5A, PZT-5H and PZT-8 are those
+of D. Berlincourt and H. H. A. Krueger, revised by C. Near, "Properties of Morgan
+Electro Ceramic Ceramics", Technical Publication TP-226, Morgan Electro Ceramics.
+
 ---
 
 This offering is not approved or endorsed by OpenCFD Limited, producer

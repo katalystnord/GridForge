@@ -77,6 +77,19 @@ QString nextStep(const WindowState &s)
         if (s.sound)
             return ready(QStringLiteral("Mesh ready. Faces open to the air: click them, then Open in Properties. Press Run (F5) to find "
                                         "what it rings at with %1.").arg(s.toolkit));
+        if (s.piezo && !s.hasCeramic)
+            return QStringLiteral("Choose the ceramic: Study, Add Material, under Piezoelectric ceramics. A metal it is bonded to is added the same way.");
+        if (s.piezo && !s.allPoled)
+            return QStringLiteral("Say which way the ceramic is poled: click the face its poling points out of, then Out of this face in Properties.");
+        if (s.piezo && s.potentials == 0)
+            return QStringLiteral("Give the ceramic its electrodes: click a face, then its voltage in Properties, 0 V for ground. Right-click a part to hide it and reach a face behind it.");
+        if (s.piezo && !s.rings && !s.hasSupport)
+            return QStringLiteral("Hold the part: click the faces it is held by, then choose a support in Properties.");
+        if (s.piezo && !s.rings && !s.potentialsDiffer && !s.hasLoad)
+            return QStringLiteral("Say what drives it: another electrode at another voltage, or faces pressed by a force or a pressure.");
+        if (s.piezo)
+            return ready((s.rings ? QStringLiteral("Mesh ready. Press Run (F5) to find what it rings at with %1.")
+                                  : QStringLiteral("Mesh ready. Press Run (F5) to solve with %1.")).arg(s.toolkit));
         if (s.magnetic && !s.hasMaterial)
             return QStringLiteral("Say what each solid is, the air too, with its relative permeability, and the conductor's electrical conductivity: Study, Add Material.");
         if (s.current && !s.hasMaterial)

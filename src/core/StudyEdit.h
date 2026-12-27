@@ -120,6 +120,15 @@ bool deleteStep(const QString &folder, int index, QString *error);
 bool addContact(const QString &folder, const Contact &contact, QString *error);
 bool removeContact(const QString &folder, int index, QString *error);
 
+// Adds a piezoelectric ceramic (study spec 4.20) by its name in core/Ceramic.
+bool addCeramic(const QString &folder, const QString &name, const QString &ceramic, QString *error);
+
+// Poles solids along a direction, in the study's one piezoelectric step: in place of how the group of
+// just these solids is poled, or new, their group made if there is none (named `group`).
+// Its key; empty with *error.
+QString poleSolids(const QString &folder, const QString &group, const std::vector<int> &solids, const std::array<double, 3> &along,
+                   const QString &direction, QString *error);
+
 // Adds a hyperfoam (study spec 4.3) by its terms, in the study's units.
 // False with *error, the file kept, for a name taken or terms the study
 // would refuse (said as reading the study says it).

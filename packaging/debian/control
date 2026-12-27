@@ -93,7 +93,8 @@ Depends: ${shlibs:Depends},
          gridforge (= ${binary:Version})
 Description: openCFS toolkit for the GridForge workbench
  Lets GridForge solve the electric field between conductors and the current
- through them, the magnetic field a current makes, and what the air in a space
- rings at, with openCFS: the toolkit's manifest and its adapter. openCFS itself
- is not in this package: install it from opencfs.org, or build it with
- GridForge's tools/build-opencfs.sh; it is run as a separate program.
+ through them, the magnetic field a current makes, what the air in a space
+ rings at, and parts of piezoelectric ceramic, with openCFS: the toolkit's
+ manifest and its adapter. openCFS itself is not in this package: install it
+ from opencfs.org, or build it with GridForge's tools/build-opencfs.sh; it is
+ run as a separate program.

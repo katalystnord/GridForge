@@ -8,6 +8,7 @@
 #include "gmsh/MshReader.h"
 #include "core/SideFaces.h"
 #include "mesh/Boundary.h"
+#include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
 
@@ -465,6 +466,40 @@ CASE(a_mesh_of_hexahedra_has_its_surface_drawn_face_by_face)
     const int rims = 4 * (2 + 4 + 6);  // the 12 box edges, cut 2, 4 or 6 times, 4 of each
     const int all = 2 * (sides(4, 6) + sides(2, 6) + sides(2, 4)) - rims;
     CHECK(edges->GetNumberOfLines() == 2 * all);
+}
+
+// The far of two 10 mm cubes hidden: the near one is closed by the face they meet
+// at, now seen and facing out of it, along +x; with none hidden, only the outside.
+CASE(a_hidden_solid_uncovers_the_face_it_was_joined_by)
+{
+    for (int order : {1, 2}) {
+        QString error;
+        const ResultsSeries m = meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", {4, order}, &error);
+        CHECK(error.isEmpty());
+        const auto every = solidSurfaces(m), edges = solidEdges(m), outside = outerSurface(m);
+        const auto all = withoutSolids(every, {});
+        CHECK(all->GetNumberOfCells() == outside->GetNumberOfCells() && std::abs(enclosed(all) - 2000) < 1e-6);
+        CHECK(withoutSolids(edges, {})->GetNumberOfLines() == outerEdges(m)->GetNumberOfLines());
+        const int bond = [&] {  // the one face of two solids
+            for (int f = 1;; ++f)
+                if (solidsOfFace(m, f).size() != 1)
+                    return f;
+        }();
+        CHECK(solidsOfFace(m, bond).size() == 2 && !outwardNormal(outside, {bond}, &error));
+        const int near = m.sets.empty() ? 0 : solidSignature(m, 1)->centre[0] < 10 ? 1 : 2;
+        for (int hidden : {near, 3 - near}) {
+            const auto shown = withoutSolids(every, {hidden}), lines = withoutSolids(edges, {hidden});
+            CHECK(std::abs(enclosed(shown) - 1000) < 1e-6);
+            const auto n = outwardNormal(shown, {bond}, &error);
+            CHECK(n && std::abs((*n)[0] - (hidden == near ? -1 : 1)) < 1e-9);
+            double b[6];
+            lines->GetCellsBounds(b);
+            CHECK(std::abs(b[1] - b[0] - 10) < 1e-9 && lines->GetNumberOfLines() > 0);
+            // A closed surface of T element faces has 3 T / 2 edges.
+            CHECK(2 * lines->GetNumberOfLines() == 3 * shown->GetNumberOfCells() / (order == 2 ? 2 : 1));
+        }
+        CHECK(withoutSolids(every, {1, 2})->GetNumberOfCells() == 0);
+    }
 }
 
 int main()
