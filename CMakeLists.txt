@@ -21,7 +21,7 @@ endif()
 
 # Qt: only LGPL modules. Qt Charts, Qt Graphs, Qt Quick 3D and Qt Data
 # Visualization are GPL-3.0 only and would force the project's licence.
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets Concurrent Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets Concurrent Svg Test)
 
 # Ubuntu's VTK re-exports system libraries through its imported targets but
 # leaves the consumer to locate them (learned in SurView and TenSense). MPI's

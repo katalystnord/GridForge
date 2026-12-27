@@ -162,6 +162,7 @@ add_library(gf_gui STATIC
     gui/Picture.cpp
     gui/Film.cpp
     gui/PictureForm.cpp
+    gui/Graph.cpp
     gui/CurvePlot.cpp
     gui/TimePlot.cpp
     gui/SweepPanel.cpp
@@ -187,7 +188,7 @@ add_library(gf_gui STATIC
     ${CMAKE_SOURCE_DIR}/resources/icons/icons.qrc
 )
 set_target_properties(gf_gui PROPERTIES AUTORCC ON)
-target_link_libraries(gf_gui PUBLIC gf_core gf_mesh Qt6::Widgets Qt6::OpenGLWidgets Qt6::Concurrent
+target_link_libraries(gf_gui PUBLIC gf_core gf_mesh Qt6::Widgets Qt6::OpenGLWidgets Qt6::Concurrent Qt6::Svg
     VTK::FiltersGeometry VTK::FiltersSources VTK::FiltersGeneral VTK::FiltersCore VTK::CommonTransforms
     VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2 VTK::InteractionStyle VTK::GUISupportQt
     PRIVATE VTK::hdf5)

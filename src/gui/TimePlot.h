@@ -8,6 +8,8 @@
 
 #include "core/TimeTable.h"
 
+#include "gui/Graph.h"
+
 #include <QWidget>
 
 #include <vector>
@@ -17,7 +19,7 @@ class QLabel;
 
 namespace gf::gui {
 
-class TimePlot : public QWidget
+class TimePlot : public Graph
 {
     Q_OBJECT
 public:
@@ -29,13 +31,14 @@ public:
     int column() const;
     int shown() const { return m_shown; }
     QPointF at(double time, double value) const;  // where it is drawn
+    bool hasGraph() const override;
     QSize sizeHint() const override { return {480, 200}; }
 
 signals:
     void timeAsked(int k);
 
 protected:
-    void paintEvent(QPaintEvent *) override;
+    void draw(QPainter &p) override;
     void mousePressEvent(QMouseEvent *) override;
 
 private:

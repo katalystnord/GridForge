@@ -40,7 +40,7 @@ void PlasticTable::keyPressEvent(QKeyEvent *event)
     emit itemChanged(item(from, 0));
 }
 
-PlasticPlot::PlasticPlot(QWidget *parent) : QWidget(parent) { setMinimumHeight(160); }
+PlasticPlot::PlasticPlot(QWidget *parent) : Graph(parent) { setMinimumHeight(160); }
 
 void PlasticPlot::setCurve(const std::vector<gf::core::PlasticPoint> &points, const QString &stressUnit)
 {
@@ -49,23 +49,23 @@ void PlasticPlot::setCurve(const std::vector<gf::core::PlasticPoint> &points, co
     update();
 }
 
-void PlasticPlot::paintEvent(QPaintEvent *)
+bool PlasticPlot::hasGraph() const { return !m_points.empty(); }
+
+void PlasticPlot::draw(QPainter &p)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), palette().base());
+    p.fillRect(page(), colors().base());
     if (m_points.empty()) {
-        p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, tr("No plastic curve: the material is elastic"));
+        p.setPen(colors().color(QPalette::PlaceholderText));
+        p.drawText(page(), Qt::AlignCenter, tr("No plastic curve: the material is elastic"));
         return;
     }
     std::vector<QPointF> points;
     for (const auto &pt : m_points)
         points.emplace_back(pt.strain, pt.stress);
-    drawCurve(p, this, points, tr("plastic strain"), tr("yield stress (%1)").arg(m_unit));
+    drawCurve(p, page(), font(), colors(), points, tr("plastic strain"), tr("yield stress (%1)").arg(m_unit));
 }
 
-void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &points, const QString &across, const QString &up)
+void drawCurve(QPainter &p, const QRect &page, const QFont &font, const QPalette &colors, const std::vector<QPointF> &points, const QString &across, const QString &up)
 {
     if (points.empty())
         return;
@@ -75,15 +75,15 @@ void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &point
         y0 = std::min(y0, pt.y()), y1 = std::max(y1, pt.y());
     }
     const std::vector<double> xs = niceTicks(x0, x1 > x0 ? x1 : x0 + 1), ys = niceTicks(y0, y1 > y0 ? y1 : y0 + 1);
-    const QFontMetrics fm(on->font());
+    const QFontMetrics fm(font);
     const int left = fm.horizontalAdvance("0000000") + 10, bottom = 2 * fm.height() + 8, top = fm.height() + 6,
               right = 14;
-    const QRectF area(left, top, on->width() - left - right, on->height() - top - bottom);
+    const QRectF area(left, top, page.width() - left - right, page.height() - top - bottom);
     auto at = [&](double x, double y) {
         return QPointF(area.left() + area.width() * (x - xs.front()) / (xs.back() - xs.front()),
                        area.bottom() - area.height() * (y - ys.front()) / (ys.back() - ys.front()));
     };
-    const QColor text = on->palette().color(QPalette::Text);
+    const QColor text = colors.color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(45);
     for (double x : xs) {
@@ -101,7 +101,7 @@ void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &point
     }
     p.setPen(text);
     p.drawText(QRectF(area.left(), area.bottom() + fm.height() + 4, area.width(), fm.height()), Qt::AlignCenter, across);
-    p.drawText(QRectF(0, 0, on->width(), fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter, up);
+    p.drawText(QRectF(0, 0, page.width(), fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter, up);
     QPainterPath path(at(points[0].x(), points[0].y()));
     for (size_t i = 1; i < points.size(); ++i)
         path.lineTo(at(points[i].x(), points[i].y()));

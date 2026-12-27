@@ -38,7 +38,7 @@ std::vector<double> niceTicks(double lo, double hi, int about)
     return ticks;
 }
 
-CurvePlot::CurvePlot(QWidget *parent) : QWidget(parent)
+CurvePlot::CurvePlot(QWidget *parent) : Graph(parent)
 {
     setObjectName(QStringLiteral("curvePlot"));
     // Low, so the bottom docks it is tabbed with can start low under the
@@ -53,14 +53,14 @@ void CurvePlot::setCurves(const gf::core::TestCurve &measured, const gf::core::T
     update();
 }
 
-void CurvePlot::paintEvent(QPaintEvent *)
+bool CurvePlot::hasGraph() const { return !m_measured.strain.empty() || !m_predicted.strain.empty(); }
+
+void CurvePlot::draw(QPainter &p)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), palette().base());
+    p.fillRect(page(), colors().base());
     if (m_measured.strain.empty() && m_predicted.strain.empty()) {
-        p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, tr("Study, Compare with a Test: a test's curve beside the run's"));
+        p.setPen(colors().color(QPalette::PlaceholderText));
+        p.drawText(page(), Qt::AlignCenter, tr("Study, Compare with a Test: a test's curve beside the run's"));
         return;
     }
     // The axes' reach: both curves, from 0.
@@ -74,12 +74,12 @@ void CurvePlot::paintEvent(QPaintEvent *)
     const QFontMetrics fm(font());
     const int left = fm.horizontalAdvance("00000") + 14, bottom = 2 * fm.height() + 8, top = 2 * fm.height(),
               right = 16;
-    const QRectF area(left, top, width() - left - right, height() - top - bottom);
+    const QRectF area(left, top, page().width() - left - right, page().height() - top - bottom);
     auto at = [&](double strainPct, double kN) {
         return QPointF(area.left() + area.width() * strainPct / xs.back(),
                        area.bottom() - area.height() * kN / ys.back());
     };
-    const QColor text = palette().color(QPalette::Text);
+    const QColor text = colors().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(45);
     p.setPen(QPen(grid, 0.5));
@@ -101,7 +101,7 @@ void CurvePlot::paintEvent(QPaintEvent *)
                tr("strain (%)"));
     p.drawText(QRectF(0, 0, left + 80, fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter, tr("force (kN)"));
     // The legend, top right: a swatch and a name each.
-    const QColor measuredColour = palette().color(QPalette::Mid).darker(130);
+    const QColor measuredColour = colors().color(QPalette::Mid).darker(130);
     int x = static_cast<int>(area.right());
     for (const auto &[name, colour] : {std::pair{tr("predicted"), ember}, std::pair{tr("measured"), measuredColour}}) {
         const int w = fm.horizontalAdvance(name);

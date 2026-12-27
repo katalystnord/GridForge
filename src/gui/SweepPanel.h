@@ -12,6 +12,8 @@
 #include <QDateTime>
 #include <QTimer>
 #include <QPointer>
+#include "gui/Graph.h"
+
 #include <QWidget>
 
 #include <map>
@@ -29,7 +31,7 @@ namespace gf::gui {
 // One quantity against one parameter: a point a case, joined where only
 // that parameter changes, each line named by the others' values. The case
 // chosen ringed; a click on a point chooses its case.
-class SweepPlot : public QWidget
+class SweepPlot : public Graph
 {
     Q_OBJECT
 public:
@@ -41,13 +43,14 @@ public:
     const std::vector<core::SweepSeries> &series() const { return m_series; }
     // Where a case's point is drawn; null if it has none.
     QPointF pointOf(int number) const;
+    bool hasGraph() const override;
     QSize sizeHint() const override { return {360, 220}; }
 
 signals:
     void chosen(int number);
 
 protected:
-    void paintEvent(QPaintEvent *) override;
+    void draw(QPainter &p) override;
     void mousePressEvent(QMouseEvent *) override;
 
 private:

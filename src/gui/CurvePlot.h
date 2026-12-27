@@ -7,6 +7,8 @@
 
 #include "core/TestCurve.h"
 
+#include "gui/Graph.h"
+
 #include <QWidget>
 
 #include <vector>
@@ -18,7 +20,7 @@ namespace gf::gui {
 // or above hi.
 std::vector<double> niceTicks(double lo, double hi, int about = 5);
 
-class CurvePlot : public QWidget
+class CurvePlot : public Graph
 {
     Q_OBJECT
 public:
@@ -26,10 +28,11 @@ public:
     void setCurves(const gf::core::TestCurve &measured, const gf::core::TestCurve &predicted);
     const gf::core::TestCurve &measured() const { return m_measured; }
     const gf::core::TestCurve &predicted() const { return m_predicted; }
+    bool hasGraph() const override;
     QSize sizeHint() const override { return {480, 240}; }
 
 protected:
-    void paintEvent(QPaintEvent *) override;
+    void draw(QPainter &p) override;
 
 private:
     gf::core::TestCurve m_measured, m_predicted;

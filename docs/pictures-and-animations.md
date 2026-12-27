@@ -64,7 +64,13 @@ A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridF
 4. **Save Animation.** (Built.) Numbered pictures always. MP4 and GIF by running ffmpeg where it is
    installed, never linked. Three kinds: a solve's moments; one shape swung to and fro in a loop
    that closes, which says in the picture that it is no solve over time; and a turn around the part.
-5. **Graphs** (over time, over frequency, measured against predicted) saved as SVG and PDF.
+5. **Graphs** (built): over time, over frequency, measured against predicted, a parameter study's
+   and a plastic curve, from a right-click on the graph or Results, Save Graph: SVG, PDF or PNG.
+   [ParaView](https://docs.paraview.org/en/latest/UsersGuide/savingResults.html) saves its charts so.
+   Always on white paper of one size, 640 by 400 (about 17 by 11 cm), however low or dark the panel
+   is; the time the view shows and the case chosen are marked on the screen only. ParaView's SVG
+   [lost the curve on a logarithmic axis](https://gitlab.kitware.com/paraview/paraview/-/issues/21779):
+   test_graph holds ours.
 6. **`gf-study picture`**: the view, field and range kept as a recipe in the study, so a report's
    pictures are made again by one command after the study changes.
 

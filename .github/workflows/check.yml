@@ -54,7 +54,7 @@ jobs:
           packages: >-
             ninja-build cmake g++
             qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev xvfb
-            qt6-svg-plugins
+            qt6-svg-dev qt6-svg-plugins
             libyaml-cpp-dev zlib1g-dev
             libocct-foundation-dev libocct-modeling-data-dev
             libocct-modeling-algorithms-dev libocct-data-exchange-dev

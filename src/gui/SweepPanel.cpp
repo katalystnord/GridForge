@@ -49,7 +49,7 @@ struct SweepPlot::Axes {
     }
 };
 
-SweepPlot::SweepPlot(QWidget *parent) : QWidget(parent)
+SweepPlot::SweepPlot(QWidget *parent) : Graph(parent)
 {
     setObjectName(QStringLiteral("sweepPlot"));
     setMinimumSize(180, 80);
@@ -98,9 +98,9 @@ SweepPlot::Axes SweepPlot::axes() const
     // Room at the right for the lines' names.
     int right = 14;
     for (const core::SweepSeries &s : m_series)
-        right = std::max(right, std::min(width() / 3, fm.horizontalAdvance(s.name) + 14));
-    a.area = QRectF(left, fm.height() + 6, std::max(20, width() - left - right),
-                    std::max(20, height() - 3 * fm.height() - 14));
+        right = std::max(right, std::min(page().width() / 3, fm.horizontalAdvance(s.name) + 14));
+    a.area = QRectF(left, fm.height() + 6, std::max(20, page().width() - left - right),
+                    std::max(20, page().height() - 3 * fm.height() - 14));
     return a;
 }
 
@@ -130,20 +130,20 @@ void SweepPlot::mousePressEvent(QMouseEvent *e)
         emit chosen(nearest);
 }
 
-void SweepPlot::paintEvent(QPaintEvent *)
+bool SweepPlot::hasGraph() const { return !axes().xs.empty(); }
+
+void SweepPlot::draw(QPainter &p)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), palette().base());
+    p.fillRect(page(), colors().base());
     const Axes a = axes();
     if (a.xs.empty()) {
-        p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect().adjusted(8, 0, -8, 0), Qt::AlignCenter | Qt::TextWordWrap,
+        p.setPen(colors().color(QPalette::PlaceholderText));
+        p.drawText(page().adjusted(8, 0, -8, 0), Qt::AlignCenter | Qt::TextWordWrap,
                    tr("What each case gave, drawn here as they are solved"));
         return;
     }
     const QFontMetrics fm(font());
-    const QColor text = palette().color(QPalette::Text);
+    const QColor text = colors().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(45);
     for (double x : a.xs) {
@@ -161,9 +161,9 @@ void SweepPlot::paintEvent(QPaintEvent *)
         p.drawText(QRectF(0, foot.y() - fm.height() / 2.0, a.area.left() - 5, fm.height()),
                    Qt::AlignRight | Qt::AlignVCenter, QString::number(y));
     }
-    p.drawText(QRectF(4, 0, width() - 8, fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter,
+    p.drawText(QRectF(4, 0, page().width() - 8, fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter,
                fm.elidedText(m_lines.isEmpty() ? m_y : tr("%1; a line for each %2").arg(m_y, m_lines), Qt::ElideRight,
-                             width() - 8));
+                             page().width() - 8));
     p.drawText(QRectF(a.area.left(), a.area.bottom() + fm.height() + 4, a.area.width(), fm.height()), Qt::AlignCenter, m_x);
     std::vector<QRectF> named;
     for (const core::SweepSeries &s : m_series) {
@@ -178,14 +178,14 @@ void SweepPlot::paintEvent(QPaintEvent *)
             continue;
         // Its name at its end, unless another's is there.
         const QPointF end = a.at(s.points.back().x, s.points.back().y);
-        const QRectF where(end.x() + 7, end.y() - fm.height() / 2.0, width() - end.x() - 9, fm.height());
+        const QRectF where(end.x() + 7, end.y() - fm.height() / 2.0, page().width() - end.x() - 9, fm.height());
         if (std::none_of(named.begin(), named.end(), [&](const QRectF &r) { return r.intersects(where); })) {
             named.push_back(where);
             p.setPen(text);
             p.drawText(where, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(s.name, Qt::ElideRight, int(where.width())));
         }
     }
-    if (const QPointF c = pointOf(m_chosen); !c.isNull()) {
+    if (const QPointF c = pointOf(m_chosen); !onPaper() && !c.isNull()) {
         p.setPen(QPen(text, 1.5));
         p.setBrush(Qt::NoBrush);
         p.drawEllipse(c, 6, 6);

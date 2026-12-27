@@ -8,6 +8,8 @@
 #include "core/PlasticCurve.h"
 
 #include <QTableWidget>
+#include "gui/Graph.h"
+
 #include <QWidget>
 
 #include <vector>
@@ -39,20 +41,21 @@ private:
 
 // Points joined in ember over a grid, from 0 (or below, if any are) on both
 // axes; `across` and `up` name them.
-void drawCurve(QPainter &p, const QWidget *on, const std::vector<QPointF> &points, const QString &across, const QString &up);
+void drawCurve(QPainter &p, const QRect &page, const QFont &font, const QPalette &colors, const std::vector<QPointF> &points, const QString &across, const QString &up);
 
 // Yield stress against plastic strain, the points joined, in ember.
-class PlasticPlot : public QWidget
+class PlasticPlot : public Graph
 {
     Q_OBJECT
 public:
     explicit PlasticPlot(QWidget *parent = nullptr);
     void setCurve(const std::vector<gf::core::PlasticPoint> &points, const QString &stressUnit);
     const std::vector<gf::core::PlasticPoint> &points() const { return m_points; }
+    bool hasGraph() const override;
     QSize sizeHint() const override { return {320, 180}; }
 
 protected:
-    void paintEvent(QPaintEvent *) override;
+    void draw(QPainter &p) override;
 
 private:
     std::vector<gf::core::PlasticPoint> m_points;

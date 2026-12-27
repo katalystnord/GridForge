@@ -29,6 +29,7 @@
 #include "gui/Markers.h"
 #include "gui/Style.h"
 #include "gui/TimePlot.h"
+#include "gui/Graph.h"
 #include "gui/WrapLayout.h"
 
 #include "core/ApplicationInfo.h"
@@ -559,11 +560,13 @@ void MainWindow::buildDocks()
     QDockWidget *stepsDock = dock(this, tr("Steps"), "stepsDock", steps);
     QDockWidget *deck = dock(this, tr("Deck"), "deckDock", m_deck);
     m_curvePlot = new CurvePlot(this);
+    connect(m_curvePlot, &Graph::saveAsked, this, &MainWindow::saveGraph);
     QDockWidget *compare = dock(this, tr("Measured against Predicted"), "compareDock", m_curvePlot);
     m_sweep = new SweepPanel(this);
     QDockWidget *sweep = dock(this, tr("Parameter Study"), "sweepDock", m_sweep);
     connect(m_sweep, &SweepPanel::runAsked, this, &MainWindow::sweepStudy);
     connect(m_sweep, &SweepPanel::trainAsked, this, &MainWindow::trainModel);
+    connect(m_sweep->findChild<SweepPlot *>(), &Graph::saveAsked, this, &MainWindow::saveGraph);
     connect(m_sweep, &SweepPanel::openAsked, this, [this](const QString &folder) { openStudy(folder); });
     connect(m_sweep, &SweepPanel::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
     addDockWidget(Qt::BottomDockWidgetArea, messages);
@@ -573,6 +576,7 @@ void MainWindow::buildDocks()
     tabifyDockWidget(deck, compare);
     tabifyDockWidget(compare, sweep);
     m_timePlot = new TimePlot(this);
+    connect(m_timePlot, &Graph::saveAsked, this, &MainWindow::saveGraph);
     QDockWidget *overTime = dock(this, tr("Over Time"), "overTimeDock", m_timePlot);
     tabifyDockWidget(stepsDock, overTime);
     overTime->hide();  // there with a flow over time (onResultsRead)
@@ -1085,6 +1089,14 @@ void MainWindow::buildActions()
     m_saveFilm = resultsMenu->addAction(tr("Save Animation..."), this, [this] { askPicture(true); });
     m_saveFilm->setObjectName(QStringLiteral("saveFilmAs"));
     camera->addAction(m_savePicture);
+    QAction *graph = resultsMenu->addAction(tr("Save Graph..."), this, [this] {
+        for (Graph *g : findChildren<Graph *>())
+            if (g->hasGraph() && !g->visibleRegion().isEmpty())
+                return saveGraph(g);
+        say(tr("No graph is in sight: bring its tab to the front first, Over Time or Parameter Study say"), Tone::Warning);
+    });
+    graph->setObjectName(QStringLiteral("saveGraph"));
+    graph->setToolTip(tr("The graph in sight as SVG or PDF, sharp at any size, or as a picture"));
     resultsMenu->addSeparator();
     resultsMenu->addActions(m_vcr);
     connect(m_openParaView, &QAction::triggered, this, [this] {
@@ -3732,6 +3744,23 @@ void MainWindow::deleteShown()
     say(tr("Deleted: %1%2. Undo brings it back").arg(title, note), Tone::Done);
 }
 
+void MainWindow::saveGraph(Graph *graph)
+{
+    const QString svg = tr("SVG drawing (*.svg)"), pdf = tr("PDF page (*.pdf)"), png = tr("PNG picture (*.png)");
+    QString kind = svg;
+    QString path = QFileDialog::getSaveFileName(this, tr("Save the graph as"),
+                                                QDir(m_study.folder).filePath(QDir(m_study.folder).dirName() + "-graph.svg"),
+                                                QStringList{svg, pdf, png}.join(";;"), &kind);
+    if (path.isEmpty())
+        return;
+    if (!QStringList{"svg", "pdf", "png"}.contains(QFileInfo(path).suffix().toLower()))
+        path += kind == pdf ? ".pdf" : kind == png ? ".png" : ".svg";
+    if (QString error; graph->save(path, &error))
+        say(tr("Graph saved: %1").arg(QDir::toNativeSeparators(path)), Tone::Done);
+    else
+        say(tr("The graph was not saved: %1").arg(error), Tone::Problem);
+}
+
 void MainWindow::saveShownCard()
 {
     const QString name = selectedKey().section(':', 1);
@@ -4773,6 +4802,7 @@ void MainWindow::showPlasticCurve(const QString &material)
     m_propertyForm->addRow(m_plasticTable);
 
     m_plasticPlot = new PlasticPlot(m_properties);
+    connect(m_plasticPlot, &Graph::saveAsked, this, &MainWindow::saveGraph);
     m_plasticPlot->setObjectName(QStringLiteral("plasticPlot"));
     m_propertyForm->addRow(m_plasticPlot);
 

@@ -882,6 +882,15 @@ private slots:
         QVERIFY(offered);
     }
 
+    // Results, Save Graph takes the graph in sight; with none it says how to get one.
+    void saving_a_graph_with_none_in_sight_says_so()
+    {
+        MainWindow w;
+        w.show();
+        w.findChild<QAction *>("saveGraph")->trigger();
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("No graph is in sight"));
+    }
+
     // A study's folder or its study.json dropped on the window or on the view is opened;
     // what the window cannot open is not taken.
     void a_study_dropped_on_the_window_is_opened()

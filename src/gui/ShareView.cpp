@@ -165,7 +165,7 @@ bool ShareView::eventFilter(QObject *watched, QEvent *event)
         std::vector<QPointF> curve;
         for (const auto &[time, share] : points(&problem))
             curve.emplace_back(time, share);
-        drawCurve(p, m_plot, curve, m_along, m_up);
+        drawCurve(p, m_plot->rect(), m_plot->font(), m_plot->palette(), curve, m_along, m_up);
         return true;
     }
     return QWidget::eventFilter(watched, event);

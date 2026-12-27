@@ -16,7 +16,7 @@
 
 namespace gf::gui {
 
-TimePlot::TimePlot(QWidget *parent) : QWidget(parent)
+TimePlot::TimePlot(QWidget *parent) : Graph(parent)
 {
     setObjectName(QStringLiteral("timePlot"));
     setMinimumSize(320, 80);
@@ -118,17 +118,17 @@ TimePlot::Frame TimePlot::frame() const
     if (!(high > low))  // one that does not change, in the middle
         low -= std::abs(low) * 0.05 + 1e-300, high += std::abs(high) * 0.05 + 1e-300;
     const QFontMetrics fm(font());
-    const int top = fm.height() / 2 + 6, bottom = fm.height() + 6;
+    const int top = onPaper() ? 2 * fm.height() : fm.height() / 2 + 6, bottom = fm.height() + 6;
     if (f.log)
         for (int e = int(std::floor(std::log10(span.low) + 1e-9)), last = std::max(e + 1, int(std::ceil(std::log10(span.high) - 1e-9))); e <= last; ++e)
             f.values.push_back(e < 0 ? 1 / std::pow(10.0, -e) : std::pow(10.0, e));
     else
-        f.values = niceTicks(low, high, std::clamp((height() - top - bottom) / (2 * fm.height()), 1, 6));
+        f.values = niceTicks(low, high, std::clamp((page().height() - top - bottom) / (2 * fm.height()), 1, 6));
     int wide = 0;
     for (double v : f.values)
         wide = std::max(wide, fm.horizontalAdvance(QString::number(v)));
-    const int left = m_quantity->geometry().right() + wide + 18;
-    f.area = QRectF(left, top, std::max(1, width() - left - 24), std::max(1, height() - top - bottom));
+    const int left = (onPaper() ? 0 : m_quantity->geometry().right()) + wide + 18;
+    f.area = QRectF(left, top, std::max(1, page().width() - left - 24), std::max(1, page().height() - top - bottom));
     return f;
 }
 
@@ -140,15 +140,15 @@ QPointF TimePlot::at(double time, double value) const
     return {f.area.left() + f.area.width() * f.across(time), f.area.bottom() - f.area.height() * f.up(value)};
 }
 
-void TimePlot::paintEvent(QPaintEvent *)
+bool TimePlot::hasGraph() const { return !frame().values.empty(); }
+
+void TimePlot::draw(QPainter &p)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), palette().base());
+    p.fillRect(page(), colors().base());
     const Frame f = frame();
     if (f.values.empty()) {
-        p.setPen(palette().color(QPalette::PlaceholderText));
-        p.drawText(rect(), Qt::AlignCenter, tr("What a solve over time, or over frequencies, gives at each"));
+        p.setPen(colors().color(QPalette::PlaceholderText));
+        p.drawText(page(), Qt::AlignCenter, tr("What a solve over time, or over frequencies, gives at each"));
         return;
     }
     const double low = f.values.front(), high = f.values.back(), begin = f.times.front(), end = f.times.back();
@@ -157,7 +157,7 @@ void TimePlot::paintEvent(QPaintEvent *)
         return QPointF(f.area.left() + f.area.width() * f.across(t), f.area.bottom() - f.area.height() * f.up(v));
     };
     const QFontMetrics fm(font());
-    const QColor text = palette().color(QPalette::Text);
+    const QColor text = colors().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(45);
     for (double t : f.times) {
@@ -199,7 +199,11 @@ void TimePlot::paintEvent(QPaintEvent *)
         if (const double v = valueAt(t); std::isfinite(v) && (!f.log || v > 0))
             p.drawEllipse(at(t, v), 2.5, 2.5);
     p.restore();
-    if (m_shown >= 0 && size_t(m_shown) < m_kept.size()) {
+    if (onPaper()) {  // its name, which the box beside it says on the screen
+        p.setPen(text);
+        p.drawText(QRectF(4, 0, page().width() - 8, fm.height() + 2), Qt::AlignLeft | Qt::AlignVCenter, m_quantity->currentText());
+    }
+    if (!onPaper() && m_shown >= 0 && size_t(m_shown) < m_kept.size()) {
         const double t = m_kept[size_t(m_shown)], v = valueAt(t);
         p.setPen(QPen(text, 1, Qt::DashLine));
         p.drawLine(at(t, low), at(t, high));
@@ -207,7 +211,7 @@ void TimePlot::paintEvent(QPaintEvent *)
         const QString words = QString::number(v, 'g', 5);
         const double x = at(t, low).x(), w = fm.horizontalAdvance(words) + 4;
         const QRectF label(x + 6 + w > f.area.right() ? x - 6 - w : x + 6, f.area.bottom() - fm.height() - 2, w, fm.height());
-        p.fillRect(label, palette().base());
+        p.fillRect(label, colors().base());
         p.setPen(text);
         p.drawText(label, Qt::AlignCenter, words);
     }

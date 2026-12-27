@@ -297,6 +297,7 @@ private:
     void renameShown();
     void renamed(const QString &key, const QString &from, const QString &to);
     void deleteShown();
+    void saveGraph(class Graph *graph);  // asked where, and kept there
     void saveShownCard();  // the material chosen in the tree, into My cards
     void newStudyFrom(const QString &geometry);
     void removeCondition(const QString &key);

@@ -2126,6 +2126,15 @@ add_test(NAME the_residuals_are_kept_and_drawn_on_a_log_scale COMMAND test_metri
 # against a stub (6 checks), test_toolkits' metric case red against stubs
 # (4 checks), the walkthrough's residuals case red with no plot in the window.
 
+# The graphs drawn by hand, saved as SVG, PDF and PNG (offscreen).
+add_executable(test_graph test_graph.cpp)
+target_link_libraries(test_graph PRIVATE gf_gui Qt6::Test)
+add_test(NAME a_graph_is_saved_whole_on_white_paper COMMAND test_graph)
+# NEGATIVE CHECKS, 2026-12-27, graphs saved, each seen red: the panel's shape or colors kept on
+# paper; an empty graph saved; a PNG no sharper than the screen; the quantity's name left off;
+# the time shown or the case's ring on paper; a logarithmic axis drawn straight; a menu that
+# asks nothing.
+
 # A group's Properties form, apart from the window (offscreen).
 add_executable(test_group_form test_group_form.cpp)
 target_link_libraries(test_group_form PRIVATE gf_gui)
