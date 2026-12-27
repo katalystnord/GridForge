@@ -1571,7 +1571,7 @@ void MainWindow::showStepEditing(int index)
         moving[m.group] = m.velocity;
     auto *form = new StepEditForm({m_study.folder, index, count, step.name, int(step.loads.size()),
                                    int(step.supports.size()),
-                                   step.kind == "flow" || step.kind == core::kElectricField || step.kind == "heat" || step.kind == "frequency" ? 0.0
+                                   step.kind == "flow" || core::isElectric(step) || step.kind == "heat" || step.kind == "frequency" ? 0.0
                                    : m_study.setup.units == core::Units::MetreNewtonSecond                ? 9.81
                                                                                                           : 9810.0,
                                    core::ofModes(step), step.kind == "static" || step.kind == "thermal stress",
@@ -2055,11 +2055,12 @@ void MainWindow::updateNextStep()
         s.hasInlet = !m_study.setup.steps.front().inlets.empty();
         s.hasOutlet = !m_study.setup.steps.front().outlets.empty();
     }
-    s.electric = isElectric();
-    if (s.electric) {
-        const std::vector<core::Potential> &held = m_study.setup.steps.front().potentials;
-        s.potentials = int(held.size());
-        s.potentialsDiffer = std::any_of(held.begin(), held.end(), [&](const core::Potential &p) { return p.volts != held.front().volts; });
+    if (isElectric()) {
+        const core::AnalysisStep &st = m_study.setup.steps.front();
+        s.current = st.kind == core::kElectricCurrent;
+        s.electric = !s.current;
+        s.potentials = int(std::count_if(st.potentials.begin(), st.potentials.end(), [](const core::Potential &p) { return !p.amps; }));
+        s.potentialsDiffer = core::electricDriven(st);
     }
     s.hasSupport = !m_study.setup.supports.empty();
     s.hasLoad = core::loadsSet(m_study.setup);
@@ -3262,7 +3263,7 @@ bool MainWindow::isFlow() const
 
 bool MainWindow::isElectric() const
 {
-    return !m_study.setup.steps.empty() && m_study.setup.steps.front().kind == core::kElectricField;
+    return core::isElectric(m_study.setup);
 }
 
 void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
@@ -3271,7 +3272,7 @@ void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
         const core::Group *g = m_study.setup.group(entry["group"].toString());
         lightFaces(g ? g->faces : std::vector<int>{});
     }
-    auto *form = new PotentialForm(!key.isEmpty(), entry["potential"].toDouble(), m_properties);
+    auto *form = new PotentialForm(!key.isEmpty(), entry, m_study.setup.steps.front().kind == core::kElectricCurrent, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &PotentialForm::applyClicked, this, [this, form, key] {
         applyCondition([form](const QString &group, QString *problem) { return form->entry(group, problem); }, key);

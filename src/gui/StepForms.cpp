@@ -47,6 +47,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Thermal stress"), QStringLiteral("thermal stress"));
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
     kind->addItem(tr("Electric field"), core::kElectricField);
+    kind->addItem(tr("Electric current"), core::kElectricCurrent);
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
     about->setWordWrap(true);
@@ -63,6 +64,12 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
                               "space, air, an insulator. It gives the capacitance, the charges and where the field is strongest. The "
                               "study's one step; the solve goes to openCFS. The conductors themselves are not meshed. What fills "
                               "each solid needs a relative permittivity."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kElectricCurrent) {
+            about->setText(tr("Electric current: the steady current through what conducts, between faces held at a potential or given a "
+                              "current; every other face is insulated. It gives the resistance, the current density and the heat made. "
+                              "The study's one step; the solve goes to openCFS. Every material needs an electrical conductivity."));
             return;
         }
         if (kind->currentData().toString() == "heat") {
@@ -145,6 +152,10 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
         else if (k == core::kElectricField)
             emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick a conductor's faces next, and give "
                            "their potential.").arg(named),
+                        key);
+        else if (k == core::kElectricCurrent)
+            emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick the faces the current leaves by next, "
+                           "and hold them at 0 V, ground.").arg(named),
                         key);
         else if (heat)
             emit edited(tr("%1 is the study's one step now. Pick a face next, and hold it at a temperature.").arg(named),

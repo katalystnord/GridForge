@@ -1,0 +1,33 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Bar": {"solids": [1]},
+   "Enters": {"faces": [1]},
+   "Leaves": {"faces": [3]}
+  },
+  "materials": {
+   "Copper": {"values": {"ElectricalConductivity": 59.59e6}}
+  },
+  "assign": {"Bar": "Copper"},
+  "steps": [
+   {
+    "name": "Carrying",
+    "kind": "electric current",
+    "potentials": [
+     {"group": "Enters", "current": 100},
+     {"group": "Leaves", "potential": 0}
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "bar.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 2, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "opencfs"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "electric.current"}}
+ ]
+}

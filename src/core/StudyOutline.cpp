@@ -328,7 +328,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     const bool flow = !setup.steps.empty() && setup.steps.front().kind == "flow";
     const bool hot = !setup.steps.empty() && isHeat(setup.steps.front());
     // Temperatures alone need nothing held.
-    const bool electric = !setup.steps.empty() && setup.steps.front().kind == kElectricField;
+    const bool electric = isElectric(setup);
     bool held = flow || electric || (hot && setup.steps.front().kind == "heat") || !setup.supports.empty();
     for (const AnalysisStep &st : setup.steps) {
         held = held || !st.supports.empty();
@@ -437,12 +437,16 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                                      QString("symmetry:%1:%2").arg(i).arg(k), {}});
         if (st.kind == "flow")
             item.children.push_back({"Walls", "every other face: the fluid still on it", "walls", {}, {}});
-        for (size_t k = 0; k < st.potentials.size(); ++k)
-            item.children.push_back({"Potential: " + st.potentials[k].group,
-                                     number(st.potentials[k].volts) + (st.potentials[k].volts == 0 ? " V, ground" : " V"), "potential",
-                                     QString("potential:%1:%2").arg(i).arg(k), {}});
+        for (size_t k = 0; k < st.potentials.size(); ++k) {
+            const Potential &p = st.potentials[k];
+            item.children.push_back({(p.amps ? "Current: " : "Potential: ") + p.group,
+                                     p.amps ? number(std::abs(*p.amps)) + (*p.amps > 0 ? " A into the part" : " A out of the part")
+                                            : number(p.volts) + (p.volts == 0 ? " V, ground" : " V"),
+                                     p.amps ? "current" : "potential", QString("potential:%1:%2").arg(i).arg(k), {}});
+        }
         if (electric)
-            item.children.push_back({"Other faces", "no charge on them: the field runs along them", "walls", {}, {}});
+            item.children.push_back({"Other faces", st.kind == kElectricField ? "no charge on them: the field runs along them"
+                                                                              : "insulated: no current through them", "walls", {}, {}});
         for (size_t k = 0; k < st.loads.size(); ++k) {
             const Load &l = st.loads[k];
             const QString key = QString("load:%1:%2").arg(i).arg(k);
@@ -496,9 +500,14 @@ std::vector<OutlineItem> studyOutline(const Study &study)
             steps.statusNote = st.inlets.empty() ? "The flow has no inlet yet" : "The flow has no outlet yet";
     } else if (electric) {
         const std::vector<Potential> &held = setup.steps.front().potentials;
-        const bool two = std::any_of(held.begin(), held.end(), [&](const Potential &p) { return p.volts != held.front().volts; });
-        steps.status = two ? "done" : "missing";
-        if (!two)
+        const bool driven = electricDriven(setup.steps.front());
+        steps.status = driven ? "done" : "missing";
+        if (!driven && setup.steps.front().kind == kElectricCurrent)
+            steps.statusNote = held.empty() ? "Nothing is held at a potential yet"
+                               : std::any_of(held.begin(), held.end(), [](const Potential &p) { return p.amps.has_value(); })
+                                   ? "The current has nowhere to go: hold other faces at a potential, 0 V for ground"
+                                   : "One potential alone drives no current: hold other faces at another, or give them a current";
+        else if (!driven)
             steps.statusNote = held.empty() ? "Nothing is held at a potential yet"
                                             : "One potential alone makes no field: hold other faces at another";
     } else if (hot) {

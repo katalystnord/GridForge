@@ -96,6 +96,20 @@ int main()
         e.potentials = 2, e.potentialsDiffer = true;
         check(e, "Mesh ready. Press Run (F5) to solve the electric field with openCFS.");
     }
+    // An electric current (4.17): what it is made of, where it leaves, what drives it.
+    {
+        WindowState e = s;
+        e.current = true;
+        e.toolkit = "openCFS";
+        e.hasMaterial = e.hasSupport = e.hasLoad = false;
+        check(e, "Say what the conductor is made of, with its electrical conductivity: Study, Add Material.");
+        e.hasMaterial = true;
+        check(e, "Say where the current leaves: click those faces, then hold them at 0 V in Properties.");
+        e.potentials = 1;
+        check(e, "Say what drives the current: click the faces it enters by, then give its amperes or their volts in Properties.");
+        e.potentialsDiffer = true;
+        check(e, "Mesh ready. Press Run (F5) to solve the current with openCFS.");
+    }
     // Heat (study spec 4.11): nothing need be held for the temperatures
     // alone; for the stress they cause, the part is.
     {

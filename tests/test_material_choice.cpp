@@ -102,6 +102,12 @@ CASE(an_electric_field_needs_the_permittivity_alone)
     CHECK(neededValues(withSteps({"electric field"})) == QStringList{"RelativePermittivity"});
 }
 
+CASE(an_electric_current_needs_the_conductivity_alone)
+{
+    CHECK(neededValues(withSteps({"electric current"})) == QStringList{"ElectricalConductivity"});
+    CHECK(valueUnit("ElectricalConductivity", Units::MillimetreNewtonSecond) == "S/m");
+}
+
 CASE(gravity_needs_a_density_too)
 {
     CHECK(neededValues(withSteps({"impact"})).contains("Density"));
@@ -187,9 +193,9 @@ CASE(a_value_one_card_lacks_is_a_dash_in_the_comparison)
                                          Units::MetreNewtonSecond);
     // Water gives density and kinematic viscosity; S235JR neither viscosity;
     // of the thermal three S235JR gives the expansion alone.
-    CHECK(t.rows.size() == 8);
-    CHECK(t.rows.size() == 8 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
-    CHECK(t.rows.size() == 8 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
+    CHECK(t.rows.size() == 9);
+    CHECK(t.rows.size() == 9 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
+    CHECK(t.rows.size() == 9 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
           && t.rows[3].cells == QStringList({"-", "1.005e-06"}));
 }
 

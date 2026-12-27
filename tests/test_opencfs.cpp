@@ -1,7 +1,8 @@
 // openCFS behind the toolkit door (opencfs/ElectricCase, the adapter
 // gf-opencfs): an electric field step (study spec 4.16) as its input, what it
 // cannot do refused by name, and the field, energy and charges from a
-// potential known by hand: two slabs between plates, exact on any mesh.
+// potential known by hand: two slabs between plates, exact on any mesh. An
+// electric current step (4.17) the same way, the slabs two metals in a row.
 //
 //   test_opencfs                       the cases below
 //   test_opencfs --solve GF_STUDY EXAMPLES FOLDER
@@ -62,6 +63,8 @@ struct Register {
 
 bool near(double a, double b, double share = 1e-9) { return std::abs(a - b) <= share * std::abs(b); }
 
+bool near_(double a, double b) { return near(a, b, 1e-6); }
+
 // Two 10 mm cubes side by side along x, joined: plates 10 x 10 mm at x = 0
 // and 20, vacuum to x = 10 and a relative permittivity of 4 beyond.
 struct Slabs {
@@ -69,7 +72,8 @@ struct Slabs {
     Setup setup;
 };
 Slabs slabs(int order, const QByteArray &potentials = R"([{"group": "Left", "potential": 1000}, {"group": "Right", "potential": 0}])",
-            const QByteArray &filling = R"({"RelativePermittivity": 4})")
+            const QByteArray &filling = R"({"RelativePermittivity": 4})", const QByteArray &kind = "electric field",
+            const QByteArray &first = R"({"RelativePermittivity": 1})")
 {
     Slabs out;
     QString error;
@@ -91,10 +95,10 @@ Slabs slabs(int order, const QByteArray &potentials = R"([{"group": "Left", "pot
     CHECK(near != far);
     const QString text = QString(R"({"units": "mm-N-s", "groups": {"Near": {"solids": [%1]}, "Far": {"solids": [%2]},
         "Left": {"faces": [%3]}, "Right": {"faces": [%4]}, "Side": {"faces": [%5]}},
-        "materials": {"Vacuum": {"values": {"RelativePermittivity": 1}}, "Glass -- hard": {"values": %6}},
+        "materials": {"Vacuum": {"values": %9}, "Glass -- hard": {"values": %6}},
         "assign": {"Near": "Vacuum", "Far": "Glass -- hard"},
-        "steps": [{"name": "Charged", "kind": "electric field", "potentials": %7}]})")
-                             .arg(near).arg(far).arg(left).arg(right).arg(side).arg(QString(filling), QString(potentials));
+        "steps": [{"name": "Charged", "kind": "%8", "potentials": %7}]})")
+                             .arg(near).arg(far).arg(left).arg(right).arg(side).arg(QString(filling), QString(potentials), QString(kind), QString(first));
     out.setup = readSetup(QJsonDocument::fromJson(text.toUtf8()).object(), &error);
     if (!error.isEmpty())
         std::printf("  %s\n", qPrintable(error));
@@ -146,6 +150,78 @@ CASE(two_slabs_between_plates_give_the_hand_answer)
         }
         CHECK(r.sets.size() == s.mesh.sets.size());
     }
+}
+
+// By hand: 10 mm each of 1e6 and 4e6 S/m over 1e-4 m2 in a row are 1e-4 and
+// 0.25e-4 ohm. 50 A through them drops 5 and 1.25 mV; the current density is
+// 0.5 A/mm2 everywhere, and the heat I2R = 0.3125 W, 0.25 and 0.0625 mW/mm3.
+// Given the amperes, openCFS solves 1 V above ground: 8000 A, scaled.
+CASE(a_current_through_two_metals_in_a_row_gives_the_hand_answer)
+{
+    const QByteArray poor = R"({"ElectricalConductivity": 1e6})", far = R"({"ElectricalConductivity": 4e6})";
+    for (int order : {1, 2}) {
+        const Slabs s = slabs(order, R"([{"group": "Left", "current": 50}, {"group": "Right", "potential": 2}])", far, "electric current", poor);
+        QString error;
+        const ElectricCase made = electricCase(s.setup, s.mesh, &error);
+        CHECK(made.ok() && made.conducts && error.isEmpty());
+        if (!made.ok()) {
+            std::printf("  %s\n", qPrintable(error));
+            return;
+        }
+        CHECK(made.input.contains("<potential name=\"e1\" value=\"3\"/>") && made.input.contains("<potential name=\"e2\" value=\"2\"/>"));
+        CHECK(made.input.contains("<elecConduction>") && made.input.contains("elecPower") && !made.input.contains("electrostatic"));
+        CHECK(made.materials.contains("<elecConduction><electricConductivity><linear><isotropic><real>4000000<"));
+        vtkUnstructuredGrid *grid = s.mesh.points.front().grid;
+        std::vector<double> trial;  // 0.8 V over the first, 0.2 V over the second
+        for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+            const double x = grid->GetPoint(p)[0];
+            trial.push_back(x < 10 ? 3 - 0.08 * x : 2.2 - 0.02 * (x - 10));
+        }
+        ElectricAnswers a;
+        const ResultsSeries r = electricResults(s.mesh, made, trial, 1e-3, &a, &error);
+        CHECK(error.isEmpty() && r.points.size() == 1);
+        if (r.points.empty())
+            return;
+        CHECK(near_(a.scale, 50 / 8000.0) && a.charges.size() == 2 && near_(a.charges[0], 50) && near_(a.charges[1], -50));
+        CHECK(a.volts.size() == 2 && near_(a.volts[0], 2.00625) && a.volts[1] == 2);
+        CHECK(near_(a.energy, 0.3125) && a.resistance && near_(*a.resistance, 1.25e-4) && !a.capacitance);
+        CHECK(a.largest.size() == 2 && near_(a.largest[0].field, 5e5) && near_(a.largest[1].field, 5e5));
+        vtkPointData *at = r.points[0].grid->GetPointData();
+        vtkDataArray *volts = at->GetArray("potential"), *density = at->GetArray("current density"), *heat = at->GetArray("heat made");
+        CHECK(volts && density && heat && !at->GetArray("electric field"));
+        for (vtkIdType p = 0; volts && density && heat && p < grid->GetNumberOfPoints(); ++p) {
+            const double x = grid->GetPoint(p)[0];
+            CHECK(near_(volts->GetComponent(p, 0), x < 10 ? 2.00625 - 0.0005 * x : 2.00125 - 0.000125 * (x - 10)));
+            CHECK(near_(density->GetComponent(p, 0), 0.5) && std::abs(density->GetComponent(p, 1)) < 1e-6);
+            if (std::abs(x - 10) > 1e-6)
+                CHECK(near_(heat->GetComponent(p, 0), x < 10 ? 0.25 : 0.0625));
+        }
+        // Out of the part instead: every sign turned, the heat the same.
+        Slabs back = s;
+        back.setup.steps[0].potentials[0].amps = -50;
+        const ElectricCase turned = electricCase(back.setup, back.mesh, &error);
+        electricResults(back.mesh, turned, trial, 1e-3, &a, &error);
+        CHECK(near_(a.charges[0], -50) && near_(a.volts[0], 1.99375) && near_(a.energy, 0.3125) && a.largest[0].field > 0);
+    }
+}
+
+CASE(a_current_without_one_answer_is_refused)
+{
+    const QByteArray metal = R"({"ElectricalConductivity": 1e6})";
+    auto why = [&](const QByteArray &potentials, const QByteArray &far) {
+        const Slabs s = slabs(1, potentials, far, "electric current", metal);
+        QString error;
+        CHECK(!electricCase(s.setup, s.mesh, &error).ok());
+        return error;
+    };
+    CHECK(why(R"([{"group": "Left", "current": 5}])", metal)
+          == "step Charged: the current into \"Left\" has nowhere to go; hold other faces at a potential, 0 V for ground");
+    CHECK(why(R"([{"group": "Left", "current": 5}, {"group": "Right", "current": -5}])", metal).contains("are both given a current"));
+    CHECK(why(R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}, {"group": "Side", "potential": 1}])", metal)
+              .contains("every other group is held at one potential"));
+    CHECK(why(R"([{"group": "Left", "potential": 5}, {"group": "Right", "potential": 5}])", metal).contains("at 5 V, so no current runs"));
+    CHECK(why(R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}])", R"({"RelativePermittivity": 4})")
+          == "\"Glass -- hard\" needs its electrical conductivity, in S/m, for an electric current");
 }
 
 CASE(the_case_is_what_opencfs_reads)
@@ -200,11 +276,11 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         std::printf("no openCFS (GF_CFS): skipped\n");
         return 77;
     }
+    const bool bar = QDir(examples).dirName() == "copper-busbar";
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
-    const QString from = examples + "/spherical-capacitor/";
-    for (const char *f : {"study.json", "gap.step"})
-        CHECK(QFile::copy(from + f, folder + "/" + f));
+    for (const char *f : {"study.json", bar ? "bar.step" : "gap.step"})
+        CHECK(QFile::copy(examples + "/" + f, folder + "/" + f));
     QProcess run;
     run.setProcessChannelMode(QProcess::MergedChannels);
     run.start(gfStudy, {"run", folder});
@@ -217,7 +293,27 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         report = runs.filePath(r + "/results/results.json");
     QFile file(report);
     CHECK(file.open(QIODevice::ReadOnly));
-    const QJsonObject electric = QJsonDocument::fromJson(file.readAll()).object()["electric"].toObject();
+    const QJsonObject results = QJsonDocument::fromJson(file.readAll()).object();
+    CHECK(results["warnings"].toArray().isEmpty());
+    if (bar) {
+        // A quarter ring, 10 to 30 mm from its axis and 5 mm thick, carrying
+        // 100 A round it: R = (pi/2) / (s t ln(b/a)); the current density goes
+        // with one over the distance from the axis, I / (t a ln(b/a)) within.
+        const QJsonObject current = results["current"].toObject();
+        const double s = 59.59e6, t = 0.005, ln3 = std::log(3.0), R = std::acos(0.0) / (s * t * ln3);
+        const double got = current["resistance ohm"].toDouble(), power = current["power W"].toDouble();
+        const double most = current["largest"].toArray()[0].toObject()["current density A/m2"].toDouble(), inner = 100 / (t * 0.01 * ln3);
+        std::printf("resistance %.6g ohm, by hand %.6g: %+.4f %%\n", got, R, 100 * (got / R - 1));
+        std::printf("heat %.6g W, by hand %.6g: %+.4f %%\n", power, 1e4 * R, 100 * (power / (1e4 * R) - 1));
+        std::printf("largest current density %.6g A/m2, by hand %.6g: %+.2f %%\n", most, inner, 100 * (most / inner - 1));
+        CHECK(near(got, R, 1e-3) && near(power, 1e4 * R, 1e-3) && near(most, inner, 0.03));
+        const QJsonArray held = current["held"].toArray();
+        CHECK(held.size() == 2);
+        for (const QJsonValue &h : held)
+            CHECK(near(std::abs(h["current A"].toDouble()), 100, 2e-3));
+        return failures == 0 ? 0 : 1;
+    }
+    const QJsonObject electric = results["electric"].toObject();
     const double pi = std::acos(-1.0), whole = 4 * pi * kVacuumPermittivity / (1 / 0.01 - 1 / 0.02);
     const double got = 8 * electric["capacitance F"].toDouble();
     std::printf("capacitance %.6g F, by hand %.6g F: %+.4f %%\n", got, whole, 100 * (got / whole - 1));

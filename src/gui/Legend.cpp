@@ -12,7 +12,7 @@ namespace gf::gui {
 
 namespace {
 
-enum class Kind { None, Stress, Length, Force, Speed, Temperature, HeatFlux, HeatFlow, Volts, Field };
+enum class Kind { None, Stress, Length, Force, Speed, Temperature, HeatFlux, HeatFlow, Volts, Field, Current, HeatMade };
 
 struct Known {
     const char *name;
@@ -57,6 +57,8 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"potential", {"Potential", Kind::Volts}},
         {"field strength", {"Electric field", Kind::Field}},
         {"electric field (magnitude)", {"Electric field", Kind::Field}},
+        {"current density (magnitude)", {"Current density", Kind::Current}},
+        {"heat made", {"Heat made", Kind::HeatMade}},
     };
     const auto it = known.find(field);
     if (it == known.end())
@@ -73,6 +75,8 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     case Kind::HeatFlow: unit = metres ? "W" : "mW"; break;
     case Kind::Volts: unit = "V"; break;
     case Kind::Field: unit = metres ? "V/m" : "V/mm"; break;
+    case Kind::Current: unit = metres ? "A/m^2" : "A/mm^2"; break;
+    case Kind::HeatMade: unit = metres ? "W/m^3" : "mW/mm^3"; break;
     case Kind::None: break;
     }
     return {it->second.name, unit};

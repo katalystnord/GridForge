@@ -542,7 +542,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress and electric field are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field and electric current are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -562,7 +562,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
           == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
-             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity");
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
@@ -714,7 +714,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress and electric field are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field and electric current are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -1202,6 +1202,31 @@ const char *capacitor = R"({
              "potentials": [{"group": "Inner", "potential": 1000}, {"group": "Outer", "potential": 0}]}]
 })";
 
+// A current (study spec 4.17): the same, one group given its amperes.
+CASE(an_electric_current_step_is_read_with_its_current)
+{
+    QString error;
+    auto step = [&](const QByteArray &potentials, const QByteArray &kind = "electric current") {
+        QJsonObject o = json(capacitor);
+        o["steps"] = json("{\"s\": [{\"name\": \"I\", \"kind\": \"" + kind + "\", \"potentials\": " + potentials + "}]}")["s"];
+        o["materials"] = json(R"({"Oil": {"values": {"ElectricalConductivity": 5.96e7}}})");
+        return readSetup(o, &error);
+    };
+    const Setup s = step(R"([{"group": "Inner", "current": 100}, {"group": "Outer", "potential": 0}])");
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].kind == kElectricCurrent && s.steps[0].potentials.size() == 2);
+    CHECK(s.steps[0].potentials[0].amps == 100.0 && !s.steps[0].potentials[1].amps && electricDriven(s.steps[0]));
+    CHECK(s.material("Oil")->values.at("ElectricalConductivity") == 5.96e7);
+    CHECK(!electricDriven(step(R"([{"group": "Inner", "current": 100}])").steps[0]));
+    CHECK(!electricDriven(step(R"([{"group": "Inner", "potential": 100}])").steps[0]));
+    CHECK(electricDriven(step(R"([{"group": "Inner", "potential": 1}, {"group": "Outer", "potential": 0}])").steps[0]));
+    step(R"([{"group": "Inner", "current": 100, "potential": 1}])");
+    CHECK(error == "steps[0].potentials[0]: a potential and a current; one settles the other");
+    step(R"([{"group": "Inner", "current": 0}])");
+    CHECK(error == "steps[0].potentials[0].current: not a number other than 0, in amperes");
+    step(R"([{"group": "Inner", "current": 100}])", "electric field");
+    CHECK(error.startsWith("steps[0].potentials[0]") && error.contains("current"));
+}
+
 CASE(an_electric_field_step_is_read_with_its_potentials)
 {
     QString error;
@@ -1237,7 +1262,7 @@ CASE(an_electric_field_step_is_read_with_its_potentials)
     step(R"({"kind": "electric field", "modes": 3})");
     CHECK(error == "steps[0].modes: an electric field step has none");
     step(R"({"kind": "static", "potentials": []})");
-    CHECK(error == "steps[0].potentials: only an electric field step has them");
+    CHECK(error == "steps[0].potentials: only an electric field or electric current step has them");
     step(R"({"kind": "electric field"}, {"name": "B", "kind": "static"})");
     CHECK(error == "steps[1]: an electric field step is the only step of its set-up");
     step(R"({"kind": "static"}, {"name": "B", "kind": "electric field"})");

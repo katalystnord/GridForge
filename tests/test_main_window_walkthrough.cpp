@@ -814,6 +814,58 @@ private slots:
         QVERIFY(findItem(tree, "Potential: Inner sphere"));
     }
 
+    // An electric current (study spec 4.17): the busbar's example without
+    // what drives it; the end it enters by clicked and given its amperes.
+    void an_electric_current_is_given_in_amperes_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/copper-busbar", to = dir.filePath("bar");
+        QDir().mkpath(to);
+        QVERIFY(QFile::copy(from + "/bar.step", to + "/bar.step"));
+        QFile in(from + "/study.json");
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QByteArray text = in.readAll();
+        const QByteArray given = "{\"group\": \"Enters\", \"current\": 100},";
+        QVERIFY(text.contains(given));
+        text.replace(given, "").replace("\"maxSize\": 2", "\"maxSize\": 5");
+        QFile out(to + "/study.json");
+        QVERIFY(out.open(QIODevice::WriteOnly) && out.write(text) == text.size());
+        out.close();
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(to));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QCOMPARE(hint->text(), QString("Say what drives the current: click the faces it enters by, then give its amperes or their volts in "
+                                       "Properties."));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, -20, 0, 2.5));
+        auto *props = w.findChild<QWidget *>("properties");
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 1"));
+        QVERIFY(props->findChild<QLineEdit *>("potentialValue"));
+        auto *what = props->findChild<QComboBox *>("potentialWhat");
+        QVERIFY(what);
+        what->setCurrentIndex(what->findData("current"));
+        QTest::keyClicks(props->findChild<QLineEdit *>("potentialValue"), "100");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_VERIFY(findItem(tree, "Current: Enters"));
+        QCOMPARE(findItem(tree, "Current: Enters")->text(1), QString("100 A into the part"));
+        tree->setCurrentItem(findItem(tree, "Current: Enters"));
+        QCOMPARE(propertyValue(w.findChild<QWidget *>("properties"), "Kind"), QString("current"));
+        QCOMPARE(hint->text(), QString("Mesh ready. Press Run (F5) to solve the current with openCFS."));
+        // Edited where it stands, it is still a current.
+        tree->setCurrentItem(findItem(tree, "Current: Enters"));
+        props = w.findChild<QWidget *>("properties");
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-amperes.png");
+        }
+        QCOMPARE(props->findChild<QComboBox *>("potentialWhat")->currentData().toString(), QString("current"));
+        QCOMPARE(props->findChild<QLineEdit *>("potentialValue")->text(), QString("100"));
+    }
+
     // A flow set up from the window (study spec 4.10, added 2026-12-13):
     // the pipe's example without its outlet; the status bar asks for it, a
     // face clicked is offered the flow's choices, not a support or load;

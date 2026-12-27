@@ -1263,6 +1263,19 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
         return gf::core::flowValues(report, error);
     const bool mm = setup.units == gf::core::Units::MillimetreNewtonSecond;
     std::vector<gf::core::FlowValue> values;
+    if (const QJsonObject current = report["current"].toObject(); !current.isEmpty()) {
+        error->clear();
+        if (current.contains("resistance ohm"))
+            values.push_back({"resistance", "ohm", current["resistance ohm"].toDouble()});
+        values.push_back({"heat made", "W", current["power W"].toDouble()});
+        for (const QJsonValue &h : current["held"].toArray()) {
+            values.push_back({"current into " + h["group"].toString(), "A", h["current A"].toDouble()});
+            values.push_back({"potential of " + h["group"].toString(), "V", h["potential V"].toDouble()});
+        }
+        for (const QJsonValue &l : current["largest"].toArray())
+            values.push_back({"largest current density in " + l["material"].toString(), "A/m2", l["current density A/m2"].toDouble()});
+        return values;
+    }
     if (const QJsonObject electric = report["electric"].toObject(); !electric.isEmpty()) {
         error->clear();
         if (electric.contains("capacitance F"))

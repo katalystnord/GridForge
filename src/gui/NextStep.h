@@ -24,8 +24,9 @@ struct WindowState {
     bool hasLoad = true;      // a load in a step
     bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
     bool electric = false;          // its one step is an electric field
+    bool current = false;           // or an electric current
     int potentials = 0;             // how many groups are held at one
-    bool potentialsDiffer = false;  // at two or more
+    bool potentialsDiffer = false;  // at two or more, or a current given beside one
     bool hasInlet = true, hasOutlet = true;
     bool fluid = false;       // the mesh is the fluid in or around a part
     bool heat = false;        // a heat or thermal stress step (study spec 4.11)

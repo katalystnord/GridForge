@@ -257,9 +257,14 @@ std::optional<DampingLaw> dampingThrough(double hertz, double share, double othe
 // charge, as a plane of symmetry is.
 inline const QString kElectricField = QStringLiteral("electric field");
 inline const QString kElectrostatic = QStringLiteral("electric.static");  // what its solve asks of a toolkit
+// The current through what conducts (study spec 4.17): the same, every other
+// face insulated; one group may be given its current in place of its potential.
+inline const QString kElectricCurrent = QStringLiteral("electric current");
+inline const QString kElectricConduction = QStringLiteral("electric.current");
 struct Potential {
     QString group;
     double volts = 0;
+    std::optional<double> amps;  // the current into the part there, which settles its potential
 };
 
 struct AnalysisStep {
@@ -305,7 +310,7 @@ struct AnalysisStep {
     QStringList symmetryPlanes;
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
-    std::vector<Potential> potentials;  // "electric field": what is held at a potential
+    std::vector<Potential> potentials;  // "electric field", "electric current": what is held at a potential
     std::vector<Moving> moving;        // "impact", "response over time": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
     // SST with a wall function that holds from the wall outwards.
@@ -400,6 +405,11 @@ Setup readSetup(const QJsonObject &setup, QString *error);
 // Whether the steps have the loads they need: one anywhere, or a step of
 // natural frequencies, which takes none.
 bool loadsSet(const Setup &setup);
+// An electric field's or current's step; and whether something drives it: two
+// potentials, or a current and a potential it leaves by.
+bool isElectric(const AnalysisStep &step);
+bool isElectric(const Setup &setup);
+bool electricDriven(const AnalysisStep &step);
 
 // A name as a solver tells names apart: upper case, and every mark but a
 // letter, digit, "-" or "." made "_" ("Pulled grip" and "pulled,grip" are

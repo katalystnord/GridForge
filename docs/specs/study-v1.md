@@ -539,7 +539,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
 | Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
 | Thermal (added 2026-12-22) | 9959d007-a970-4ea7-bae4-3eb1b8b883c7 | ThermalConductivity (W/m/K), ThermalExpansionCoefficient (1/K, m/m/K, mm/mm/K, um/m/K), SpecificHeat (J/kg/K, kJ/kg/K); shown, for heat to come. One not understood is said and left out, the card kept |
-| Electromagnetic (added 2026-12-26) | b2eb5f48-74b3-4193-9fbb-948674f427f3 | RelativePermittivity, 1 or above, for an electric field (4.16); one below is said and left out |
+| Electromagnetic (added 2026-12-26) | b2eb5f48-74b3-4193-9fbb-948674f427f3 | RelativePermittivity, 1 or above, for an electric field (4.16); one below is said and left out. ElectricalConductivity, in S/m, for an electric current (4.17) |
 
 (FreeCAD 1.1's own cards use the first; TenSense writes the second.
 Both checked in FreeCAD 1.1.4's model files.)
@@ -1288,6 +1288,32 @@ results.json's `"electric"`: `energy J`; `held`, for each group its `potential V
 potentials are held; and `largest`, for each material the strongest field in any one
 element, `field V/m`, and where. All are of the part modeled: an eighth of a sphere has an
 eighth of its capacitance. See [docs/electric-fields.md](../electric-fields.md).
+
+### 4.17 Electric current (added 2026-12-27)
+
+A step of kind `electric current` is the steady current through what conducts. It is the
+electric field step's twin (4.16), and what holds there holds here but for this:
+
+```json
+{"name": "Carrying", "kind": "electric current",
+ "potentials": [{"group": "Enters", "current": 100}, {"group": "Leaves", "potential": 0}]}
+```
+
+| field | meaning |
+|---|---|
+| `potentials` | groups of faces, each held at a `potential` in volts, or given a `current` in amperes, whatever the study's units: above 0 into the part, below 0 out of it. The faces of a group given its current are at one potential, which settles itself. One group may be given a current, and every other then has the same potential; without one, at least two potentials differ |
+
+Every other face is insulated. Each solid's material needs an `ElectricalConductivity`, above 0,
+in S/m in either system of units; a card gives it in S/m, kS/m or MS/m. It is taken as one
+number: that a metal conducts less as it warms is not taken into account.
+
+Its solve step asks for the kind `electric.current`; openCFS solves it. The results hold
+`potential` in V, `current density` in A per the study's length squared, and `heat made`, in the
+units a heat source is given in (4.11): mW/mm3 or W/m3. results.json's `"current"`: `power W`;
+`held`, for each group its `potential V` and `current A` into the part; `resistance ohm`, the
+volts squared over the power, where two different potentials are held; and `largest`, for each
+material the largest `current density A/m2` in any one element, and where. All are of the part
+modeled. See [docs/electric-currents.md](../electric-currents.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

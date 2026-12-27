@@ -1,6 +1,7 @@
 #include "gui/PotentialForm.h"
 #include "gui/MeasuredForm.h"
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -10,7 +11,7 @@
 
 namespace gf::gui {
 
-PotentialForm::PotentialForm(bool editing, double volts, QWidget *parent) : QWidget(parent)
+PotentialForm::PotentialForm(bool editing, const QJsonObject &entry, bool current, QWidget *parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("potentialForm"));
     auto *form = new MeasuredForm(this);
@@ -22,12 +23,25 @@ PotentialForm::PotentialForm(bool editing, double volts, QWidget *parent) : QWid
     m_value->setObjectName(QStringLiteral("potentialValue"));
     m_value->setMaximumWidth(110);
     if (editing)
-        m_value->setText(QString::number(volts, 'g', 12));
+        m_value->setText(QString::number(entry[entry.contains("current") ? "current" : "potential"].toDouble(), 'g', 12));
     h->addWidget(m_value);
-    h->addWidget(new QLabel(QStringLiteral("V"), line));
+    auto *unit = new QLabel(QStringLiteral("V"), line);
+    h->addWidget(unit);
     h->addStretch();
-    form->addRow(tr("Potential"), line);
-    auto *note = new QLabel(tr("What a conductor's surface is held at; 0 is ground. The field runs between faces at "
+    if (current) {
+        m_what = new QComboBox(this);
+        m_what->setObjectName(QStringLiteral("potentialWhat"));
+        m_what->addItem(tr("Potential"), QStringLiteral("potential"));
+        m_what->addItem(tr("Current into the part"), QStringLiteral("current"));
+        connect(m_what, &QComboBox::currentIndexChanged, this, [this, unit] { unit->setText(amps() ? QStringLiteral("A") : QStringLiteral("V")); });
+        m_what->setCurrentIndex(entry.contains("current") ? 1 : 0);
+        form->addRow(tr("Given"), m_what);
+        form->addRow(tr("Value"), line);
+    } else
+        form->addRow(tr("Potential"), line);
+    auto *note = new QLabel(current ? tr("What these faces are held at, 0 V for ground, or the current that enters by them, below 0 where it leaves; "
+                                         "their potential then settles itself. Every face given nothing is insulated.")
+                                    : tr("What a conductor's surface is held at; 0 is ground. The field runs between faces at "
                                "different potentials. Every face given none has no charge on it, as a plane of symmetry."),
                             this);
     note->setWordWrap(true);
@@ -52,21 +66,30 @@ PotentialForm::PotentialForm(bool editing, double volts, QWidget *parent) : QWid
 QJsonObject PotentialForm::entry(const QString &group, QString *problem) const
 {
     bool ok = false;
-    const double volts = m_value->text().trimmed().toDouble(&ok);
-    if (!ok || !std::isfinite(volts)) {
+    const double value = m_value->text().trimmed().toDouble(&ok);
+    if (amps() && (!ok || !std::isfinite(value) || value == 0)) {
+        if (problem)
+            *problem = tr("give the current, in amperes, other than 0");
+        return {};
+    }
+    if (!ok || !std::isfinite(value)) {
         if (problem)
             *problem = m_value->text().trimmed().isEmpty() ? tr("give the potential, in volts; 0 is ground") : tr("the potential is not a number");
         return {};
     }
     if (problem)
         problem->clear();
-    return {{"group", group}, {"potential", volts}};
+    return {{"group", group}, {amps() ? "current" : "potential", value}};
 }
+
+bool PotentialForm::amps() const { return m_what && m_what->currentData().toString() == "current"; }
 
 void PotentialForm::takeFrom(const PotentialForm &other)
 {
     m_value->setText(other.m_value->text());
     m_value->setModified(other.m_value->isModified());
+    if (m_what && other.m_what)
+        m_what->setCurrentIndex(other.m_what->currentIndex());
 }
 
 bool PotentialForm::pending() const { return m_value->isModified(); }

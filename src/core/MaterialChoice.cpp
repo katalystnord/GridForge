@@ -9,7 +9,7 @@ namespace gf::core {
 namespace {
 
 const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
-                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity"};
+                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity"};
 
 QString number(double v) { return QString::number(v, 'g', 6); }
 
@@ -24,13 +24,13 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false, electric = false;
+    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false, electric = false, conducts = false;
     for (const AnalysisStep &step : setup.steps) {
         heat = heat || isHeat(step);
         thermal = thermal || step.kind == "thermal stress";
         warming = warming || (isHeat(step) && step.overTime);
-        if (step.kind == kElectricField) {
-            electric = true;
+        if (isElectric(step)) {
+            (step.kind == kElectricField ? electric : conducts) = true;
             continue;
         }
         if (step.kind != "heat")
@@ -40,7 +40,7 @@ QStringList neededValues(const Setup &setup)
             mass = mass || load.kind == Load::Kind::Gravity || load.kind == Load::Kind::Spin;
     }
     QStringList out;
-    if (solid || (!flow && !heat && !electric))
+    if (solid || (!flow && !heat && !electric && !conducts))
         out << "YoungsModulus" << "PoissonRatio";
     if (mass || flow || warming)
         out << "Density";
@@ -54,6 +54,8 @@ QStringList neededValues(const Setup &setup)
         out << "SpecificHeat";  // with the density: the heat that warms it
     if (electric)
         out << "RelativePermittivity";
+    if (conducts)
+        out << "ElectricalConductivity";
     return out;
 }
 
@@ -75,6 +77,8 @@ QString valueLabel(const QString &key)
         return "Specific heat";
     if (key == "RelativePermittivity")
         return "Relative permittivity";
+    if (key == "ElectricalConductivity")
+        return "Electrical conductivity";
     return key;
 }
 
@@ -93,6 +97,8 @@ QString valueUnit(const QString &key, Units units)
         return "1/K";
     if (key == "SpecificHeat")
         return mm ? "mJ/(t K)" : "J/(kg K)";
+    if (key == "ElectricalConductivity")
+        return "S/m";  // in both, as volts and amperes are
     return {};
 }
 

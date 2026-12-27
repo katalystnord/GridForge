@@ -1,5 +1,11 @@
 #pragma once
 
+// An electric current step (study spec 4.17) goes the same way: openCFS's
+// elecConduction, div (conductivity grad potential) = 0, no current through the
+// other faces. What is written here of permittivity, charge and energy is then
+// conductivity, current and power; a group given its current is solved 1 V
+// above the others, and all of it scaled to the current: it is linear.
+//
 // An electric field step (study spec 4.16) as openCFS solves it: its
 // electrostatic field, div (permittivity grad potential) = 0 in what fills
 // the solids, the potential given on some faces and no charge on the others.
@@ -40,7 +46,8 @@ inline constexpr double kVacuumPermittivity = 8.8541878188e-12;
 // Faces held at one potential.
 struct Electrode {
     QString group;
-    double volts = 0;
+    double volts = 0;            // a current's: a trial, 1 V above the others
+    std::optional<double> amps;  // given in place of the volts
     std::vector<vtkIdType> nodes;  // the mesh's points on them, in order
 };
 
@@ -49,7 +56,8 @@ struct ElectricCase {
     QString input;      // job.xml
     QString materials;  // mat.xml
     std::vector<Electrode> electrodes;
-    std::vector<double> permittivity;  // each cell's, relative
+    bool conducts = false;             // a current, not a field
+    std::vector<double> coefficient;   // each cell's: permittivity, F/m, or conductivity, S/m
     std::vector<QString> material;     // each cell's, by its name
     int regions = 0;                   // "r1" ...: the materials, in order
     bool ok() const { return !input.isEmpty(); }
@@ -65,21 +73,27 @@ ElectricCase electricCase(const gf::core::Setup &setup, const gf::core::ResultsS
 std::vector<double> readPotential(const QString &path, const gf::core::ResultsSeries &mesh, double toMeters, QString *error);
 
 struct ElectricAnswers {
-    double energy = 0;            // J
-    std::vector<double> charges;  // C, one for each electrode
+    double energy = 0;            // J; a current's: the heat it makes, W
+    std::vector<double> charges;  // C, one for each electrode; A into the part
+    std::vector<double> volts;    // each electrode's, a current's settled
+    double scale = 1;             // what openCFS's potential differences were multiplied by
     // Between two potentials: the charge moved per volt, twice the energy
     // over the volts squared, F. None where three or more are held.
     std::optional<double> capacitance;
+    // A current's: the volts squared over the power, ohm.
+    std::optional<double> resistance;
     struct Largest {
         QString material;
-        double field = 0;             // V/m, in one element, not averaged
+        double field = 0;             // V/m, or a current's A/m2; in one element, not averaged
         std::array<double, 3> at{};   // the study's lengths
     };
     std::vector<Largest> largest;  // one for each material, by name
 };
 
 // The results on the mesh: "potential" (V), "electric field" (V per the
-// study's length) and "field strength", its size; and the numbers.
+// study's length) and "field strength", its size; and the numbers. A current's:
+// "potential", "current density" (A per the study's length squared) and "heat
+// made" (mW/mm3 or W/m3, as a heat source is given).
 gf::core::ResultsSeries electricResults(const gf::core::ResultsSeries &mesh, const ElectricCase &made,
                                         const std::vector<double> &potential, double toMeters,
                                         ElectricAnswers *answers, QString *error);

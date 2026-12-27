@@ -52,5 +52,5 @@ ours in every solve, and a warning says so where they differ by over 1 %.
 - The capacitances between three or more conductors, one solve each.
 - The space around a part, made by GridForge: today it is a solid of the
   geometry, as in FreeCAD.
-- Fields that change over time, conduction, piezoelectricity, and the force
+- Fields that change over time, piezoelectricity, and the force
   the field puts on a part.

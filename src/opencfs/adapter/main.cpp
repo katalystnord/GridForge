@@ -1,5 +1,5 @@
 // gf-opencfs: the openCFS toolkit's adapter (docs/specs/toolkits-v1.md),
-// for an electric.static solve (study spec 4.16).
+// for an electric.static solve (study spec 4.16) or an electric.current one (4.17).
 //
 //   gf-opencfs JOB
 //
@@ -77,12 +77,12 @@ QString textOf(const QString &path)
     return QString::fromUtf8(f.readAll()).remove(colors);
 }
 
-// The field energy openCFS gives itself, over its regions; none if it did not.
-std::optional<double> energyOf(const QDir &work, int regions)
+// The field energy, or a current's power, openCFS gives itself, over its regions; none if it did not.
+std::optional<double> energyOf(const QDir &work, const QString &result, int regions)
 {
     double sum = 0;
     for (int r = 1; r <= regions; ++r) {
-        const QStringList rows = textOf(work.filePath(QString("history/job-elecEnergy-region-r%1.hist").arg(r))).split('\n', Qt::SkipEmptyParts);
+        const QStringList rows = textOf(work.filePath(QString("history/job-%1-region-r%2.hist").arg(result).arg(r))).split('\n', Qt::SkipEmptyParts);
         bool ok = false;
         const double value = rows.isEmpty() ? 0 : rows.last().simplified().section(' ', -1).toDouble(&ok);
         if (!ok)
@@ -106,14 +106,17 @@ int main(int argc, char *argv[])
     const gf::core::SolveJob solve = gf::core::readSolveJob(job.path(), &error);
     if (!error.isEmpty())
         return refuse(error, 2);
-    if (solve.kind != gf::core::kElectrostatic)
-        return refuse(QString("gf-opencfs solves %1; this job is %2").arg(gf::core::kElectrostatic, solve.kind), 2);
+    const bool conducts = solve.kind == gf::core::kElectricConduction;
+    if (!conducts && solve.kind != gf::core::kElectrostatic)
+        return refuse(QString("gf-opencfs solves %1 and %2; this job is %3").arg(gf::core::kElectrostatic, gf::core::kElectricConduction, solve.kind), 2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
     const gf::opencfs::ElectricCase made = gf::opencfs::electricCase(setup, solve.mesh, &error);
     if (!made.ok())
         return refuse(error, 2);
+    if (made.conducts != conducts)
+        return refuse(QString("job.json: the solve asks for %1 and the step is an %2").arg(solve.kind, setup.steps.front().kind), 2);
     if (!job.mkpath("work") || !job.mkpath("results"))
         return refuse("cannot make the folders of " + job.path(), 2);
     const QDir work(job.filePath("work"));
@@ -167,7 +170,7 @@ int main(int argc, char *argv[])
     const QRegularExpressionMatch v = version.match(log);
     const QString solver = v.hasMatch() ? "openCFS " + v.captured(1) : QString("openCFS, its version not told");
 
-    say({{"type", "log"}, {"level", "info"}, {"text", "openCFS finished; working out the field from its potential"}});
+    say({{"type", "log"}, {"level", "info"}, {"text", conducts ? "openCFS finished; working out the current from its potential" : "openCFS finished; working out the field from its potential"}});
     const double toMeters = setup.units == gf::core::Units::MillimetreNewtonSecond ? 1e-3 : 1;
     const std::vector<double> potential = gf::opencfs::readPotential(work.filePath("results_hdf5/job.cfs"), solve.mesh, toMeters, &error);
     if (!error.isEmpty())
@@ -180,8 +183,16 @@ int main(int argc, char *argv[])
     QStringList notes{"the electric field, its energy and the charges are worked out by GridForge from openCFS's potential (derived)",
                       "every face not held at a potential has no charge on it, as a plane of symmetry: where the space around goes on, the mesh must "
                       "reach far enough out", "at a sharp edge or corner of a conductor the field has no end: its largest there grows with a finer mesh"};
+    if (conducts)
+        notes = {"the current density, the currents and the heat made are worked out by GridForge from openCFS's potential (derived)",
+                 "every face not held at a potential or given a current is insulated",
+                 "the conductivity is the one given: a metal conducts less as it warms, which is not taken into account",
+                 "at a sharp inner corner, or the edge of a contact, the current density has no end: its largest there grows with a finer mesh"};
+    for (const gf::opencfs::Electrode &e : made.electrodes)
+        if (e.amps)
+            notes << QString("the current into \"%1\" was given: solved at 1 V above the rest and scaled, its faces at one potential").arg(e.group);
     if (made.regions > 1)
-        notes << "where two materials meet the field jumps, and the value at their shared nodes is the mean of both sides";
+        notes << QString(conducts ? "where two materials meet the current density along their faces jumps" : "where two materials meet the field jumps") + ", and the value at their shared nodes is the mean of both sides";
     QStringList warnings;
     double sum = 0, most = 0;
     for (double q : answers.charges) {
@@ -189,22 +200,25 @@ int main(int argc, char *argv[])
         most = std::max(most, std::abs(q));
     }
     if (std::abs(sum) > 0.01 * most)
-        warnings << QString("the charges do not cancel: %1 C is left over, %2 % of the largest").arg(sum, 0, 'g', 3).arg(100 * std::abs(sum) / most, 0, 'f', 1);
+        warnings << QString("the %3 do not cancel: %1 %4 is left over, %2 % of the largest").arg(sum, 0, 'g', 3).arg(100 * std::abs(sum) / most, 0, 'f', 1).arg(conducts ? "currents" : "charges", conducts ? "A" : "C");
     // Two ways to the same number: openCFS's own energy and ours.
-    if (const std::optional<double> own = energyOf(work, made.regions); !own)
-        notes << "openCFS's own energy was not told, so ours is not held against it";
-    else if (std::abs(*own - answers.energy) > 0.01 * answers.energy)
-        warnings << QString("openCFS gives the energy as %1 J, and the field here %2 J").arg(*own, 0, 'g', 6).arg(answers.energy, 0, 'g', 6);
+    if (std::optional<double> own = energyOf(work, conducts ? "elecPower" : "elecEnergy", made.regions); !own)
+        notes << QString("openCFS's own %1 was not told, so ours is not held against it").arg(conducts ? "power" : "energy");
+    else if (std::abs(*own * answers.scale * answers.scale - answers.energy) > 0.01 * answers.energy)
+        warnings << QString("openCFS gives the %3 as %1 %4, and the %5 here %2 %4").arg(*own * answers.scale * answers.scale, 0, 'g', 6).arg(answers.energy, 0, 'g', 6)
+                        .arg(conducts ? "power" : "energy", conducts ? "W" : "J", conducts ? "current" : "field");
 
     QJsonArray electrodes;
     for (size_t e = 0; e < made.electrodes.size(); ++e)
-        electrodes.append(QJsonObject{{"group", made.electrodes[e].group}, {"potential V", made.electrodes[e].volts}, {"charge C", answers.charges[e]}});
+        electrodes.append(QJsonObject{{"group", made.electrodes[e].group}, {"potential V", answers.volts[e]}, {conducts ? "current A" : "charge C", answers.charges[e]}});
     QJsonArray largest;
     for (const auto &l : answers.largest)
-        largest.append(QJsonObject{{"material", l.material}, {"field V/m", l.field}, {"at", QJsonArray{l.at[0], l.at[1], l.at[2]}}});
-    QJsonObject electric{{"energy J", answers.energy}, {"held", electrodes}, {"largest", largest}};
+        largest.append(QJsonObject{{"material", l.material}, {conducts ? "current density A/m2" : "field V/m", l.field}, {"at", QJsonArray{l.at[0], l.at[1], l.at[2]}}});
+    QJsonObject electric{{conducts ? "power W" : "energy J", answers.energy}, {"held", electrodes}, {"largest", largest}};
     if (answers.capacitance)
         electric["capacitance F"] = *answers.capacitance;
+    if (answers.resistance)
+        electric["resistance ohm"] = *answers.resistance;
 
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
@@ -227,7 +241,7 @@ int main(int argc, char *argv[])
                              {"deck", "work/job.xml"},
                              {"time points", QJsonArray{1}},
                              {"show", "potential"},
-                             {"electric", electric},
+                             {conducts ? "current" : "electric", electric},
                              {"notes", QJsonArray::fromStringList(notes)},
                              {"warnings", QJsonArray::fromStringList(warnings)},
                              {"provenance", QJsonArray::fromStringList(results.provenance)}};
@@ -242,6 +256,8 @@ int main(int argc, char *argv[])
         say({{"type", "log"}, {"level", "warning"}, {"text", warning}});
     if (answers.capacitance)
         say({{"type", "log"}, {"level", "info"}, {"text", QString("capacitance %1 F").arg(*answers.capacitance, 0, 'g', 6)}});
+    if (answers.resistance)
+        say({{"type", "log"}, {"level", "info"}, {"text", QString("resistance %1 ohm, %2 W of heat").arg(*answers.resistance, 0, 'g', 6).arg(answers.energy, 0, 'g', 6)}});
     say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
     return 0;
 }

@@ -541,6 +541,13 @@ fitted to. Steps seen so far:
   just touches (a wheel on one line) is refused by name: Netgen never came
   to an end on a ball resting on one point.
 
+- **Open fault (2026-12-27):** gf-openfoam died once of a damaged heap
+  ("malloc(): unsorted double linked list corrupted") as it read the 120 times kept of
+  examples/square-cylinder, on python-toolkits. Not seen again: 16 replays of
+  the same files (one of them under AddressSanitizer), a replay with the log given back slowly and
+  two full solves, all three under it too, were clean. Next time: its core (`ulimit -c
+  unlimited` before the suite; Ubuntu keeps it in /var/lib/apport/coredump).
+
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 
 GridForge 1.0 is one trustworthy path from a geometry file to a result

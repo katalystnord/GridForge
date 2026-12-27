@@ -2700,13 +2700,22 @@ add_test(NAME opencfs_takes_an_electric_field_step_and_gives_back_the_hand_answe
 # middle nodes left out, millimeters taken for meters (the solve below); a face at
 # two potentials, a permittivity below 1 (test_setup); one potential called enough
 # (test_study).
+# NEGATIVE CHECKS, 2026-12-27, an electric current (4.17), each seen red: the heat not
+# scaled by the current's square, the current density left in A/m2, the potential not
+# settled, two currents taken (this test); a current alone called enough (test_setup); MS/m
+# read as S/m (test_material_card); the amperes written as volts (the walkthrough).
 # The spherical capacitor solved end to end by gf-study run, where
 # tools/build-opencfs.sh has built openCFS.
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
     add_test(NAME opencfs_solves_the_spherical_capacitor_to_the_hand_answer
-        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/spherical-capacitor
                 ${CMAKE_CURRENT_BINARY_DIR}/opencfs-capacitor)
-    set_tests_properties(opencfs_solves_the_spherical_capacitor_to_the_hand_answer PROPERTIES
+    # A quarter ring of copper carrying 100 A (study spec 4.17).
+    add_test(NAME opencfs_solves_the_bent_busbar_to_the_hand_answer
+        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/copper-busbar
+                ${CMAKE_CURRENT_BINARY_DIR}/opencfs-busbar)
+    set_tests_properties(opencfs_solves_the_spherical_capacitor_to_the_hand_answer
+                         opencfs_solves_the_bent_busbar_to_the_hand_answer PROPERTIES
         ENVIRONMENT "GF_CFS=${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)
 endif()
 
