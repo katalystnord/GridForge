@@ -1,0 +1,113 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Ceramic": {
+    "solids": [
+     1
+    ]
+   },
+   "Steel": {
+    "solids": [
+     2
+    ]
+   },
+   "Top": {
+    "faces": [
+     6
+    ]
+   },
+   "Bond": {
+    "faces": [
+     5
+    ]
+   },
+   "End": {
+    "faces": [
+     1,
+     7
+    ]
+   }
+  },
+  "materials": {
+   "PZT-4": {
+    "ceramic": "PZT-4"
+   },
+   "Steel": {
+    "values": {
+     "YoungsModulus": 210000,
+     "PoissonRatio": 0.3
+    }
+   }
+  },
+  "assign": {
+   "Ceramic": "PZT-4",
+   "Steel": "Steel"
+  },
+  "supports": [
+   {
+    "group": "End",
+    "fixed": true
+   }
+  ],
+  "steps": [
+   {
+    "name": "Bending",
+    "kind": "piezoelectric",
+    "poling": [
+     {
+      "group": "Ceramic",
+      "along": {
+       "z": 1
+      },
+      "direction": "+z"
+     }
+    ],
+    "potentials": [
+     {
+      "group": "Top",
+      "potential": 200
+     },
+     {
+      "group": "Bond",
+      "potential": 0
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "strip.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 1,
+    "order": 2
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "opencfs"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "piezoelectric.static"
+   }
+  }
+ ]
+}

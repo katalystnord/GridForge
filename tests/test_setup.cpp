@@ -542,7 +542,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field and acoustic resonance are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field, acoustic resonance, piezoelectric and piezoelectric resonance are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -714,7 +714,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field and acoustic resonance are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field, acoustic resonance, piezoelectric and piezoelectric resonance are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -1285,7 +1285,48 @@ CASE(a_magnetic_field_step_is_read_with_its_current)
     step(R"({"kind": "electric current"}, {"name": "B", "kind": "magnetic field"})");
     CHECK(error == "steps[1]: a magnetic field step is the only step of its set-up");
     step(R"({"kind": "static", "potentials": []})");
-    CHECK(error == "steps[0].potentials: only an electric field, electric current or magnetic field step has them");
+    CHECK(error == "steps[0].potentials: only an electric field, electric current, magnetic field or piezoelectric step has them");
+}
+
+// Piezoelectric ceramic (study spec 4.20): its material by name, which way it is
+// poled, its electrodes, and what presses it.
+CASE(a_piezoelectric_step_is_read_with_its_poling_and_electrodes)
+{
+    QString error;
+    auto step = [&](const QByteArray &steps, const QByteArray &material = R"({"ceramic": "PZT-5A"})") {
+        return readSetup(json(R"({"units": "mm-N-s", "groups": {"Disc": {"solids": [1]}, "Top": {"faces": [1]}, "Bottom": {"faces": [2]}},
+                                  "materials": {"M": )" + material + R"(}, "assign": {"Disc": "M"}, "steps": [)" + steps + "]}"), &error);
+    };
+    const QByteArray poling = R"("poling": [{"group": "Disc", "along": {"z": -1}, "direction": "-z"}])";
+    const Setup s = step(R"({"name": "P", "kind": "piezoelectric", )" + poling + R"(, "potentials": [{"group": "Top", "unconnected": true},
+        {"group": "Bottom", "potential": -5}], "loads": [{"group": "Top", "pressure": 2}, {"group": "Top", "force": {"z": -3}}]})");
+    CHECK(error.isEmpty() && s.steps.size() == 1 && isPiezo(s) && byOpenCfs(s) && !isElectric(s) && s.material("M")->ceramic == "PZT-5A");
+    const AnalysisStep &p = s.steps.at(0);
+    CHECK(p.potentials.size() == 2 && p.potentials[0].unconnected && !p.potentials[1].unconnected && p.potentials[1].volts == -5);
+    CHECK(p.poling.size() == 1 && p.poling[0].group == "Disc" && p.poling[0].along == (std::array<double, 3>{0, 0, -1}) && p.poling[0].direction);
+    CHECK(p.loads.size() == 2 && p.loads[0].pressure == 2 && p.loads[1].kind == Load::Kind::Force && p.loads[1].vector.z == -3.0);
+    const Setup r = step(R"({"name": "R", "kind": "piezoelectric resonance", )" + poling + R"(, "modes": 4, "potentials": [{"group": "Top", "potential": 0}]})");
+    CHECK(error.isEmpty() && isPiezo(r) && r.steps.at(0).modes == 4);
+    CHECK(step(R"({"kind": "piezoelectric resonance"})").steps.at(0).modes == 10);
+
+    auto refused = [&](const QByteArray &inside, const QByteArray &kind = "piezoelectric") {
+        step(R"({"kind": ")" + kind + "\", " + inside + "}");
+        return error;
+    };
+    CHECK(refused(R"("potentials": [{"group": "Top", "potential": 5}])", "piezoelectric resonance").contains("goes by no voltage"));
+    CHECK(refused(R"("loads": [])", "piezoelectric resonance").contains("goes by no load"));
+    CHECK(refused(R"("potentials": [{"group": "Top", "potential": 5, "unconnected": true}])").contains("it is one of them"));
+    CHECK(refused(R"("potentials": [{"group": "Top"}])").contains("not a number, in volts"));
+    CHECK(refused(R"("poling": [{"group": "Top", "along": {"z": 1}}])").contains("solids are poled"));
+    CHECK(refused(R"("poling": [{"group": "Disc", "along": {"z": 0}}])").contains("which way it is poled"));
+    CHECK(refused(R"("poling": [{"group": "Disc", "along": {"z": 1}, "direction": "-z"}])").contains("says -z"));
+    CHECK(refused(R"("poling": [{"group": "Disc", "along": {"z": 1}}, {"group": "Disc", "along": {"x": 1}}])").contains("poled in \"Disc\" already"));
+    CHECK(refused(R"("loads": [{"group": "Top", "gravity": {"z": -1}}])").contains("gravity"));
+    CHECK(refused(R"("poling": [])", "static") == "steps[0].poling: only a piezoelectric step has it");
+    step(R"({"kind": "piezoelectric"})", R"({"ceramic": "PZT-9"})");
+    CHECK(error == "materials.M.ceramic: \"PZT-9\" is not one of PZT-4, PZT-5A, PZT-5H, PZT-8");
+    step(R"({"kind": "piezoelectric"})", R"({"ceramic": "PZT-4", "values": {"Density": 1}})");
+    CHECK(error.startsWith("materials.M.values: a ceramic's numbers are all its own"));
 }
 
 CASE(an_electric_field_step_is_read_with_its_potentials)
@@ -1323,7 +1364,7 @@ CASE(an_electric_field_step_is_read_with_its_potentials)
     step(R"({"kind": "electric field", "modes": 3})");
     CHECK(error == "steps[0].modes: an electric field step has none");
     step(R"({"kind": "static", "potentials": []})");
-    CHECK(error == "steps[0].potentials: only an electric field, electric current or magnetic field step has them");
+    CHECK(error == "steps[0].potentials: only an electric field, electric current, magnetic field or piezoelectric step has them");
     step(R"({"kind": "electric field"}, {"name": "B", "kind": "static"})");
     CHECK(error == "steps[1]: an electric field step is the only step of its set-up");
     step(R"({"kind": "static"}, {"name": "B", "kind": "electric field"})");

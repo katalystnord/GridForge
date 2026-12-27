@@ -22,27 +22,6 @@ namespace gf::opencfs {
 
 namespace {
 
-struct Weighed {
-    V at;
-    double weight;  // of the parent's volume, a sixth
-};
-
-// The parent tetrahedron as a cube folded onto it, four points along each
-// side: exact to the sixth power, and a quadratic element's pressure squared
-// is the fourth.
-std::vector<Weighed> fine()
-{
-    const double a = std::sqrt(3.0 / 7 - 2.0 / 7 * std::sqrt(1.2)), b = std::sqrt(3.0 / 7 + 2.0 / 7 * std::sqrt(1.2));
-    const double wa = (18 + std::sqrt(30.0)) / 72, wb = (18 - std::sqrt(30.0)) / 72;
-    const std::array<std::array<double, 2>, 4> line{{{(1 - b) / 2, wb}, {(1 - a) / 2, wa}, {(1 + a) / 2, wa}, {(1 + b) / 2, wb}}};
-    std::vector<Weighed> out;
-    for (const auto &[u, wu] : line)
-        for (const auto &[v, wv] : line)
-            for (const auto &[w, ww] : line)
-                out.push_back({{u, v * (1 - u), w * (1 - u) * (1 - v)}, wu * wv * ww * (1 - u) * (1 - u) * (1 - v)});
-    return out;
-}
-
 std::vector<V> nodesOf(vtkUnstructuredGrid *grid, vtkIdType cell, const vtkIdType **p, double toMeters)
 {
     vtkIdType n;

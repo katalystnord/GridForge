@@ -1371,6 +1371,44 @@ different potentials are held; `power W`; `held`, as in 4.17; and `largest`, for
 the largest `flux density T` at a node, on the material's own side, and where. All are of the
 part modeled. See [docs/magnetic-fields.md](../magnetic-fields.md).
 
+### 4.20 Piezoelectric ceramic (added 2026-12-27)
+
+A step of kind `piezoelectric` is how far parts of piezoelectric ceramic, bonded to others or
+alone, move under a voltage, and the voltage or the charge they give when pressed. One of kind
+`piezoelectric resonance` is what they ring at.
+
+```json
+"materials": {"Active": {"ceramic": "PZT-5A"}, "Steel": {"values": {"YoungsModulus": 210000, "PoissonRatio": 0.3}}},
+"steps": [{"name": "Bending", "kind": "piezoelectric",
+           "poling": [{"group": "Layer", "along": {"z": 1}, "direction": "outward normal of face 6"}],
+           "potentials": [{"group": "Top", "potential": 100}, {"group": "Bond", "potential": 0}],
+           "loads": [{"group": "Tip", "force": {"z": -1}}]}]
+```
+
+A material's `ceramic` is one of PZT-4, PZT-5A, PZT-5H and PZT-8, and stands alone: every number is
+the table's (src/core/Ceramic.h, from Morgan Electro Ceramics' TP-226). Every other solid needs a
+`YoungsModulus` and a `PoissonRatio`, and its `Density` for a resonance; it is linear.
+
+| Key | What |
+|---|---|
+| `poling` | for each group of ceramic solids, `along`: which way it is poled, a length that does not matter; `direction` says where it came from, as a force's does (4.6). Every ceramic solid has one; no other may |
+| `potentials` | the electrodes, groups of faces of the ceramic, on the outside or between two solids: `potential` in V, or `"unconnected": true`: joined to nothing, at one potential that is found and with no charge. Every piece of ceramic needs one that is held. In a resonance they are 0 or unconnected; the frequencies differ |
+| `loads` | `force`, spread evenly over its faces, or `pressure`; not in a resonance |
+| `modes` | a resonance's: how many, 10 if not said |
+
+The set-up's `supports` hold the part, but for `elastic`; a step that is not a resonance needs
+enough of them that the part cannot move or turn as a whole. Solids that touch are bonded. Contact,
+`raw` and any other step are refused. Only ceramic has a potential: its faces that are no electrode
+have no charge.
+
+Its solve step asks for `piezoelectric.static` or `piezoelectric.modes`; openCFS solves it. The
+results hold `DISP`, `potential` and `STRESS`; a resonance's shapes `DISP` and `potential`, the
+furthest movement made 1. results.json's `"piezoelectric"`: `displacement m`, the largest, and
+`displacement at`; `held`, each electrode's `potential V` and `charge C`, and `unconnected`;
+`largest`, each material's `von Mises stress Pa` and where; and `capacitance F` between two
+potentials where nothing loads it. A resonance's are in `"modes"`. See
+[docs/piezoelectric.md](../piezoelectric.md).
+
 ## 5. Settled with the approval (2026-11-17)
 
 1. Units: mm-N-s and m-N-s only in version 1 (David, 2026-11-17).

@@ -12,7 +12,9 @@
 //                                      through the toolkit (77: no openCFS)
 
 #include "core/ResultsSeries.h"
+#include "core/Ceramic.h"
 #include "core/Setup.h"
+#include "core/Stress.h"
 #include "core/StudyEdit.h"
 #include "core/Toolkit.h"
 #include "mesh/Boundary.h"
@@ -21,6 +23,7 @@
 #include "opencfs/AcousticCase.h"
 #include "opencfs/ElectricCase.h"
 #include "opencfs/MagneticCase.h"
+#include "opencfs/PiezoCase.h"
 #include "opencfs/Tetrahedra.h"
 
 #include <QDir>
@@ -144,6 +147,70 @@ Slabs space(const QByteArray &openings = "[]", const QByteArray &near = R"({"Spe
 }
 
 } // namespace
+
+// The two boxes as a stack: both of PZT-4, 10 mm each along x, poled towards each
+// other, an electrode where they meet; free but for three planes of symmetry.
+QByteArray stackText(int near, int far, int left, int right, int bond, const std::vector<int> &low, const std::vector<int> &front,
+                     const QByteArray &middle, const QByteArray &loads)
+{
+    auto list = [](const std::vector<int> &of) {
+        QStringList out;
+        for (int f : of)
+            out << QString::number(f);
+        return out.join(", ");
+    };
+    return QString(R"({"units": "mm-N-s", "groups": {"Near": {"solids": [%1]}, "Far": {"solids": [%2]}, "Left": {"faces": [%3]},
+        "Right": {"faces": [%4]}, "Middle": {"faces": [%5]}, "Low": {"faces": [%6]}, "Front": {"faces": [%7]}},
+        "materials": {"PZT-4": {"ceramic": "PZT-4"}}, "assign": {"Near": "PZT-4", "Far": "PZT-4"},
+        "supports": [{"group": "Left", "symmetry": true}, {"group": "Low", "symmetry": true}, {"group": "Front", "symmetry": true}],
+        "steps": [{"name": "Stack -- two", "kind": "piezoelectric",
+                   "poling": [{"group": "Near", "along": {"x": 1}}, {"group": "Far", "along": {"x": -1}}],
+                   "potentials": [{"group": "Left", "potential": 0}, {"group": "Right", "potential": 0}, {"group": "Middle", %8}],
+                   "loads": %9}]})")
+        .arg(near).arg(far).arg(left).arg(right).arg(bond).arg(list(low), list(front), QString(middle), QString(loads)).toUtf8();
+}
+struct Stack {
+    ResultsSeries mesh;
+    Setup setup;
+    QJsonObject written;  // the set-up as JSON
+};
+Stack stack(const QByteArray &middle, const QByteArray &loads, const QByteArray &swap = {}, const QByteArray &with = {})
+{
+    Stack out;
+    QString error;
+    out.mesh = gf::mesh::meshStep(QString(GF_FIXTURES) + "/step/twoboxes.step", {5, 2}, &error);
+    CHECK(error.isEmpty());
+    vtkUnstructuredGrid *grid = out.mesh.points.front().grid;
+    // Each face by the plane all its nodes lie in.
+    int left = 0, right = 0, bond = 0;
+    std::vector<int> low, front;
+    for (const auto &set : out.mesh.sets) {
+        if (!set.nodes || !set.name.startsWith("Face"))
+            continue;
+        const int f = set.name.mid(4).toInt();
+        auto flat = [&](int d, double at) {
+            return std::all_of(set.members.begin(), set.members.end(), [&](vtkIdType p) { return std::abs(grid->GetPoint(p)[d] - at) < 1e-6; });
+        };
+        if (flat(0, 0)) left = f;
+        if (flat(0, 20)) right = f;
+        if (flat(0, 10)) bond = f;
+        if (flat(2, grid->GetBounds()[4])) low.push_back(f);
+        if (flat(1, grid->GetBounds()[2])) front.push_back(f);
+    }
+    CHECK(left && right && bond && low.size() == 2 && front.size() == 2);
+    const int near = gf::mesh::solidsOfFace(out.mesh, left).at(0), far = gf::mesh::solidsOfFace(out.mesh, right).at(0);
+    QByteArray text = stackText(near, far, left, right, bond, low, front, middle, loads);
+    if (!swap.isEmpty()) {
+        CHECK(text.contains(swap));
+        text.replace(swap, with);
+    }
+    out.written = QJsonDocument::fromJson(text).object();
+    out.setup = readSetup(out.written, &error);
+    if (!error.isEmpty())
+        std::printf("  %s\n", qPrintable(error));
+    CHECK(error.isEmpty() && gf::mesh::addGroupSets(out.mesh, out.setup, &error));
+    return out;
+}
 
 // A second-order field in each of two boxes, another in each, known at the
 // elements' centers only: it is found again at every node, and where the boxes
@@ -375,6 +442,111 @@ CASE(two_slabs_between_plates_give_the_hand_answer)
     }
 }
 
+// 1000 V on the middle electrode, by hand from PZT-4's own d and K: the field in
+// each block is 1e5 V/m against its poling, so each shortens by d33 V = 0.289 um and
+// widens by 0.123 um over its 10 mm; nothing is stressed; the middle takes 2 K33 eps0 A V / l.
+CASE(a_stack_of_two_blocks_moves_and_charges_as_by_hand)
+{
+    const Ceramic &c = *ceramic("PZT-4");
+    const double eps = 8.8541878188e-12;
+    const Stack s = stack(R"("potential": 1000)", "[]");
+    QString error;
+    const PiezoCase made = piezoCase(s.setup, s.mesh, &error);
+    CHECK(made.ok() && error.isEmpty());
+    if (!made.ok()) {
+        std::printf("  %s\n", qPrintable(error));
+        return;
+    }
+    CHECK(made.parts.size() == 2 && made.electrodes.size() == 3 && !made.electrodes[2].outside && made.electrodes[0].outside && !made.resonances && made.free == 0);
+    CHECK(made.charged.size() == size_t(s.mesh.points.front().grid->GetNumberOfPoints()));
+    CHECK(made.input.contains("<potential name=\"e3\" value=\"1000\"/>") && made.input.contains("<ground name=\"e1\"/>") && !made.input.contains("-- two"));
+    CHECK(made.input.count("<fix name=") == 3 && made.input.contains("elecCharge") && made.materials.count("piezoCoupling") == 4);
+    vtkUnstructuredGrid *grid = s.mesh.points.front().grid;
+    const double *box = grid->GetBounds();
+    auto answer = [&](double along, double across, double volts, PiezoAnswers *a) {
+        PiezoState state;
+        for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+            const double *x = grid->GetPoint(p);
+            state.moved.insert(state.moved.end(), {along * x[0] * 1e-3, across * (x[1] - box[2]) * 1e-3, across * (x[2] - box[4]) * 1e-3});
+            state.potential.push_back(volts * (1 - std::abs(x[0] - 10) / 10));
+        }
+        return piezoResults(s.setup, s.mesh, made, {state}, a, &error);
+    };
+    // Near is poled along +x and its field, from 1000 V at x = 10 to 0 at x = 0, points along -x.
+    const double field = -1e5;
+    PiezoAnswers a;
+    const ResultsSeries r = answer(c.d33 * field, c.d31 * field, 1000, &a);
+    CHECK(error.isEmpty() && r.points.size() == 1 && a.charges.size() == 3 && a.largest.size() == 1);
+    if (a.charges.size() != 3 || a.largest.empty())
+        return;
+    const double q = 2 * c.k33 * eps * 1e-4 * 1e5;
+    CHECK(near(a.charges[2], q, 1e-6) && near(a.charges[0], -q / 2, 1e-6) && near(a.charges[1], -q / 2, 1e-6));
+    CHECK(a.capacitance && near(*a.capacitance, q / 1000, 1e-6));
+    CHECK(a.largest[0].stress < 1);  // Pa
+    CHECK(near(a.moved, std::hypot(c.d33 * 1e5 * 0.02, c.d31 * 1e5 * 0.01, c.d31 * 1e5 * 0.01), 1e-6));
+    vtkPointData *data = r.points[0].grid->GetPointData();
+    CHECK(data->GetArray("DISP") && data->GetArray("STRESS") && data->GetArray("potential") && data->GetArray(kVonMisesName));
+    vtkIdType far = 0;
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        if (std::hypot(grid->GetPoint(p)[0] - 20, grid->GetPoint(p)[1] - box[2], grid->GetPoint(p)[2] - box[4]) < 1e-6)
+            far = p;
+    CHECK(data->GetArray("DISP") && near(data->GetArray("DISP")->GetComponent(far, 0), c.d33 * field * 20, 1e-6));  // mm
+
+    // Squeezed along x by 1 MPa with the middle unconnected: it takes -d33 T / (K33 eps0)
+    // a length, the same from either side, and holds no charge.
+    const Stack squeezed = stack(R"("unconnected": true)", R"([{"group": "Right", "pressure": 1}])");
+    const PiezoCase pressed = piezoCase(squeezed.setup, squeezed.mesh, &error);
+    CHECK(pressed.ok() && pressed.input.contains("<constraint name=\"e3\"/>") && pressed.input.contains("<pressure name=\"e7\" value=\"1000000\"/>"));
+    const double e = c.d33 * 1e6 / (c.k33 * eps);  // V/m, along the poling
+    PiezoAnswers b;
+    const ResultsSeries at = answer(-c.s33 * 1e6 + c.d33 * e, -c.s13 * 1e6 + c.d31 * e, -e * 0.01, &b);
+    CHECK(error.isEmpty() && b.charges.size() == 3 && std::abs(b.charges[2]) < 1e-6 * q && b.largest.size() == 1 && near(b.largest[0].stress, 1e6, 1e-6));
+    CHECK(near(at.points[0].grid->GetPointData()->GetArray("STRESS")->GetComponent(far, 0), -1, 1e-6));  // MPa
+}
+
+CASE(a_force_is_spread_over_its_faces_and_a_metal_has_no_potential)
+{
+    // The far block steel, then: poled no more, pulled by 50 N on 100 mm2.
+    QString error;
+    Stack s = stack(R"("potential": 1000)", R"([{"group": "Right", "force": {"x": 50}}])");
+    AnalysisStep &step = s.setup.steps.front();
+    step.poling.pop_back();
+    step.potentials.erase(step.potentials.begin() + 1);  // Right's
+    Material steel;
+    steel.name = "Steel";
+    steel.values = {{"YoungsModulus", 210000}, {"PoissonRatio", 0.3}};
+    s.setup.materials.push_back(steel);
+    s.setup.assign["Far"] = "Steel";
+    const PiezoCase made = piezoCase(s.setup, s.mesh, &error);
+    if (!made.ok())
+        std::printf("  %s\n", qPrintable(error));
+    CHECK(made.ok() && made.parts.size() == 2 && made.charged.size() < size_t(s.mesh.points.front().grid->GetNumberOfPoints()));
+    const int metal = made.ok() && made.parts[0].ceramic ? 1 : 0;
+    CHECK(made.ok() && near(made.parts[size_t(metal)].is.stiffness[0][0], 2.1e11 * 0.7 / (1.3 * 0.4), 1e-9) && near(made.parts[size_t(metal)].is.stiffness[5][5], 2.1e11 / 2.6, 1e-9));
+    CHECK(made.input.section("<electrostatic>", 1).section("</regionList>", 0, 0).count("<region ") == 1);
+    const double traction = made.input.section("<traction", 1).section("value=\"", 1).section('"', 0, 0).toDouble();
+    CHECK(near(traction, 5e5, 1e-9));
+    // An electrode on the steel is none.
+    step.potentials.push_back({"Right", 5, {}, false});
+    CHECK(!piezoCase(s.setup, s.mesh, &error).ok() && error.contains("something else than ceramic"));
+}
+
+CASE(what_a_piezo_part_cannot_be_is_refused)
+{
+    auto why = [](const QByteArray &swap, const QByteArray &with, const QByteArray &middle = R"("potential": 1000)") {
+        const Stack s = stack(middle, "[]", swap, with);
+        QString error;
+        CHECK(!piezoCase(s.setup, s.mesh, &error).ok());
+        return error;
+    };
+    CHECK(why(R"({"group": "Near", "along": {"x": 1}}, )", "").contains("not poled"));
+    CHECK(why(R"("supports": [{"group": "Left", "symmetry": true}, )", R"("supports": [)").contains("can still move or turn"));
+    CHECK(why(R"({"group": "Front", "symmetry": true})", R"({"group": "Front", "symmetry": true}, {"group": "Left", "elastic": {"stiffness": 5}})").contains("elastic"));
+    CHECK(why(R"({"group": "Left", "potential": 0}, {"group": "Right", "potential": 0}, )", "", R"("unconnected": true)").contains("no electrode held at a potential"));
+    CHECK(why(R"({"group": "Right", "potential": 0})", R"({"group": "Low", "potential": 0})").contains("touch"));
+    CHECK(why("1000", "0").contains("nothing drives it"));
+}
+
 // By hand: 10 mm each of 1e6 and 4e6 S/m over 1e-4 m2 in a row are 1e-4 and
 // 0.25e-4 ohm. 50 A through them drops 5 and 1.25 mV; the current density is
 // 0.5 A/mm2 everywhere, and the heat I2R = 0.3125 W, 0.25 and 0.0625 mW/mm3.
@@ -560,6 +732,43 @@ int magneticAsByHand(const QJsonObject &results, const QString &folder)
     return failures == 0 ? 0 : 1;
 }
 
+// PZT-4 poled across it: 20 mm of it rings along its length at 1 / (2 l sqrt(rho s11E))
+// with its electrodes joined, and with one unconnected where tan(X)/X = -(1 - k31^2)/k31^2,
+// X = pi f l sqrt(rho s11E). A 1 mm layer of it on as much steel, 20 mm long, bends by
+// k l^2 / 2, k Timoshenko's for two layers, one of which would shorten alone.
+int piezoAsByHand(const QJsonObject &results, bool strip, bool open)
+{
+    const Ceramic &c = *ceramic("PZT-4");
+    CHECK(results["warnings"].toArray().isEmpty());
+    if (strip) {
+        const QJsonObject piezo = results["piezoelectric"].toObject();
+        const double h = 1e-3, n = 1 / c.s11 / 2.1e11, strain = std::abs(c.d31) * 200 / h;
+        const double hand = 6 * strain * 4 / (2 * h * (12 + (1 + n) * (1 + 1 / n))) * 0.02 * 0.02 / 2, got = piezo["displacement m"].toDouble();
+        std::printf("the tip moves %.6g m, by a beam's hand answer %.6g: %+.2f %%\n", got, hand, 100 * (got / hand - 1));
+        CHECK(near(got, hand, 0.05));
+        const QJsonArray held = piezo["held"].toArray();
+        CHECK(held.size() == 2 && near(held[0]["charge C"].toDouble(), -held[1]["charge C"].toDouble(), 1e-6));
+        // Between the charge of a plate free to move and one held flat across its length and width.
+        const double eps = 8.8541878188e-12, free = c.k33 * eps * 4e-5 / h * 200, most = std::abs(held[0]["charge C"].toDouble());
+        std::printf("the charge %.6g C; of a free plate %.6g\n", most, free);
+        CHECK(most < free && most > (c.k33 * eps - 2 * c.d31 * c.d31 / (c.s11 + c.s12)) * 4e-5 / h * 200);
+        return failures == 0 ? 0 : 1;
+    }
+    const double joined = 1 / (2 * 0.02 * std::sqrt(c.density * c.s11)), k2 = c.d31 * c.d31 / (c.s11 * c.k33 * 8.8541878188e-12), pi = std::acos(-1.0);
+    double low = pi / 2 + 1e-9, high = pi - 1e-9;
+    for (int i = 0; i < 100; ++i) {
+        const double x = (low + high) / 2;
+        (std::tan(x) / x < -(1 - k2) / k2 ? low : high) = x;
+    }
+    const double hand = open ? joined * low * 2 / pi : joined;
+    const QJsonArray modes = results["modes"].toArray();
+    CHECK(modes.size() == 10);
+    const double got = modes.last()["frequency"].toDouble();
+    std::printf("along its length it rings at %.6g Hz, by hand %.6g: %+.3f %%\n", got, hand, 100 * (got / hand - 1));
+    CHECK(near(got, hand, 1e-3));
+    return failures == 0 ? 0 : 1;
+}
+
 int solveExample(const QString &gfStudy, const QString &examples, const QString &folder)
 {
     const std::optional<QString> cfs = namedProgram("cfs");
@@ -568,15 +777,27 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         return 77;
     }
     const bool bar = QDir(examples).dirName() == "copper-busbar", pipe = QDir(examples).dirName().startsWith("organ-pipe"),
-               wire = QDir(examples).dirName() == "wire-in-iron-tube";
+               wire = QDir(examples).dirName() == "wire-in-iron-tube", strip = QDir(examples).dirName() == "piezo-strip", rod = QDir(examples).dirName() == "piezo-bar";
     const bool shut = QDir(folder).dirName().endsWith("closed");  // its mouth closed
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
-    for (const char *f : {"study.json", bar ? "bar.step" : pipe ? "pipe.step" : wire ? "wire.step" : "gap.step"})
+    for (const char *f : {"study.json", bar || rod ? "bar.step" : strip ? "strip.step" : pipe ? "pipe.step" : wire ? "wire.step" : "gap.step"})
         CHECK(QFile::copy(examples + "/" + f, folder + "/" + f));
     if (shut) {
         QString error;
         CHECK(removeItem(folder, "opening:0:0", &error) && error.isEmpty());
+    }
+    const bool loose = QDir(folder).dirName().endsWith("unconnected");
+    if (loose) {
+        QFile f(folder + "/study.json");
+        CHECK(f.open(QIODevice::ReadOnly));
+        QByteArray text = f.readAll();
+        f.close();
+        const qsizetype at = text.indexOf("\"potential\": 0");
+        CHECK(at > 0);
+        text.replace(at, 14, "\"unconnected\": true");
+        CHECK(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+        f.close();
     }
     QProcess run;
     run.setProcessChannelMode(QProcess::MergedChannels);
@@ -595,6 +816,8 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         return soundsAsByHand(results, !shut);
     if (wire)
         return magneticAsByHand(results, folder);
+    if (strip || rod)
+        return piezoAsByHand(results, strip, loose);
     CHECK(results["warnings"].toArray().isEmpty());
     if (bar) {
         // A quarter ring, 10 to 30 mm from its axis and 5 mm thick, carrying
@@ -630,10 +853,50 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
     return failures == 0 ? 0 : 1;
 }
 
+// The stack of two blocks solved by openCFS itself: the electrode between two solids and
+// the two ways they are poled. 1000 V on the middle, every other part by hand.
+int solveStack(const QString &gfStudy, const QString &folder)
+{
+    const std::optional<QString> cfs = namedProgram("cfs");
+    if (!cfs || cfs->isEmpty()) {
+        std::printf("no openCFS (GF_CFS): skipped\n");
+        return 77;
+    }
+    QDir(folder).removeRecursively();
+    QDir().mkpath(folder);
+    CHECK(QFile::copy(QString(GF_FIXTURES) + "/step/twoboxes.step", folder + "/boxes.step"));
+    const QJsonObject study{{"format", "gridforge-study"}, {"version", "1.0"}, {"setup", stack(R"("potential": 1000)", "[]").written},
+        {"steps", QJsonArray{QJsonObject{{"id", "part"}, {"kind", "input"}, {"file", "boxes.step"}},
+            QJsonObject{{"id", "mesh"}, {"kind", "mesh"}, {"by", "gridforge"}, {"inputs", QJsonObject{{"geometry", "part.file"}}}, {"parameters", QJsonObject{{"maxSize", 5}, {"order", 2}}}},
+            QJsonObject{{"id", "solve"}, {"kind", "solve"}, {"by", QJsonObject{{"toolkit", "opencfs"}}}, {"inputs", QJsonObject{{"mesh", "mesh.mesh"}}}, {"parameters", QJsonObject{{"kind", kPiezoStatic}}}}}}};
+    QFile f(folder + "/study.json");
+    CHECK(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(study).toJson()) > 0);
+    f.close();
+    QProcess run;
+    run.setProcessChannelMode(QProcess::MergedChannels);
+    run.start(gfStudy, {"run", folder});
+    CHECK(run.waitForFinished(300000) && run.exitCode() == 0);
+    std::printf("%s", qPrintable(QString::fromUtf8(run.readAll())));
+    QFile file(folder + "/steps/solve/runs/1/results/results.json");
+    CHECK(file.open(QIODevice::ReadOnly));
+    const QJsonObject results = QJsonDocument::fromJson(file.readAll()).object(), piezo = results["piezoelectric"].toObject();
+    const Ceramic &c = *ceramic("PZT-4");
+    const double q = 2 * c.k33 * 8.8541878188e-12 * 1e-4 * 1e5, moved = 1e5 * std::hypot(c.d33 * 0.02, c.d31 * 0.01, c.d31 * 0.01);
+    double middle = 0;
+    for (const QJsonValue &h : piezo["held"].toArray())
+        middle = h["group"] == "Middle" ? h["charge C"].toDouble() : middle;
+    std::printf("the middle takes %.8g C, by hand %.8g; the furthest corner moves %.8g m, by hand %.8g\n", middle, q, piezo["displacement m"].toDouble(), moved);
+    CHECK(results["warnings"].toArray().isEmpty() && near(middle, q, 1e-6) && near(piezo["displacement m"].toDouble(), moved, 1e-6));
+    CHECK(piezo["largest"].toArray()[0].toObject()["von Mises stress Pa"].toDouble() < 10);
+    return failures == 0 ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
+    if (argc == 4 && QString(argv[1]) == "--stack")
+        return solveStack(argv[2], argv[3]);
     if (argc == 5 && QString(argv[1]) == "--solve")
         return solveExample(argv[2], argv[3], argv[4]);
     for (auto &[name, run] : cases()) {

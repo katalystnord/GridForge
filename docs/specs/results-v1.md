@@ -103,8 +103,8 @@ read; a program reads results.json.
 | `toolkit`, `toolkit_version`, `deck` | from GridForge's own toolkits: which, and the solver's input |
 | `show` | the field shown first, if it is said |
 
-By the kind of step also `"heat"` (study spec 4.11), `"flow"` (4.10), `"electric"` (4.16), `"current"` (4.17), `"magnetic"` (4.19), `"response"` (4.12,
-4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1; an acoustic resonance's, 4.18, has no share of mass), `"bolts"` (4.14), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
+By the kind of step also `"heat"` (study spec 4.11), `"flow"` (4.10), `"electric"` (4.16), `"current"` (4.17), `"magnetic"` (4.19), `"piezoelectric"` (4.20), `"response"` (4.12,
+4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1; an acoustic resonance's, 4.18, and a piezoelectric one's, 4.20, have no share of mass), `"bolts"` (4.14), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
 what it was trained over, and the error measured on cases kept from it.
 
 ## 5. Read with

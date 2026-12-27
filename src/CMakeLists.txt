@@ -146,7 +146,7 @@ target_compile_definitions(gf_mesh PRIVATE OCCGEOMETRY  # Netgen's OCC interface
 # --- gf_opencfs: the openCFS back end's files, headless -------------------------
 # openCFS is MIT and is run, never linked: its input and its HDF5 results are
 # files, written and read here. gf_mesh says which face each outside side is on.
-add_library(gf_opencfs STATIC opencfs/Tetrahedra.cpp opencfs/ElectricCase.cpp opencfs/AcousticCase.cpp opencfs/MagneticCase.cpp)
+add_library(gf_opencfs STATIC opencfs/Tetrahedra.cpp opencfs/ElectricCase.cpp opencfs/AcousticCase.cpp opencfs/MagneticCase.cpp opencfs/PiezoCase.cpp)
 target_include_directories(gf_opencfs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_opencfs PUBLIC gf_core PRIVATE gf_mesh VTK::hdf5)
 

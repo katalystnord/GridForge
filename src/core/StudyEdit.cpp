@@ -2126,7 +2126,7 @@ void eachUse(QJsonObject &setup, const QString &group,
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
         const QString name = step.value("name").toString();
-        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials", "openings"}) {
+        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials", "openings", "poling"}) {
             QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();

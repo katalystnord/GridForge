@@ -145,6 +145,19 @@ std::vector<vtkIdType> sideNodes(const std::vector<vtkIdType> &corners, const Mi
     return side;
 }
 
+std::vector<Weighed> fine()
+{
+    const double a = std::sqrt(3.0 / 7 - 2.0 / 7 * std::sqrt(1.2)), b = std::sqrt(3.0 / 7 + 2.0 / 7 * std::sqrt(1.2));
+    const double wa = (18 + std::sqrt(30.0)) / 72, wb = (18 - std::sqrt(30.0)) / 72;
+    const std::array<std::array<double, 2>, 4> line{{{(1 - b) / 2, wb}, {(1 - a) / 2, wa}, {(1 + a) / 2, wa}, {(1 + b) / 2, wb}}};
+    std::vector<Weighed> out;
+    for (const auto &[u, wu] : line)
+        for (const auto &[v, wv] : line)
+            for (const auto &[w, ww] : line)
+                out.push_back({{u, v * (1 - u), w * (1 - u) * (1 - v)}, wu * wv * ww * (1 - u) * (1 - u) * (1 - v)});
+    return out;
+}
+
 std::vector<vtkIdType> piecesOf(vtkUnstructuredGrid *grid)
 {
     const size_t nodes = size_t(grid->GetNumberOfPoints());
@@ -452,7 +465,7 @@ std::vector<V> readCells(const QString &path, const gf::core::ResultsSeries &mes
 }
 
 std::vector<double> readNodesAt(const QString &path, const gf::core::ResultsSeries &mesh, double toMeters,
-                                const QByteArray &result, int step, const std::vector<vtkIdType> &points, QString *error)
+                                const QByteArray &result, int step, const std::vector<vtkIdType> &points, QString *error, size_t width)
 {
     error->clear();
     auto fail = [&](const QString &why) {
@@ -477,29 +490,31 @@ std::vector<double> readNodesAt(const QString &path, const gf::core::ResultsSeri
                 return fail(QString("node %1 lies elsewhere than the mesh's").arg(p + 1));
     }
     const QByteArray results = "/Results/Mesh/MultiStep_1/Step_" + QByteArray::number(step) + "/" + result;
-    std::vector<double> out(nodes, std::numeric_limits<double>::quiet_NaN());
+    std::vector<double> out(width * nodes, std::numeric_limits<double>::quiet_NaN());
     for (int r = 1;; ++r) {
         const QByteArray name = "r" + QByteArray::number(r);
         const std::vector<double> which = file.numbers("/Mesh/Regions/" + name + "/Nodes", 1);
         if (which.empty())
             break;
-        const std::vector<double> values = file.numbers(results + "/" + name + "/Nodes/Real", 1);
+        const std::vector<double> values = file.numbers(results + "/" + name + "/Nodes/Real", width);
         if (values.empty())
             continue;  // a region it is not solved in, as the air beside a current
-        if (which.size() != values.size())
-            return fail(QString("region %1 has %2 nodes and %3 values of %4").arg(QString(name)).arg(which.size()).arg(values.size()).arg(QString(result)));
+        if (width * which.size() != values.size())
+            return fail(QString("region %1 has %2 nodes and %3 values of %4").arg(QString(name)).arg(which.size()).arg(values.size() / width).arg(QString(result)));
         for (size_t k = 0; k < which.size(); ++k) {
             if (!(which[k] >= 1 && which[k] <= double(nodes)))
                 return fail(QString("region %1 names a node there is not").arg(QString(name)));
-            out[size_t(which[k]) - 1] = values[k];
+            for (size_t d = 0; d < width; ++d)
+                out[width * (size_t(which[k]) - 1) + d] = values[width * k + d];
         }
     }
     std::vector<double> wanted;
-    for (vtkIdType p : points) {
-        if (!std::isfinite(out[size_t(p)]))
-            return fail(QString("no %2 at node %1").arg(p + 1).arg(QString(result)));
-        wanted.push_back(out[size_t(p)]);
-    }
+    for (vtkIdType p : points)
+        for (size_t d = 0; d < width; ++d) {
+            if (!std::isfinite(out[width * size_t(p) + d]))
+                return fail(QString("no %2 at node %1").arg(p + 1).arg(QString(result)));
+            wanted.push_back(out[width * size_t(p) + d]);
+        }
     return wanted;
 }
 

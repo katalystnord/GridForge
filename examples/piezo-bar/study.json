@@ -1,0 +1,90 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Bar": {
+    "solids": [
+     1
+    ]
+   },
+   "Top": {
+    "faces": [
+     6
+    ]
+   },
+   "Bottom": {
+    "faces": [
+     5
+    ]
+   }
+  },
+  "materials": {
+   "PZT-4": {
+    "ceramic": "PZT-4"
+   }
+  },
+  "assign": {
+   "Bar": "PZT-4"
+  },
+  "steps": [
+   {
+    "name": "Ringing",
+    "kind": "piezoelectric resonance",
+    "modes": 10,
+    "poling": [
+     {
+      "group": "Bar",
+      "along": {
+       "z": 1
+      },
+      "direction": "+z"
+     }
+    ],
+    "potentials": [
+     {
+      "group": "Top",
+      "potential": 0
+     },
+     {
+      "group": "Bottom",
+      "potential": 0
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "bar.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 0.6,
+    "order": 2
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "opencfs"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "piezoelectric.modes"
+   }
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 // gf-opencfs: the openCFS toolkit's adapter (docs/specs/toolkits-v1.md),
 // for an electric.static solve (study spec 4.16), an electric.current one (4.17),
-// a magnetic.static one (4.19) or an acoustic.modes one (4.18).
+// a magnetic.static one (4.19), an acoustic.modes one (4.18), or a
+// piezoelectric.static or piezoelectric.modes one (4.20).
 //
 //   gf-opencfs JOB
 //
@@ -27,6 +28,7 @@
 #include "opencfs/AcousticCase.h"
 #include "opencfs/ElectricCase.h"
 #include "opencfs/MagneticCase.h"
+#include "opencfs/PiezoCase.h"
 #include "opencfs/Tetrahedra.h"
 
 #include <QCoreApplication>
@@ -335,6 +337,129 @@ int solveMagnetic(const QDir &job, const gf::core::SolveJob &solve, const gf::co
     return 0;
 }
 
+// Parts of piezoelectric ceramic, still or ringing (study spec 4.20).
+int solvePiezo(const QDir &job, const gf::core::SolveJob &solve, const gf::core::Setup &setup)
+{
+    QString error, solver;
+    const gf::opencfs::PiezoCase made = gf::opencfs::piezoCase(setup, solve.mesh, &error);
+    if (!made.ok())
+        return refuse(error, 2);
+    if (made.resonances != (solve.kind == gf::core::kPiezoModes))
+        return refuse(QString("job.json: the solve asks for %1 and the step is a %2").arg(solve.kind, setup.steps.front().kind), 2);
+    if (const int code = writeCase(job, made.mesh, made.materials, made.input); code != 0)
+        return code;
+    const QDir work(job.filePath("work"));
+    const gf::core::AnalysisStep &step = setup.steps.front();
+    const vtkIdType nodes = solve.mesh.points.front().grid->GetNumberOfPoints();
+    if (const int code = runCfs(work, made.resonances ? QString("the %1 lowest resonances at %2 nodes").arg(step.modes).arg(nodes)
+                                                      : QString("the movement and the potential at %1 nodes").arg(nodes),
+                                made.resonances ? "the resonances" : "the movement", &solver); code != 0)
+        return code;
+    say({{"type", "log"}, {"level", "info"}, {"text", made.resonances ? "openCFS finished; holding each frequency against its shape" : "openCFS finished; working out the stress and the charges"}});
+    const double toMeters = setup.units == gf::core::Units::MillimetreNewtonSecond ? 1e-3 : 1;
+    const QString file = work.filePath("results_hdf5/job.cfs");
+    if (!made.resonances)
+        if (const QString why = gf::opencfs::unsettled(textOf(work.filePath("job.info.xml"))); why.contains("did not settle"))
+            return refuse(why, 1);
+    std::vector<double> frequencies{0};
+    if (made.resonances)
+        frequencies = gf::opencfs::readStepValues(file, "mechDisplacement", &error);
+    if (!error.isEmpty())
+        return refuse(error, 1);
+    std::vector<vtkIdType> all;
+    for (vtkIdType p = 0; p < nodes; ++p)
+        all.push_back(p);
+    std::vector<gf::opencfs::PiezoState> states;
+    for (size_t k = 0; k < frequencies.size(); ++k) {
+        gf::opencfs::PiezoState s;
+        s.frequency = frequencies[k];
+        s.moved = gf::opencfs::readNodesAt(file, solve.mesh, toMeters, "mechDisplacement", int(k) + 1, all, &error, 3);
+        if (error.isEmpty())
+            s.potential = gf::opencfs::readNodesAt(file, solve.mesh, toMeters, "elecPotential", int(k) + 1, made.charged, &error);
+        if (!error.isEmpty())
+            return refuse(error, 1);
+        states.push_back(std::move(s));
+    }
+    gf::opencfs::PiezoAnswers answers;
+    gf::core::ResultsSeries results = gf::opencfs::piezoResults(setup, solve.mesh, made, states, &answers, &error);
+    if (!error.isEmpty())
+        return refuse("the results: " + error, 1);
+
+    QStringList notes{"the ceramics' values are typical ones at room temperature and small signals (Morgan Electro Ceramics, TP-226), which vary from batch to batch "
+                      "and change with a strong field, warmth and age",
+                      "only the ceramic has a potential: a metal between two ceramics is one potential only where its faces are an electrode",
+                      "every face of the ceramic that is no electrode has no charge on it"};
+    for (const gf::core::Material &m : setup.materials)
+        if (const gf::core::Ceramic *c = gf::core::ceramic(m.ceramic); c && !c->note.isEmpty())
+            notes << m.ceramic + ": " + c->note;
+    QStringList warnings;
+    QJsonArray times, names;
+    if (made.resonances) {
+        notes << "a shape has no size of its own: its furthest movement is made 1, and its potential goes with it";
+        if (made.free > 0)
+            notes << QString("%1 ways the part can move with nothing bent, at 0 Hz, are left out").arg(made.free);
+        QJsonArray modes;
+        for (size_t k = 0; k < answers.resonances.size(); ++k) {
+            const auto &r = answers.resonances[k];
+            modes.append(QJsonObject{{"mode", int(k) + 1}, {"frequency", r.frequency}});
+            times.append(r.frequency);
+            names.append(results.points[k].name);
+            if (std::abs(r.checked - r.frequency) > 0.01 * r.frequency)
+                warnings << QString("mode %1: openCFS gives %2 Hz, and its shape %3 Hz").arg(k + 1).arg(r.frequency, 0, 'g', 6).arg(r.checked, 0, 'g', 6);
+        }
+        if (int(answers.resonances.size()) < step.modes)
+            warnings << QString("%1 resonances were found of the %2 asked for").arg(answers.resonances.size()).arg(step.modes);
+        // Every one below was found if the highest lies further from where the search began than 0 Hz does.
+        if (!(answers.resonances.back().frequency > std::sqrt(2.0) * made.shift))
+            warnings << "the lowest resonances lie so close to 0 Hz that one below them may be missed; ask for more";
+        if (const int code = finish(job, setup, solver, results, notes, warnings, times, names, "DISP", "modes", modes); code != 0)
+            return code;
+        say({{"type", "log"}, {"level", "info"}, {"text", QString("the lowest resonance %1 Hz").arg(answers.resonances.front().frequency, 0, 'g', 6)}});
+        say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
+        return 0;
+    }
+
+    notes << "the stress and the charges are worked out by GridForge from openCFS's movement and potential (derived)";
+    if (made.parts.size() > 1)
+        notes << "where two parts meet the stress jumps, and the value at their shared nodes is the mean of both sides";
+    double most = 0;
+    for (double q : answers.charges)
+        most = std::max(most, std::abs(q));
+    QJsonArray electrodes, largest;
+    size_t outside = 0;
+    for (size_t e = 0; e < made.electrodes.size(); ++e) {
+        const auto &electrode = made.electrodes[e];
+        QJsonObject o{{"group", electrode.group}, {"potential V", answers.volts[e]}, {"charge C", answers.charges[e]}};
+        if (electrode.unconnected)
+            o["unconnected"] = true;
+        electrodes.append(o);
+        // Two ways to the same number: openCFS's own charge and ours.
+        if (!electrode.outside)
+            continue;
+        const QStringList rows = textOf(work.filePath(QString("history/job-elecCharge-surfRegion-e%1.hist").arg(e + 1))).split('\n', Qt::SkipEmptyParts);
+        bool ok = false;
+        const double own = rows.isEmpty() ? 0 : rows.last().simplified().section(' ', -1).toDouble(&ok);
+        if (ok && ++outside && std::abs(std::abs(own) - std::abs(answers.charges[e])) > 0.05 * most)
+            warnings << QString("openCFS gives the charge on \"%1\" as %2 C, and its potential and movement here %3 C: make the mesh finer").arg(electrode.group).arg(own, 0, 'g', 4).arg(answers.charges[e], 0, 'g', 4);
+    }
+    if (outside == 0)
+        notes << "openCFS's own charges were not told, so ours are not held against them";
+    for (const auto &l : answers.largest)
+        largest.append(QJsonObject{{"material", l.material}, {"von Mises stress Pa", l.stress}, {"at", QJsonArray{l.at[0], l.at[1], l.at[2]}}});
+    QJsonObject piezo{{"held", electrodes}, {"largest", largest}, {"displacement m", answers.moved},
+                      {"displacement at", QJsonArray{answers.movedAt[0], answers.movedAt[1], answers.movedAt[2]}}};
+    if (answers.capacitance)
+        piezo["capacitance F"] = *answers.capacitance;
+    if (const int code = finish(job, setup, solver, results, notes, warnings, {1}, {}, "DISP", "piezoelectric", piezo); code != 0)
+        return code;
+    say({{"type", "log"}, {"level", "info"}, {"text", QString("it moves %1 m at the most").arg(answers.moved, 0, 'g', 6)}});
+    for (size_t e = 0; e < made.electrodes.size(); ++e)
+        if (made.electrodes[e].unconnected)
+            say({{"type", "log"}, {"level", "info"}, {"text", QString("\"%1\" is at %2 V").arg(made.electrodes[e].group).arg(answers.volts[e], 0, 'g', 6)}});
+    say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -350,8 +475,9 @@ int main(int argc, char *argv[])
     if (!error.isEmpty())
         return refuse(error, 2);
     const bool conducts = solve.kind == gf::core::kElectricConduction;
-    if (!conducts && solve.kind != gf::core::kElectrostatic && solve.kind != gf::core::kAcousticModes && solve.kind != gf::core::kMagnetostatic)
-        return refuse(QString("gf-opencfs solves %1, %2, %3 and %4; this job is %5").arg(gf::core::kElectrostatic, gf::core::kElectricConduction, gf::core::kMagnetostatic, gf::core::kAcousticModes, solve.kind), 2);
+    const bool piezo = solve.kind == gf::core::kPiezoStatic || solve.kind == gf::core::kPiezoModes;
+    if (!conducts && !piezo && solve.kind != gf::core::kElectrostatic && solve.kind != gf::core::kAcousticModes && solve.kind != gf::core::kMagnetostatic)
+        return refuse(QString("gf-opencfs solves %1, %2, %3, %4, %5 and %6; this job is %7").arg(gf::core::kElectrostatic, gf::core::kElectricConduction, gf::core::kMagnetostatic, gf::core::kAcousticModes, gf::core::kPiezoStatic, gf::core::kPiezoModes, solve.kind), 2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
@@ -359,6 +485,8 @@ int main(int argc, char *argv[])
         return solveSound(job, solve, setup);
     if (solve.kind == gf::core::kMagnetostatic)
         return solveMagnetic(job, solve, setup);
+    if (piezo)
+        return solvePiezo(job, solve, setup);
     const gf::opencfs::ElectricCase made = gf::opencfs::electricCase(setup, solve.mesh, &error);
     if (!made.ok())
         return refuse(error, 2);

@@ -75,6 +75,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
             source[key] = from;
         out["values"] = values;
         out["source"] = source;
+        if (!m.ceramic.isEmpty())
+            out["ceramic"] = m.ceramic;
         if (!m.hyperfoam.empty()) {
             QJsonArray terms;
             for (const FoamTerm &t : m.hyperfoam)

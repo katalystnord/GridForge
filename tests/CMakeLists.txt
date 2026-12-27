@@ -2735,11 +2735,27 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
             COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/organ-pipe
                     ${CMAKE_CURRENT_BINARY_DIR}/opencfs-pipe-${end})
     endforeach()
+    # Piezoelectric ceramic (study spec 4.20): a stack, exactly; a strip on steel; a bar both ways.
+    # NEGATIVE CHECKS, 2026-12-27, each seen red: the coupling left out of the stress, two of the
+    # stress's parts swapped, one poling for every ceramic, a force not divided by the area, a part
+    # free to turn and ceramic with nothing held taken (test_opencfs); an unconnected electrode
+    # written as joined, a free part's ways to move counted as resonances, the sides between two solids
+    # left out (these solves); a resonance under a voltage taken (test_setup).
+    add_test(NAME opencfs_moves_a_piezo_stack_as_by_hand
+        COMMAND test_opencfs --stack $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/opencfs-stack)
+    add_test(NAME opencfs_bends_a_piezo_strip_as_by_hand
+        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/piezo-strip ${CMAKE_CURRENT_BINARY_DIR}/opencfs-strip)
+    foreach(electrodes joined unconnected)
+        add_test(NAME opencfs_rings_a_piezo_bar_${electrodes}_as_by_hand
+            COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/piezo-bar ${CMAKE_CURRENT_BINARY_DIR}/opencfs-bar-${electrodes})
+    endforeach()
     # 100 A through a wire in a tube of iron (study spec 4.19).
     add_test(NAME opencfs_solves_the_field_of_a_wire_in_iron_to_the_hand_answer
         COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/wire-in-iron-tube
                 ${CMAKE_CURRENT_BINARY_DIR}/opencfs-wire)
-    set_tests_properties(opencfs_solves_the_field_of_a_wire_in_iron_to_the_hand_answer opencfs_rings_an_organ_pipe_open_as_by_hand opencfs_rings_an_organ_pipe_closed_as_by_hand
+    set_tests_properties(opencfs_moves_a_piezo_stack_as_by_hand opencfs_bends_a_piezo_strip_as_by_hand
+                         opencfs_rings_a_piezo_bar_joined_as_by_hand opencfs_rings_a_piezo_bar_unconnected_as_by_hand
+                         opencfs_solves_the_field_of_a_wire_in_iron_to_the_hand_answer opencfs_rings_an_organ_pipe_open_as_by_hand opencfs_rings_an_organ_pipe_closed_as_by_hand
                          opencfs_solves_the_spherical_capacitor_to_the_hand_answer
                          opencfs_solves_the_bent_busbar_to_the_hand_answer PROPERTIES
         ENVIRONMENT "GF_CFS=${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)

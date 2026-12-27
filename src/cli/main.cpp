@@ -1299,7 +1299,21 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
             values.push_back({"strongest field in " + l["material"].toString(), "T", l["flux density T"].toDouble()});
         return values;
     }
-    if (gf::core::isAcoustic(setup)) {
+    if (const QJsonObject piezo = report["piezoelectric"].toObject(); !piezo.isEmpty()) {
+        error->clear();
+        values.push_back({"largest displacement", mm ? "mm" : "m", piezo["displacement m"].toDouble() * (mm ? 1e3 : 1)});
+        if (piezo.contains("capacitance F"))
+            values.push_back({"capacitance", "F", piezo["capacitance F"].toDouble()});
+        for (const QJsonValue &h : piezo["held"].toArray())
+            if (h["unconnected"].toBool())
+                values.push_back({"potential of " + h["group"].toString(), "V", h["potential V"].toDouble()});
+            else
+                values.push_back({"charge on " + h["group"].toString(), "C", h["charge C"].toDouble()});
+        for (const QJsonValue &l : piezo["largest"].toArray())
+            values.push_back({"largest von Mises stress in " + l["material"].toString(), mm ? "MPa" : "Pa", l["von Mises stress Pa"].toDouble() * (mm ? 1e-6 : 1)});
+        return values;
+    }
+    if (gf::core::isAcoustic(setup) || setup.steps.front().kind == gf::core::kPiezoResonance) {
         error->clear();
         for (const QJsonValue &m : report["modes"].toArray())
             if (values.size() < 3)

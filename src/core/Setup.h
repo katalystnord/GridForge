@@ -93,6 +93,9 @@ struct Material {
     QString library;
     // The cards `card` inherits values from, in the study, nearest first.
     QStringList parents;
+    // A piezoelectric ceramic (core/Ceramic) by its name, "PZT-5A": all its numbers are
+    // that table's, in place of any above (study spec 4.20).
+    QString ceramic;
 };
 
 // A given movement of some directions (the others free), or none.
@@ -270,10 +273,25 @@ inline const QString kAcousticModes = QStringLiteral("acoustic.modes");
 // the outside.
 inline const QString kMagneticField = QStringLiteral("magnetic field");
 inline const QString kMagnetostatic = QStringLiteral("magnetic.static");
+// Parts of piezoelectric ceramic, bonded to others or alone (study spec 4.20): how far
+// they move under a voltage and what they give when pressed; or what they ring at.
+inline const QString kPiezo = QStringLiteral("piezoelectric");
+inline const QString kPiezoStatic = QStringLiteral("piezoelectric.static");
+inline const QString kPiezoResonance = QStringLiteral("piezoelectric resonance");
+inline const QString kPiezoModes = QStringLiteral("piezoelectric.modes");
 struct Potential {
     QString group;
     double volts = 0;
     std::optional<double> amps;  // the current into the part there, which settles its potential
+    bool unconnected = false;  // a piezoelectric step's: an electrode joined to nothing, at whatever potential it takes
+};
+
+// Which way the ceramic of a group of solids is poled: the way it lengthens
+// when its field points against it.
+struct Poling {
+    QString group;
+    std::array<double, 3> along{};       // its length does not matter
+    std::optional<Direction> direction;  // how it was given, if not by components
 };
 
 struct AnalysisStep {
@@ -320,6 +338,7 @@ struct AnalysisStep {
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
     std::vector<Potential> potentials;  // "electric field", "electric current": what is held at a potential
+    std::vector<Poling> poling;        // the piezoelectric steps': of each ceramic solid
     QStringList open;                  // "acoustic resonance": the groups of faces open to the air
     std::vector<Moving> moving;        // "impact", "response over time": what moves as it starts, and how fast
     // Its turbulence model: empty, laminar; or kOmegaSst, Menter's k-omega
@@ -425,7 +444,10 @@ QString withArticle(const QString &kind);
 bool isMagnetic(const Setup &setup);
 // Whether a group of faces may be given its current: an electric current's, a magnetic field's.
 bool takesCurrent(const AnalysisStep &step);
-// One of openCFS's, the only step of its study: electric, or acoustic.
+// Of piezoelectric ceramic: under a voltage or a load, or its resonances.
+bool isPiezo(const AnalysisStep &step);
+bool isPiezo(const Setup &setup);
+// One of openCFS's, the only step of its study: electric, acoustic or piezoelectric.
 bool byOpenCfs(const AnalysisStep &step);
 bool byOpenCfs(const Setup &setup);
 bool electricDriven(const AnalysisStep &step);

@@ -47,6 +47,14 @@ Shapes shapesAt(const std::vector<V> &x, const V &at);
 // element's energy. Each a quarter of the parent's sixth.
 std::array<V, 4> gauss();
 V parentOf(size_t node);
+struct Weighed {
+    V at;
+    double weight;  // of the parent's volume, a sixth
+};
+// The parent tetrahedron as a cube folded onto it, four points along each
+// side: exact to the sixth power, and a quadratic element's pressure squared
+// is the fourth.
+std::vector<Weighed> fine();
 
 // VTK's type of the first cell that is no tetrahedron; 0 if all are.
 int otherThanTetrahedra(vtkUnstructuredGrid *grid);
@@ -82,7 +90,8 @@ std::vector<double> readNodes(const QString &path, const gf::core::ResultsSeries
                               const QByteArray &result, int step, QString *error);
 // The same where only some of the mesh has it: at `points`, by their numbers in it.
 std::vector<double> readNodesAt(const QString &path, const gf::core::ResultsSeries &mesh, double toMeters,
-                                const QByteArray &result, int step, const std::vector<vtkIdType> &points, QString *error);
+                                const QByteArray &result, int step, const std::vector<vtkIdType> &points, QString *error,
+                                size_t width = 1);  // numbers to a point: 3 for a vector
 // A vector `result` for each of the mesh's cells, from its analysis `multiStep`, counted from 1.
 std::vector<V> readCells(const QString &path, const gf::core::ResultsSeries &mesh, const QByteArray &result, int multiStep,
                          QString *error);

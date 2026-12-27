@@ -37,6 +37,7 @@ QStringList neededValues(const Setup &setup)
             sound = true;
             continue;
         }
+        mass = mass || step.kind == kPiezoResonance;  // of what is not ceramic, which has its own
         if (step.kind != "heat")
             (step.kind == "flow" ? flow : solid) = true;
         mass = mass || step.kind == "frequency" || step.kind == kImpact || ofModes(step);

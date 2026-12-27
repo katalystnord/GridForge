@@ -327,7 +327,7 @@ settled.)
 | CalculiX | solve | structural.static | ccx GPL-2.0-only, run as a process |
 | Gmsh | mesh | tetrahedral and hexahedral solid meshes | GPL-2.0-or-later, run as a process; built 2026-11-28 (gf-gmsh): tetrahedra of any solid, hexahedra of blocks (transfinite), linear or quadratic |
 | OpenFOAM® | solve | structural.static (2026-12-12), fluid.incompressible.steady (2026-12-13), fluid.incompressible.transient (2026-12-24) | Foundation and OpenCFD lines as two adapters or one with a switch; OpenCFD's notices shown |
-| openCFS | solve | electric.static (2026-12-26), electric.current, acoustic.modes and magnetic.static (2026-12-27) | MIT, run as a process |
+| openCFS | solve | electric.static (2026-12-26), electric.current, acoustic.modes, magnetic.static, piezoelectric.static and piezoelectric.modes (2026-12-27) | MIT, run as a process |
 
 ## 9. In code so far (2026-11-14)
 

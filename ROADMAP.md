@@ -777,7 +777,10 @@ Recommended first, for David to decide.
   space rings at ([docs/sound.md](docs/sound.md)) built 2026-12-27, both with their
   forms in the window. So is the magnetic field a steady current makes
   ([docs/magnetic-fields.md](docs/magnetic-fields.md)); still open there: a coil closed
-  on itself, permanent magnets, iron that saturates, the force on a part. Piezo parts next.
+  on itself, permanent magnets, iron that saturates, the force on a part. Piezoelectric ceramic
+  ([docs/piezoelectric.md](docs/piezoelectric.md)): the format, the solve and four ceramics built
+  2026-12-27; its form in the window next, with a way to hide a part so that a face
+  between two can be picked.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
 

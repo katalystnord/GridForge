@@ -1,4 +1,6 @@
 #include "core/Setup.h"
+
+#include "core/Ceramic.h"
 #include "core/JsonNumber.h"
 
 #include <tuple>
@@ -592,7 +594,7 @@ void readElectric(const Setup &s, const QJsonObject &st, const QString &where, A
         for (int f : s.group(name)->faces)
             if (const auto [had, fresh] = taken.emplace(f, name); !fresh)
                 fault(at, QString("face %1 is in \"%2\" and in \"%3\"; a face has one potential").arg(f).arg(had->second, name));
-        step.potentials.push_back({name, o["potential"].toDouble(), amps ? std::optional<double>(o["current"].toDouble()) : std::nullopt});
+        step.potentials.push_back({name, o["potential"].toDouble(), amps ? std::optional<double>(o["current"].toDouble()) : std::nullopt, false});
     }
     for (const QJsonValue &v : st["output"].toArray())
         step.output << v.toString();
@@ -624,6 +626,102 @@ void readAcoustic(const Setup &s, const QJsonObject &st, const QString &where, A
             if (const auto [had, fresh] = taken.emplace(f, name); !fresh)
                 fault(at, QString("face %1 is in \"%2\" and in \"%3\"; it is one opening's").arg(f).arg(had->second, name));
         step.open << name;
+    }
+    for (const QJsonValue &v : st["output"].toArray())
+        step.output << v.toString();
+}
+
+// A step of piezoelectric ceramic (study spec 4.20): its electrodes, which way it is
+// poled, and for one that is still, what presses it.
+void readPiezo(const Setup &s, const QJsonObject &st, const QString &where, AnalysisStep &step)
+{
+    const bool rings = step.kind == kPiezoResonance;
+    const QString a = "a " + step.kind + " step";
+    for (const QString &key : st.keys())
+        if (!QStringList{"name", "kind", "output", "potentials", "poling", rings ? "modes" : "loads"}.contains(key))
+            fault(where + "." + key, key == "supports" ? a + " has none of its own; give them in \"supports\""
+                                     : key == "loads"  ? a + " takes none; what a part rings at goes by no load"
+                                                       : a + " has none");
+    if (rings) {
+        step.modes = 10;
+        if (st.contains("modes")) {
+            const std::optional<int> n = wholeNumber(st["modes"], 1);
+            if (!n)
+                fault(where + ".modes", st["modes"].toVariant().toString() + "; " + a + " finds 1 or more modes, a whole number");
+            step.modes = *n;
+        }
+    }
+    std::map<int, QString> taken;  // face -> the electrode it is
+    const QJsonArray potentials = st["potentials"].toArray();
+    for (int k = 0; k < potentials.size(); ++k) {
+        const QString at = where + QString(".potentials[%1]").arg(k);
+        const QJsonObject o = only(potentials[k], at, {"group", "potential", "unconnected"});
+        Potential p;
+        p.group = o["group"].toString();
+        needGroup(s, p.group, at);
+        if (s.group(p.group)->faces.empty())
+            fault(at, QString("an electrode is a group of faces; group \"%1\" has none").arg(p.group));
+        p.unconnected = flag(o, "unconnected", at);
+        if (p.unconnected && o.contains("potential"))
+            fault(at, "unconnected and at a potential; it is one of them");
+        if (!p.unconnected && (!o["potential"].isDouble() || !std::isfinite(o["potential"].toDouble())))
+            fault(at + ".potential", "not a number, in volts; or \"unconnected\": true");
+        p.volts = o["potential"].toDouble();
+        if (rings && p.volts != 0)
+            fault(at + ".potential", QString("%1 V; what a part rings at goes by no voltage: 0 where the electrodes are joined, or \"unconnected\": true").arg(p.volts));
+        for (int f : s.group(p.group)->faces)
+            if (const auto [had, fresh] = taken.emplace(f, p.group); !fresh)
+                fault(at, QString("face %1 is in \"%2\" and in \"%3\"; it is one electrode's").arg(f).arg(had->second, p.group));
+        step.potentials.push_back(p);
+    }
+    std::map<int, QString> poled;  // solid -> the group that poles it
+    const QJsonArray poling = st["poling"].toArray();
+    for (int k = 0; k < poling.size(); ++k) {
+        const QString at = where + QString(".poling[%1]").arg(k);
+        const QJsonObject o = only(poling[k], at, {"group", "along", "direction"});
+        Poling p;
+        p.group = o["group"].toString();
+        needGroup(s, p.group, at);
+        if (s.group(p.group)->solids.empty())
+            fault(at, QString("solids are poled; group \"%1\" has none").arg(p.group));
+        for (int solid : s.group(p.group)->solids)
+            if (const auto [had, fresh] = poled.emplace(solid, p.group); !fresh)
+                fault(at, QString("solid %1 is poled in \"%2\" already").arg(solid).arg(had->second));
+        const Movement m = movement(o["along"], at + ".along");
+        p.along = {m.x.value_or(0), m.y.value_or(0), m.z.value_or(0)};
+        if (p.along == std::array<double, 3>{})
+            fault(at + ".along", "which way it is poled, {\"z\": 1}");
+        if (o.contains("direction")) {
+            Load as;  // checked against its numbers as a force's is
+            as.kind = Load::Kind::Force;
+            as.vector = m;
+            p.direction = direction(as, o["direction"], at);
+        }
+        step.poling.push_back(p);
+    }
+    const QJsonArray loads = st["loads"].toArray();
+    for (int k = 0; k < loads.size(); ++k) {
+        const QString at = where + QString(".loads[%1]").arg(k);
+        const QJsonObject l = only(loads[k], at, {"group", "force", "pressure", "direction"});
+        Load load;
+        load.group = l["group"].toString();
+        needGroup(s, load.group, at);
+        if (s.group(load.group)->faces.empty())
+            fault(at, QString("a load is on a group of faces; group \"%1\" has none").arg(load.group));
+        if (l.contains("force") == l.contains("pressure"))
+            fault(at, a + "'s load is a force or a pressure");
+        if (l.contains("force")) {
+            load.kind = Load::Kind::Force;
+            load.vector = movement(l["force"], at + ".force");
+            if (l.contains("direction"))
+                load.direction = direction(load, l["direction"], at);
+        } else {
+            load.kind = Load::Kind::Pressure;
+            load.pressure = plain(l["pressure"], at + ".pressure");
+            if (l.contains("direction"))
+                fault(at + ".direction", "a pressure has none; it is square to its faces");
+        }
+        step.loads.push_back(load);
     }
     for (const QJsonValue &v : st["output"].toArray())
         step.output << v.toString();
@@ -697,7 +795,7 @@ Setup read(const QJsonObject &o)
         nameable(it.key(), "materials");
         const QJsonObject m =
             only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
-                                     "tearing", "parents", "library"});
+                                     "tearing", "parents", "library", "ceramic"});
         for (const char *key : {"card", "plastic"})
             if (m.contains(key) && !m[key].isString())
                 fault(where + "." + key, "the name of a file in the study");
@@ -820,6 +918,20 @@ Setup read(const QJsonObject &o)
                 fault(at, "a metal tears where it has yielded far enough: it needs a plastic curve or Johnson-Cook's law as well");
             material.tears = law;
         }
+        if (m.contains("ceramic")) {
+            material.ceramic = m["ceramic"].toString();
+            if (!ceramic(material.ceramic)) {
+                QStringList known;
+                for (const Ceramic &c : ceramics())
+                    known << c.name;
+                fault(where + ".ceramic", QString("\"%1\" is not one of %2").arg(material.ceramic, known.join(", ")));
+            }
+            for (const char *key : {"card", "plastic", "hyperfoam", "johnson cook", "tearing"})
+                if (m.contains(key))
+                    fault(where + "." + key, "a ceramic's numbers are all its own; take this out, or \"ceramic\"");
+            if (!values.isEmpty())
+                fault(where + ".values", "a ceramic's numbers are all its own; take these out, or \"ceramic\"");
+        }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
             if (!m["parents"].isArray() || material.card.isEmpty())
@@ -890,11 +1002,11 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving", "potentials", "openings"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving", "potentials", "openings", "poling"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
-        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry", "moving", "potentials", "openings"})
+        for (const char *key : {"supports", "loads", "output", "raw", "inlets", "outlets", "symmetry", "moving", "potentials", "openings", "poling"})
             if (st.contains(key) && !st[key].isArray())
                 fault(where + "." + key, "not a list");
         AnalysisStep step;
@@ -906,7 +1018,7 @@ Setup read(const QJsonObject &o)
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
             && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !byOpenCfs(step) && !isHeat(step))
             fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, "
-                                 "thermal stress, electric field, electric current, magnetic field and acoustic resonance are")
+                                 "thermal stress, electric field, electric current, magnetic field, acoustic resonance, piezoelectric and piezoelectric resonance are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
         // Checked alone only: what a heat step leaves behind for a step
@@ -1050,13 +1162,20 @@ Setup read(const QJsonObject &o)
         }
         if (st.contains("openings"))
             fault(where + ".openings", "only an acoustic resonance step has them");
+        if (isPiezo(step)) {
+            readPiezo(s, st, where, step);
+            s.steps.push_back(step);
+            continue;
+        }
+        if (st.contains("poling"))
+            fault(where + ".poling", "only a piezoelectric step has it");
         if (isElectric(step)) {
             readElectric(s, st, where, step);
             s.steps.push_back(step);
             continue;
         }
         if (st.contains("potentials"))
-            fault(where + ".potentials", "only an electric field, electric current or magnetic field step has them");
+            fault(where + ".potentials", "only an electric field, electric current, magnetic field or piezoelectric step has them");
         if (step.kind != "flow")
             for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
@@ -2065,7 +2184,11 @@ bool isMagnetic(const Setup &setup) { return !setup.steps.empty() && setup.steps
 
 bool takesCurrent(const AnalysisStep &step) { return step.kind == kElectricCurrent || step.kind == kMagneticField; }
 
-bool byOpenCfs(const AnalysisStep &step) { return isElectric(step) || step.kind == kAcousticResonance; }
+bool isPiezo(const AnalysisStep &step) { return step.kind == kPiezo || step.kind == kPiezoResonance; }
+
+bool isPiezo(const Setup &setup) { return !setup.steps.empty() && isPiezo(setup.steps.front()); }
+
+bool byOpenCfs(const AnalysisStep &step) { return isElectric(step) || isPiezo(step) || step.kind == kAcousticResonance; }
 
 bool byOpenCfs(const Setup &setup) { return !setup.steps.empty() && byOpenCfs(setup.steps.front()); }
 
