@@ -564,8 +564,8 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
 // the groups of faces held at a potential, each face at one.
 void readElectric(const Setup &s, const QJsonObject &st, const QString &where, AnalysisStep &step)
 {
-    const QString an = "an " + step.kind + " step";
-    const bool current = step.kind == kElectricCurrent;
+    const QString an = withArticle(step.kind) + " step";
+    const bool current = takesCurrent(step);
     if (st.contains("loads"))
         fault(where + ".loads", an + " takes none; its potentials drive it");
     if (st.contains("supports"))
@@ -709,11 +709,11 @@ Setup read(const QJsonObject &o)
             // Only what a material takes: a key misspelt was passed over,
             // and a card's value used in its place (review 2026-11-28).
             if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity", "ThermalConductivity",
-                             "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound"}
+                             "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"}
                      .contains(v.key()))
                 fault(where + ".values." + v.key(),
                       "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, ThermalConductivity, "
-                      "ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound");
+                      "ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability");
             if (v.value().isArray()) {
                 const QString here = where + ".values." + v.key();
                 if (!valuesByTemperature().contains(v.key()))
@@ -744,7 +744,7 @@ Setup read(const QJsonObject &o)
             if (const double nu = v.value().toDouble(); v.key() == "PoissonRatio" && !(nu > -1 && nu < 0.5))
                 fault(where + ".values." + v.key(),
                       QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(nu));
-            if ((v.key() == "Density" || v.key() == "ThermalConductivity" || v.key() == "SpecificHeat" || v.key() == "ElectricalConductivity" || v.key() == "SpeedOfSound")
+            if ((v.key() == "Density" || v.key() == "ThermalConductivity" || v.key() == "SpecificHeat" || v.key() == "ElectricalConductivity" || v.key() == "SpeedOfSound" || v.key() == "RelativePermeability")
                 && !(v.value().toDouble() > 0))
                 fault(where + ".values." + v.key(), QString::number(v.value().toDouble()) + "; it is above 0");
             if (v.key() == "RelativePermittivity" && !(v.value().toDouble() >= 1))
@@ -906,7 +906,7 @@ Setup read(const QJsonObject &o)
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
             && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !byOpenCfs(step) && !isHeat(step))
             fault(where, QString("kind \"%1\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, "
-                                 "thermal stress, electric field, electric current and acoustic resonance are")
+                                 "thermal stress, electric field, electric current, magnetic field and acoustic resonance are")
                              .arg(step.kind));
         const bool heat = step.kind == "heat", thermal = step.kind == "thermal stress";
         // Checked alone only: what a heat step leaves behind for a step
@@ -1039,7 +1039,10 @@ Setup read(const QJsonObject &o)
         if (i > 0 && (step.kind == "flow" || s.steps.front().kind == "flow"))
             fault(where, "a flow step is the only step of its set-up");
         if (i > 0 && (byOpenCfs(step) || byOpenCfs(s.steps.front())))
-            fault(where, QString("an %1 step is the only step of its set-up").arg(byOpenCfs(step) ? step.kind : s.steps.front().kind));
+        {
+            const QString kind = byOpenCfs(step) ? step.kind : s.steps.front().kind;
+            fault(where, withArticle(kind) + " step is the only step of its set-up");
+        }
         if (step.kind == kAcousticResonance) {
             readAcoustic(s, st, where, step);
             s.steps.push_back(step);
@@ -1053,7 +1056,7 @@ Setup read(const QJsonObject &o)
             continue;
         }
         if (st.contains("potentials"))
-            fault(where + ".potentials", "only an electric field or electric current step has them");
+            fault(where + ".potentials", "only an electric field, electric current or magnetic field step has them");
         if (step.kind != "flow")
             for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
                 if (st.contains(key))
@@ -2050,11 +2053,17 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
     return out;
 }
 
-bool isElectric(const AnalysisStep &step) { return step.kind == kElectricField || step.kind == kElectricCurrent; }
+bool isElectric(const AnalysisStep &step) { return step.kind == kElectricField || takesCurrent(step); }
 
 bool isElectric(const Setup &setup) { return !setup.steps.empty() && isElectric(setup.steps.front()); }
 
 bool isAcoustic(const Setup &setup) { return !setup.steps.empty() && setup.steps.front().kind == kAcousticResonance; }
+
+QString withArticle(const QString &kind) { return (QString("aeiou").contains(kind.left(1)) ? "an " : "a ") + kind; }
+
+bool isMagnetic(const Setup &setup) { return !setup.steps.empty() && setup.steps.front().kind == kMagneticField; }
+
+bool takesCurrent(const AnalysisStep &step) { return step.kind == kElectricCurrent || step.kind == kMagneticField; }
 
 bool byOpenCfs(const AnalysisStep &step) { return isElectric(step) || step.kind == kAcousticResonance; }
 

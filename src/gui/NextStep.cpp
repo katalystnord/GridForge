@@ -77,12 +77,16 @@ QString nextStep(const WindowState &s)
         if (s.sound)
             return ready(QStringLiteral("Mesh ready. Faces open to the air: click them, then Open in Properties. Press Run (F5) to find "
                                         "what it rings at with %1.").arg(s.toolkit));
+        if (s.magnetic && !s.hasMaterial)
+            return QStringLiteral("Say what each solid is, the air too, with its relative permeability, and the conductor's electrical conductivity: Study, Add Material.");
         if (s.current && !s.hasMaterial)
             return QStringLiteral("Say what the conductor is made of, with its electrical conductivity: Study, Add Material.");
         if (s.current && s.potentials == 0)
             return QStringLiteral("Say where the current leaves: click those faces, then hold them at 0 V in Properties.");
         if (s.current && !s.potentialsDiffer)
             return QStringLiteral("Say what drives the current: click the faces it enters by, then give its amperes or their volts in Properties.");
+        if (s.magnetic)
+            return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the magnetic field with %1.").arg(s.toolkit));
         if (s.current)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the current with %1.").arg(s.toolkit));
         if (s.electric && !s.hasMaterial)

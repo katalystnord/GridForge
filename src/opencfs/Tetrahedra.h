@@ -58,6 +58,17 @@ std::vector<vtkIdType> sideNodes(const std::vector<vtkIdType> &corners, const Mi
 // all that are joined; -1 for a node in no element.
 std::vector<vtkIdType> piecesOf(vtkUnstructuredGrid *grid);
 
+// A value for each cell, known at its center, taken to the nodes: what a
+// second-order polynomial through the centers round a node is there (patch
+// recovery, after Zienkiewicz and Zhu), a first-order one where the cells are too
+// few. Only cells of one `kind` go into one: where kinds meet the field may
+// jump, and a node there has a value for each. `kind` counts from 0.
+struct AtNodes {
+    std::vector<std::vector<std::pair<int, V>>> of;  // each node's, by kind
+    V mean(size_t node) const;                       // of its kinds, each as much
+};
+AtNodes toNodes(vtkUnstructuredGrid *grid, const std::vector<V> &centers, const std::vector<int> &kind);
+
 // The mesh in meters: each cell in its region, "r1" ... "r<regions>"; the
 // sides in the groups "e1" ... "e<groups>", `sideOf` counted from 0.
 QString gmshText(vtkUnstructuredGrid *grid, const std::vector<int> &regionOf, int regions,
@@ -69,6 +80,12 @@ QString gmshText(vtkUnstructuredGrid *grid, const std::vector<int> &regionOf, in
 // refused. Empty, with *error, on a fault.
 std::vector<double> readNodes(const QString &path, const gf::core::ResultsSeries &mesh, double toMeters,
                               const QByteArray &result, int step, QString *error);
+// The same where only some of the mesh has it: at `points`, by their numbers in it.
+std::vector<double> readNodesAt(const QString &path, const gf::core::ResultsSeries &mesh, double toMeters,
+                                const QByteArray &result, int step, const std::vector<vtkIdType> &points, QString *error);
+// A vector `result` for each of the mesh's cells, from its analysis `multiStep`, counted from 1.
+std::vector<V> readCells(const QString &path, const gf::core::ResultsSeries &mesh, const QByteArray &result, int multiStep,
+                         QString *error);
 // What each of its steps stands at: a mode's frequency, Hz.
 std::vector<double> readStepValues(const QString &path, const QByteArray &result, QString *error);
 

@@ -902,6 +902,52 @@ private slots:
         QCOMPARE(props->findChild<QLineEdit *>("potentialValue")->text(), QString("100"));
     }
 
+    // A magnetic field (study spec 4.19): the wire in its iron tube without what
+    // drives it; the wire's end clicked and given its amperes.
+    void a_magnetic_fields_current_is_given_in_the_window()
+    {
+        QTemporaryDir dir;
+        const QString from = QString(GF_EXAMPLES) + "/wire-in-iron-tube", to = dir.filePath("wire");
+        QDir().mkpath(to);
+        QVERIFY(QFile::copy(from + "/wire.step", to + "/wire.step"));
+        QFile in(from + "/study.json");
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QByteArray text = in.readAll();
+        const QByteArray given = "{\"group\": \"Leaves\", \"potential\": 0}";
+        QVERIFY(text.contains(",\n     " + given));
+        text.replace("{\"group\": \"Enters\", \"current\": 100},", "");
+        QFile out(to + "/study.json");
+        QVERIFY(out.open(QIODevice::WriteOnly) && out.write(text) == text.size());
+        out.close();
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(w.openStudy(to));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && w.findChild<QAction *>("run")->isEnabled(), 60000);
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QVERIFY(hint->text().startsWith("Say what drives the current"));
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        QVERIFY(findItem(tree, "Other faces"));
+        QCOMPARE(findItem(tree, "Other faces")->text(1), QString("no current and no field through them"));
+        w.findChild<QAction *>("pqZPlus")->trigger();
+        QTest::mouseClick(w.findChild<QVTKOpenGLNativeWidget *>("view"), Qt::LeftButton, {}, onScreen(w, 1, 1, 0));
+        auto *props = w.findChild<QWidget *>("properties");
+        QCOMPARE(propertyValue(props, "Picked"), QString("face 3"));
+        auto *what = props->findChild<QComboBox *>("potentialWhat");
+        QVERIFY(what);
+        what->setCurrentIndex(what->findData("current"));
+        QTest::keyClicks(props->findChild<QLineEdit *>("potentialValue"), "100");
+        clickLaidOut(props->findChild<QPushButton *>("applyPotential"));
+        QTRY_VERIFY(findItem(tree, "Current: Enters"));
+        QCOMPARE(hint->text(), QString("Mesh ready. Press Run (F5) to solve the magnetic field with openCFS."));
+        if (!screenshot.isEmpty()) {
+            tree->setCurrentItem(findItem(tree, "Current: Enters"));
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-magnetic.png");
+        }
+    }
+
     // A flow set up from the window (study spec 4.10, added 2026-12-13):
     // the pipe's example without its outlet; the status bar asks for it, a
     // face clicked is offered the flow's choices, not a support or load;

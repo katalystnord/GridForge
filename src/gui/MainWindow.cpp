@@ -2062,7 +2062,8 @@ void MainWindow::updateNextStep()
     s.sound = core::isAcoustic(m_study.setup);
     if (isElectric()) {
         const core::AnalysisStep &st = m_study.setup.steps.front();
-        s.current = st.kind == core::kElectricCurrent;
+        s.current = core::takesCurrent(st);
+        s.magnetic = core::isMagnetic(m_study.setup);
         s.electric = !s.current;
         s.potentials = int(std::count_if(st.potentials.begin(), st.potentials.end(), [](const core::Potential &p) { return !p.amps; }));
         s.potentialsDiffer = core::electricDriven(st);
@@ -3300,7 +3301,7 @@ void MainWindow::showPotentialForm(const QString &key, const QJsonObject &entry)
         const core::Group *g = m_study.setup.group(entry["group"].toString());
         lightFaces(g ? g->faces : std::vector<int>{});
     }
-    auto *form = new PotentialForm(!key.isEmpty(), entry, m_study.setup.steps.front().kind == core::kElectricCurrent, m_properties);
+    auto *form = new PotentialForm(!key.isEmpty(), entry, core::takesCurrent(m_study.setup.steps.front()), m_properties);
     m_propertyForm->addRow(form);
     connect(form, &PotentialForm::applyClicked, this, [this, form, key] {
         applyCondition([form](const QString &group, QString *problem) { return form->entry(group, problem); }, key);

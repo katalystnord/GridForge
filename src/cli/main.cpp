@@ -1288,6 +1288,17 @@ std::vector<gf::core::FlowValue> solvedValues(const QString &results, const gf::
             values.push_back({"strongest field in " + l["material"].toString(), "V/m", l["field V/m"].toDouble()});
         return values;
     }
+    if (const QJsonObject magnetic = report["magnetic"].toObject(); !magnetic.isEmpty()) {
+        error->clear();
+        if (magnetic.contains("inductance H"))
+            values.push_back({"inductance", "H", magnetic["inductance H"].toDouble()});
+        values.push_back({"energy", "J", magnetic["energy J"].toDouble()});
+        if (magnetic.contains("resistance ohm"))
+            values.push_back({"resistance", "ohm", magnetic["resistance ohm"].toDouble()});
+        for (const QJsonValue &l : magnetic["largest"].toArray())
+            values.push_back({"strongest field in " + l["material"].toString(), "T", l["flux density T"].toDouble()});
+        return values;
+    }
     if (gf::core::isAcoustic(setup)) {
         error->clear();
         for (const QJsonValue &m : report["modes"].toArray())

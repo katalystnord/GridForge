@@ -47,11 +47,11 @@ const std::map<QString, QString> thermalUnits = {{"ThermalConductivity", "W/m/K"
 
 // FreeCAD's Electromagnetic model: the relative permittivity is read, for an
 // electric field (study spec 4.16), and the electrical conductivity, for a
-// current (4.17), in S/m whatever the study's units; its permeability waits
-// for a use.
+// current (4.17), in S/m whatever the study's units; and the relative
+// permeability, for a magnetic field (4.19).
 const std::string electromagneticModel = "b2eb5f48-74b3-4193-9fbb-948674f427f3";
 // A value of these not understood is said, and the card kept for the rest.
-const QStringList besideStrength = thermalProperties + QStringList{"RelativePermittivity", "ElectricalConductivity"};
+const QStringList besideStrength = thermalProperties + QStringList{"RelativePermittivity", "ElectricalConductivity", "RelativePermeability"};
 
 struct Fault {
     QString text;
@@ -89,6 +89,13 @@ double convert(const QString &text, const QString &property, Units units)
             throw Fault{where + ": a relative permittivity has no unit"};
         if (!(value >= 1))  // FreeCAD's Graphite card says 0.7
             throw Fault{where + ": below 1, that of empty space"};
+        return value;
+    }
+    if (property == "RelativePermeability") {
+        if (!unit.isEmpty())
+            throw Fault{where + ": a relative permeability has no unit"};
+        if (!(value > 0))
+            throw Fault{where + ": it is above 0"};
         return value;
     }
     if (property == "ElectricalConductivity") {
@@ -181,7 +188,7 @@ MaterialCard readMaterialCard(const QString &path, Units units)
             else if (uuid == thermalModel)
                 properties = thermalProperties;
             else if (uuid == electromagneticModel)
-                properties = {"RelativePermittivity", "ElectricalConductivity"};
+                properties = {"RelativePermittivity", "ElectricalConductivity", "RelativePermeability"};
             for (const QString &property : properties) {
                 const YAML::Node v = model[property.toStdString()];
                 if (!v)

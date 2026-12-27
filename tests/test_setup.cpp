@@ -542,7 +542,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     CHECK(errorWith("supports[0].group", "\"Top\"") == "supports[0]: no group \"Top\"");
     CHECK(errorWith("supports[1].symmetry", nullptr)
           == "supports[1]: says neither fixed, symmetry, elastic nor a displacement");
-    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current and acoustic resonance are");
+    CHECK(errorWith("steps[0].kind", "\"modal\"") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field and acoustic resonance are");
     CHECK(errorWith("steps[0].loads[0].group", "\"Top\"") == "steps[0].loads[0]: no group \"Top\"");
     CHECK(errorWith("steps[0].loads[0].displacement", nullptr)
           == "steps[0].loads[0]: says none of " HEAT_AND_FORCE);
@@ -562,7 +562,7 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
           == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
-             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound");
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")
@@ -714,7 +714,7 @@ CASE(a_buckling_step_is_read_and_checked)
     CHECK(refused((QByteArray(R"([{"name": "B", "kind": "buckle", )") + load
                    + R"(}, {"name": "After", "kind": "static"}])").constData())
           == "steps[0]: a buckling step is the last step; after one, ccx keeps its loads and drops those before it");
-    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current and acoustic resonance are");
+    CHECK(refused(R"([{"name": "B", "kind": "modal"}])") == "steps[0]: kind \"modal\" is not written yet; static, buckle, frequency, frequency response, response over time, impact, flow, heat, thermal stress, electric field, electric current, magnetic field and acoustic resonance are");
     // A preload: the loads of the steps before it (ccx's PERTURBATION).
     o["steps"] = json((QByteArray(R"({"s": [{"name": "Pre", "kind": "static", )") + load
                        + R"(}, {"name": "B", "kind": "buckle", "preload": true, )" + load + "}]}").constData())["s"];
@@ -1258,6 +1258,36 @@ CASE(an_electric_current_step_is_read_with_its_current)
     CHECK(error.startsWith("steps[0].potentials[0]") && error.contains("current"));
 }
 
+// The magnetic field round a current (study spec 4.19): the current's own
+// potentials, in a space whose every solid has a permeability.
+CASE(a_magnetic_field_step_is_read_with_its_current)
+{
+    QString error;
+    auto step = [&](const QByteArray &steps, const QByteArray &mu = "1000") {
+        QJsonObject o = json(capacitor);
+        o["steps"] = QJsonDocument::fromJson("[" + steps + "]").array();
+        o["materials"] = json(R"({"Oil": {"values": {"ElectricalConductivity": 1e7, "RelativePermeability": )" + mu + "}}}");
+        return readSetup(o, &error);
+    };
+    const QByteArray driven = R"({"name": "M", "kind": "magnetic field", "potentials": [{"group": "Inner", "current": 100}, {"group": "Outer", "potential": 0}]})";
+    const Setup s = step(driven);
+    CHECK(error.isEmpty() && s.steps.size() == 1 && s.steps[0].kind == kMagneticField && s.steps[0].potentials.size() == 2);
+    CHECK(isMagnetic(s) && byOpenCfs(s) && takesCurrent(s.steps[0]) && !isAcoustic(s) && electricDriven(s.steps[0]));
+    CHECK(s.steps[0].potentials[0].amps == 100.0 && s.material("Oil")->values.at("RelativePermeability") == 1000);
+    step(driven, "0.999994");  // copper's, a little below empty space's
+    CHECK(error.isEmpty());
+    step(driven, "0");
+    CHECK(error == "materials.Oil.values.RelativePermeability: 0; it is above 0");
+    step(R"({"kind": "magnetic field", "loads": []})");
+    CHECK(error == "steps[0].loads: a magnetic field step takes none; its potentials drive it");
+    step(R"({"kind": "magnetic field", "modes": 3})");
+    CHECK(error == "steps[0].modes: a magnetic field step has none");
+    step(R"({"kind": "electric current"}, {"name": "B", "kind": "magnetic field"})");
+    CHECK(error == "steps[1]: a magnetic field step is the only step of its set-up");
+    step(R"({"kind": "static", "potentials": []})");
+    CHECK(error == "steps[0].potentials: only an electric field, electric current or magnetic field step has them");
+}
+
 CASE(an_electric_field_step_is_read_with_its_potentials)
 {
     QString error;
@@ -1293,7 +1323,7 @@ CASE(an_electric_field_step_is_read_with_its_potentials)
     step(R"({"kind": "electric field", "modes": 3})");
     CHECK(error == "steps[0].modes: an electric field step has none");
     step(R"({"kind": "static", "potentials": []})");
-    CHECK(error == "steps[0].potentials: only an electric field or electric current step has them");
+    CHECK(error == "steps[0].potentials: only an electric field, electric current or magnetic field step has them");
     step(R"({"kind": "electric field"}, {"name": "B", "kind": "static"})");
     CHECK(error == "steps[1]: an electric field step is the only step of its set-up");
     step(R"({"kind": "static"}, {"name": "B", "kind": "electric field"})");

@@ -516,7 +516,7 @@ CASE(a_material_is_added_from_a_card_or_values_and_assigned)
     CHECK(!addMaterial(folder, "Steel", {{"YoungsModulus", 1}}, {}, &error)
           && error == "there is a material named Steel already");
     CHECK(!addMaterial(folder, "Bare", {{"PoissonRatio", 0.3}}, {}, &error)
-          && error == "a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity or its speed of sound");
+          && error == "a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity, its speed of sound or its relative permeability");
     CHECK(!assignMaterial(folder, "Ghost", "Steel", &error) && error == "there is no group named Ghost");
     CHECK(!assignMaterial(folder, "Part", "Brass", &error) && error == "there is no material named Brass");
     CHECK(addFaceGroup(folder, "Top", {6}, &error));
@@ -1124,7 +1124,7 @@ CASE(a_step_is_added_and_its_increments_and_choices_edited)
     CHECK(!editStudy(folder, "step:2", {{"modes", 0.0}}, &error) && error.startsWith("setup.steps[2].modes: 0;"));
     CHECK(!editStudy(folder, "step:2", {{"initial", 0.1}}, &error) && error == "step:2 has no initial to edit");
     CHECK(!addStep(folder, "After", &error) && error.startsWith("setup.steps[2]: a buckling step is the last step"));
-    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, acoustic resonance or thermal stress, not modal");
+    CHECK(!addStep(folder, "Other", &error, "modal") && error == "a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, magnetic field, acoustic resonance or thermal stress, not modal");
     CHECK(deleteStep(folder, 2, &error));
     // A frequency step: ten modes to start with, its shapes the one
     // output, and its modes the one thing to edit.
@@ -2238,6 +2238,38 @@ CASE(a_study_is_made_an_electric_current_and_its_amperes_kept_in_its_step)
     CHECK(!addStep(folder, "Field", &error, "electric field") && error == "an electric current is the only step of its study");
     CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Out"}, {"fixed", true}}, &error).isEmpty()
           && error == "an electric current step takes potentials and a current, not supports or loads");
+}
+
+// A magnetic field (study spec 4.19): a current's step, each material asked
+// its permeability and offered a conductivity.
+CASE(a_study_is_made_a_magnetic_field_and_its_current_kept_in_its_step)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath("wire");
+    QString error;
+    CHECK(createStudy(folder, QString(GF_FIXTURES) + "/step/pipe.step", 1, &error) && error.isEmpty());
+    CHECK(addFaceGroup(folder, "In", {3}, &error) && addFaceGroup(folder, "Out", {2}, &error));
+    CHECK(addStep(folder, "Around", &error, "magnetic field") && error.isEmpty());
+    Study s = readStudy(folder, &error);
+    CHECK(s.step("solve")->by == "opencfs" && s.step("solve")->parameters["kind"] == "magnetic.static");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "In"}, {"current", 100}}, &error) == "potential:0:0");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Out"}, {"potential", 0}}, &error) == "potential:0:1");
+    CHECK(addMaterial(folder, "Air", {{"RelativePermeability", 1}}, {}, &error) && error.isEmpty());
+    s = readStudy(folder, &error);
+    CHECK(lines(studyOutline(s)).join('\n').contains("  Around | magnetic field\n"
+                                                    "    Current: In | 100 A into the part\n"
+                                                    "    Potential: Out | 0 V, ground\n"
+                                                    "    Other faces | no current and no field through them"));
+    QStringList offered;
+    for (const EditableField &f : editableFields(s, "material:Air"))
+        offered << f.name;
+    CHECK(offered.contains("RelativePermeability") && offered.contains("ElectricalConductivity") && !offered.contains("SpeedOfSound"));
+    CHECK(editStudy(folder, "material:Air", {{"RelativePermeability", 1.5}, {"ElectricalConductivity", 5.0}}, &error) && error.isEmpty());
+    CHECK(readStudy(folder, &error).setup.material("Air")->values.at("RelativePermeability") == 1.5);
+    CHECK(!addStep(folder, "Field", &error, "electric field") && error == "a magnetic field is the only step of its study");
+    CHECK(!addStep(folder, "Again", &error, "magnetic field") && error == "the study is a magnetic field already");
+    CHECK(addItem(folder, "step:0", QJsonObject{{"group", "Out"}, {"fixed", true}}, &error).isEmpty()
+          && error == "a magnetic field step takes potentials and a current, not supports or loads");
 }
 
 CASE(a_study_is_made_an_acoustic_resonance_and_its_openings_kept_in_its_step)

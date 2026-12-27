@@ -12,7 +12,7 @@ namespace gf::gui {
 
 namespace {
 
-enum class Kind { None, Stress, Length, Force, Speed, Temperature, HeatFlux, HeatFlow, Volts, Field, Current, HeatMade };
+enum class Kind { None, Stress, Length, Force, Speed, Temperature, HeatFlux, HeatFlow, Volts, Field, Current, HeatMade, Tesla };
 
 struct Known {
     const char *name;
@@ -59,6 +59,9 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         {"electric field (magnitude)", {"Electric field", Kind::Field}},
         {"current density (magnitude)", {"Current density", Kind::Current}},
         {"heat made", {"Heat made", Kind::HeatMade}},
+        // A magnetic field's (opencfs/MagneticCase).
+        {"flux density", {"Magnetic flux density", Kind::Tesla}},
+        {"magnetic flux density (magnitude)", {"Magnetic flux density", Kind::Tesla}},
         // A resonance's (opencfs/AcousticCase): a shape has no size of its own.
         {"sound pressure", {"Sound pressure, its largest 1", Kind::None}},
     };
@@ -79,6 +82,7 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     case Kind::Field: unit = metres ? "V/m" : "V/mm"; break;
     case Kind::Current: unit = metres ? "A/m^2" : "A/mm^2"; break;
     case Kind::HeatMade: unit = metres ? "W/m^3" : "mW/mm^3"; break;
+    case Kind::Tesla: unit = "T"; break;
     case Kind::None: break;
     }
     return {it->second.name, unit};

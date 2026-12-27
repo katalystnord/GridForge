@@ -539,7 +539,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
 | Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
 | Thermal (added 2026-12-22) | 9959d007-a970-4ea7-bae4-3eb1b8b883c7 | ThermalConductivity (W/m/K), ThermalExpansionCoefficient (1/K, m/m/K, mm/mm/K, um/m/K), SpecificHeat (J/kg/K, kJ/kg/K); shown, for heat to come. One not understood is said and left out, the card kept |
-| Electromagnetic (added 2026-12-26) | b2eb5f48-74b3-4193-9fbb-948674f427f3 | RelativePermittivity, 1 or above, for an electric field (4.16); one below is said and left out. ElectricalConductivity, in S/m, for an electric current (4.17) |
+| Electromagnetic (added 2026-12-26) | b2eb5f48-74b3-4193-9fbb-948674f427f3 | RelativePermittivity, 1 or above, for an electric field (4.16); one below is said and left out. ElectricalConductivity, in S/m, for an electric current (4.17). RelativePermeability, above 0, for a magnetic field (4.19) |
 
 (FreeCAD 1.1's own cards use the first; TenSense writes the second.
 Both checked in FreeCAD 1.1.4's model files.)
@@ -1340,6 +1340,36 @@ point, its time the frequency in Hz and its name `mode 1, 85.75 Hz`, with `sound
 largest made 1: a shape has no size of its own. results.json's `"modes"`: each `mode` and its
 `frequency`. In a space with no opening the pressure rising everywhere at once, at 0 Hz, is no
 resonance and is left out. See [docs/sound.md](../sound.md).
+
+### 4.19 Magnetic field (added 2026-12-27)
+
+A step of kind `magnetic field` is a steady current and the magnetic field it makes in all the
+solids, the air around it one of them. Its current is given as an electric current's is (4.17),
+in `potentials`:
+
+```json
+{"name": "Around", "kind": "magnetic field",
+ "potentials": [{"group": "Enters", "current": 100}, {"group": "Leaves", "potential": 0}]}
+```
+
+Each solid's material needs a `RelativePermeability`, above 0, a number without a unit: 1 in air
+and copper, thousands in iron. A card gives it. It is taken as one number: iron that saturates
+is not taken into account. A solid whose material has an `ElectricalConductivity` as well, in S/m,
+conducts, and carries the current where it is joined, through others that conduct, to a group of
+the potentials; one joined to none carries none. Solids that touch and conduct are one conductor.
+
+The groups are on the outside of the mesh, on what conducts: a coil that closes on itself inside
+the air is not taken yet. No field passes through the outside of the mesh, and no current through
+the rest of it. The solids are to be in one piece, the air between parts meshed as well.
+Supports, loads, contact, `raw` and any other step are refused.
+
+Its solve step asks for the kind `magnetic.static`; openCFS solves it. The results hold
+`magnetic flux density` in T, a vector, `flux density`, its size, and `current density` as in 4.17,
+0 outside the conductor. results.json's `"magnetic"`: `energy J`; `current A`, what enters;
+`inductance H`, twice the energy over the current squared, and `resistance ohm`, where two
+different potentials are held; `power W`; `held`, as in 4.17; and `largest`, for each material
+the largest `flux density T` at a node, on the material's own side, and where. All are of the
+part modeled. See [docs/magnetic-fields.md](../magnetic-fields.md).
 
 ## 5. Settled with the approval (2026-11-17)
 

@@ -452,7 +452,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         if (sound)
             item.children.push_back({"Walls", "every other face: rigid, all sound thrown back", "walls", {}, {}});
         if (electric)
-            item.children.push_back({"Other faces", st.kind == kElectricField ? "no charge on them: the field runs along them"
+            item.children.push_back({"Other faces", st.kind == kMagneticField ? "no current and no field through them"
+                                                    : st.kind == kElectricField ? "no charge on them: the field runs along them"
                                                                               : "insulated: no current through them", "walls", {}, {}});
         for (size_t k = 0; k < st.loads.size(); ++k) {
             const Load &l = st.loads[k];
@@ -511,7 +512,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const std::vector<Potential> &held = setup.steps.front().potentials;
         const bool driven = electricDriven(setup.steps.front());
         steps.status = driven ? "done" : "missing";
-        if (!driven && setup.steps.front().kind == kElectricCurrent)
+        if (!driven && takesCurrent(setup.steps.front()))
             steps.statusNote = held.empty() ? "Nothing is held at a potential yet"
                                : std::any_of(held.begin(), held.end(), [](const Potential &p) { return p.amps.has_value(); })
                                    ? "The current has nowhere to go: hold other faces at a potential, 0 V for ground"

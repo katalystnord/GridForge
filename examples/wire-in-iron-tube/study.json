@@ -1,0 +1,37 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Wire": {"solids": [1]},
+   "Tube": {"solids": [3]},
+   "Air": {"solids": [2, 4]},
+   "Enters": {"faces": [3]},
+   "Leaves": {"faces": [2]}
+  },
+  "materials": {
+   "Copper": {"values": {"ElectricalConductivity": 59.59e6, "RelativePermeability": 1}},
+   "Iron": {"values": {"ElectricalConductivity": 1e7, "RelativePermeability": 1000}},
+   "Air": {"values": {"RelativePermeability": 1}}
+  },
+  "assign": {"Wire": "Copper", "Tube": "Iron", "Air": "Air"},
+  "steps": [
+   {
+    "name": "Carrying",
+    "kind": "magnetic field",
+    "potentials": [
+     {"group": "Enters", "current": 100},
+     {"group": "Leaves", "potential": 0}
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {"id": "part", "kind": "input", "file": "wire.step"},
+  {"id": "mesh", "kind": "mesh", "by": "gridforge", "inputs": {"geometry": "part.file"},
+   "parameters": {"maxSize": 3, "order": 2}},
+  {"id": "solve", "kind": "solve", "by": {"toolkit": "opencfs"}, "inputs": {"mesh": "mesh.mesh"},
+   "parameters": {"kind": "magnetic.static"}}
+ ]
+}

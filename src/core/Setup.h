@@ -265,6 +265,11 @@ inline const QString kElectricConduction = QStringLiteral("electric.current");
 // face a rigid wall but the openings.
 inline const QString kAcousticResonance = QStringLiteral("acoustic resonance");
 inline const QString kAcousticModes = QStringLiteral("acoustic.modes");
+// The steady current through what conducts and the magnetic field it makes in
+// everything (study spec 4.19): the current's own potentials, no field through
+// the outside.
+inline const QString kMagneticField = QStringLiteral("magnetic field");
+inline const QString kMagnetostatic = QStringLiteral("magnetic.static");
 struct Potential {
     QString group;
     double volts = 0;
@@ -410,11 +415,16 @@ Setup readSetup(const QJsonObject &setup, QString *error);
 // Whether the steps have the loads they need: one anywhere, or a step of
 // natural frequencies, which takes none.
 bool loadsSet(const Setup &setup);
-// An electric field's or current's step; and whether something drives it: two
+// An electric field's or current's step, or a magnetic field's, which a current makes; and whether something drives it: two
 // potentials, or a current and a potential it leaves by.
 bool isElectric(const AnalysisStep &step);
 bool isElectric(const Setup &setup);
 bool isAcoustic(const Setup &setup);
+// "an electric field", "a magnetic field": a kind of step in a sentence.
+QString withArticle(const QString &kind);
+bool isMagnetic(const Setup &setup);
+// Whether a group of faces may be given its current: an electric current's, a magnetic field's.
+bool takesCurrent(const AnalysisStep &step);
 // One of openCFS's, the only step of its study: electric, or acoustic.
 bool byOpenCfs(const AnalysisStep &step);
 bool byOpenCfs(const Setup &setup);

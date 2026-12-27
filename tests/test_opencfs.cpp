@@ -3,7 +3,8 @@
 // cannot do refused by name, and the field, energy and charges from a
 // potential known by hand: two slabs between plates, exact on any mesh. An
 // electric current step (4.17) the same way, the slabs two metals in a row; an
-// acoustic resonance step (4.18) with the shapes of a box, known by hand.
+// acoustic resonance step (4.18) with the shapes of a box, known by hand; a
+// magnetic field step (4.19) as its two steps are written.
 //
 //   test_opencfs                       the cases below
 //   test_opencfs --solve GF_STUDY EXAMPLES FOLDER
@@ -19,6 +20,8 @@
 #include "mesh/Mesher.h"
 #include "opencfs/AcousticCase.h"
 #include "opencfs/ElectricCase.h"
+#include "opencfs/MagneticCase.h"
+#include "opencfs/Tetrahedra.h"
 
 #include <QDir>
 #include <QFile>
@@ -30,6 +33,10 @@
 
 #include <vtkCell.h>
 #include <vtkDataArray.h>
+#include <vtkHDFReader.h>
+#include <vtkNew.h>
+#include <vtkPartitionedDataSet.h>
+#include <vtkPartitionedDataSetCollection.h>
 #include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -137,6 +144,110 @@ Slabs space(const QByteArray &openings = "[]", const QByteArray &near = R"({"Spe
 }
 
 } // namespace
+
+// A second-order field in each of two boxes, another in each, known at the
+// elements' centers only: it is found again at every node, and where the boxes
+// meet both are, not something between.
+CASE(a_field_known_at_the_centers_is_found_again_at_the_nodes)
+{
+    const auto field = [](bool far, const V &x) {
+        return far ? V{1000 - 3 * x[0] + 0.2 * x[1] * x[2], 40 * x[1], 7 + x[0] * x[0]}
+                   : V{1 + 0.1 * x[0] * x[1], -2 * x[2] + 0.05 * x[2] * x[2], 3 * x[0]};
+    };
+    for (int order : {1, 2}) {
+        const Slabs s = slabs(order);
+        vtkUnstructuredGrid *grid = s.mesh.points.front().grid;
+        std::vector<V> centers;
+        std::vector<int> kind;
+        for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+            V x{0, 0, 0};
+            for (int a = 0; a < 4; ++a)
+                for (int d = 0; d < 3; ++d)
+                    x[size_t(d)] += grid->GetPoint(grid->GetCell(c)->GetPointId(a))[d] / 4;
+            kind.push_back(x[0] > 10);
+            centers.push_back(field(x[0] > 10, x));
+        }
+        const AtNodes found = toNodes(grid, centers, kind);
+        double worst = 0;
+        int both = 0;
+        for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p) {
+            V x;
+            grid->GetPoint(p, x.data());
+            const bool between = std::abs(x[0] - 10) < 1e-9;
+            both += between;
+            CHECK(found.of[size_t(p)].size() == (between ? 2u : 1u));
+            for (const auto &[k, v] : found.of[size_t(p)]) {
+                const V hand = field(k == 1, x);
+                for (size_t d = 0; d < 3; ++d)
+                    worst = std::max(worst, std::abs(v[d] - hand[d]));
+            }
+        }
+        std::printf("  order %d: the worst node %.3g off, %d nodes between the boxes\n", order, worst, both);
+        CHECK(both > 0 && worst < 1e-6);
+    }
+}
+
+namespace {
+const QByteArray copper = R"({"ElectricalConductivity": 5.96e7, "RelativePermeability": 1})";
+Slabs carrying(const QByteArray &potentials, const QByteArray &near = copper, const QByteArray &far = copper)
+{
+    return slabs(2, potentials, far, "magnetic field", near);
+}
+} // namespace
+
+// Two bars in a row carry 5 A through both. What openCFS is asked: the current
+// first, then its field, none through the outside, and the small term that
+// steadies it far below openCFS's own (docs/magnetic-fields.md).
+CASE(a_magnetic_field_is_written_as_opencfs_takes_it)
+{
+    const QByteArray through = R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}])";
+    const Slabs s = carrying(through, copper, R"({"ElectricalConductivity": 1e7, "RelativePermeability": 1000})");
+    QString error;
+    const MagneticCase made = magneticCase(s.setup, s.mesh, &error);
+    CHECK(error.isEmpty() && made.ok() && made.regions == 2);
+    CHECK(vtkIdType(made.cellOf.size()) == s.mesh.points.front().grid->GetNumberOfCells());
+    const QString first = made.input.section("<sequenceStep index=\"1\">", 1).section("</sequenceStep>", 0, 0);
+    const QString second = made.input.section("<sequenceStep index=\"2\">", 2);
+    CHECK(first.contains("<potential name=\"e1\" value=\"1\"/>") && first.contains("<potential name=\"e2\" value=\"0\"/>"));
+    CHECK(made.input.contains("<fluxParallel name=\"e1\"/><fluxParallel name=\"e2\"/><fluxParallel name=\"e3\"/>"));
+    const auto term = [](const MagneticCase &c) { return c.input.section("<penaltyFactor>", 1).section("</penaltyFactor>", 0, 0).toDouble(); };
+    CHECK(near(term(made), 1e-9) && made.input.contains("<isoOrder>2</isoOrder>"));
+    std::vector<double> permeability;
+    for (const QString &m : made.materials.split("<permeability>").mid(1))
+        permeability.push_back(m.section("<real>", 1).section("</real>", 0, 0).toDouble());
+    std::sort(permeability.begin(), permeability.end());
+    CHECK(permeability.size() == 2 && near(permeability[0], 4e-7 * std::numbers::pi, 1e-8) && near(permeability[1], 4e-4 * std::numbers::pi, 1e-8));
+    CHECK(!made.input.contains("Glass --"));
+    // Iron ten times past what was tried: a smaller term still.
+    const Slabs strong = carrying(through, copper, R"({"ElectricalConductivity": 1e7, "RelativePermeability": 1e5})");
+    CHECK(near(term(magneticCase(strong.setup, strong.mesh, &error)), 1e-10));
+}
+
+// openCFS 26.12's own words, from a run whose iterations ran away and one that settled.
+CASE(a_field_that_did_not_settle_is_refused)
+{
+    const QString current = "<solver solutionIsOkay=\"yes\"/>";
+    CHECK(unsettled(current + "<solver numIter=\"348\" finalNorm=\"0.014801\" solutionIsOkay=\"yes\"/>").isEmpty());
+    CHECK(unsettled(current + "<solver numIter=\"20000\" finalNorm=\"2.4008e+14\" solutionIsOkay=\"no\"/>").contains("did not settle"));
+    CHECK(unsettled("").contains("did not say"));
+}
+
+// What conducts and is joined to no current carries none, and what does not
+// conduct is no part of the wire.
+CASE(the_current_runs_only_in_what_conducts)
+{
+    const Slabs s = carrying(R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}])", copper, R"({"RelativePermeability": 1})");
+    QString error;
+    CHECK(!magneticCase(s.setup, s.mesh, &error).ok());
+    CHECK(error == "\"Right\" is on \"Glass -- hard\", which has no electrical conductivity: a current enters what conducts");
+    CHECK(!magneticCase(carrying("[]").setup, carrying("[]").mesh, &error).ok() && error == "step Charged: no current is given; it is what makes the field");
+    const Slabs bare = carrying(R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}])", R"({"ElectricalConductivity": 5.96e7})");
+    CHECK(!magneticCase(bare.setup, bare.mesh, &error).ok());
+    CHECK(error == "\"Vacuum\" needs its relative permeability for a magnetic field: 1 in air and copper, thousands in iron");
+    Slabs loose = carrying(R"([{"group": "Left", "current": 5}, {"group": "Right", "potential": 0}])");
+    loose.setup.assign.erase("Far");
+    CHECK(!magneticCase(loose.setup, loose.mesh, &error).ok() && error == "a solid has no material; what fills it decides its field, air as well");
+}
 
 // The box rings at c/2 x sqrt((l/20)^2 + (m/10)^2 + (n/10)^2) per mm, its
 // pressure a cosine along each side. Given those shapes at the nodes and a
@@ -397,6 +508,58 @@ int soundsAsByHand(const QJsonObject &results, bool open)
     return failures == 0 ? 0 : 1;
 }
 
+// 100 A through a wire of radius 5 mm in a tube of iron from 10 to 15 mm, 1000
+// times as magnetic as air, in air to 20 mm, a slice of 10 mm: the field is
+// mu I / (2 pi r) outside the wire and grows with r in it, its energy
+// mu I^2 L / (4 pi) ln(b/a) in each ring and mu I^2 L / (16 pi) in the wire.
+int magneticAsByHand(const QJsonObject &results, const QString &folder)
+{
+    CHECK(results["warnings"].toArray().isEmpty());
+    const QJsonObject magnetic = results["magnetic"].toObject();
+    const double k = kVacuumPermeability * 0.01 / (4 * std::numbers::pi), hand = 1e4 * k * (0.25 + std::log(2.0) + 1000 * std::log(1.5) + std::log(4.0 / 3));
+    const double energy = magnetic["energy J"].toDouble(), inductance = magnetic["inductance H"].toDouble();
+    const double R = 0.01 / (59.59e6 * std::numbers::pi * 25e-6), ohms = magnetic["resistance ohm"].toDouble();
+    std::printf("energy %.6g J, by hand %.6g: %+.4f %%\n", energy, hand, 100 * (energy / hand - 1));
+    std::printf("resistance %.6g ohm, by hand %.6g: %+.4f %%\n", ohms, R, 100 * (ohms / R - 1));
+    CHECK(near(energy, hand, 3e-4) && near(inductance, 2 * hand / 1e4, 3e-4) && near(ohms, R, 1e-3) && near(magnetic["current A"].toDouble(), 100, 1e-3));
+    for (const QJsonValue &l : magnetic["largest"].toArray()) {
+        const double most = l["flux density T"].toDouble(), of = l["material"] == "Iron" ? 2.0 : 0.004;
+        std::printf("strongest in %s %.4g T, by hand %.4g: %+.2f %%\n", qPrintable(l["material"].toString()), most, of, 100 * (most / of - 1));
+        CHECK(near(most, of, 0.03));
+    }
+    CHECK(magnetic["largest"].toArray().size() == 3);
+    // Every node inside the copper and the iron, each held against the hand answer, the way it points as well.
+    QString error;
+    const QDir runs(folder + "/steps/solve/runs");
+    const QStringList names = runs.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName(QFile::encodeName(runs.filePath(names.last() + "/results/results.vtkhdf")).constData());
+    reader->Update();
+    auto *all = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
+    CHECK(all);
+    auto *grid = all ? vtkUnstructuredGrid::SafeDownCast(all->GetPartitionedDataSet(0)->GetPartitionAsDataObject(0)) : nullptr;
+    CHECK(grid);
+    vtkDataArray *b = grid ? grid->GetPointData()->GetArray("magnetic flux density") : nullptr;
+    CHECK(b);
+    double worst = 0;
+    int held = 0;
+    for (vtkIdType p = 0; b && p < grid->GetNumberOfPoints(); ++p) {
+        double x[3], v[3];
+        grid->GetPoint(p, x);
+        b->GetTuple(p, v);
+        const double r = std::hypot(x[0], x[1]);
+        const bool iron = r > 10.01 && r < 14.99;
+        if (!iron && !(r > 0.5 && r < 4.99))
+            continue;
+        const double of = 2e-5 * (iron ? 1e6 / r : r / 25e-3);
+        worst = std::max(worst, std::hypot(v[0] + x[1] / r * of, v[1] - x[0] / r * of, v[2]) / of);
+        ++held;
+    }
+    std::printf("the field at %d nodes inside the copper and the iron: the worst %.2f %% off\n", held, 100 * worst);
+    CHECK(held > 1000 && worst < 0.03);
+    return failures == 0 ? 0 : 1;
+}
+
 int solveExample(const QString &gfStudy, const QString &examples, const QString &folder)
 {
     const std::optional<QString> cfs = namedProgram("cfs");
@@ -404,11 +567,12 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
         std::printf("no openCFS (GF_CFS): skipped\n");
         return 77;
     }
-    const bool bar = QDir(examples).dirName() == "copper-busbar", pipe = QDir(examples).dirName().startsWith("organ-pipe");
+    const bool bar = QDir(examples).dirName() == "copper-busbar", pipe = QDir(examples).dirName().startsWith("organ-pipe"),
+               wire = QDir(examples).dirName() == "wire-in-iron-tube";
     const bool shut = QDir(folder).dirName().endsWith("closed");  // its mouth closed
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
-    for (const char *f : {"study.json", bar ? "bar.step" : pipe ? "pipe.step" : "gap.step"})
+    for (const char *f : {"study.json", bar ? "bar.step" : pipe ? "pipe.step" : wire ? "wire.step" : "gap.step"})
         CHECK(QFile::copy(examples + "/" + f, folder + "/" + f));
     if (shut) {
         QString error;
@@ -429,6 +593,8 @@ int solveExample(const QString &gfStudy, const QString &examples, const QString 
     const QJsonObject results = QJsonDocument::fromJson(file.readAll()).object();
     if (pipe)
         return soundsAsByHand(results, !shut);
+    if (wire)
+        return magneticAsByHand(results, folder);
     CHECK(results["warnings"].toArray().isEmpty());
     if (bar) {
         // A quarter ring, 10 to 30 mm from its axis and 5 mm thick, carrying

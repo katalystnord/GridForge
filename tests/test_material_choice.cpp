@@ -108,6 +108,13 @@ CASE(an_acoustic_resonance_needs_the_speed_of_sound_alone)
     CHECK(valueUnit("SpeedOfSound", Units::MillimetreNewtonSecond) == "m/s" && valueLabel("SpeedOfSound") == "Speed of sound");
 }
 
+// The conductivity is what the current's own solids need, and air has none.
+CASE(a_magnetic_field_needs_the_permeability_of_everything)
+{
+    CHECK(neededValues(withSteps({"magnetic field"})) == QStringList{"RelativePermeability"});
+    CHECK(valueUnit("RelativePermeability", Units::MillimetreNewtonSecond).isEmpty() && valueLabel("RelativePermeability") == "Relative permeability");
+}
+
 CASE(an_electric_current_needs_the_conductivity_alone)
 {
     CHECK(neededValues(withSteps({"electric current"})) == QStringList{"ElectricalConductivity"});
@@ -199,9 +206,9 @@ CASE(a_value_one_card_lacks_is_a_dash_in_the_comparison)
                                          Units::MetreNewtonSecond);
     // Water gives density and kinematic viscosity; S235JR neither viscosity;
     // of the thermal three S235JR gives the expansion alone.
-    CHECK(t.rows.size() == 9);
-    CHECK(t.rows.size() == 9 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
-    CHECK(t.rows.size() == 9 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
+    CHECK(t.rows.size() == 10);
+    CHECK(t.rows.size() == 10 && t.rows[0].cells == QStringList({"2.1e+11", "-"}));
+    CHECK(t.rows.size() == 10 && t.rows[3].label == "Kinematic viscosity (m^2/s)"
           && t.rows[3].cells == QStringList({"-", "1.005e-06"}));
 }
 

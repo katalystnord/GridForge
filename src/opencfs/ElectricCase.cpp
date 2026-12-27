@@ -25,7 +25,7 @@ ElectricCase electricCase(const gf::core::Setup &setup, const gf::core::ResultsS
         return ElectricCase{};
     };
     error->clear();
-    if (setup.steps.size() != 1 || !gf::core::isElectric(setup))
+    if (setup.steps.size() != 1 || !gf::core::isElectric(setup) || gf::core::isMagnetic(setup))
         return fail("openCFS is given one electric field or electric current step here");
     const gf::core::AnalysisStep &step = setup.steps.front();
     const bool conducts = step.kind == gf::core::kElectricCurrent;

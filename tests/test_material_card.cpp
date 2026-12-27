@@ -118,8 +118,9 @@ CASE(freecads_water_card_gives_a_fluids_density_and_viscosity)
     CHECK(mm.values.count("KinematicViscosity") && mm.values.at("KinematicViscosity").asWritten == "1.005e-6 m^2/s");
     CHECK(near(value(mm, "ThermalConductivity"), 0.591));
     CHECK(near(value(mm, "RelativePermittivity"), 80));
+    CHECK(near(value(mm, "RelativePermeability"), 0.999992));
     CHECK(near(value(mm, "ElectricalConductivity"), 5.5e-6));
-    CHECK(mm.values.size() == 7);  // with its thermal three, its permittivity and conductivity; its dynamic viscosity and other models are not read
+    CHECK(mm.values.size() == 8);  // with its thermal three, its permittivity, conductivity and permeability; its dynamic viscosity and other models are not read
     const MaterialCard si = readMaterialCard(card("Water.FCMat"), Units::MetreNewtonSecond);
     CHECK(near(value(si, "Density"), 998));
     CHECK(near(value(si, "KinematicViscosity"), 1.005e-6));

@@ -2709,6 +2709,11 @@ add_test(NAME opencfs_takes_an_electric_field_step_and_gives_back_the_hand_answe
 # frequency without its 2 pi, a density left in t/mm3, an opening not written or written
 # elsewhere (this test); a face in two openings (test_setup); a renamed group's opening
 # lost (test_study); an opening not offered (the walkthrough).
+# NEGATIVE CHECKS, 2026-12-27, a magnetic field (4.19), each seen red: two materials in one
+# fit at a node, an unsettled field taken, everything taken to conduct, the outside left
+# open (this test); openCFS's own small term beside iron, the energy not scaled by the
+# current's square, the field not scaled (the solve below); a permeability of 0 (test_setup);
+# no conductivity offered (test_study); no amperes in the form (the walkthrough).
 # The spherical capacitor solved end to end by gf-study run, where
 # tools/build-opencfs.sh has built openCFS.
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
@@ -2725,7 +2730,11 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
             COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/organ-pipe
                     ${CMAKE_CURRENT_BINARY_DIR}/opencfs-pipe-${end})
     endforeach()
-    set_tests_properties(opencfs_rings_an_organ_pipe_open_as_by_hand opencfs_rings_an_organ_pipe_closed_as_by_hand
+    # 100 A through a wire in a tube of iron (study spec 4.19).
+    add_test(NAME opencfs_solves_the_field_of_a_wire_in_iron_to_the_hand_answer
+        COMMAND test_opencfs --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/wire-in-iron-tube
+                ${CMAKE_CURRENT_BINARY_DIR}/opencfs-wire)
+    set_tests_properties(opencfs_solves_the_field_of_a_wire_in_iron_to_the_hand_answer opencfs_rings_an_organ_pipe_open_as_by_hand opencfs_rings_an_organ_pipe_closed_as_by_hand
                          opencfs_solves_the_spherical_capacitor_to_the_hand_answer
                          opencfs_solves_the_bent_busbar_to_the_hand_answer PROPERTIES
         ENVIRONMENT "GF_CFS=${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)

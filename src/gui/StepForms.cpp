@@ -48,6 +48,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
     kind->addItem(tr("Flow"), QStringLiteral("flow"));
     kind->addItem(tr("Electric field"), core::kElectricField);
     kind->addItem(tr("Electric current"), core::kElectricCurrent);
+    kind->addItem(tr("Magnetic field"), core::kMagneticField);
     kind->addItem(tr("Acoustic resonance"), core::kAcousticResonance);
     form->addRow(tr("Kind"), kind);
     auto *about = new QLabel(this);
@@ -71,6 +72,14 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             about->setText(tr("Acoustic resonance: the frequencies the air, or another fluid, in a space rings at by itself, and where its sound "
                               "is loud at each. The part is the space, not what is round it; its faces are rigid walls, and some may be open. "
                               "The study's one step; the solve goes to openCFS. What fills it needs a speed of sound."));
+            return;
+        }
+        if (kind->currentData().toString() == core::kMagneticField) {
+            about->setText(tr("Magnetic field: a steady current through what conducts, and the magnetic field it makes in all of it, the air "
+                              "around too. It gives the inductance, the field's energy and where the field is strongest. The study's one "
+                              "step; the solve goes to openCFS. The air is a solid of the part's: let it reach several times the coil's size, "
+                              "and the conductor reach its outside, where the current enters and leaves. Every material needs a relative "
+                              "permeability, 1 for air and copper, and the conductor an electrical conductivity."));
             return;
         }
         if (kind->currentData().toString() == core::kElectricCurrent) {
@@ -160,7 +169,7 @@ NewStepForm::NewStepForm(const Context &context, QWidget *parent)
             emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick a conductor's faces next, and give "
                            "their potential.").arg(named),
                         key);
-        else if (k == core::kElectricCurrent)
+        else if (k == core::kElectricCurrent || k == core::kMagneticField)
             emit edited(tr("%1 is the study's one step now, and the solve goes to openCFS. Pick the faces the current leaves by next, "
                            "and hold them at 0 V, ground.").arg(named),
                         key);

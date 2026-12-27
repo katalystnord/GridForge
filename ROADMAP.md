@@ -775,7 +775,9 @@ Recommended first, for David to decide.
   sound, sound with structure, magnetic fields, each held to a known answer.
   Electric currents ([docs/electric-currents.md](docs/electric-currents.md)) and what a
   space rings at ([docs/sound.md](docs/sound.md)) built 2026-12-27, both with their
-  forms in the window.
+  forms in the window. So is the magnetic field a steady current makes
+  ([docs/magnetic-fields.md](docs/magnetic-fields.md)); still open there: a coil closed
+  on itself, permanent magnets, iron that saturates, the force on a part. Piezo parts next.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
 

@@ -9,7 +9,7 @@ namespace gf::core {
 namespace {
 
 const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
-                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound"};
+                           "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"};
 
 QString number(double v) { return QString::number(v, 'g', 6); }
 
@@ -24,13 +24,13 @@ QString inSentence(const QString &key)
 
 QStringList neededValues(const Setup &setup)
 {
-    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false, electric = false, conducts = false, sound = false;
+    bool flow = false, solid = false, mass = false, heat = false, thermal = false, warming = false, electric = false, conducts = false, magnetic = false, sound = false;
     for (const AnalysisStep &step : setup.steps) {
         heat = heat || isHeat(step);
         thermal = thermal || step.kind == "thermal stress";
         warming = warming || (isHeat(step) && step.overTime);
         if (isElectric(step)) {
-            (step.kind == kElectricField ? electric : conducts) = true;
+            (step.kind == kElectricField ? electric : step.kind == kMagneticField ? magnetic : conducts) = true;
             continue;
         }
         if (step.kind == kAcousticResonance) {
@@ -44,7 +44,7 @@ QStringList neededValues(const Setup &setup)
             mass = mass || load.kind == Load::Kind::Gravity || load.kind == Load::Kind::Spin;
     }
     QStringList out;
-    if (solid || (!flow && !heat && !electric && !conducts && !sound))
+    if (solid || (!flow && !heat && !electric && !conducts && !magnetic && !sound))
         out << "YoungsModulus" << "PoissonRatio";
     if (mass || flow || warming)
         out << "Density";
@@ -60,6 +60,8 @@ QStringList neededValues(const Setup &setup)
         out << "RelativePermittivity";
     if (conducts)
         out << "ElectricalConductivity";
+    if (magnetic)
+        out << "RelativePermeability";  // and where the current runs its conductivity; air has none
     if (sound)
         out << "SpeedOfSound";
     return out;
@@ -87,6 +89,8 @@ QString valueLabel(const QString &key)
         return "Electrical conductivity";
     if (key == "SpeedOfSound")
         return "Speed of sound";
+    if (key == "RelativePermeability")
+        return "Relative permeability";
     return key;
 }
 

@@ -1,6 +1,6 @@
 // gf-opencfs: the openCFS toolkit's adapter (docs/specs/toolkits-v1.md),
-// for an electric.static solve (study spec 4.16), an electric.current one (4.17)
-// or an acoustic.modes one (4.18).
+// for an electric.static solve (study spec 4.16), an electric.current one (4.17),
+// a magnetic.static one (4.19) or an acoustic.modes one (4.18).
 //
 //   gf-opencfs JOB
 //
@@ -26,6 +26,7 @@
 #include "core/Toolkit.h"
 #include "opencfs/AcousticCase.h"
 #include "opencfs/ElectricCase.h"
+#include "opencfs/MagneticCase.h"
 #include "opencfs/Tetrahedra.h"
 
 #include <QCoreApplication>
@@ -118,6 +119,7 @@ int runCfs(const QDir &work, const QString &doing, const QString &wanted, QStrin
         return refuse("openCFS not found: " + qEnvironmentVariable("GF_CFS", "cfs"), 2);
     // What a run before this one left would be taken for this one's.
     QFile::remove(work.filePath("results_hdf5/job.cfs"));
+    QFile::remove(work.filePath("job.info.xml"));
     for (const QString &old : QDir(work.filePath("history")).entryList({"job-*.hist"}, QDir::Files))
         QFile::remove(work.filePath("history/" + old));
 
@@ -266,6 +268,73 @@ int solveSound(const QDir &job, const gf::core::SolveJob &solve, const gf::core:
     return 0;
 }
 
+// The magnetic field of a steady current (study spec 4.19).
+int solveMagnetic(const QDir &job, const gf::core::SolveJob &solve, const gf::core::Setup &setup)
+{
+    QString error, solver;
+    const gf::opencfs::MagneticCase made = gf::opencfs::magneticCase(setup, solve.mesh, &error);
+    if (!made.ok())
+        return refuse(error, 2);
+    if (const int code = writeCase(job, made.mesh, made.materials, made.input); code != 0)
+        return code;
+    const QDir work(job.filePath("work"));
+    if (const int code = runCfs(work, QString("the current, then its magnetic field in %1 elements").arg(solve.mesh.points.front().grid->GetNumberOfCells()),
+                                "the magnetic field", &solver); code != 0)
+        return code;
+    if (const QString why = gf::opencfs::unsettled(textOf(work.filePath("job.info.xml"))); !why.isEmpty())
+        return refuse(why, 1);
+    say({{"type", "log"}, {"level", "info"}, {"text", "openCFS finished; reading the field"}});
+    const double toMeters = setup.units == gf::core::Units::MillimetreNewtonSecond ? 1e-3 : 1;
+    const QString file = work.filePath("results_hdf5/job.cfs");
+    const std::vector<double> potential = gf::opencfs::readNodesAt(file, solve.mesh, toMeters, "elecPotential", 1, made.pointOf, &error);
+    if (!error.isEmpty())
+        return refuse(error, 1);
+    const auto flux = gf::opencfs::readCells(file, solve.mesh, "magFluxDensity", 2, &error);
+    if (!error.isEmpty())
+        return refuse(error, 1);
+    gf::opencfs::MagneticAnswers answers;
+    gf::core::ResultsSeries results = gf::opencfs::magneticResults(solve.mesh, made, potential, flux, toMeters, &answers, &error);
+    if (!error.isEmpty())
+        return refuse("the results: " + error, 1);
+    const double scale = answers.current.scale;
+    const std::optional<double> own = energyOf(work, "magEnergy", made.regions);
+    if (!own)
+        return refuse("openCFS did not tell the field's energy", 1);
+    const double energy = *own * scale * scale;
+
+    QStringList notes{"no field passes through the outside of the mesh: where the space around goes on, the air must reach far enough out; a ring's "
+                      "inductance was 8 % low with air to 2 times its radius, 2 % at 3 times and 0.5 % at 6 times",
+                      "the permeability is the one given: iron that saturates is not taken into account",
+                      "the field at the nodes is worked out by GridForge from openCFS's, one value to an element: a smooth one fitted through the elements around (derived)",
+                      "the current is a steady one, solved first; the current density is worked out by GridForge from openCFS's potential (derived)"};
+    if (made.regions > 1)
+        notes << "where two materials meet the field jumps, and the value at their shared nodes is the mean of both sides";
+    QStringList warnings;
+    double sum = 0;
+    for (double q : answers.current.charges)
+        sum += q;
+    if (std::abs(sum) > 0.01 * answers.amps)
+        warnings << QString("the currents do not cancel: %1 A is left over, %2 % of what enters").arg(sum, 0, 'g', 3).arg(100 * std::abs(sum) / answers.amps, 0, 'f', 1);
+    say({{"type", "log"}, {"level", "info"}, {"text", QString("the field's energy: %1 J by openCFS, %2 J from one value to an element").arg(energy, 0, 'g', 6).arg(answers.energy, 0, 'g', 6)}});
+
+    QJsonArray held, largest;
+    for (size_t e = 0; e < made.current.electrodes.size(); ++e)
+        held.append(QJsonObject{{"group", made.current.electrodes[e].group}, {"potential V", answers.current.volts[e]}, {"current A", answers.current.charges[e]}});
+    for (const auto &l : answers.largest)
+        largest.append(QJsonObject{{"material", l.material}, {"flux density T", l.field}, {"at", QJsonArray{l.at[0], l.at[1], l.at[2]}}});
+    QJsonObject magnetic{{"energy J", energy}, {"current A", answers.amps}, {"held", held}, {"largest", largest}, {"power W", answers.current.energy}};
+    if (answers.current.resistance) {  // one current through, so one inductance
+        magnetic["inductance H"] = 2 * energy / (answers.amps * answers.amps);
+        magnetic["resistance ohm"] = *answers.current.resistance;
+    }
+    if (const int code = finish(job, setup, solver, results, notes, warnings, {1}, {}, "magnetic flux density", "magnetic", magnetic); code != 0)
+        return code;
+    if (magnetic.contains("inductance H"))
+        say({{"type", "log"}, {"level", "info"}, {"text", QString("inductance %1 H, of the part modeled").arg(magnetic["inductance H"].toDouble(), 0, 'g', 6)}});
+    say({{"type", "file"}, {"path", "results/results.vtkhdf"}});
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -281,13 +350,15 @@ int main(int argc, char *argv[])
     if (!error.isEmpty())
         return refuse(error, 2);
     const bool conducts = solve.kind == gf::core::kElectricConduction;
-    if (!conducts && solve.kind != gf::core::kElectrostatic && solve.kind != gf::core::kAcousticModes)
-        return refuse(QString("gf-opencfs solves %1, %2 and %3; this job is %4").arg(gf::core::kElectrostatic, gf::core::kElectricConduction, gf::core::kAcousticModes, solve.kind), 2);
+    if (!conducts && solve.kind != gf::core::kElectrostatic && solve.kind != gf::core::kAcousticModes && solve.kind != gf::core::kMagnetostatic)
+        return refuse(QString("gf-opencfs solves %1, %2, %3 and %4; this job is %5").arg(gf::core::kElectrostatic, gf::core::kElectricConduction, gf::core::kMagnetostatic, gf::core::kAcousticModes, solve.kind), 2);
     const gf::core::Setup setup = gf::core::readSetup(solve.setup, &error);
     if (!error.isEmpty())
         return refuse("job.json: " + error, 2);
     if (solve.kind == gf::core::kAcousticModes)
         return solveSound(job, solve, setup);
+    if (solve.kind == gf::core::kMagnetostatic)
+        return solveMagnetic(job, solve, setup);
     const gf::opencfs::ElectricCase made = gf::opencfs::electricCase(setup, solve.mesh, &error);
     if (!made.ok())
         return refuse(error, 2);

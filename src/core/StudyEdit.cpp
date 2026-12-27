@@ -446,14 +446,17 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                   std::tuple{"SpecificHeat", "Specific heat", valueUnit("SpecificHeat", study.setup.units)},
                   std::tuple{"RelativePermittivity", "Relative permittivity", QString()},
                   std::tuple{"ElectricalConductivity", "Electrical conductivity", QString("S/m")},
-                  std::tuple{"SpeedOfSound", "Speed of sound", QString("m/s")}}) {
+                  std::tuple{"SpeedOfSound", "Speed of sound", QString("m/s")},
+                  std::tuple{"RelativePermeability", "Relative permeability", QString()}}) {
                 if (foam && QString(name) != "Density")
                     continue;
                 // Heat's values, a fluid's and an electric field's, where the study is one, or
                 // has them.
                 if ((QString(name).startsWith("Thermal") || QString(name) == "KinematicViscosity"
-                     || QString(name) == "SpecificHeat" || QString(name) == "RelativePermittivity" || QString(name) == "ElectricalConductivity" || QString(name) == "SpeedOfSound")
+                     || QString(name) == "SpecificHeat" || QString(name) == "RelativePermittivity" || QString(name) == "ElectricalConductivity" || QString(name) == "SpeedOfSound" || QString(name) == "RelativePermeability")
                     && !m->values.count(name)
+                    // Asked of the conductor alone in a magnetic field, so offered to each.
+                    && !(isMagnetic(study.setup) && QString(name) == "ElectricalConductivity")
                     && !neededValues(study.setup).contains(name))
                     continue;
                 if (m->byTemperature.count(name))
@@ -1116,7 +1119,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 m[which == 0 ? "johnson cook" : "tearing"] = laws[which];
         const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
                                                                       "KinematicViscosity", "ThermalConductivity",
-                                                                      "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound"}, &plain);
+                                                                      "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"}, &plain);
         if (!changed)
             return {};
         if (changed->isEmpty())
@@ -1345,8 +1348,8 @@ bool addMaterial(const QString &folder, const QString &name, const std::map<QStr
     if (named.isEmpty())
         return refuse("a material needs a name");
     if (card.isEmpty() && !values.count("YoungsModulus") && !values.count("ThermalConductivity") && !values.count("RelativePermittivity")
-        && !values.count("ElectricalConductivity") && !values.count("SpeedOfSound"))
-        return refuse("a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity or its speed of sound");
+        && !values.count("ElectricalConductivity") && !values.count("SpeedOfSound") && !values.count("RelativePermeability"))
+        return refuse("a material needs a FreeCAD card, its Young's modulus, its thermal conductivity, its relative permittivity, its electrical conductivity, its speed of sound or its relative permeability");
     const Study before = readStudy(folder, error);
     if (before.setup.material(named))
         return refuse(QString("there is a material named %1 already").arg(named));
@@ -1403,7 +1406,7 @@ bool makeFlow(const QString &folder, const QString &name, const Study &before, Q
     if (!before.setup.steps.empty() && before.setup.steps.front().kind == "flow")
         return refuse("the study is a flow already");
     if (byOpenCfs(before.setup))
-        return refuse(QString("an %1 is the only step of its study").arg(before.setup.steps.front().kind));
+        return refuse(withArticle(before.setup.steps.front().kind) + " is the only step of its study");
     return rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *) {
@@ -1431,7 +1434,7 @@ bool makeFlow(const QString &folder, const QString &name, const Study &before, Q
         error);
 }
 
-// A study made an electric field or current or an acoustic resonance (study spec 4.16 to 4.18): that step its only one,
+// A study made an electric field or current or an acoustic resonance or a magnetic field (study spec 4.16 to 4.19): that step its only one,
 // its solve steps openCFS's; its mesh stays as it is, either order will do.
 bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind, const Study &before, QString *error)
 {
@@ -1441,19 +1444,19 @@ bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind
         return false;
     };
     if (!before.setup.supports.empty() || !before.setup.contacts.empty())
-        return refuse(QString("an %1 takes no supports or contact; delete them first").arg(kind));
+        return refuse(withArticle(kind) + " takes no supports or contact; delete them first");
     if (!before.setup.steps.empty()) {
         const AnalysisStep &st = before.setup.steps.front();
         if (st.kind == kind)
-            return refuse(QString("the study is an %1 already").arg(kind));
+            return refuse(QString("the study is %1 already").arg(withArticle(kind)));
         if (byOpenCfs(st))
-            return refuse(QString("an %1 is the only step of its study").arg(st.kind));
+            return refuse(withArticle(st.kind) + " is the only step of its study");
         if (st.kind == "flow")
             return refuse("a flow is the only step of its study");
     }
     for (const AnalysisStep &st : before.setup.steps)
         if (!st.supports.empty() || !st.loads.empty() || !st.moving.empty())
-            return refuse(QString("step %1 has supports or loads, which an %2 does not take; delete them first").arg(st.name, kind));
+            return refuse(QString("step %1 has supports or loads, which %2 does not take; delete them first").arg(st.name, withArticle(kind)));
     return rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *) {
@@ -1467,7 +1470,7 @@ bool makeOpenCfs(const QString &folder, const QString &name, const QString &kind
                 if (s["kind"] != "solve")
                     continue;
                 QJsonObject parameters = s["parameters"].toObject();
-                parameters["kind"] = kind == kElectricField ? kElectrostatic : kind == kElectricCurrent ? kElectricConduction : kAcousticModes;
+                parameters["kind"] = kind == kElectricField ? kElectrostatic : kind == kElectricCurrent ? kElectricConduction : kind == kMagneticField ? kMagnetostatic : kAcousticModes;
                 s["parameters"] = parameters;
                 s["by"] = QJsonObject{{"toolkit", "opencfs"}};
                 steps[k] = s;
@@ -1492,15 +1495,15 @@ bool addStep(const QString &folder, const QString &name, QString *error, const Q
         return refuse("a step needs a name");
     const bool heat = kind == "heat" || kind == "thermal stress", swings = kind == kResponseOverTime,
                response = kind == kFrequencyResponse || swings, impact = kind == kImpact;
-    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && kind != kAcousticResonance && !heat && !response && !impact)
-        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, acoustic resonance or thermal stress, not %1").arg(kind));
+    if (kind != "static" && kind != "buckle" && kind != "frequency" && kind != "flow" && kind != kElectricField && kind != kElectricCurrent && kind != kMagneticField && kind != kAcousticResonance && !heat && !response && !impact)
+        return refuse(QString("a step is static, buckle, frequency, frequency response, response over time, impact, flow, heat, electric field, electric current, magnetic field, acoustic resonance or thermal stress, not %1").arg(kind));
     const Study before = readStudy(folder, error);
     if (kind == "flow")
         return makeFlow(folder, named, before, error);
-    if (kind == kElectricField || kind == kElectricCurrent || kind == kAcousticResonance)
+    if (kind == kElectricField || kind == kElectricCurrent || kind == kMagneticField || kind == kAcousticResonance)
         return makeOpenCfs(folder, named, kind, before, error);
     if (byOpenCfs(before.setup))
-        return refuse(QString("an %1 is the only step of its study").arg(before.setup.steps.front().kind));
+        return refuse(withArticle(before.setup.steps.front().kind) + " is the only step of its study");
     for (const AnalysisStep &st : before.setup.steps)
         if (st.name == named && kind != "heat" && kind != "thermal stress" && !((response || impact) && !loadsSet(before.setup)))
             return refuse(QString("there is a step named %1 already").arg(named));
@@ -2386,11 +2389,12 @@ bool exists(const QJsonObject &setup, const Slot &s)
 // symmetry only its group; a support or a load is refused there.
 QString listFor(const QJsonObject &entry, int step, QString *error, const QString &kind)
 {
-    if (kind == kElectricField || kind == kElectricCurrent) {
-        if (entry.contains("potential") || (kind == kElectricCurrent && entry.contains("current")))
+    const bool current = kind == kElectricCurrent || kind == kMagneticField;
+    if (kind == kElectricField || current) {
+        if (entry.contains("potential") || (current && entry.contains("current")))
             return "potentials";
         if (error)
-            *error = QString("an %1 step takes potentials%2, not supports or loads").arg(kind, kind == kElectricCurrent ? " and a current" : "");
+            *error = QString("%1 step takes potentials%2, not supports or loads").arg(withArticle(kind), current ? " and a current" : "");
         return {};
     }
     if (kind == kAcousticResonance) {
