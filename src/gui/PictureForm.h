@@ -35,6 +35,7 @@ public:
 
     PictureAsk picture() const;
     FilmAsk::Kind kind() const;
+    bool keep() const;  // with the study, to be drawn again
 
 signals:
     void saveClicked();
@@ -42,7 +43,7 @@ signals:
 private:
     Seen m_seen;
     QComboBox *m_kind = nullptr, *m_size = nullptr, *m_ground = nullptr;
-    QCheckBox *m_words = nullptr;
+    QCheckBox *m_words = nullptr, *m_keep = nullptr;
 };
 
 } // namespace gf::gui

@@ -20,6 +20,8 @@
 #include "gui/TimePlot.h"
 #include "core/MaterialCard.h"
 #include "gui/MainWindow.h"
+#include "gui/PictureForm.h"
+#include "gui/KeptPicture.h"
 #include "gui/MaterialWindow.h"
 #include "gui/PlasticCurveView.h"
 #include "gui/MetricPlot.h"
@@ -74,6 +76,7 @@
 #include <QTest>
 #include <QInputDialog>
 #include <QMenuBar>
+#include <QFileDialog>
 #include <QUrl>
 #include <QMimeData>
 #include <QDropEvent>
@@ -2937,6 +2940,47 @@ private slots:
         QVERIFY(image.text("Software").startsWith("GridForge "));
         for (const QString &key : image.textKeys())
             QVERIFY2(!image.text(key).contains(dir.path()) && !image.text(key).contains(QDir::homePath()), qPrintable(image.text(key)));
+        // Kept with the study: drawn again by gf-study with no window, it is the
+        // window's own picture to the last dot, and no step is put out of date.
+        {
+            PictureAsk seen = ask;
+            seen.seenAspect = 1.9;
+            w.savePicture(seen, dir.filePath("white.png"));
+            w.keepPicture(seen, "Whole, on white");
+            QProcess again;
+            again.setProcessChannelMode(QProcess::MergedChannels);
+            again.start(GF_STUDY_PROGRAM, {"picture", study, "-o", dir.filePath("again")});
+            QVERIFY(again.waitForFinished(60000));
+            const QString said = QString::fromUtf8(again.readAll());
+            QVERIFY2(again.exitCode() == 0 && said.contains("wrote ") && said.contains("run 1, solved by CalculiX"), qPrintable(said));
+            const QImage window(dir.filePath("white.png")), drawn(dir.filePath("again/Whole, on white.png"));
+            QCOMPARE(drawn.size(), window.size());
+            QCOMPARE(drawn, window);
+            QCOMPARE(drawn.text("Description"), window.text("Description"));
+            QCOMPARE(drawn.text("Source"), window.text("Source"));
+            // Kept by its form too, under the name of the file it is saved as.
+            w.findChild<QAction *>("savePictureAs")->trigger();
+            auto *form = w.findChild<gf::gui::PictureForm *>();
+            QVERIFY(form && !form->keep());
+            form->findChild<QCheckBox *>("keepPicture")->setChecked(true);
+            const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+            QTimer look;
+            connect(&look, &QTimer::timeout, &w, [&] {
+                for (QWidget *top : QApplication::topLevelWidgets())
+                    if (auto *where = qobject_cast<QFileDialog *>(top); where && where->isVisible()) {
+                        look.stop();
+                        where->findChild<QLineEdit *>("fileNameEdit")->setText(dir.filePath("By hand.png"));
+                        static_cast<QDialog *>(where)->accept();
+                    }
+            });
+            look.start(50);
+            form->findChild<QPushButton *>("savePicture")->click();
+            QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+            QVERIFY(QFile::exists(dir.filePath("By hand.png")));
+            const std::vector<gf::gui::KeptPicture> kept = gf::gui::keptPictures(study, &error);
+            QVERIFY2(kept.size() == 2 && kept[1].name == "By hand" && kept[1].ask.size == QSize(1920, 1080), qPrintable(error));
+        }
         ask.ground = PictureAsk::Transparent;
         ask.caption = false;
         w.savePicture(ask, dir.filePath("clear.png"));

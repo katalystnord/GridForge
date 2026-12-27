@@ -37,6 +37,7 @@ Suggests: gridforge-gmsh,
           gridforge-openfoam, gridforge-opencfs,
           freecad,
           paraview,
+          xvfb,
           python3-numpy,
           python3-sklearn,
           python3-vtk9

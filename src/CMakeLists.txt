@@ -160,6 +160,7 @@ add_library(gf_gui STATIC
     gui/FlowForm.cpp
     gui/PotentialForm.cpp
     gui/Picture.cpp
+    gui/KeptPicture.cpp
     gui/Film.cpp
     gui/PictureForm.cpp
     gui/Graph.cpp

@@ -2126,6 +2126,16 @@ add_test(NAME the_residuals_are_kept_and_drawn_on_a_log_scale COMMAND test_metri
 # against a stub (6 checks), test_toolkits' metric case red against stubs
 # (4 checks), the walkthrough's residuals case red with no plot in the window.
 
+# Pictures kept with a study (gui/KeptPicture); drawn in the walkthrough.
+add_executable(test_kept_picture test_kept_picture.cpp)
+target_link_libraries(test_kept_picture PRIVATE gf_gui Qt6::Test)
+add_test(NAME a_picture_is_kept_with_its_study COMMAND test_kept_picture)
+# NEGATIVE CHECKS, 2026-12-27, pictures kept, each seen red: run 9 taken for later than 10; the
+# same name kept twice; a file not understood written over, or a later version's read; a name or
+# results leading out of the study; the time point one off; the slice forgotten; a parallel view
+# made one of depth. And the walkthrough red while the drawing needed a view to have loaded
+# OpenGL before it.
+
 # The graphs drawn by hand, saved as SVG, PDF and PNG (offscreen).
 add_executable(test_graph test_graph.cpp)
 target_link_libraries(test_graph PRIVATE gf_gui Qt6::Test)
@@ -2227,9 +2237,10 @@ target_compile_definitions(test_main_window_walkthrough PRIVATE GF_EXAMPLES="${C
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits"
     GF_ADAPTER_DIR="$<TARGET_FILE_DIR:gf-calculix>")
-add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh gf_fake_python gf_fake_freecadcmd)
+add_dependencies(test_main_window_walkthrough gf-calculix gf-gmsh gf_fake_python gf_fake_freecadcmd
+    GridForge)  # which draws the pictures kept, for gf-study
 target_compile_definitions(test_main_window_walkthrough PRIVATE GF_FAKE_PYTHON="$<TARGET_FILE:gf_fake_python>"
-    GF_FAKE_FREECADCMD="$<TARGET_FILE:gf_fake_freecadcmd>")
+    GF_FAKE_FREECADCMD="$<TARGET_FILE:gf_fake_freecadcmd>" GF_STUDY_PROGRAM="$<TARGET_FILE:gf-study>")
 vtk_module_autoinit(TARGETS test_main_window_walkthrough MODULES ${VTK_LIBRARIES})
 # HEADLESS BY CONSTRUCTION (TenSense's and SurView's lesson): the test shows
 # real windows, so it runs on its own private X server (xvfb-run, 24-bit

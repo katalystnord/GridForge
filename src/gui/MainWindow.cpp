@@ -30,6 +30,7 @@
 #include "gui/Style.h"
 #include "gui/TimePlot.h"
 #include "gui/Graph.h"
+#include "gui/KeptPicture.h"
 #include "gui/WrapLayout.h"
 
 #include "core/ApplicationInfo.h"
@@ -5609,12 +5610,10 @@ void MainWindow::showIncrement(int k)
 
 ColorScale MainWindow::colorScale(const ResultsFrame &frame) const
 {
-    std::pair<double, double> r = m_overThis && m_overThis->isChecked() ? frame.range : frame.overall;
-    if (const auto it = m_rangeSet.find(frame.field); it != m_rangeSet.end())
-        r = it->second;
-    if (r.second <= r.first)
-        r.second = r.first + 1e-12;
-    return {r.first, r.second, m_bands && m_bands->isChecked() ? 10 : 0};
+    const auto set = m_rangeSet.find(frame.field);
+    const bool bands = m_bands && m_bands->isChecked();
+    return set != m_rangeSet.end() ? colorsOver(frame, KeptPicture::Set, set->second.first, set->second.second, bands)
+                                   : colorsOver(frame, m_overThis && m_overThis->isChecked() ? KeptPicture::ThisTime : KeptPicture::AllTimes, 0, 0, bands);
 }
 
 void MainWindow::redraw()
@@ -5711,50 +5710,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
 
 FrameWords MainWindow::wordsOf(const ResultsFrame &frame, QString *timePoint) const
 {
-    FrameWords out;
-    const QString field = frame.field;
-    const double deform = frame.deform;
-    const ColorScale scale = out.scale = colorScale(frame);
-
-    // The field in words, its unit on a line of its own (gui/Legend).
-    const LegendTitle title = legendTitle(field, m_study.setup.units);
-    out.title = title.unit.isEmpty() ? title.name : title.name + "\n" + title.unit;
-    // Said beside the increment, so an exaggerated shape is never taken
-    // for the real one (tenet 9).
-    const QString name = m_results->name(frame.k);
-    const QString shape = shapeWords(m_results->canDeform() && frame.moves, deform, name.contains("mode"));
-    QString point;
-    if (name.isEmpty() && (m_results->hasVelocity() || m_results->overTime()))
-        point = flowTimeWords(m_results->overTime(), m_results->time(frame.k), int(frame.k), int(m_results->timeCount()))
-                + (m_results->canDeform() && frame.moves ? ", " + shape : QString());
-    else if (name.isEmpty())
-        point = tr("increment %1 of %2, time %3, %4").arg(frame.k + 1).arg(m_results->timeCount()).arg(m_results->time(frame.k)).arg(shape);
-    else
-        point = tr("%1 (%2 of %3), %4").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape);
-    if (timePoint)
-        *timePoint = point;
-    // The view says what it shows (tenet 9): the step, run and solver,
-    // the increment and the shape's scale.
-    const QStringList predicted = m_results->prediction();
-    const QString source =
-        predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver(), m_results->trust()) : predicted.join("\n");
-    const QString when = predicted.isEmpty() ? point.trimmed() : shape;
-    // And how the values were made (David, 2026-12-14: with the other
-    // notes, not under the bar), split at its semicolons where narrow.
-    const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
-    // A flow's slice: where it lies and the arrows' scale.
-    const QString sliced = sliceWords(frame, m_study.setup.units);
-    // What the colors leave out, where they are not over all there is.
-    const QString beyond = frame.held ? beyondWords(frame.range, scale, title.unit) : QString();
-    out.caption = (source.isEmpty() ? QString() : source + "\n") + when
-                            + (frame.held ? QString() : "\n" + tr("No %1 here: its step was not asked for it").arg(title.name))
-                            + (beyond.isEmpty() ? QString() : "\n" + beyond)
-                            + (sliced.isEmpty() ? QString() : "\n" + sliced)
-                            + (note.isEmpty() ? QString() : "\n" + note);
-    out.warns = !predicted.isEmpty();
-    if (frame.held)
-        out.labels = scale.bands > 0 ? bandLabels(scale) : legendLabels(scale.lo, scale.hi);
-    return out;
+    return frameWords(*m_results, frame, colorScale(frame), m_study.setup.units, timePoint);
 }
 
 // A picture or a film of what the view shows: asked for beside it.
@@ -5777,7 +5733,11 @@ void MainWindow::askPicture(bool film)
             QString path = QFileDialog::getSaveFileName(form, tr("Save the picture as"), base + ".png", tr("PNG picture (*.png)"));
             if (path.isEmpty())
                 return;
-            savePicture(form->picture(), path.endsWith(".png", Qt::CaseInsensitive) ? path : path + ".png");
+            if (!path.endsWith(".png", Qt::CaseInsensitive))
+                path += ".png";
+            savePicture(form->picture(), path);
+            if (form->keep())
+                keepPicture(form->picture(), QFileInfo(path).completeBaseName());
         } else {
             const QString mp4 = tr("MP4 film (*.mp4)"), gif = tr("GIF film (*.gif)"), pictures = tr("Numbered PNG pictures, in a new folder (*)");
             QString kind = ffmpegProgram().isEmpty() ? pictures : mp4;
@@ -5800,12 +5760,33 @@ void MainWindow::askPicture(bool film)
 
 QMap<QString, QString> MainWindow::aboutPicture() const
 {
-    // From the study's own name on, never where it lies on this computer.
-    const QDir study(m_study.folder);
-    return {{"Software", core::applicationName() + ' ' + core::applicationVersion() + ", build " + core::applicationBuild()},
-            {"Title", study.dirName()},
-            {"Description", wordsOf(m_frame).caption},
-            {"Source", study.dirName() + '/' + study.relativeFilePath(m_results->path())}};
+    return gui::aboutPicture(m_study.folder, m_results->path(), wordsOf(m_frame).caption);
+}
+
+// How the view's picture is made, kept in the study under `name`.
+void MainWindow::keepPicture(const PictureAsk &ask, const QString &name)
+{
+    if (!m_frame.surface)
+        return;
+    KeptPicture p;
+    p.name = name;
+    p.results = resultsOf(m_study.folder, m_results->path());
+    p.field = m_frame.field;
+    // The last moment stays the last, however many the next solve gives; a mode is that mode.
+    p.k = m_frame.k == m_results->timeCount() - 1 && m_results->name(m_frame.k).isEmpty() ? -1 : m_frame.k;
+    p.deform = m_frame.deform;
+    p.slice = sliceAsk();
+    p.bands = m_bands->isChecked();
+    if (const auto set = m_rangeSet.find(m_frame.field); set != m_rangeSet.end())
+        p.over = KeptPicture::Set, p.from = set->second.first, p.to = set->second.second;
+    else if (m_overThis->isChecked())
+        p.over = KeptPicture::ThisTime;
+    setEye(p, m_renderer->GetActiveCamera());
+    p.ask = ask;
+    if (QString error; gui::keepPicture(m_study.folder, p, &error))
+        say(tr("Kept with the study as %1: gf-study picture draws it again from its latest run").arg(name), Tone::Done);
+    else
+        say(tr("The picture was not kept with the study: %1").arg(error), Tone::Problem);
 }
 
 void MainWindow::savePicture(const PictureAsk &ask, const QString &path)

@@ -154,6 +154,7 @@ public:
     // What the view shows as a picture at `path`, or as a film (Results, Save
     // Picture and Save Animation, once their forms are filled in).
     void savePicture(const PictureAsk &ask, const QString &path);
+    void keepPicture(const PictureAsk &ask, const QString &name);  // to be drawn again (gui/KeptPicture)
     void saveFilm(FilmAsk ask);
 
     // Shows a run's results in the Results tab (and switches to it); they

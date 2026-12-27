@@ -52,6 +52,13 @@ PictureForm::PictureForm(bool film, const Seen &seen, QWidget *parent) : QDialog
     m_words->setChecked(true);
     m_words->setToolTip(tr("The run, the solver and how the shape is drawn. They go into a picture's file either way."));
     form->addRow(m_words);
+    if (!film) {
+        m_keep = new QCheckBox(tr("Keep with the study, to be drawn again"), this);
+        m_keep->setObjectName(QStringLiteral("keepPicture"));
+        m_keep->setToolTip(tr("The view, field, colors and size, under the picture's name, in pictures.json. After the study is "
+                              "solved again, gf-study picture draws every picture kept, from its latest run."));
+        form->addRow(m_keep);
+    }
     auto *save = new QPushButton(tr("Save..."), this);
     save->setObjectName(QStringLiteral("savePicture"));
     form->addRow(save);
@@ -70,6 +77,8 @@ PictureAsk PictureForm::picture() const
     a.caption = m_words->isChecked();
     return a;
 }
+
+bool PictureForm::keep() const { return m_keep && m_keep->isChecked(); }
 
 FilmAsk::Kind PictureForm::kind() const
 {

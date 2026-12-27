@@ -71,7 +71,18 @@ A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridF
    is; the time the view shows and the case chosen are marked on the screen only. ParaView's SVG
    [lost the curve on a logarithmic axis](https://gitlab.kitware.com/paraview/paraview/-/issues/21779):
    test_graph holds ours.
-6. **`gf-study picture`**: the view, field and range kept as a recipe in the study, so a report's
-   pictures are made again by one command after the study changes.
+6. **`gf-study picture STUDY`** (built): in Save Picture, "Keep with the study, to be drawn again"
+   keeps how a picture was made: the view, field, time point, colors, shape's scale, slice and size.
+   The one command then draws every picture kept, each from its step's latest run, into the study's
+   `pictures/` (or `-o DIR`). [ParaView](https://docs.paraview.org/en/latest/UsersGuide/savingResults.html)
+   keeps a view as a state file and draws it in batch.
+   - They are kept in `pictures.json`, beside `study.json` and not in it, so that keeping one puts no
+     run out of date. The same name again takes the old one's place.
+   - The last moment stays the last, however many the next solve gives; any other is by its number.
+   - A picture whose field or moment is gone is said and the others drawn; the command then ends with
+     an error. A step out of date is said too: its pictures show its last run.
+   - GridForge itself draws them (`GridForge --pictures`), with no window, and dot for dot as the
+     window does: the walkthrough compares the two. With no display it needs `xvfb`.
+   - What it does not keep: the pictures' pixels. Those in `pictures/` are written over.
 
 The first is a mending as much as a feature, and everything after it depends on it.

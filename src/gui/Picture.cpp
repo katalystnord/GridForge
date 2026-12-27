@@ -54,11 +54,18 @@ struct PictureMaker::Stage {
         window->AddObserver(vtkCommand::WindowIsCurrentEvent, isCurrent);
         window->SetSupportsOpenGL(1);
         window->SetIsDirect(1);
+        // Its own, or it draws only where a view has loaded them before it.
+        window->SetOpenGLSymbolLoader(
+            [](void *of, const char *name) -> vtkGenericOpenGLRenderWindow::VTKOpenGLAPIProc {
+                return static_cast<QOpenGLContext *>(of)->getProcAddress(name);
+            },
+            &context);
         window->SetReadyForRendering(true);
         window->SetMultiSamples(8);
         window->SetAlphaBitPlanes(1);
         lights->AddLightsToRenderer(renderer);
         window->AddRenderer(renderer);
+        window->vtkOpenGLRenderWindow::OpenGLInitContext();  // loads them, as QVTKRenderWindowAdapter does
         ready = window->InitializeFromCurrentContext();
     }
     ~Stage()
@@ -113,7 +120,7 @@ QImage PictureMaker::draw(const ResultsFrame &frame, const FrameWords &words, vt
         m_stage = std::make_unique<Stage>();
     Stage &s = *m_stage;
     if (!s.ready || !frame.surface || !camera || ask.size.width() < 16 || ask.size.height() < 16) {
-        *error = !s.ready ? QStringLiteral("this computer gave no OpenGL to draw it with") : QStringLiteral("there is nothing to draw");
+        *error = !s.ready ? QStringLiteral("this computer gave no OpenGL to draw it with (with no display, install xvfb)") : QStringLiteral("there is nothing to draw");
         return {};
     }
     s.context.makeCurrent(&s.surface);

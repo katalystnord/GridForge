@@ -1,15 +1,52 @@
 #include "core/ProcessTree.h"
 #include "core/ApplicationInfo.h"
+#include "gui/KeptPicture.h"
 #include "gui/MainWindow.h"
 #include "gui/Style.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QSettings>
 #include <QSurfaceFormat>
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <cstdio>
 #include <cstring>
+
+// The pictures kept with a study, drawn with no window (gf-study picture runs
+// this): GridForge --pictures STUDY FOLDER. 0 when all of them were.
+static int drawPictures(int argc, char *argv[])
+{
+    if (argc != 4) {
+        std::fprintf(stderr, "GridForge: --pictures needs STUDY and the folder to put them in\n");
+        return 1;
+    }
+#ifdef Q_OS_LINUX
+    // On a machine with no display, as a server's.
+    if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");  // gives no OpenGL: said, where a missing display would abort
+#endif
+    QGuiApplication app(argc, argv);
+    const QStringList args = QGuiApplication::arguments();
+    QString error;
+    const std::vector<gf::gui::Drawn> drawn = gf::gui::drawKept(args[2], args[3], &error);
+    if (error.isEmpty() && drawn.empty())
+        error = "no pictures are kept with this study: in the window, Results, Save Picture, Keep with the study";
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    int failed = 0;
+    for (const gf::gui::Drawn &d : drawn) {
+        if (d.file.isEmpty()) {
+            std::fprintf(stderr, "gf-study: %s was not drawn: %s\n", qPrintable(d.name), qPrintable(d.error));
+            ++failed;
+        } else {
+            std::printf("wrote %s (%s)\n", qPrintable(QDir::toNativeSeparators(d.file)), qPrintable(d.of));
+        }
+    }
+    return failed ? 1 : 0;
+}
 
 int main(int argc, char *argv[])
 {
@@ -28,6 +65,8 @@ int main(int argc, char *argv[])
     // Must precede QApplication: QVTKOpenGLNativeWidget needs its own default
     // surface format to get a usable OpenGL context.
     QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
+    if (argc > 1 && !std::strcmp(argv[1], "--pictures"))
+        return drawPictures(argc, argv);
 
     QApplication app(argc, argv);
     gf::gui::applyStyle(app);

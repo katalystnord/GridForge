@@ -2185,14 +2185,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
 
 // Each step's state (study spec 2.2): up to date and from which run, or
 // out of date and what changed, or after which steps it runs; nothing run.
-int studyStatus(const QString &path)
+std::vector<gf::core::StepState> statesOf(const gf::core::Study &study)
 {
-    QString error;
-    const gf::core::Study study = gf::core::readStudy(path, &error);
-    if (!error.isEmpty()) {
-        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
-        return 1;
-    }
     qputenv("PATH", gf::core::pathWith(QCoreApplication::applicationDirPath(), qEnvironmentVariable("PATH")).toLocal8Bit());
     gf::core::ToolkitSet toolkits = gf::core::findToolkits(
         gf::core::studyToolkitFolders(QCoreApplication::applicationDirPath(), GF_SHIPPED_TOOLKITS, study.folder));
@@ -2201,10 +2195,63 @@ int studyStatus(const QString &path)
     const auto states = gf::core::studyState(
         study, [&](const gf::core::StudyStep &step, QString *why) { return gf::mesh::stepWho(step, toolkits, why); },
         &hashes);
-    for (const gf::core::StepState &st : states)
-        std::printf("%s: %s\n", qPrintable(st.id), qPrintable(st.words()));
     hashes.save(nullptr);
+    return states;
+}
+
+int studyStatus(const QString &path)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    for (const gf::core::StepState &st : statesOf(study))
+        std::printf("%s: %s\n", qPrintable(st.id), qPrintable(st.words()));
     return 0;
+}
+
+// The pictures kept with a study, drawn by GridForge itself, which has the
+// graphics this program goes without (GridForge --pictures). A step out of
+// date is said: its pictures show the study as it was.
+int drawPictures(const QString &path, const QString &out)
+{
+    QString error;
+    const gf::core::Study study = gf::core::readStudy(path, &error);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    QSet<QString> shown;
+    if (QFile kept(QDir(study.folder).filePath("pictures.json")); kept.open(QIODevice::ReadOnly))
+        for (const QJsonValue &v : QJsonDocument::fromJson(kept.readAll()).object()["pictures"].toArray())
+            shown.insert(v.toObject()["results"].toString().section('/', 1, 1));
+    if (!shown.isEmpty())
+        for (const gf::core::StepState &st : statesOf(study))
+            if (shown.contains(st.id) && !st.upToDate)
+                std::fprintf(stderr, "gf-study: %s is not up to date, and its pictures show its last run (%s)\n", qPrintable(st.id), qPrintable(st.words()));
+    QProcess drawing;
+    drawing.setProcessChannelMode(QProcess::ForwardedChannels);
+    gf::core::endsWithThisProcess(drawing);
+    QString program = QDir(QCoreApplication::applicationDirPath()).filePath("GridForge");
+    QStringList arguments{"--pictures", study.folder, out.isEmpty() ? QDir(study.folder).filePath("pictures") : out};
+#ifdef Q_OS_LINUX
+    // With no display, as on a server: on one made for it, drawn by the processor.
+    if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+        if (const QString xvfb = QStandardPaths::findExecutable("xvfb-run"); !xvfb.isEmpty()) {
+            arguments = QStringList{"-a", "-s", "-screen 0 1280x1024x24", program} + arguments;
+            program = xvfb;
+            qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+        }
+#endif
+    drawing.start(program, arguments);
+    if (!drawing.waitForStarted()) {
+        std::fprintf(stderr, "gf-study: GridForge, which draws them, is not beside gf-study: %s\n", qPrintable(drawing.errorString()));
+        return 1;
+    }
+    drawing.waitForFinished(-1);
+    return drawing.exitStatus() == QProcess::NormalExit ? drawing.exitCode() : 1;
 }
 
 // The toolkits a study brings with it allowed to run, each said.
@@ -2422,6 +2469,9 @@ int main(int argc, char *argv[])
                                      "run record and log\n"
                                      "  status STUDY   each step: up to date (from which run), or out of "
                                      "date and what changed\n"
+                                     "  picture STUDY   every picture kept with the study (Results, Save Picture, "
+                                     "in the window) drawn again from its step's latest run, into the study's pictures/ "
+                                     "or -o DIR\n"
                                      "  refine STUDY --target-error E   meshed again by the last solve's stress "
                                      "error, a mesh and a solve added each pass, until the peak settles\n"
                                      "  check STUDY   every file the study's runs know hashed again: "
@@ -2643,6 +2693,7 @@ int main(int argc, char *argv[])
             {"predict", out + QStringList{"set"}},
             {"train", out},
             {"status", QStringList{}},
+            {"picture", out},
             {"refine", QStringList{"verbose", "target-error", "from", "passes", "settle"}},
         };
         const auto command = std::find_if(takes.begin(), takes.end(), [&](const auto &c) { return c.first == args[0]; });
@@ -2758,6 +2809,8 @@ int main(int argc, char *argv[])
         return runStudy(args[1], parser.value(jobsOpt), parser.values(againOpt));
     if (args.size() == 2 && args[0] == "status")
         return studyStatus(args[1]);
+    if (args.size() == 2 && args[0] == "picture")
+        return drawPictures(args[1], parser.value(outOpt));
     if (args.size() == 2 && args[0] == "refine")
         return refineStudy(args[1], parser.value(fromOpt), parser.value(targetErrorOpt), parser.value(passesOpt),
                            parser.value(settleOpt));
