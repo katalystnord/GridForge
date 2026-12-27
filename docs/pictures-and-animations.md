@@ -1,7 +1,7 @@
 # Pictures, graphs and animations out of GridForge
 
 A proposal (2026-12-26), after David asked for it: what others do, what a try-out on our
-own results showed, and in what order to build. Steps 1 and 3 are built; the rest is not.
+own results showed, and in what order to build. Steps 1 to 4 are built; the rest is not.
 
 ## Where GridForge stood
 
@@ -48,6 +48,7 @@ A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridF
 6. **A flat flow is another matter**: the cylinder's swirls in viridis, unlit, make the best
    film of the four tried. No shape is there to hide.
 7. **The legend needs its own room.** A long part ran under it until the view was moved aside.
+   Pictures and films now move a part clear of it, unless it is cut by the view's edge.
 8. **Films are small**: 75 pictures of the shocked beam make 160 KB of MP4, 460 KB of GIF. How
    smooth they are is set by how many moments the solve kept: 8 for the shot plate is too few.
 
@@ -56,11 +57,11 @@ A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridF
 1. **The color range.** (Built.) Over all moments (the default when there are several), this moment, or
    set by hand. Values beyond it in their own color, with the true extreme written at the legend.
    Bands as a choice. The rescale button then does what it says.
-2. **Save Picture.** Any size, background as shown, white or transparent; legend and caption
+2. **Save Picture.** (Built.) Any size, background as shown, white or transparent; legend and caption
    scaled with it. The study, run, solver and its version, the range and the deformation go
    into the PNG's text, so a picture can be traced (tenet 10).
 3. **Play** (built), beside the step buttons, at one range and one deformation scale.
-4. **Save Animation.** Numbered pictures always. MP4 and GIF by running ffmpeg where it is
+4. **Save Animation.** (Built.) Numbered pictures always. MP4 and GIF by running ffmpeg where it is
    installed, never linked. Three kinds: a solve's moments; one shape swung to and fro in a loop
    that closes, which says in the picture that it is no solve over time; and a turn around the part.
 5. **Graphs** (over time, over frequency, measured against predicted) saved as SVG and PDF.

@@ -26,6 +26,7 @@
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
 #include "gui/ResultsView.h"
+#include "gui/Film.h"
 #include "gui/StudyProcess.h"
 #include "gui/Tone.h"
 #include "core/ResultsSeries.h"
@@ -146,6 +147,11 @@ public:
     // True while a run's files are checked and written on a worker, before
     // its solver starts.
     bool preparingRun() const { return m_preparing; }
+
+    // What the view shows as a picture at `path`, or as a film (Results, Save
+    // Picture and Save Animation, once their forms are filled in).
+    void savePicture(const PictureAsk &ask, const QString &path);
+    void saveFilm(FilmAsk ask);
 
     // Shows a run's results in the Results tab (and switches to it); they
     // are read on a worker and drawn when read. `loaded`: they are
@@ -593,6 +599,12 @@ private:
     std::map<QString, std::pair<double, double>> m_rangeSet;  // by field
     ColorScale colorScale(const ResultsFrame &frame) const;
     void askRange();
+    // The words beside a frame, and what the toolbar says of the time point.
+    FrameWords wordsOf(const ResultsFrame &frame, QString *timePoint = nullptr) const;
+    void askPicture(bool film);
+    QMap<QString, QString> aboutPicture() const;  // what made it, for its file
+    QAction *m_savePicture = nullptr, *m_saveFilm = nullptr;
+    Film *m_film = nullptr;
     void redraw();  // the time point shown, as read, by another scale
     QList<QAction *> m_vcr;  // first, back, play, forward, last, loop
     QAction *m_play = nullptr, *m_loop = nullptr;

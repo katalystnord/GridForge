@@ -169,6 +169,13 @@ void ResultsView::clear()
     m_placed.clear();
 }
 
+void ResultsView::setLook(double scale, bool onWhite)
+{
+    m_scale = scale;
+    m_onWhite = onWhite;
+    m_placed.clear();
+}
+
 void ResultsView::draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
                        const QString &caption, bool warns, const std::optional<ColorScale> &scale)
 {
@@ -257,6 +264,24 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
         m_arrows->GetProperty()->SetColor(0.1, 0.1, 0.12);
         m_arrows->PickableOff();
     }
+    // Its look: the window's, or a picture's.
+    m_bar->SetMaximumWidthInPixels(int(std::lround(130 * m_scale)));
+    m_bar->SetTextPad(int(std::lround(m_scale)));
+    const auto ink = [&](vtkTextProperty *t, int size, double onDark) {
+        t->SetFontSize(int(std::lround(size * m_scale)));
+        const double c = m_onWhite ? 0.12 : onDark;
+        t->SetColor(c, c, c);
+    };
+    ink(m_bar->GetTitleTextProperty(), 14, 1);
+    ink(m_bar->GetLabelTextProperty(), 13, 1);
+    ink(m_title->GetTextProperty(), 14, 1);
+    m_caption->GetTextProperty()->SetFontSize(int(std::lround(13 * m_scale)));
+    m_edges->GetProperty()->SetLineWidth(float(m_scale));
+    m_outline->GetProperty()->SetLineWidth(float(m_scale));
+    if (m_onWhite)
+        m_outline->GetProperty()->SetColor(0.35, 0.36, 0.38);
+    else
+        m_outline->GetProperty()->SetColor(0.92, 0.93, 0.95);
     m_results->SetMapper(mapper);
     // Sliced, the part is faint so the slice inside it shows, and its
     // mesh's edges are left off.
@@ -293,8 +318,12 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     for (double v : labels)
         values->InsertNextValue(v);
     m_bar->SetCustomLabels(values);
-    if (warns)
+    if (warns && m_onWhite)
+        m_caption->GetTextProperty()->SetColor(0.7, 0.42, 0);
+    else if (warns)
         m_caption->GetTextProperty()->SetColor(1.0, 0.76, 0.3);
+    else if (m_onWhite)
+        m_caption->GetTextProperty()->SetColor(0.2, 0.2, 0.22);
     else
         m_caption->GetTextProperty()->SetColor(0.86, 0.87, 0.89);
     m_captionWide = caption;
@@ -363,15 +392,19 @@ void ResultsView::place(vtkRenderer *r, int dpi)
     int rect[4];
     bar->GetScalarBarRect(rect, r);
     const double beside = rect[2] + bar->GetTextPad() + 2;  // the labels start past the bar and its pad
-    const LegendPlace p = legendPlace(size[0], size[1], titleW, titleH, rect[2], beside - rect[2] + labelsW, labelH / 2);
+    // Laid out as in the window, then that many times larger.
+    const double s = m_scale;
+    LegendPlace p = legendPlace(size[0] / s, size[1] / s, titleW / s, titleH / s, rect[2] / s, (beside - rect[2] + labelsW) / s, labelH / 2 / s);
+    for (double *v : {&p.barLeft, &p.barBottom, &p.barLength, &p.titleCentre, &p.titleTop})
+        *v *= s;
     bar->SetHeight((p.barLength + trial - rect[3]) / size[1]);
     bar->SetPosition((p.barLeft - rect[0]) / size[0], (p.barBottom - rect[1]) / size[1]);
     m_title->SetPosition(p.titleCentre, p.titleTop);
     // The caption, split at its notes' semicolons when it would reach the
     // legend.
-    m_caption->SetPosition(10, size[1] - 10);
-    const double legendLeft = std::min(p.barLeft, p.titleCentre - titleW / 2);
-    const bool fits = 10 + measure(m_caption->GetTextProperty(), m_captionWide).first < legendLeft - 16;
+    m_caption->SetPosition(10 * s, size[1] - 10 * s);
+    const double legendLeft = m_legendLeft = std::min(p.barLeft, p.titleCentre - titleW / 2);
+    const bool fits = 10 * s + measure(m_caption->GetTextProperty(), m_captionWide).first < legendLeft - 16 * s;
     m_caption->SetInput((fits ? m_captionWide : m_captionNarrow).toUtf8().constData());
 }
 

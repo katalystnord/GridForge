@@ -3,6 +3,7 @@
 // the window. No display needed: nothing here is rendered.
 
 #include "gui/ResultsView.h"
+#include "gui/Film.h"
 
 #include <vtkActor.h>
 #include <vtkActor2DCollection.h>
@@ -215,6 +216,40 @@ CASE(the_colors_are_spread_over_the_range_asked_for_and_what_is_beyond_it_is_mar
     view.draw(triangle(1), "x", {0, 2}, "x");
     view.addTo(r);
     CHECK(color(1.0)[1] > 0.86 && color(1.0)[1] < 0.87);     // none asked for: the frame's own
+}
+
+// A shape swung to and fro starts and passes at its furthest, and its last
+// picture is one step short of its first, so the loop closes.
+CASE(a_swing_goes_round_without_a_seam)
+{
+    using gf::gui::swingShare;
+    CHECK(swingShare(0, 48) == 1 && std::abs(swingShare(24, 48) + 1) < 1e-12 && std::abs(swingShare(12, 48)) < 1e-12);
+    CHECK(std::abs(swingShare(47, 48) - swingShare(1, 48)) < 1e-12);
+}
+
+// The part beside the legend in a picture: moved, smaller only where that is
+// not enough, and left alone where clear of it or cut by the picture's edge.
+CASE(a_pictures_part_stands_clear_of_its_legend)
+{
+    using gf::gui::besideLegend;
+    const auto same = [](gf::gui::Aside a) { return a.zoom == 1 && a.left == 0; };
+    CHECK(same(besideLegend(100, 700, 1000, 800, 20)) && same(besideLegend(-1, 900, 1000, 800, 20)) && same(besideLegend(300, 1001, 1000, 800, 20)));
+    const gf::gui::Aside moved = besideLegend(300, 900, 1000, 800, 20);
+    CHECK(moved.zoom == 1 && moved.left == 120);
+    // 900 wide in 760: its ends at 20 and 780 once made smaller and moved.
+    const gf::gui::Aside smaller = besideLegend(50, 950, 1000, 800, 20);
+    const auto at = [&](double x) { return 500 + (x - 500) * smaller.zoom - smaller.left; };
+    CHECK(std::abs(at(50) - 20) < 1e-9 && std::abs(at(950) - 780) < 1e-9);
+}
+
+CASE(ffmpeg_is_asked_for_a_film_every_player_shows)
+{
+    const QStringList mp4 = gf::gui::ffmpegArguments("/p", 15, "/f/a.mp4"), plain = gf::gui::ffmpegArguments("/p", 15, "/f/a.mp4", true),
+                      gif = gf::gui::ffmpegArguments("/p", 15, "/f/a.GIF");
+    CHECK(mp4.contains("libx264") && mp4.contains("yuv420p") && mp4.last() == "/f/a.mp4" && mp4.contains("/p/%05d.png"));
+    CHECK(mp4.join(' ').contains("-framerate 15 -i "));
+    CHECK(!plain.contains("libx264") && plain.contains("yuv420p"));
+    CHECK(gif.join(' ').contains("palettegen") && !gif.contains("yuv420p"));
 }
 
 // A flow's slice drawn (docs/flow-quick-look.md, steps 1 to 3): the part

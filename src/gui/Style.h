@@ -19,6 +19,11 @@ inline const QColor ember{226, 92, 29};
 // kept for the line under the selected tab and Apply.
 inline const QColor emberTint{249, 220, 205};
 
+// The view's ground, lighter towards the top; a shade lighter than first
+// (David, 2026-11-18; was 0.105 to 0.305).
+inline constexpr double graphiteBottom[3] = {0.180, 0.188, 0.200};
+inline constexpr double graphiteTop[3] = {0.400, 0.412, 0.431};
+
 class Style : public QProxyStyle
 {
 public:

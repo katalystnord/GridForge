@@ -157,6 +157,9 @@ add_library(gf_gui STATIC
     gui/SpinForm.cpp
     gui/FlowForm.cpp
     gui/PotentialForm.cpp
+    gui/Picture.cpp
+    gui/Film.cpp
+    gui/PictureForm.cpp
     gui/CurvePlot.cpp
     gui/TimePlot.cpp
     gui/SweepPanel.cpp

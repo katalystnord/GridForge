@@ -18,6 +18,7 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/PotentialForm.h"
+#include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
 #include "gui/SpinForm.h"
 #include "gui/LoadForm.h"
@@ -177,10 +178,6 @@ protected:
         p.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()));
     }
 };
-
-// A shade lighter than first (David, 2026-11-18; was 0.105 to 0.305).
-const double graphiteBottom[3] = {0.180, 0.188, 0.200};
-const double graphiteTop[3] = {0.400, 0.412, 0.431};
 
 // The tree's icon for an outline item: FreeCAD's FEM icons for what FreeCAD
 // users know (supports, loads, materials, the mesh), ParaView's for the rest.
@@ -1025,6 +1022,11 @@ void MainWindow::buildActions()
     m_openParaView->setObjectName(QStringLiteral("openInParaView"));
     m_openParaView->setToolTip(tr("Hand the results file to ParaView, for everything beyond a quick look"));
     resultsMenu->addAction(m_openParaView);
+    m_savePicture = resultsMenu->addAction(icon("pqCaptureScreenshot"), tr("Save Picture..."), this, [this] { askPicture(false); });
+    m_savePicture->setObjectName(QStringLiteral("savePictureAs"));
+    m_saveFilm = resultsMenu->addAction(tr("Save Animation..."), this, [this] { askPicture(true); });
+    m_saveFilm->setObjectName(QStringLiteral("saveFilmAs"));
+    camera->addAction(m_savePicture);
     resultsMenu->addSeparator();
     resultsMenu->addActions(m_vcr);
     connect(m_openParaView, &QAction::triggered, this, [this] {
@@ -1270,6 +1272,12 @@ bool MainWindow::openStudy(const QString &path)
         m_resultsView.clear();
         m_rangeSet.clear();
         m_play->setChecked(false);
+        if (m_film && m_film->running()) {
+            m_film->stop();
+            statusBar()->clearMessage();
+            say(tr("The animation was not saved: its results are no longer open"), Tone::Warning);
+        }
+        delete findChild<PictureForm *>();
         if (auto *d = findChild<QDialog *>(QStringLiteral("rangeDialog")))
             d->close();
         m_increments->clear();
@@ -2138,6 +2146,8 @@ void MainWindow::updateActions()
     m_colourBy->setEnabled(results);
     m_rescale->setEnabled(results);
     m_play->setEnabled(m_results->timeCount() > 1);
+    m_savePicture->setEnabled(results && m_frame.surface);
+    m_saveFilm->setEnabled(results && m_frame.surface && !(m_film && m_film->running()));
     m_loop->setEnabled(m_results->timeCount() > 1);
     m_deform->setEnabled(results && m_results->canDeform());
     m_autoDeform->setEnabled(results && m_results->canDeform());
@@ -5150,34 +5160,45 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     if (!frame.surface)
         return;
     m_frame = frame;
+    QString timePoint;
+    const FrameWords words = wordsOf(frame, &timePoint);
+    m_increments->setText(' ' + timePoint + ' ');
+    m_timePlot->setShown(frame.k);
+    m_resultsView.draw(frame, words.title, words.labels, words.caption, words.warns, words.scale);
+    showLayer(m_layouts->currentIndex());
+    updateActions();
+}
+
+FrameWords MainWindow::wordsOf(const ResultsFrame &frame, QString *timePoint) const
+{
+    FrameWords out;
     const QString field = frame.field;
     const double deform = frame.deform;
-    const ColorScale scale = colorScale(frame);
+    const ColorScale scale = out.scale = colorScale(frame);
 
     // The field in words, its unit on a line of its own (gui/Legend).
     const LegendTitle title = legendTitle(field, m_study.setup.units);
-    const QString titleText = title.unit.isEmpty() ? title.name : title.name + "\n" + title.unit;
+    out.title = title.unit.isEmpty() ? title.name : title.name + "\n" + title.unit;
     // Said beside the increment, so an exaggerated shape is never taken
     // for the real one (tenet 9).
     const QString name = m_results->name(frame.k);
     const QString shape = shapeWords(m_results->canDeform() && frame.moves, deform, name.contains("mode"));
+    QString point;
     if (name.isEmpty() && (m_results->hasVelocity() || m_results->overTime()))
-        m_increments->setText(' ' + flowTimeWords(m_results->overTime(), m_results->time(frame.k), int(frame.k), int(m_results->timeCount()))
-                              + (m_results->canDeform() && frame.moves ? ", " + shape : QString()) + ' ');
+        point = flowTimeWords(m_results->overTime(), m_results->time(frame.k), int(frame.k), int(m_results->timeCount()))
+                + (m_results->canDeform() && frame.moves ? ", " + shape : QString());
     else if (name.isEmpty())
-        m_increments->setText(tr(" increment %1 of %2, time %3, %4 ")
-                                  .arg(frame.k + 1)
-                                  .arg(m_results->timeCount())
-                                  .arg(m_results->time(frame.k))
-                                  .arg(shape));
+        point = tr("increment %1 of %2, time %3, %4").arg(frame.k + 1).arg(m_results->timeCount()).arg(m_results->time(frame.k)).arg(shape);
     else
-        m_increments->setText(tr(" %1 (%2 of %3), %4 ").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape));
+        point = tr("%1 (%2 of %3), %4").arg(name).arg(frame.k + 1).arg(m_results->timeCount()).arg(shape);
+    if (timePoint)
+        *timePoint = point;
     // The view says what it shows (tenet 9): the step, run and solver,
     // the increment and the shape's scale.
     const QStringList predicted = m_results->prediction();
     const QString source =
         predicted.isEmpty() ? resultsSource(m_results->path(), m_results->solver(), m_results->trust()) : predicted.join("\n");
-    const QString when = predicted.isEmpty() ? m_increments->text().trimmed() : shape;
+    const QString when = predicted.isEmpty() ? point.trimmed() : shape;
     // And how the values were made (David, 2026-12-14: with the other
     // notes, not under the bar), split at its semicolons where narrow.
     const QString note = legendNoteLine(title.name, legendNote(field, m_results->provenance()));
@@ -5185,18 +5206,114 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     const QString sliced = sliceWords(frame, m_study.setup.units);
     // What the colors leave out, where they are not over all there is.
     const QString beyond = frame.held ? beyondWords(frame.range, scale, title.unit) : QString();
-    const QString caption = (source.isEmpty() ? QString() : source + "\n") + when
+    out.caption = (source.isEmpty() ? QString() : source + "\n") + when
                             + (frame.held ? QString() : "\n" + tr("No %1 here: its step was not asked for it").arg(title.name))
                             + (beyond.isEmpty() ? QString() : "\n" + beyond)
                             + (sliced.isEmpty() ? QString() : "\n" + sliced)
                             + (note.isEmpty() ? QString() : "\n" + note);
-    m_timePlot->setShown(frame.k);
-    m_resultsView.draw(frame, titleText,
-                       !frame.held     ? std::vector<double>{}
-                       : scale.bands > 0 ? bandLabels(scale)
-                                         : legendLabels(scale.lo, scale.hi),
-                       caption, !predicted.isEmpty(), scale);
-    showLayer(m_layouts->currentIndex());
+    out.warns = !predicted.isEmpty();
+    if (frame.held)
+        out.labels = scale.bands > 0 ? bandLabels(scale) : legendLabels(scale.lo, scale.hi);
+    return out;
+}
+
+// A picture or a film of what the view shows: asked for beside it.
+void MainWindow::askPicture(bool film)
+{
+    if (!m_frame.surface)
+        return;
+    delete findChild<PictureForm *>();
+    PictureForm::Seen seen;
+    const int *size = m_renderer->GetSize();
+    seen.view = {std::max(16, size[0]), std::max(16, size[1])};
+    seen.dpi = m_view->renderWindow()->GetDPI();
+    seen.several = m_results->timeCount() > 1;
+    seen.moves = m_results->canDeform() && m_frame.moves && m_frame.deform != 0 && m_frame.largestDisplacement > 0;
+    auto *form = new PictureForm(film, seen, this);
+    connect(form, &PictureForm::saveClicked, this, [this, film, form] {
+        // The study's folder first; its name for it.
+        const QString base = QDir(m_study.folder).filePath(QDir(m_study.folder).dirName());
+        if (!film) {
+            QString path = QFileDialog::getSaveFileName(form, tr("Save the picture as"), base + ".png", tr("PNG picture (*.png)"));
+            if (path.isEmpty())
+                return;
+            savePicture(form->picture(), path.endsWith(".png", Qt::CaseInsensitive) ? path : path + ".png");
+        } else {
+            const QString mp4 = tr("MP4 film (*.mp4)"), gif = tr("GIF film (*.gif)"), pictures = tr("Numbered PNG pictures, in a new folder (*)");
+            QString kind = ffmpegProgram().isEmpty() ? pictures : mp4;
+            QString path = QFileDialog::getSaveFileName(form, tr("Save the animation as"), base + (kind == mp4 ? ".mp4" : "-pictures"),
+                                                        ffmpegProgram().isEmpty() ? pictures : QStringList{mp4, gif, pictures}.join(";;"), &kind);
+            if (path.isEmpty())
+                return;
+            if (kind != pictures && !path.endsWith(".mp4", Qt::CaseInsensitive) && !path.endsWith(".gif", Qt::CaseInsensitive))
+                path += kind == gif ? ".gif" : ".mp4";
+            FilmAsk ask;
+            ask.kind = form->kind();
+            ask.picture = form->picture();
+            ask.to = path;
+            saveFilm(ask);
+        }
+        form->close();
+    });
+    form->show();
+}
+
+QMap<QString, QString> MainWindow::aboutPicture() const
+{
+    // From the study's own name on, never where it lies on this computer.
+    const QDir study(m_study.folder);
+    return {{"Software", core::applicationName() + ' ' + core::applicationVersion() + ", build " + core::applicationBuild()},
+            {"Title", study.dirName()},
+            {"Description", wordsOf(m_frame).caption},
+            {"Source", study.dirName() + '/' + study.relativeFilePath(m_results->path())}};
+}
+
+void MainWindow::savePicture(const PictureAsk &ask, const QString &path)
+{
+    if (!m_frame.surface)
+        return;
+    QString error;
+    const FrameWords words = wordsOf(m_frame);
+    PictureMaker maker;
+    const QImage image = maker.draw(m_frame, words, m_renderer->GetActiveCamera(), ask, &error);
+    if (image.isNull() || !savePng(image, aboutPicture(), path, &error))
+        say(tr("The picture was not saved: %1").arg(error), Tone::Problem);
+    else
+        say(tr("Picture saved: %1, %2 x %3").arg(QDir::toNativeSeparators(path)).arg(image.width()).arg(image.height()), Tone::Done);
+}
+
+void MainWindow::saveFilm(FilmAsk ask)
+{
+    if (!m_frame.surface || (m_film && m_film->running()))
+        return;
+    if (!m_film) {
+        m_film = new Film(this);
+        connect(m_film, &Film::progress, this, [this](int at, int of) {
+            statusBar()->showMessage(tr("Drawing the animation: picture %1 of %2").arg(at).arg(of));
+        });
+        connect(m_film, &Film::done, this, [this](const QString &to, int pictures) {
+            statusBar()->clearMessage();
+            say(tr("Animation saved: %1, %2 pictures").arg(QDir::toNativeSeparators(to)).arg(pictures), Tone::Done);
+            updateActions();
+        });
+        connect(m_film, &Film::failed, this, [this](const QString &why) {
+            statusBar()->clearMessage();
+            say(tr("The animation was not saved: %1").arg(why), Tone::Problem);
+            updateActions();
+        });
+    }
+    ask.results = m_results->path();
+    ask.field = m_frame.field;
+    ask.deform = m_frame.deform;
+    ask.slice = sliceAsk();
+    ask.k = m_frame.k;
+    const FilmAsk::Kind kind = ask.kind;
+    m_film->start(ask, m_renderer->GetActiveCamera(), [this, kind](const ResultsFrame &frame) {
+        FrameWords words = wordsOf(frame);
+        if (kind == FilmAsk::Swing)
+            words.caption += "\n" + tr("One shape swung to and fro, not solved over time; the colors are those of its furthest");
+        return words;
+    }, aboutPicture());
     updateActions();
 }
 

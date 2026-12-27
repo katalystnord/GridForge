@@ -2157,6 +2157,9 @@ add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND te
 # cut (test_results_view); the file's last numbers not read for the range over
 # all (test_results_file); the colors always over the moment shown, or never,
 # a play that never ends, a loop that stops (the walkthrough of the knocked beam).
+# NEGATIVE CHECKS, 2026-12-27, pictures and films saved: that walkthrough red,
+# one at a time, with the part left under the legend, a see-through picture's
+# ground filled, the results' whole path in the file, every moment the first's.
 add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

@@ -107,6 +107,13 @@ public:
     // only when the size, title, labels or caption have changed.
     void place(vtkRenderer *r, int dpi);
 
+    // The legend, the words and the lines `scale` times the window's, and in
+    // dark ink where `onWhite`: for a picture (gui/Picture). Before draw().
+    void setLook(double scale, bool onWhite);
+
+    // Where the legend begins, in r's pixels from the left; once placed.
+    double legendLeft() const { return m_legendLeft; }
+
     // Nothing of the last results stays: a new study.
     void clear();
 
@@ -120,6 +127,8 @@ private:
     vtkSmartPointer<vtkActor> m_slice;        // a flow's slice, in the field's colors
     vtkSmartPointer<vtkActor> m_arrows;       // the velocity on it, one solid color
     ResultsFrame m_frame;
+    double m_scale = 1, m_legendLeft = 0;
+    bool m_onWhite = false;
     QString m_captionWide, m_captionNarrow;
     QString m_placed;  // what the legend was last placed for
 };

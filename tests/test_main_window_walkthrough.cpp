@@ -79,6 +79,7 @@
 #include <QTimer>
 #include <functional>
 #include <QToolBar>
+#include <QImageReader>
 #include <QToolButton>
 #include <QTreeWidget>
 #ifndef Q_OS_WIN
@@ -2425,6 +2426,87 @@ private slots:
         QVERIFY(play->isChecked());
         play->trigger();
         QVERIFY(!play->isChecked());
+        QTRY_VERIFY(settled());
+
+        // What the view shows, saved for others: at the size asked for, on
+        // white or on nothing, what made it in the file, and nothing of where
+        // it lies on this computer.
+        using gf::gui::PictureAsk;
+        PictureAsk ask;
+        ask.size = {900, 500};
+        ask.ground = PictureAsk::White;
+        w.savePicture(ask, dir.filePath("white.png"));
+        QImage image(dir.filePath("white.png"));
+        QCOMPARE(image.size(), QSize(900, 500));
+        QCOMPARE(image.pixelColor(2, 497), QColor(Qt::white));
+        // Clear of the legend: a column of white left of its title (which
+        // begins 137 pixels from the edge), where the part ran before.
+        bool clearOf = false;
+        for (int x = 745; x < 762 && !clearOf; ++x) {
+            clearOf = true;
+            for (int y = 0; y < image.height(); ++y)
+                clearOf = clearOf && image.pixelColor(x, y).lightness() > 250;
+        }
+        int colored = 0, dark = 0;  // the part in its colors, and words in dark ink
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const QColor c = image.pixelColor(x, y);
+                colored += c.saturation() > 100;
+                dark += c.lightness() < 70 && c.saturation() < 40 && y < 60 && x < 500;
+            }
+        if (!screenshot.isEmpty())
+            image.save(screenshot.chopped(4) + "-saved.png");
+        QVERIFY(clearOf);
+        QVERIFY2(colored > 5000 && dark > 100, qPrintable(QString("%1 colored, %2 dark").arg(colored).arg(dark)));
+        QVERIFY2(image.text("Description").contains("run 1, solved by CalculiX") && image.text("Source").endsWith("/steps/solve/runs/1/results/results.vtkhdf"),
+                 qPrintable(image.text("Description") + image.text("Source")));
+        QVERIFY(image.text("Software").startsWith("GridForge "));
+        for (const QString &key : image.textKeys())
+            QVERIFY2(!image.text(key).contains(dir.path()) && !image.text(key).contains(QDir::homePath()), qPrintable(image.text(key)));
+        ask.ground = PictureAsk::Transparent;
+        ask.caption = false;
+        w.savePicture(ask, dir.filePath("clear.png"));
+        const QImage clear(dir.filePath("clear.png"));
+        QVERIFY(clear.hasAlphaChannel());
+        QCOMPARE(clear.pixelColor(2, 497).alpha(), 0);
+        int seen = 0;
+        for (int y = 0; y < clear.height(); ++y)
+            for (int x = 0; x < clear.width(); ++x)
+                seen += clear.pixelColor(x, y).alpha() == 255 && clear.pixelColor(x, y).saturation() > 100;
+        QVERIFY2(std::abs(seen - colored) < colored / 10, qPrintable(QString("%1 seen, %2 on white").arg(seen).arg(colored)));
+
+        // The ten moments as ten pictures; the last not the first; never
+        // among pictures already there. Then swung, as a film where ffmpeg is.
+        gf::gui::FilmAsk film;
+        film.picture = ask;
+        film.picture.size = {320, 180};
+        film.picture.ground = PictureAsk::White;
+        film.to = dir.filePath("moments");
+        w.saveFilm(film);
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("moments, 10 pictures"), 60000);
+        QCOMPARE(QDir(film.to).entryList({"*.png"}, QDir::Files).size(), 10);
+        QVERIFY(QImage(film.to + "/00000.png") != QImage(film.to + "/00009.png"));
+        w.saveFilm(film);
+        QTRY_VERIFY(messages->toPlainText().contains("moments holds pictures already"));
+        film.kind = gf::gui::FilmAsk::Swing;
+        film.pictures = 6;
+        film.to = dir.filePath("swung.gif");
+        w.saveFilm(film);
+        if (gf::gui::ffmpegProgram().isEmpty())
+            QTRY_VERIFY(messages->toPlainText().contains("no ffmpeg on this computer"));
+        else {
+            QTRY_VERIFY_WITH_TIMEOUT(messages->toPlainText().contains("swung.gif, 6 pictures"), 60000);
+            QCOMPARE(QImageReader(film.to).size(), QSize(320, 180));
+        }
+        // The window's own view is as it was.
+        QCOMPARE(top(), most);
+        QVERIFY(w.findChild<QAction *>("savePictureAs")->isEnabled() && w.findChild<QAction *>("saveFilmAs")->isEnabled());
+        w.findChild<QAction *>("saveFilmAs")->trigger();
+        auto *form = w.findChild<QDialog *>("filmForm");
+        QVERIFY(form);
+        QCOMPARE(form->findChild<QComboBox *>("filmKind")->count(), 3);
+        form->close();
     }
 
     void a_step_is_given_a_spin()
