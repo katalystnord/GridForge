@@ -231,8 +231,11 @@ CurveComparison compareCurves(const TestCurve &measured, const TestCurve &predic
             const double s0 = measured.strain[i - 1], s1 = measured.strain[i];
             if (s0 < e && s1 >= e) {
                 const double t = (e - s0) / (s1 - s0);
-                out.points.push_back(
-                    {e, predicted.force[k], measured.force[i - 1] + t * (measured.force[i] - measured.force[i - 1])});
+                const double force = measured.force[i - 1] + t * (measured.force[i] - measured.force[i - 1]);
+                if (force != 0)
+                    out.points.push_back({e, predicted.force[k], force});
+                else
+                    ++out.forceless;
                 found = true;
                 break;
             }
@@ -266,6 +269,10 @@ QString comparisonWords(const CurveComparison &c)
         words += QString("; %1 predicted %2 beyond the measured strains, not compared")
                      .arg(c.outside)
                      .arg(c.outside == 1 ? "point" : "points");
+    if (c.forceless > 0)
+        words += QString("; %1 predicted %2 where the test measured no force, not compared")
+                     .arg(c.forceless)
+                     .arg(c.forceless == 1 ? "point" : "points");
     return words;
 }
 

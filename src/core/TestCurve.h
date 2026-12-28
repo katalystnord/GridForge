@@ -59,7 +59,8 @@ struct CurveComparison {
         double difference() const { return (predicted - measured) / measured; }
     };
     std::vector<Point> points;
-    int outside = 0;  // predicted points beyond the measured strains
+    int outside = 0;    // predicted points beyond the measured strains
+    int forceless = 0;  // and where the test measured no force, no share of which to be apart by
 };
 CurveComparison compareCurves(const TestCurve &measured, const TestCurve &predicted);
 

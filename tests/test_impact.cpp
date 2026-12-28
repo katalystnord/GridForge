@@ -517,6 +517,24 @@ CASE(what_not_to_trust_is_said)
     CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).isEmpty());  // no such curve
     s.materials[0].plastic = "inputs/steel-plastic.inp";
     CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).contains("a curve measured slowly"));
+    table.columns[1][0] = NAN;  // a first time without a number hides nothing
+    CHECK(said({{"times touching", 20}, {"to", 5e-5}}, 100).contains("a curve measured slowly"));
+}
+
+// ccx printed no forces for the first time kept: the rest are told all the
+// same. 5 N at 2 us and 3 N at 3 us, by trapezoids from none at the start:
+// 5 + 4 = 9 N us.
+CASE(a_first_time_without_a_force_hides_no_other)
+{
+    QString error;
+    const gf::core::Setup s = gf::core::readSetup(with({}), &error);
+    gf::core::TimeTable table;
+    table.heads = {"time s", "force between Hammer face and Rod face N", "speed of Hammer mm/s", "speed of Rod mm/s", "energy in motion mJ"};
+    table.columns = {{1e-6, 2e-6, 3e-6}, {NAN, 5, 3}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    const QJsonObject pair = impactReport(table, mesh(), s, mesh())["contacts"].toArray().at(0).toObject();
+    CHECK(pair["most"].toDouble() == 5 && pair["most at"].toDouble() == 2e-6);
+    CHECK(pair["times touching"].toInt() == 2 && pair["from"].toDouble() == 2e-6 && pair["to"].toDouble() == 3e-6);
+    CHECK(std::abs(pair["impulse"].toDouble() - 9e-6) < 1e-15);
 }
 
 CASE(the_window_makes_an_impact_a_step_at_a_time)

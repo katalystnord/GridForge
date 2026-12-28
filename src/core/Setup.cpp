@@ -1032,6 +1032,8 @@ Setup read(const QJsonObject &o)
         nameable(step.name, where + ".name");
         for (const char *key : {"replace", "nonlinear geometry", "preload"})
             flag(st, key, where);
+        if (st.contains("kind") && !st["kind"].isString())
+            fault(where + ".kind", "not a word");
         step.kind = st["kind"].toString("static");
         if (step.kind != "static" && step.kind != "buckle" && step.kind != "frequency" && step.kind != "flow"
             && step.kind != kFrequencyResponse && step.kind != kResponseOverTime && step.kind != kImpact && !byOpenCfs(step) && !isHeat(step))

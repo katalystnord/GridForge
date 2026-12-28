@@ -172,11 +172,15 @@ QJsonObject impactReport(const gf::core::TimeTable &table, const gf::core::Resul
         const std::vector<double> &f = table.columns[column++];
         // Pressed at the times kept; what the spring of a contact keeps when two
         // faces only just meet is no touch.
-        const double most = *std::max_element(f.begin(), f.end());
+        // A time kept that ccx printed nothing for has no number.
+        const int largest = gf::core::largestRow(table, int(column) - 1);
+        const double most = largest < 0 ? 0 : f[size_t(largest)];
         QJsonObject pair{{"between", QJsonArray{c.dependent, c.independent}}, {"most", most}};
         int touching = 0;
         double impulse = 0, before = 0, beforeAt = 0;
         for (size_t k = 0; k < f.size(); ++k) {
+            if (!std::isfinite(f[k]))
+                continue;
             impulse += (f[k] + before) / 2 * (times[k] - beforeAt);
             before = f[k], beforeAt = times[k];
             if (f[k] > 0.01 * most && most > 0) {
@@ -282,12 +286,12 @@ QStringList impactNotes(const QJsonObject &report, const gf::core::TimeTable &ta
         else if (c["times touching"].toInt() < 10)
             notes << QString("%1 touch at only %2 of the times kept, so the most they press may fall between two; keep more").arg(pair).arg(c["times touching"].toInt());
     }
-    if (const qsizetype dent = table.heads.indexOf("largest plastic strain %"); dent > 0)
-        if (const std::vector<double> &p = table.columns[size_t(dent)];
-            std::any_of(setup.assign.begin(), setup.assign.end(), [&](const auto &a) {
+    if (const int dent = int(table.heads.indexOf("largest plastic strain %")); dent > 0)
+        if (const int most = gf::core::largestRow(table, dent);
+            most >= 0 && table.columns[size_t(dent)][size_t(most)] > 0 && std::any_of(setup.assign.begin(), setup.assign.end(), [&](const auto &a) {
                 const gf::core::Material *m = setup.material(a.second);
                 return m && !m->plastic.isEmpty();
-            }) && *std::max_element(p.begin(), p.end()) > 0)
+            }))
             notes << "where a part has dented, it went by a curve measured slowly; many metals yield later when struck fast, so its dents may "
                      "be told too large and the forces too small. Johnson-Cook's law, in the material's Properties, has that in it";
     for (const QJsonValue &v : report["torn"].toArray())

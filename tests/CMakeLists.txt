@@ -3386,3 +3386,7 @@ endif()
 # has). The walkthrough, red before its fix: a landmark's click while the
 # results show, a kept field opened again (a crash), and a comparison run
 # from the window left without its record, "not run yet" in the tree.
+# NEGATIVE CHECKS, 2026-12-29, the same review's three small ones, each test
+# red on the code before its fix: a step's kind that is no word, test_setup;
+# an impact's first time without a force, test_impact; a strain where the
+# test measured no force, test_test_curve.

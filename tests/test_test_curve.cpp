@@ -274,6 +274,11 @@ int main()
     // extrapolated back to it.
     const CurveComparison above = compareCurves(TestCurve{{0.02, 0.03}, {20, 30}, "m"}, TestCurve{{0.01}, {10}, "p"});
     CHECK(above.points.empty() && above.outside == 1);
+    // Where the test measured no force there is no share of it to be apart by.
+    const CurveComparison none = compareCurves(TestCurve{{0, 0.01, 0.02}, {0, 0, 10}, "m"}, TestCurve{{0.01, 0.02}, {1, 11}, "p"});
+    CHECK(none.points.size() == 1 && none.forceless == 1);
+    CHECK(comparisonWords(none) == "predicted against measured, at 1 strain from 2 % to 2 %: at most 10 % apart (over, at 2 %), 10 % on "
+                                   "average; 1 predicted point where the test measured no force, not compared");
 
     // A comparison kept in a study (kind "compare") run on a solve's
     // results: the curves, the words, and its CSV in the compare step's
