@@ -8,6 +8,7 @@
 #include <vtkGenericCell.h>
 #include <vtkIdList.h>
 #include <vtkIntArray.h>
+#include <vtkPolyData.h>
 #include <vtkNew.h>
 #include <vtkStringArray.h>
 #include <vtkUnstructuredGrid.h>
@@ -18,6 +19,7 @@
 #include <map>
 #include <set>
 #include <vector>
+#include <functional>
 
 namespace gf::mesh {
 
@@ -538,6 +540,109 @@ std::optional<gf::core::SolidSignature> solidSignature(const gf::core::ResultsSe
     s.volume = volume->GetComponent(solid - 1, 0);
     centre->GetTuple(solid - 1, s.centre.data());
     return s;
+}
+
+std::optional<std::array<double, 3>> edgeCenter(vtkPolyData *edges, int edge)
+{
+    using P = std::array<double, 3>;
+    auto minus = [](const P &a, const P &b) { return P{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    auto dot = [](const P &a, const P &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    vtkDataArray *of = edges->GetCellData()->GetArray("edge");
+    std::vector<P> on;
+    vtkNew<vtkIdList> ids;
+    for (vtkIdType c = 0; of && c < edges->GetNumberOfCells(); ++c) {
+        if (int(of->GetComponent(c, 0)) != edge)
+            continue;
+        edges->GetCellPoints(c, ids);
+        for (vtkIdType k = 0; k < ids->GetNumberOfIds(); ++k) {
+            P p;
+            edges->GetPoint(ids->GetId(k), p.data());
+            on.push_back(p);
+        }
+    }
+    if (on.size() < 4)
+        return std::nullopt;  // one segment: nothing to tell a curve by
+    // The circle through three of its points far from each other; round if
+    // every other lies on it too.
+    const auto farthest = [&](const std::function<double(const P &)> &far) {
+        return *std::max_element(on.begin(), on.end(), [&](const P &a, const P &b) { return far(a) < far(b); });
+    };
+    const P a = on.front(), b = farthest([&](const P &p) { return dot(minus(p, a), minus(p, a)); }), u = minus(b, a);
+    const double uu = dot(u, u);
+    if (!(uu > 0))
+        return std::nullopt;
+    auto offLine = [&](const P &p) {
+        const P v = minus(p, a);
+        return dot(v, v) - dot(v, u) * dot(v, u) / uu;
+    };
+    const P c = farthest(offLine), v = minus(c, a);
+    const double vv = dot(v, v), uv = dot(u, v), det = uu * vv - uv * uv;
+    if (!(det > 1e-6 * uu * uu))
+        return std::nullopt;  // straight
+    const double s = vv * (uu - uv) / (2 * det), t = uu * (vv - uv) / (2 * det);
+    P center;
+    for (int d = 0; d < 3; ++d)
+        center[d] = a[d] + s * u[d] + t * v[d];
+    const double r = std::sqrt(dot(minus(a, center), minus(a, center)));
+    const P n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+    for (const P &p : on) {
+        const P w = minus(p, center);
+        if (std::abs(std::sqrt(dot(w, w)) - r) > 1e-3 * r || std::abs(dot(w, n)) > 1e-3 * r * std::sqrt(dot(n, n)))
+            return std::nullopt;
+    }
+    return center;
+}
+
+std::optional<NamedPlace> cornerOrCenter(vtkPolyData *edges, const std::array<double, 2> &at, double reach,
+                                         const std::function<std::array<double, 3>(const double *)> &drawn)
+{
+    vtkDataArray *of = edges->GetCellData()->GetArray("edge");
+    if (!of)
+        return std::nullopt;
+    // An edge's ends are the points only one of its segments has.
+    std::map<std::pair<int, vtkIdType>, int> times;
+    std::map<int, double> depth;  // of each edge under the pixel
+    vtkNew<vtkIdList> ids;
+    for (vtkIdType c = 0; c < edges->GetNumberOfCells(); ++c) {
+        const int edge = int(of->GetComponent(c, 0));
+        edges->GetCellPoints(c, ids);
+        for (const vtkIdType k : {vtkIdType(0), ids->GetNumberOfIds() - 1})
+            ++times[{edge, ids->GetId(k)}];
+        for (vtkIdType k = 0; k + 1 < ids->GetNumberOfIds(); ++k) {
+            const std::array<double, 3> p = drawn(edges->GetPoint(ids->GetId(k))), q = drawn(edges->GetPoint(ids->GetId(k + 1)));
+            const double x = q[0] - p[0], y = q[1] - p[1], long2 = x * x + y * y;
+            const double t = long2 > 0 ? std::clamp(((at[0] - p[0]) * x + (at[1] - p[1]) * y) / long2, 0., 1.) : 0;
+            if (std::hypot(p[0] + t * x - at[0], p[1] + t * y - at[1]) > reach)
+                continue;
+            const double z = p[2] + t * (q[2] - p[2]);
+            const auto [seen, first] = depth.insert({edge, z});
+            if (!first)
+                seen->second = std::min(seen->second, z);
+        }
+    }
+    std::optional<NamedPlace> best;
+    double nearest = 0;
+    for (const auto &[key, n] : times) {
+        if (n != 1)
+            continue;
+        NamedPlace p;
+        edges->GetPoint(key.second, p.at.data());
+        p.edge = key.first;
+        const std::array<double, 3> v = drawn(p.at.data());
+        if (std::hypot(v[0] - at[0], v[1] - at[1]) <= reach && (!best || v[2] < nearest)) {
+            best = p;
+            nearest = v[2];
+        }
+    }
+    if (best)
+        return best;
+    for (const auto &[edge, z] : depth)
+        if (!best || z < nearest)
+            if (const auto center = edgeCenter(edges, edge)) {
+                best = NamedPlace{*center, true, edge};
+                nearest = z;
+            }
+    return best;
 }
 
 } // namespace gf::mesh

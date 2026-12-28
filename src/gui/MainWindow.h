@@ -82,6 +82,7 @@ namespace gf::gui {
 
 class FlowForm;
 class PotentialForm;
+class CompareForm;
 class LoadForm;
 class MetricPlot;
 class PlasticPlot;
@@ -253,7 +254,7 @@ private:
     void updateNextStep();
     void applyEdits();
     QString selectedKey() const;
-    int faceAt(const QPoint &at);  // the geometry face drawn there; 0 if none
+    int faceAt(const QPoint &at, std::array<double, 3> *where = nullptr);  // the geometry face drawn there; 0 if none
     void hover(int face);
     // Solids hidden in the view, so that a face between two can be seen and
     // picked; they stay in the study. The menu for the one under a click.
@@ -385,6 +386,10 @@ private:
     // Edge picking for a load along an edge: the geometry's edges drawn,
     // the next click in the view picks the nearest for `form`.
     void startEdgePick(LoadForm *form);
+    void showEdgesToPick();
+    // The next click on the part is a landmark's place, for the form asking.
+    void startLandmarkPick(CompareForm *form, const QString &name);
+    void pickLandmarkAt(const QPoint &at);
     void pickEdgeAt(const QPoint &at);
     void endEdgePick();
 
@@ -546,6 +551,7 @@ private:
     vtkActor *m_edgesPickActor = nullptr;  // the geometry's edges, drawn while one is picked
     vtkSmartPointer<vtkPolyData> m_geometryEdges;
     QPointer<LoadForm> m_edgeFor;  // the form an edge is being picked for
+    QPointer<CompareForm> m_landmarkFor;  // whose landmark the next click places
     vtkSmartPointer<vtkPolyData> m_surface;  // the mesh's outside, each triangle with its geometry face
     vtkSmartPointer<vtkPolyData> m_outside, m_outsideEdges;      // the same with no solid hidden
     vtkSmartPointer<vtkPolyData> m_solidSurfaces, m_solidEdges;  // every solid's own sides; none if there is one solid

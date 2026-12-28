@@ -16,6 +16,7 @@
 #include <vtkSmartPointer.h>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <set>
 #include <vector>
@@ -69,6 +70,21 @@ int edgeCount(const gf::core::ResultsSeries &mesh);
 // Each edge's mesh segments as lines on the grid's own points, each with
 // the cell array "edge": corner to corner, or through the middle node.
 vtkSmartPointer<vtkPolyData> geometryEdges(const gf::core::ResultsSeries &mesh);
+
+// Where on those lines the pixel `at` points, for a place to be named: a
+// corner (an end of an edge) first, else a round edge, whose center it is,
+// each within `reach` of it as drawn and the nearest to the camera of those
+// that are. `drawn` puts a place in the view: x, y in pixels, and its depth.
+// None: neither is there.
+struct NamedPlace {
+    std::array<double, 3> at{};
+    bool center = false;  // of a round edge, else a corner
+    int edge = 0;
+};
+std::optional<NamedPlace> cornerOrCenter(vtkPolyData *edges, const std::array<double, 2> &at, double reach,
+                                         const std::function<std::array<double, 3>(const double *)> &drawn);
+// A round edge's center, a whole circle's or an arc's; none if it is not one.
+std::optional<std::array<double, 3>> edgeCenter(vtkPolyData *edges, int edge);
 
 // A straight edge's direction, from its first vertex to its last (its
 // curve's own way), as a unit vector. None, with *problem, if the edge is

@@ -77,11 +77,13 @@ struct StudyStep;
 // A comparison kept in a study (study spec 2.1, kind "compare") run on a
 // solve's results: the test's curve and the predicted one, the words, and
 // the CSV written to <study>/steps/<id>/runs/<run>/compare.csv (run: the
-// solve's run it compares). On a fault, *error and no CSV.
+// solve's run it compares). For a field a camera measured (a .vtu,
+// core/FieldCompare) the words and compare.vtu, and no curves. On a fault,
+// *error and no file.
 struct ComparisonRun {
     TestCurve measured, predicted;
     CurveComparison comparison;
-    QString words, csv;
+    QString words, file;
 };
 ComparisonRun runComparison(const Study &study, const StudyStep &step, const QString &results, int run,
                             QString *error);

@@ -385,6 +385,45 @@ output, for later steps, is `comparison`. Read and checked as the rest
 of the study: the links' kinds, the group (of faces), the two points,
 the share; each fault said with where.
 
+#### A field a camera measured (added 2026-12-28)
+
+`inputs.measured` may also be a `.vtu`: the movements and strains measured on
+a face from photographs, in the format of SurView's
+`docs/specs/field-export-v1.md` (any program's file that declares
+`format_version` 1 and `coordinates` `reference_px_y_down`; two cameras, one
+carried around, and volumes are refused by name). The parameters are then:
+
+```json
+{"id": "compare", "kind": "compare", "by": "gridforge",
+ "inputs": {"results": "solve.results", "measured": "photograph.file"},
+ "parameters": {"seenOn": "Front",
+                "landmarks": {"Hole": [0, 0, 2.5], "Right end": [0, 10, 2.5]},
+                "forceOn": "End",
+                "modelShare": 8,
+                "mirrors": ["X0", "Y0"]}}
+```
+
+| | meaning |
+|---|---|
+| `seenOn` | the group of faces the camera saw, from outside the part |
+| `landmarks` | two or more of the file's landmarks, by name (case and spaces apart), each with its point on the part, in the study's lengths. They place the photograph: a turn, a scale and a shift, by least squares. Refused when they fit worse than a tenth of the distance between them |
+| `forceOn`, `modelShare` | as above: the prediction is taken when the solve's force there is the frame's, less where it was at the reference photograph's |
+| `time` | the solve's time instead, for a frame whose force is not known |
+| `mirrors` | flat groups the model is mirrored in, for a part modeled by symmetry and photographed whole |
+
+The two are made alike before they are compared: the prediction is taken at
+each measured point and carried into the photograph's axes; the turn and shift
+that bring it nearest the measured are taken out, since a testing machine's
+grips move and a model's supports do not; and its strain is fitted as the
+measurement's was, a plane over the same radius and the same neighbors. The
+model's own strain is sharper than any camera sees, and would read as an error
+at every peak. Whether the fit is the file's own is checked, by fitting the
+file's movements again and comparing with the strains it holds.
+
+The output is `compare.vtu`, on the measured points: measured, predicted and
+difference of the movement (mm) and of each strain, the difference over the
+measurement's own error, and, in its field data, how it was made.
+
 ## 3. Not in version 1
 
 - **Variants** (a parameter study): built 2026-12-23 beside the study

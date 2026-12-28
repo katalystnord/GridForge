@@ -113,6 +113,10 @@ meshes the part, writes the job folder, runs the CalculiX toolkit and
 leaves the results for ParaView in `JOB/results/results.vtkhdf`.
 `gf-study --help` lists the rest (mesh, deck, convert, converge, compare).
 
+What a test measured can be set beside a solve: TenSense's curve, or the
+movements and strains SurView measured on a face from photographs, compared
+point for point ([docs/measured-fields.md](docs/measured-fields.md)).
+
 A linear elastic study can also be solved by finite volumes, with
 OpenFOAM®'s solid solver (`solidDisplacement`, the OpenFOAM Foundation's
 OpenFOAM 14), on the mesh's polyhedral dual: a solve step with `"by":

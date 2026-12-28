@@ -11,11 +11,14 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnstructuredGrid.h>
 
+#include <initializer_list>
 #include <string>
 #include <set>
 #include <vector>
 
+class vtkDataArray;
 class vtkPartitionedDataSetCollection;
+class vtkPointData;
 
 namespace gf::core {
 
@@ -77,5 +80,16 @@ vtkUnstructuredGrid *setBlock(vtkPartitionedDataSetCollection *collection, bool 
 // writeVtkHdf reads back what it wrote and refuses a file that lacks any
 // (2026-12-08: HDF5 refused a set's link, and VTK's writer said nothing).
 QString missingFrom(vtkPartitionedDataSetCollection *read, const ResultsSeries &series);
+
+// The whole model's block in a results file read back; null if it has none.
+vtkUnstructuredGrid *modelBlock(vtkPartitionedDataSetCollection *collection);
+
+// A group's node set as a solver's results have it: by its own name, or as
+// the deck writes it (spaces and commas to "_"). Null if none.
+vtkUnstructuredGrid *solverSet(vtkPartitionedDataSetCollection *collection, const QString &group);
+
+// The first of these fields that has three components, as solvers name one
+// field differently. Null if none.
+vtkDataArray *vectorOf(vtkPointData *fields, std::initializer_list<const char *> names);
 
 } // namespace gf::core

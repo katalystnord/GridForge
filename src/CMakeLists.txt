@@ -43,6 +43,7 @@ add_library(gf_core STATIC
     core/QuickLook.cpp
     core/FlowStart.cpp
     core/TestCurve.cpp
+    core/FieldCompare.cpp
     core/TimeTable.cpp
     core/StudyLengths.cpp
     core/Hdf5.cpp

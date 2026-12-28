@@ -301,8 +301,8 @@ int main()
             CHECK(changed.step(id) && near(changed.step(id)->parameters["strainZero"].toDouble(), -0.00022596234999686422, 1e-12));
             CHECK(run.words == comparisonWords(compareCurves(run.measured, run.predicted)));
             CHECK(run.predicted.source.contains("its force times 4"));
-            CHECK(run.csv == QDir(study.path()).filePath("steps/" + id + "/runs/3/compare.csv"));
-            CHECK(QFile::exists(run.csv));
+            CHECK(run.file == QDir(study.path()).filePath("steps/" + id + "/runs/3/compare.csv"));
+            CHECK(QFile::exists(run.file));
         }
     }
     std::printf("%d failure(s)\n", failures);

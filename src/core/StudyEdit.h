@@ -254,6 +254,10 @@ bool addComparison(const QString &folder, const QString &curve, const QString &f
 bool setComparison(const QString &folder, const QString &id, const QString &forceOn,
                    const std::array<double, 3> &from, const std::array<double, 3> &to, int modelShare,
                    QString *error);
+// The same for a field a camera measured (a .vtu, core/FieldCompare): its
+// parameters are study spec 2.5's, checked as the study is read.
+bool addFieldComparison(const QString &folder, const QString &field, const QJsonObject &parameters, QString *id, QString *error);
+bool setFieldComparison(const QString &folder, const QString &id, const QJsonObject &parameters, QString *error);
 // Taken out, with its input step (the curve's file stays in inputs/).
 bool removeComparison(const QString &folder, const QString &id, QString *error);
 

@@ -414,6 +414,39 @@ CASE(a_curved_edge_has_no_one_direction)
     CHECK(!edgeDirection(m, 37, &problem) && problem == "there is no edge 37");
 }
 
+CASE(a_place_is_named_by_a_corner_or_a_round_edges_center)
+{
+    // The dogbone's 8 arcs and no other edge are round: R30, tangent to the
+    // narrow part (y -5 to 5), so each center is at y 35 or -35.
+    const vtkSmartPointer<vtkPolyData> bone = geometryEdges(mesh("dogbone.step", 2));
+    int round = 0;
+    for (int e = 1; e <= 36; ++e)
+        if (const auto c = edgeCenter(bone, e)) {
+            ++round;
+            CHECK(std::abs(std::abs((*c)[1]) - 35) < 1e-3);
+        }
+    CHECK(round == 8);
+    CHECK(!edgeCenter(bone, 37));
+    // Two round ducts cut to meet at an angle meet in an ellipse, half on
+    // each side: curved, with no center to click.
+    const vtkSmartPointer<vtkPolyData> mitre = geometryEdges(mesh("duct-mitre.step", 1));
+    std::set<int> centered;
+    for (int e = 1; e <= 10; ++e)
+        if (edgeCenter(mitre, e))
+            centered.insert(e);
+    CHECK((centered == std::set<int>{2, 4, 5, 8, 9}));  // the file's five drawn CIRCLEs; 3 and 6 are its ELLIPSEs
+    // The box seen along z, a pixel to 0.1 mm: a corner within reach, of the
+    // two in line the nearer; along an edge, away from its ends, no place.
+    const vtkSmartPointer<vtkPolyData> box = geometryEdges(mesh("box.step", 1));
+    auto drawn = [](const double *p) { return std::array<double, 3>{10 * p[0], 10 * p[1], -p[2]}; };
+    const auto corner = cornerOrCenter(box, {103, 196}, 8, drawn);
+    CHECK(corner && !corner->center && corner->at == (std::array<double, 3>{10, 20, 30}));
+    CHECK(!cornerOrCenter(box, {110, 196}, 8, drawn) && !cornerOrCenter(box, {100, 100}, 8, drawn));
+    // And a round edge clicked anywhere along it is its center.
+    const auto hole = cornerOrCenter(geometryEdges(mesh("boxhole.step", 1)), {50, 121}, 8, drawn);
+    CHECK(hole && hole->center && std::abs(hole->at[0] - 5) < 1e-6 && std::abs(hole->at[1] - 10) < 1e-6 && std::abs(hole->at[2] - 30) < 1e-9);
+}
+
 // Gmsh's hexahedra (and so any element with four-cornered faces): the
 // box meshed by the Gmsh toolkit with 20-node hexahedra (fixture
 // calculix/box-gmsh-hex-force), its surface drawn as gf_mesh's is. By

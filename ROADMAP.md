@@ -432,10 +432,12 @@ directions, coloured by kind, the selected one in ember.
   plotted in their own dock, the comparison kept in the run's folder.
   The comparison kept in study.json as a step of its own, run again with
   every solve (2026-11-19). Next: a test of another shape predicted;
-  SurView's strain fields. SurView has written a field file (.vtu) since
-  2026-08-19; what it adds for this comparison, and how GridForge
-  compares against it, is SurView's docs/specs/field-export-v1.md
-  (draft, 2026-12-16).
+  SurView's strain fields: built 2026-12-28 (core/FieldCompare, study spec
+  2.5), as SurView's docs/specs/field-export-v1.md, section 6, has it: the
+  photograph laid on the part by named landmarks, the prediction taken at the
+  measured points and its strain fitted as the camera's was. Tried on
+  photographs made from a solve (docs/measured-fields.md). Still to do: two
+  cameras (`specimen_mm`), and a test of a real part.
 
 ## Theme: foams and cellular materials (David, 2026-11-18)
 

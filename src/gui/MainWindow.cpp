@@ -3317,7 +3317,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);  // the view still gets it
 }
 
-int MainWindow::faceAt(const QPoint &at)
+int MainWindow::faceAt(const QPoint &at, std::array<double, 3> *where)
 {
     if (!m_surface || !m_meshActor)
         return 0;
@@ -3335,6 +3335,8 @@ int MainWindow::faceAt(const QPoint &at)
     const double k = m_view->devicePixelRatioF();
     if (!picker->Pick(at.x() * k, (m_view->height() - at.y()) * k, 0, m_renderer) || picker->GetCellId() < 0)
         return 0;
+    if (where)
+        picker->GetPickPosition(where->data());
     vtkDataArray *faces = m_surface->GetCellData()->GetArray("face");
     return faces && picker->GetCellId() < faces->GetNumberOfTuples() ? int(faces->GetComponent(picker->GetCellId(), 0))
                                                                      : 0;
@@ -3354,6 +3356,10 @@ void MainWindow::hover(int face)
 
 void MainWindow::pickAt(const QPoint &at, bool add)
 {
+    if (m_edgesPickActor && m_landmarkFor) {
+        pickLandmarkAt(at);
+        return;
+    }
     if (m_edgesPickActor && m_edgeFor && !m_edgeFor->wantsEdge())
         endEdgePick();  // another direction chosen since
     if (m_edgesPickActor) {
@@ -4451,6 +4457,14 @@ void MainWindow::showCompareForm(const QString &id)
     for (const core::Group &g : m_study.setup.groups)
         if (!g.faces.empty())
             c.faceGroups << g.name;
+    auto held = [&](const std::vector<core::Support> &supports) {
+        for (const core::Support &s : supports)
+            if (s.symmetry && !c.symmetryGroups.contains(s.group))
+                c.symmetryGroups << s.group;
+    };
+    held(m_study.setup.supports);
+    for (const core::AnalysisStep &step : m_study.setup.steps)
+        held(step.supports);
     if (const core::StudyStep *kept = id.isEmpty() ? nullptr : m_study.step(id)) {
         c.id = id;
         if (kept->inputs.count("measured"))
@@ -4461,13 +4475,18 @@ void MainWindow::showCompareForm(const QString &id)
             const QJsonArray p = kept->parameters["gauge"].toArray()[k].toArray();
             return QString("%1, %2, %3").arg(p[0].toDouble()).arg(p[1].toDouble()).arg(p[2].toDouble());
         };
-        c.gaugeFrom = pointText(0);
-        c.gaugeTo = pointText(1);
+        if (kept->parameters.contains("seenOn")) {
+            c.seen = kept->parameters;  // a camera's field: no extensometer
+        } else {
+            c.gaugeFrom = pointText(0);
+            c.gaugeTo = pointText(1);
+        }
         c.modelShare = kept->parameters["modelShare"].toInt(1);
     }
     auto *form = new CompareForm(c, m_properties);
     m_propertyForm->addRow(form);
     connect(form, &CompareForm::problem, this, [this](const QString &m) { say(m, Tone::Problem); });
+    connect(form, &CompareForm::landmarkClickWanted, this, [this, form](const QString &name) { startLandmarkPick(form, name); });
     connect(form, &CompareForm::edited, this, [this](const QString &m, const QString &key) {
         say(m, Tone::Done);
         reopenAt(key);
@@ -4476,7 +4495,11 @@ void MainWindow::showCompareForm(const QString &id)
         // Kept or changed: run on the results there are, and shown.
         if (m_results->timeCount() > 0)
             runComparisons(m_results->path(), key.mid(QStringLiteral("compare:").size()));
-        if (auto *d = findChild<QDockWidget *>("compareDock")) {
+        // A curve is plotted; a camera's field is for ParaView, and what came
+        // of it is said in Messages.
+        const core::StudyStep *made = m_study.step(key.mid(QStringLiteral("compare:").size()));
+        const bool field = made && made->parameters.contains("seenOn");
+        if (auto *d = findChild<QDockWidget *>(field ? "messagesDock" : "compareDock")) {
             d->show();
             d->raise();
         }
@@ -5618,19 +5641,35 @@ void MainWindow::compareNext()
             const auto from = c->inputs.find("results");
             if (from == c->inputs.end() || from->second.value(0).section('.', 0, 0) != solve)
                 continue;
-            QString error;
+            QString error, unrecorded;
+            QElapsedTimer clock;
+            clock.start();
             const core::ComparisonRun done = core::runComparison(study, *c, resultsFile, run, &error);
             if (!error.isEmpty()) {
                 out.said.push_back(
                     {tr("Cannot compare %1 with run %2: %3").arg(c->id).arg(run).arg(error), Tone::Problem});
                 continue;
             }
+            // Its record, as gf-study run writes it: what it was made from.
+            // Results that are not the solve's latest run's have none.
+            if (core::latestRun(study, solve).run == run) {
+                core::HashCache hashes(study.folder);
+                const QJsonObject from = core::fingerprint(study, *c, core::gridforgeWho(), &unrecorded, &hashes);
+                if (!from.isEmpty()
+                    && core::writeRunRecord(QFileInfo(done.file).absolutePath(), *c, from,
+                                            {{"comparison", QFileInfo(done.file).fileName()}}, clock.elapsed() / 1000.0,
+                                            &unrecorded, &hashes, {{"repeatable", true}}))
+                    hashes.save(&unrecorded);
+                if (!unrecorded.isEmpty())
+                    out.said.push_back({tr("The comparison's run is not recorded: %1").arg(unrecorded), Tone::Warning});
+            }
             const core::StudyStep *test = study.step(c->inputs.at("measured").value(0).section('.', 0, 0));
             out.said.push_back({tr("Run %1 against %2: %3")
                                     .arg(run)
-                                    .arg(test ? QFileInfo(test->file).fileName() : c->id, done.words),
+                                    .arg(test ? QFileInfo(test->file).fileName() : c->id,
+                                         done.predicted.force.empty() ? tr("%1. For ParaView: %2").arg(done.words, QDir(study.folder).relativeFilePath(done.file)) : done.words),
                                 Tone::Done});
-            if (!out.plot && (shown.isEmpty() || shown == c->id))
+            if (!done.predicted.force.empty() && !out.plot && (shown.isEmpty() || shown == c->id))
                 out.plot = std::make_pair(done.measured, done.predicted);
         }
         return out;
@@ -5648,6 +5687,7 @@ void MainWindow::onCompared()
             say(text, tone);
         if (done.plot)
             m_curvePlot->setCurves(done.plot->first, done.plot->second);
+        refreshRuns();  // asked when the study opened, before these were made
     }
     compareNext();
 }
@@ -6115,9 +6155,55 @@ void MainWindow::startEdgePick(LoadForm *form)
     endEdgePick();
     if (m_mesh.points.empty())
         return;
+    m_edgeFor = form;
+    showEdgesToPick();
+    statusBar()->showMessage(tr("Click an edge of the model: the direction is along it. Another direction "
+                                "in the form leaves it."));
+}
+
+void MainWindow::startLandmarkPick(CompareForm *form, const QString &name)
+{
+    endEdgePick();
+    if (m_mesh.points.empty())
+        return;
+    m_layouts->setCurrentIndex(0);  // asked for after a run, when the results show: only the model is clicked
+    m_landmarkFor = form;
+    showEdgesToPick();
+    statusBar()->showMessage(tr("Click %1 on the part: a corner, a round edge for its center, or a place on a face").arg(name));
+}
+
+void MainWindow::pickLandmarkAt(const QPoint &at)
+{
+    const double k = m_view->devicePixelRatioF();
+    auto drawn = [&](const double *p) {
+        m_renderer->SetWorldPoint(p[0], p[1], p[2], 1);
+        m_renderer->WorldToDisplay();
+        double d[3];
+        m_renderer->GetDisplayPoint(d);
+        return std::array<double, 3>{d[0] / k, m_view->height() - d[1] / k, d[2]};
+    };
+    std::array<double, 3> place{};
+    QString what;
+    if (const auto named = mesh::cornerOrCenter(m_geometryEdges, {double(at.x()), double(at.y())}, 8, drawn)) {
+        place = named->at;
+        what = named->center ? tr("the center of edge %1").arg(named->edge) : tr("a corner");
+    } else if (const int face = faceAt(at, &place); face > 0) {
+        what = tr("a place on face %1").arg(face);
+    } else {
+        statusBar()->showMessage(tr("Nothing of the part there: click a corner, a round edge or a face"));
+        return;  // still waiting
+    }
+    CompareForm *form = m_landmarkFor;
+    const QString name = form->landmarkWanted();
+    endEdgePick();
+    form->setLandmark(place);
+    statusBar()->showMessage(tr("%1 is %2").arg(name, what), 4000);
+}
+
+void MainWindow::showEdgesToPick()
+{
     if (!m_geometryEdges)
         m_geometryEdges = mesh::geometryEdges(m_mesh);
-    m_edgeFor = form;
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(m_geometryEdges);
     mapper->ScalarVisibilityOff();
@@ -6133,8 +6219,6 @@ void MainWindow::startEdgePick(LoadForm *form)
     actor->Register(nullptr);
     m_renderer->AddActor(actor);
     m_view->renderWindow()->Render();
-    statusBar()->showMessage(tr("Click an edge of the model: the direction is along it. Another direction "
-                                "in the form leaves it."));
 }
 
 void MainWindow::pickEdgeAt(const QPoint &at)
@@ -6180,6 +6264,7 @@ void MainWindow::pickEdgeAt(const QPoint &at)
 void MainWindow::endEdgePick()
 {
     m_edgeFor = nullptr;
+    m_landmarkFor = nullptr;
     if (!m_edgesPickActor)
         return;
     m_renderer->RemoveActor(m_edgesPickActor);

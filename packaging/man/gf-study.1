@@ -62,6 +62,9 @@ what a trained model predicts in place of a solve, at \-\-set NAME=VALUE; labell
 .B compare results.vtkhdf test.vtp \-\-force\-on GROUP \-\-gauge \(dqx,y,z;x,y,z\(dq
 a solve's curve beside a test's, as TenSense analysed it
 .TP
+.B compare results.vtkhdf field.vtu \-\-seen\-on GROUP \-\-landmarks \(dqNAME=x,y,z;NAME=x,y,z\(dq \-\-force\-on GROUP
+a solve's movements and strains beside those a camera measured on a face, as SurView exports them
+.TP
 .B run STUDY
 a study's out\-of\-date steps run as they become ready, separate branches at once (\-\-jobs), each in steps/<id>/runs/<n> with its run record and log
 .TP
@@ -188,6 +191,18 @@ compare: the group of faces the test's force acts on.
 .TP
 .B \-\-times <N>
 compare: the model is 1/N of the test piece by symmetry (a quarter: 4); its force is taken N times.
+.TP
+.B \-\-seen\-on <GROUP>
+compare, a camera's field: the group of faces the camera saw.
+.TP
+.B \-\-landmarks <MARKS>
+compare, a camera's field: two or more of the marks named on the photograph, each with its point on the part, "NAME=x,y,z;NAME=x,y,z".
+.TP
+.B \-\-mirror <GROUPS>
+compare, a camera's field: the flat faces a part modeled by symmetry is mirrored in, "GROUP;GROUP".
+.TP
+.B \-\-time <T>
+compare, a camera's field: the solve's time the photograph was taken at, where its force is not known.
 .TP
 .B \-\-gauge <POINTS>
 compare: the extensometer's two points in the part as made, "x,y,z;x,y,z".

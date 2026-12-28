@@ -370,6 +370,12 @@ add_executable(test_time_table test_time_table.cpp)
 target_link_libraries(test_time_table PRIVATE gf_core)
 add_test(NAME a_table_over_time_is_written_read_and_shown COMMAND test_time_table)
 
+# A camera's field beside a solve; its fixture is SurView's (fixtures/field).
+add_executable(test_field_compare test_field_compare.cpp)
+target_link_libraries(test_field_compare PRIVATE gf_calculix)
+target_compile_definitions(test_field_compare PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_measured_field_is_compared_with_a_solve COMMAND test_field_compare)
+
 # A solve stage's job folder: written from a set-up and mesh, read back.
 add_executable(test_test_curve test_test_curve.cpp)
 target_link_libraries(test_test_curve PRIVATE gf_calculix)
@@ -1741,6 +1747,20 @@ add_test(NAME cli_sets_a_measured_curve_beside_the_predicted
 set_tests_properties(cli_sets_a_measured_curve_beside_the_predicted PROPERTIES
     DEPENDS cli_solves_a_setup_through_its_toolkit
     PASS_REGULAR_EXPRESSION "measured: Zx3\\.vtp \\(TenSense's analysed curve\\), its strains counted from -0\\.0226 %, where its elastic line has no force\npredicted: results\\.vtkhdf, the force on Pulled, an extensometer of 6 from \\(2, 10, 15\\), its force times 4 \\(the model is 1/4 of the test piece\\)\npredicted against measured, at 1 strain [^\n]*\nwrote [^\n]*compare-out\\.csv")
+# A camera's field likewise: SurView's of its synthetic tension, a face of the
+# box; the arithmetic is test_field_compare's.
+add_test(NAME cli_sets_a_measured_field_beside_the_predicted
+    COMMAND gf-study compare ${CMAKE_CURRENT_BINARY_DIR}/solve-out/results/results.vtkhdf
+            ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/field/surview-tension.vtu --seen-on Bottom
+            --landmarks "left=0,10,0;right=10,10,0" --time 1 -o ${CMAKE_CURRENT_BINARY_DIR}/compare-out.vtu)
+set_tests_properties(cli_sets_a_measured_field_beside_the_predicted PROPERTIES
+    DEPENDS cli_solves_a_setup_through_its_toolkit
+    PASS_REGULAR_EXPRESSION "measured: surview-tension\\.vtu, frame 1\n.*measured against predicted at [0-9]+ points.*\nwrote [^\n]*compare-out\\.vtu")
+add_test(NAME cli_refuses_a_field_without_its_landmarks
+    COMMAND gf-study compare ${CMAKE_CURRENT_BINARY_DIR}/solve-out/results/results.vtkhdf
+            ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/field/surview-tension.vtu --seen-on Bottom --landmarks "left=0,10,0")
+set_tests_properties(cli_refuses_a_field_without_its_landmarks PROPERTIES
+    PASS_REGULAR_EXPRESSION "gf-study: compare with a camera's field needs --seen-on GROUP")
 add_test(NAME cli_refuses_a_comparison_without_its_gauge
     COMMAND gf-study compare ${CMAKE_CURRENT_BINARY_DIR}/solve-out/results/results.vtkhdf
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tensense/Zx3.vtp --force-on Pulled)
@@ -3355,3 +3375,14 @@ endif()
 # believed, one with nothing determined, another program's, the zero added,
 # results.json not looked for, the study's own not used. The training's 0 / 0
 # was seen by calling the old function (nan, inf), not by the whole test.
+# NEGATIVE CHECKS, 2026-12-29, a camera's field beside a solve, each planted
+# alone and seen red. test_field_compare: the face seen from inside, the
+# force not times the model's share, the reference photograph's force
+# forgotten, the grips' turn left in, a mirrored movement not turned, a
+# radius closed instead of open, small strain for Green-Lagrange, landmarks
+# that do not fit let by, no slack at the solve's end. test_outer_surface:
+# the farther of two corners, a round edge before its corner, an ellipse
+# taken for a circle (green at first: no part there had one; duct-mitre
+# has). The walkthrough, red before its fix: a landmark's click while the
+# results show, a kept field opened again (a crash), and a comparison run
+# from the window left without its record, "not run yet" in the tree.

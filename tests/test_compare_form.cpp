@@ -8,7 +8,9 @@
 #include "core/StudyEdit.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QFile>
 #include <QJsonArray>
 #include <QLineEdit>
 #include <QPushButton>
@@ -152,6 +154,63 @@ CASE(a_kept_comparison_is_changed_or_taken_out)
     CHECK(heard.message == QString("Comparison %1 taken out of the study").arg(id));
     CHECK(heard.key.isEmpty());
     CHECK(compareStep(box).isEmpty());
+}
+
+// A camera's field: its landmarks asked for by name, typed or clicked, in
+// place of the extensometer.
+CASE(a_cameras_field_asks_where_its_landmarks_are)
+{
+    BoxStudy box;
+    CompareForm::Context c = fresh(box);
+    c.symmetryGroups = {"Back", "Side"};
+    CompareForm form(c);
+    Heard heard;
+    heard.listen(form);
+    QString wanted;
+    QObject::connect(&form, &CompareForm::landmarkClickWanted, [&](const QString &name) { wanted = name; });
+    auto shown = [&](const char *name) {
+        auto *w = form.findChild<QWidget *>(name);
+        return w && w->isVisibleTo(&form);
+    };
+    CHECK(shown("gaugeFrom") && !shown("seenOn") && !shown("mirror:Back"));
+    form.findChild<QLineEdit *>("testFile")->setText(QString(GF_FIXTURES) + "/field/surview-tension.vtu");
+    CHECK(!shown("gaugeFrom") && shown("seenOn") && shown("landmark:Left") && shown("landmark:Right") && shown("mirror:Back"));
+    CHECK(!shown("seenTime"));  // the frame has its force
+    auto *apply = form.findChild<QPushButton *>("applyCompare");
+    form.findChild<QComboBox *>("seenOn")->setCurrentText("Bottom");
+    form.findChild<QComboBox *>("forceOn")->setCurrentText("Pulled");
+    form.findChild<QLineEdit *>("landmark:Left")->setText("0, 10, 0");
+    apply->click();
+    CHECK(heard.problem == "Cannot compare: give two landmarks or more their points on the part");
+    form.findChild<QLineEdit *>("landmark:Right")->setText("10, 10");
+    apply->click();
+    CHECK(heard.problem == "Cannot compare: the landmark Right is a point on the part, x, y, z");
+    CHECK(compareStep(box).isEmpty());
+    form.findChild<QPushButton *>("pick:Right")->click();
+    CHECK(wanted == "Right" && form.landmarkWanted() == "Right");
+    form.setLandmark({10, 10, 1e-15});
+    CHECK(form.findChild<QLineEdit *>("landmark:Right")->text() == "10, 10, 0" && form.landmarkWanted().isEmpty());
+    form.findChild<QCheckBox *>("mirror:Side")->setChecked(false);
+    form.findChild<QSpinBox *>("modelShare")->setValue(2);
+    apply->click();
+    const QJsonObject step = compareStep(box), p = step["parameters"].toObject();
+    if (step.isEmpty())
+        std::printf("  (%s)\n", qPrintable(heard.problem));
+    CHECK(p["seenOn"].toString() == "Bottom" && p["forceOn"].toString() == "Pulled" && p["modelShare"].toInt() == 2);
+    CHECK(p["landmarks"].toObject()["Right"].toArray() == (QJsonArray{10, 10, 0}) && p["mirrors"].toArray() == QJsonArray{"Back"});
+    CHECK(QFile::exists(box.folder + "/inputs/surview-tension.vtu") && heard.key == "compare:" + step["id"].toString());
+    // Kept: filled in again, and changed.
+    c.id = step["id"].toString();
+    c.file = "inputs/surview-tension.vtu";
+    c.forceOn = "Pulled";
+    c.modelShare = 2;
+    c.seen = p;
+    CompareForm kept(c);
+    CHECK(kept.findChild<QLineEdit *>("landmark:Left")->text() == "0, 10, 0");
+    CHECK(kept.findChild<QCheckBox *>("mirror:Back")->isChecked() && !kept.findChild<QCheckBox *>("mirror:Side")->isChecked());
+    kept.findChild<QLineEdit *>("landmark:Left")->setText("0, 9, 0");
+    kept.findChild<QPushButton *>("applyCompare")->click();
+    CHECK(compareStep(box)["parameters"].toObject()["landmarks"].toObject()["Left"].toArray() == (QJsonArray{0, 9, 0}));
 }
 
 } // namespace

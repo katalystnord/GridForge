@@ -2359,7 +2359,7 @@ CASE(a_compare_step_the_study_cannot_take_is_refused)
     CHECK(broken([](QJsonObject &c) { c["inputs"] = QJsonObject{{"results", "mesh.mesh"}, {"measured", "test.file"}}; })
           == at + ".inputs.results: a comparison takes a solve's results, and mesh is a mesh step");
     CHECK(broken([](QJsonObject &c) { c["inputs"] = QJsonObject{{"results", "solve.results"}, {"measured", "part.file"}}; })
-          == at + ".inputs.measured: a comparison takes a test's curve (.vtp), and part's file is dogbone.step");
+          == at + ".inputs.measured: a comparison takes a test's curve (.vtp) or a field a camera measured (.vtu), and part's file is dogbone.step");
     CHECK(broken([](QJsonObject &c) {
               QJsonObject p = c["parameters"].toObject();
               p["forceOn"] = "Dogbone";

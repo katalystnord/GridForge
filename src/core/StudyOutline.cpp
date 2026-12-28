@@ -559,6 +559,14 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         const auto measured = c->inputs.find("measured");
         const StudyStep *test =
             measured == c->inputs.end() ? nullptr : study.step(measured->second.value(0).section('.', 0, 0));
+        if (c->parameters.contains("seenOn")) {
+            QString detail = QString("a camera's field on %1, %2 landmarks").arg(c->parameters["seenOn"].toString()).arg(c->parameters["landmarks"].toObject().size());
+            if (c->parameters["modelShare"].toInt(1) > 1)
+                detail += QString(", model 1/%1").arg(c->parameters["modelShare"].toInt());
+            results.children.push_back({"Measured against predicted: " + (test ? QFileInfo(test->file).fileName() : c->id),
+                                        detail, "compare", "compare:" + c->id, {}});
+            continue;
+        }
         const QJsonArray gauge = c->parameters["gauge"].toArray();
         double length = 0;
         for (int d = 0; d < 3; ++d) {

@@ -1,4 +1,5 @@
 #include "core/Study.h"
+#include "core/FieldCompare.h"
 
 #include <QDir>
 #include <QFile>
@@ -167,9 +168,18 @@ Study fromJson(const QJsonObject &o, const QString &folder)
         if (results->kind != "solve")
             fault(QString("%1.inputs.results: a comparison takes a solve's results, and %2 is a %3 step")
                       .arg(where, results->id, results->kind));
-        if (measured->kind != "input" || !measured->file.endsWith(".vtp", Qt::CaseInsensitive))
-            fault(QString("%1.inputs.measured: a comparison takes a test's curve (.vtp), and %2's file is %3")
+        const bool field = measured->file.endsWith(".vtu", Qt::CaseInsensitive);
+        if (measured->kind != "input" || (!field && !measured->file.endsWith(".vtp", Qt::CaseInsensitive)))
+            fault(QString("%1.inputs.measured: a comparison takes a test's curve (.vtp) or a field a camera measured (.vtu), and %2's file is %3")
                       .arg(where, measured->id, QFileInfo(measured->file).fileName()));
+        if (c.parameters.contains("modelShare") && !(c.parameters["modelShare"].toInt(0) >= 1))
+            fault(QString("%1.parameters.modelShare: the model's share is 1 or more (a quarter by symmetry: 4)")
+                      .arg(where));
+        if (field) {
+            if (const QString why = fieldComparisonFault(study, c); !why.isEmpty())
+                fault(where + "." + why);
+            continue;
+        }
         const QString group = c.parameters["forceOn"].toString();
         const Group *g = study.setup.group(group);
         if (!g)
@@ -185,9 +195,6 @@ Study fromJson(const QJsonObject &o, const QString &folder)
             fault(QString("%1.parameters.gauge: the extensometer's two points, each [x, y, z]").arg(where));
         if (c.parameters.contains("strainZero") && !c.parameters["strainZero"].isDouble())
             fault(QString("%1.parameters.strainZero: a strain, where on the test's own the test begins").arg(where));
-        if (c.parameters.contains("modelShare") && !(c.parameters["modelShare"].toInt(0) >= 1))
-            fault(QString("%1.parameters.modelShare: the model's share is 1 or more (a quarter by symmetry: 4)")
-                      .arg(where));
     }
 
     // A mesh sized by a solve's stress error (mesh/ResultsSizes): one

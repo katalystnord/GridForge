@@ -2373,11 +2373,19 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
             for (int i = 0; i < steps.size(); ++i) {
                 QJsonObject step = steps[i].toObject();
                 QJsonObject parameters = step.value("parameters").toObject();
-                if (step.value("kind").toString() == "compare" && parameters.value("forceOn").toString() == from) {
-                    parameters["forceOn"] = named;
-                    step["parameters"] = parameters;
-                    steps[i] = step;
+                if (step.value("kind").toString() != "compare")
+                    continue;
+                for (const char *of : {"forceOn", "seenOn"})
+                    if (parameters.value(of).toString() == from)
+                        parameters[of] = named;
+                if (QJsonArray mirrors = parameters.value("mirrors").toArray(); mirrors.contains(from)) {
+                    for (int k = 0; k < mirrors.size(); ++k)
+                        if (mirrors[k].toString() == from)
+                            mirrors[k] = named;
+                    parameters["mirrors"] = mirrors;
                 }
+                step["parameters"] = parameters;
+                steps[i] = step;
             }
             root["steps"] = steps;
             return root;
@@ -2421,8 +2429,9 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
                     usedBy = QString("contact %1").arg(i + 1);
             for (const QJsonValue &v : root.value("steps").toArray()) {
                 const QJsonObject step = v.toObject();
+                const QJsonObject p = step.value("parameters").toObject();
                 if (usedBy.isEmpty() && step.value("kind").toString() == "compare"
-                    && step.value("parameters").toObject().value("forceOn").toString() == name)
+                    && (p.value("forceOn").toString() == name || p.value("seenOn").toString() == name || p.value("mirrors").toArray().contains(name)))
                     usedBy = QString("comparison %1").arg(step.value("id").toString());
             }
             if (!usedBy.isEmpty())
@@ -2814,66 +2823,64 @@ QString freeId(const QJsonArray &steps, const QString &base)
 
 } // namespace
 
-bool addComparison(const QString &folder, const QString &curve, const QString &forceOn,
-                   const std::array<double, 3> &from, const std::array<double, 3> &to, int modelShare, QString *id,
-                   QString *error)
+namespace {
+
+// A test's file brought into the study and compared with its first solve:
+// the input step and the compare step, whose parameters `asked` gives (none
+// with *e: refused). *id is the compare step's.
+bool keepComparison(const QString &folder, const QString &file,
+                    const std::function<QJsonObject(const QJsonObject &study, QString *e)> &asked, QString *id, QString *error)
 {
-    const QFileInfo source(curve);
+    const QFileInfo source(file);
     if (!source.isFile()) {
         if (error)
-            *error = "no file " + curve;
+            *error = "no file " + file;
         return false;
     }
-    // The curve brought into the study (spec 1: the folder is the whole
-    // study), unless it is there already.
+    // Brought into the study (spec 1: the folder is the whole study),
+    // unless it is there already.
     const QDir dir(folder);
     const QString kept = "inputs/" + source.fileName();
     const QString target = dir.filePath(kept);
     bool copied = false;
     if (QFileInfo(target).canonicalFilePath() != source.canonicalFilePath()) {
         if (QFile::exists(target)) {
-            // The same curve brought in before is used again; another one
+            // The same one brought in before is used again; another one
             // under the same name is not put over it.
-            QFile a(curve), b(target);
+            QFile a(file), b(target);
             if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly) || a.readAll() != b.readAll()) {
                 if (error)
-                    *error = QString("%1 holds another curve already").arg(kept);
+                    *error = QString("%1 holds another test already").arg(kept);
                 return false;
             }
-        } else if (!dir.mkpath("inputs") || !QFile::copy(curve, target)) {
+        } else if (!dir.mkpath("inputs") || !QFile::copy(file, target)) {
             if (error)
-                *error = "cannot copy " + curve + " into " + dir.filePath("inputs");
+                *error = "cannot copy " + file + " into " + dir.filePath("inputs");
             return false;
         } else {
             copied = true;
         }
     }
-    // Read where the curve came from: TenSense's results are not copied.
-    const std::optional<double> zero = tenSenseStrainZero(curve);
     const bool done = rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *e) {
-            auto fail = [&](const QString &why) {
-                if (e)
-                    *e = why;
+            const QJsonObject parameters = asked(study, e);
+            if (parameters.isEmpty())
                 return QJsonObject();
-            };
-            if (const QString why = comparisonFault(study, forceOn, modelShare); !why.isEmpty())
-                return fail(why);
             QJsonObject root = study;
             QJsonArray steps = root.value("steps").toArray();
             QString solve;
             for (const QJsonValue &v : steps)
                 if (solve.isEmpty() && v.toObject()["kind"].toString() == "solve")
                     solve = v.toObject()["id"].toString();
-            if (solve.isEmpty())
-                return fail("the study has no solve step to compare with");
+            if (solve.isEmpty()) {
+                if (e)
+                    *e = "the study has no solve step to compare with";
+                return QJsonObject();
+            }
             const QString test = freeId(steps, "test");
             steps.append(QJsonObject{{"id", test}, {"kind", "input"}, {"file", kept}});
             *id = freeId(steps, "compare");
-            QJsonObject parameters = comparisonParameters(forceOn, from, to, modelShare);
-            if (zero)
-                parameters["strainZero"] = *zero;
             steps.append(QJsonObject{{"id", *id},
                                      {"kind", "compare"},
                                      {"by", "gridforge"},
@@ -2886,6 +2893,58 @@ bool addComparison(const QString &folder, const QString &curve, const QString &f
     if (!done && copied)
         QFile::remove(target);
     return done;
+}
+
+} // namespace
+
+bool addComparison(const QString &folder, const QString &curve, const QString &forceOn,
+                   const std::array<double, 3> &from, const std::array<double, 3> &to, int modelShare, QString *id,
+                   QString *error)
+{
+    // Read where the curve came from: TenSense's results are not copied.
+    const std::optional<double> zero = tenSenseStrainZero(curve);
+    return keepComparison(
+        folder, curve,
+        [&](const QJsonObject &study, QString *e) {
+            if (const QString why = comparisonFault(study, forceOn, modelShare); !why.isEmpty()) {
+                if (e)
+                    *e = why;
+                return QJsonObject();
+            }
+            QJsonObject parameters = comparisonParameters(forceOn, from, to, modelShare);
+            if (zero)
+                parameters["strainZero"] = *zero;
+            return parameters;
+        },
+        id, error);
+}
+
+bool addFieldComparison(const QString &folder, const QString &field, const QJsonObject &parameters, QString *id, QString *error)
+{
+    return keepComparison(folder, field, [&](const QJsonObject &, QString *) { return parameters; }, id, error);
+}
+
+bool setFieldComparison(const QString &folder, const QString &id, const QJsonObject &parameters, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonArray steps = root.value("steps").toArray();
+            for (int i = 0; i < steps.size(); ++i) {
+                QJsonObject step = steps[i].toObject();
+                if (step.value("id").toString() != id || step.value("kind").toString() != "compare")
+                    continue;
+                step["parameters"] = parameters;
+                steps[i] = step;
+                root["steps"] = steps;
+                return root;
+            }
+            if (e)
+                *e = QString("there is no comparison %1").arg(id);
+            return QJsonObject();
+        },
+        error);
 }
 
 bool setComparison(const QString &folder, const QString &id, const QString &forceOn,

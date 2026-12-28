@@ -1,4 +1,5 @@
 #include "core/TestCurve.h"
+#include "core/FieldCompare.h"
 #include "core/Hdf5.h"
 #include "core/ResultsSeries.h"
 
@@ -16,7 +17,6 @@
 #include <QFileInfo>
 
 #include <vtkDataArray.h>
-#include <vtkDataAssembly.h>
 #include <vtkFieldData.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
@@ -110,26 +110,6 @@ void countFrom(TestCurve &curve, std::optional<double> zero)
 
 namespace {
 
-// A block of the results file at the reader's current time: /<root>/<path>.
-vtkUnstructuredGrid *block(vtkHDFReader *reader, const std::string &path)
-{
-    auto *c = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
-    vtkDataAssembly *a = c ? c->GetDataAssembly() : nullptr;
-    if (!a)
-        return nullptr;
-    const int node = a->GetFirstNodeByPath(("/" + std::string(a->GetRootNodeName()) + "/" + path).c_str());
-    const std::vector<unsigned int> sets = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
-    return sets.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(c->GetPartition(sets[0], 0)) : nullptr;
-}
-
-vtkDataArray *named(vtkPointData *pd, std::initializer_list<const char *> names)
-{
-    for (const char *n : names)
-        if (vtkDataArray *d = pd->GetArray(n); d && d->GetNumberOfComponents() == 3)
-            return d;
-    return nullptr;
-}
-
 // Where a point of the part sits: its cell, and the weights of the cell's
 // points there.
 struct Probe {
@@ -166,9 +146,6 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
     if (!timed)
         times.push_back(0);  // a file of one time point may report none (VTK 9.5)
 
-    // The set by its own name, or as the deck names it (spaces and commas
-    // to "_", as calculix's inpName does).
-    const QString deckName = QString(group).replace(' ', '_').replace(',', '_');
     const double length = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])
                                     + (b[2] - a[2]) * (b[2] - a[2]));
     if (!(length > 0))
@@ -184,17 +161,14 @@ TestCurve predictedCurve(const QString &resultsPath, const QString &group, const
             reader->UpdateTimeStep(times[k]);
         else
             reader->Update();
-        vtkUnstructuredGrid *model = block(reader, "Model");
         auto *collection = vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0));
-        vtkUnstructuredGrid *set = setBlock(collection, true, group);
-        if (!set)
-            set = setBlock(collection, true, deckName);
+        vtkUnstructuredGrid *model = modelBlock(collection), *set = solverSet(collection, group);
         if (!model)
             return fail(resultsPath + ": no Model block (not a GridForge results file)");
         if (!set)
             return fail(QString("no node set \"%1\" in the results").arg(group));
-        vtkDataArray *u = named(model->GetPointData(), {"DISP", "U", "displacement"});
-        vtkDataArray *rf = named(set->GetPointData(), {"FORC", "RF", "reaction"});
+        vtkDataArray *u = vectorOf(model->GetPointData(), {"DISP", "U", "displacement"});
+        vtkDataArray *rf = vectorOf(set->GetPointData(), {"FORC", "RF", "reaction"});
         if (!u)
             return fail("the results hold no displacements");
         if (!rf)
@@ -323,6 +297,25 @@ ComparisonRun runComparison(const Study &study, const StudyStep &step, const QSt
         measured == step.inputs.end() ? nullptr : study.step(measured->second.value(0).section('.', 0, 0));
     if (!test)
         return fail(QString("comparison %1 has no test's curve").arg(step.id));
+    const QString folder = QDir(study.folder).filePath(QString("steps/%1/runs/%2").arg(step.id).arg(run));
+    if (test->file.endsWith(".vtu", Qt::CaseInsensitive)) {
+        QString why;
+        const MeasuredField field = readMeasuredField(QDir(study.folder).filePath(test->file), &why);
+        FieldComparison compared;
+        if (why.isEmpty())
+            compared = compareField(field, results, fieldQuestion(study, step), &why);
+        if (why.isEmpty()) {
+            QDir().mkpath(folder);
+            out.file = QDir(folder).filePath("compare.vtu");
+            why = writeFieldComparison(compared, out.file);
+        }
+        if (!why.isEmpty())
+            return fail(why);
+        out.words = compared.words;
+        if (error)
+            error->clear();
+        return out;
+    }
     const QJsonArray gauge = step.parameters["gauge"].toArray();
     std::array<double, 3> a{}, b{};
     for (int d = 0; d < 3; ++d) {
@@ -346,13 +339,12 @@ ComparisonRun runComparison(const Study &study, const StudyStep &step, const QSt
     }
     out.comparison = compareCurves(out.measured, out.predicted);
     out.words = comparisonWords(out.comparison);
-    const QString folder = QDir(study.folder).filePath(QString("steps/%1/runs/%2").arg(step.id).arg(run));
     QDir().mkpath(folder);
     QSaveFile csv(QDir(folder).filePath("compare.csv"));
     if (!csv.open(QIODevice::WriteOnly) || !gf::core::writeAll(csv, comparisonCsv(out.measured, out.predicted, out.comparison))
         || !csv.commit())
         return fail("cannot write " + csv.fileName());
-    out.csv = csv.fileName();
+    out.file = csv.fileName();
     if (error)
         error->clear();
     return out;

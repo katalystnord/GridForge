@@ -44,6 +44,7 @@
 //       displacement and von Mises stress can be trusted against the mesh
 //       (core/Convergence), on the terminal and in DIR/convergence.json
 //   gf-study compare results.vtkhdf test.vtp --force-on GROUP --gauge "x,y,z;x,y,z" [-o compare.csv]
+//   gf-study compare results.vtkhdf field.vtu --seen-on GROUP --landmarks "NAME=x,y,z;..." --force-on GROUP [-o compare.vtu]
 //       measured against predicted (core/TestCurve): the solve's force on
 //       the group against a virtual extensometer's strain, beside the
 //       test's as TenSense analysed it (its .vtp); in words, and in a CSV
@@ -90,6 +91,7 @@
 #include "core/DrawnPart.h"
 #include "core/Sweep.h"
 #include "core/TestCurve.h"
+#include "core/FieldCompare.h"
 #include "core/Study.h"
 #include "core/StudyRun.h"
 #include "cli/StudyRunner.h"
@@ -740,6 +742,61 @@ int compare(const QString &results, const QString &measuredPath, const QString &
         }
         std::printf("wrote %s\n", qPrintable(out));
     }
+    return 0;
+}
+
+// The same for a field a camera measured (core/FieldCompare), a .vtu.
+int compareSeen(const QString &results, const QString &measuredPath, const QString &face, const QString &landmarks,
+                const QString &group, const QString &timesText, const QString &mirrors, const QString &timeText, const QString &out)
+{
+    gf::core::FieldQuestion q;
+    q.face = face;
+    q.forceOn = group;
+    q.mirrors = mirrors.split(';', Qt::SkipEmptyParts);
+    bool ok = !face.isEmpty();
+    for (const QString &mark : landmarks.split(';', Qt::SkipEmptyParts)) {
+        const QStringList xyz = mark.section('=', -1).split(',');
+        gf::core::Landmark l{mark.section('=', 0, -2).trimmed(), {}};
+        ok = ok && xyz.size() == 3 && !l.name.isEmpty();
+        for (int d = 0; ok && d < 3; ++d)
+            l.at[d] = xyz[d].trimmed().toDouble(&ok);
+        q.marks.push_back(l);
+    }
+    if (!ok || q.marks.size() < 2) {
+        std::fprintf(stderr, "gf-study: compare with a camera's field needs --seen-on GROUP, the face it saw, and "
+                             "--landmarks \"NAME=x,y,z;NAME=x,y,z\", two or more, each with its point on the part\n");
+        return 1;
+    }
+    if (!timesText.isEmpty()) {
+        q.modelShare = timesText.toInt(&ok);
+        if (!ok || q.modelShare < 1) {
+            std::fprintf(stderr, "gf-study: --times is a whole number, 1 or more, not %s\n", qPrintable(timesText));
+            return 1;
+        }
+    }
+    if (!timeText.isEmpty()) {
+        q.time = timeText.toDouble(&ok);
+        if (!ok) {
+            std::fprintf(stderr, "gf-study: --time is a time of the solve, not %s\n", qPrintable(timeText));
+            return 1;
+        }
+    }
+    QString error;
+    const gf::core::MeasuredField measured = gf::core::readMeasuredField(measuredPath, &error);
+    gf::core::FieldComparison c;
+    if (error.isEmpty())
+        c = gf::core::compareField(measured, results, q, &error);
+    if (error.isEmpty() && !out.isEmpty())
+        error = gf::core::writeFieldComparison(c, out);
+    if (!error.isEmpty()) {
+        std::fprintf(stderr, "gf-study: %s\n", qPrintable(error));
+        return 1;
+    }
+    for (const QString &line : c.provenance)
+        std::printf("%s\n", qPrintable(line));
+    std::printf("%s\n", qPrintable(c.words));
+    if (!out.isEmpty())
+        std::printf("wrote %s\n", qPrintable(out));
     return 0;
 }
 
@@ -2592,6 +2649,8 @@ int main(int argc, char *argv[])
                                      "solve, at --set NAME=VALUE; labelled a prediction\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
                                      "a solve's curve beside a test's, as TenSense analysed it\n"
+                                     "  compare results.vtkhdf field.vtu --seen-on GROUP --landmarks \"NAME=x,y,z;NAME=x,y,z\" --force-on GROUP   "
+                                     "a solve's movements and strains beside those a camera measured on a face, as SurView exports them\n"
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "
                                      "separate branches at once (--jobs), each in steps/<id>/runs/<n> with its "
                                      "run record and log\n"
@@ -2734,6 +2793,20 @@ int main(int argc, char *argv[])
                                                "quarter: 4); its force is taken N times.",
                                       "N");
     parser.addOption(timesOpt);
+    const QCommandLineOption seenOnOpt("seen-on", "compare, a camera's field: the group of faces the camera saw.", "GROUP");
+    parser.addOption(seenOnOpt);
+    const QCommandLineOption landmarksOpt("landmarks", "compare, a camera's field: two or more of the marks named on the "
+                                                       "photograph, each with its point on the part, \"NAME=x,y,z;NAME=x,y,z\".",
+                                          "MARKS");
+    parser.addOption(landmarksOpt);
+    const QCommandLineOption mirrorOpt("mirror", "compare, a camera's field: the flat faces a part modeled by symmetry is "
+                                                 "mirrored in, \"GROUP;GROUP\".",
+                                       "GROUPS");
+    parser.addOption(mirrorOpt);
+    const QCommandLineOption timeOpt("time", "compare, a camera's field: the solve's time the photograph was taken at, "
+                                             "where its force is not known.",
+                                     "T");
+    parser.addOption(timeOpt);
     parser.addOption(gaugeOpt);
     const QCommandLineOption jsonOpt("json", "parameters: as JSON.");
     parser.addOption(jsonOpt);
@@ -2810,7 +2883,7 @@ int main(int argc, char *argv[])
             {"deck", out + recipe + QStringList{"size-from", "target-error"}},
             {"solve", out + recipe + QStringList{"verbose", "size-from", "target-error"}},
             {"converge", out + recipe + QStringList{"verbose", "ratio"}},
-            {"compare", out + QStringList{"force-on", "gauge", "times"}},
+            {"compare", out + QStringList{"force-on", "gauge", "times", "seen-on", "landmarks", "mirror", "time"}},
             {"geometry", out + QStringList{"size", "order", "through-wall", "apart"}},
             {"mesh-worker", out + QStringList{"recipe", "study"}},
             {"run", QStringList{"verbose", "jobs", "again"}},
@@ -2864,6 +2937,9 @@ int main(int argc, char *argv[])
     if (args.size() == 3 && args[0] == "deck")
         return deck(args[1], args[2], parser.value(sizeOpt), parser.value(orderOpt), parser.value(wallOpt),
                     parser.value(outOpt));
+    if (args.size() == 3 && args[0] == "compare" && args[2].endsWith(".vtu", Qt::CaseInsensitive))
+        return compareSeen(args[1], args[2], parser.value(seenOnOpt), parser.value(landmarksOpt), parser.value(forceOnOpt), parser.value(timesOpt),
+                           parser.value(mirrorOpt), parser.value(timeOpt), parser.value(outOpt));
     if (args.size() == 3 && args[0] == "compare")
         return compare(args[1], args[2], parser.value(forceOnOpt), parser.value(gaugeOpt), parser.value(timesOpt),
                        parser.value(outOpt));

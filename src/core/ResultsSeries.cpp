@@ -15,6 +15,7 @@
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkCommand.h>
+#include <vtkDataArray.h>
 #include <vtkDataAssembly.h>
 #include <vtkFieldData.h>
 #include <vtkFloatArray.h>
@@ -552,6 +553,31 @@ QString missingFrom(vtkPartitionedDataSetCollection *c, const ResultsSeries &ser
                 .arg(set.members.size());
     }
     return {};
+}
+
+vtkUnstructuredGrid *modelBlock(vtkPartitionedDataSetCollection *collection)
+{
+    vtkDataAssembly *a = collection ? collection->GetDataAssembly() : nullptr;
+    if (!a)
+        return nullptr;
+    const int node = a->GetFirstNodeByPath(("/" + std::string(a->GetRootNodeName()) + "/Model").c_str());
+    const std::vector<unsigned int> sets = node < 0 ? std::vector<unsigned int>{} : a->GetDataSetIndices(node, false);
+    return sets.size() == 1 ? vtkUnstructuredGrid::SafeDownCast(collection->GetPartition(sets[0], 0)) : nullptr;
+}
+
+vtkUnstructuredGrid *solverSet(vtkPartitionedDataSetCollection *collection, const QString &group)
+{
+    if (vtkUnstructuredGrid *own = setBlock(collection, true, group))
+        return own;
+    return setBlock(collection, true, QString(group).replace(' ', '_').replace(',', '_'));
+}
+
+vtkDataArray *vectorOf(vtkPointData *fields, std::initializer_list<const char *> names)
+{
+    for (const char *n : names)
+        if (vtkDataArray *d = fields->GetArray(n); d && d->GetNumberOfComponents() == 3)
+            return d;
+    return nullptr;
 }
 
 } // namespace gf::core

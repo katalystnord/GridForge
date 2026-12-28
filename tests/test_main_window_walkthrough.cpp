@@ -287,6 +287,15 @@ QString propertyValue(QWidget *properties, const QString &label)
     }
     return {};
 }
+// What the tree's Runs say of a step.
+QString runState(QTreeWidget *tree, const QString &step)
+{
+    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+        for (int k = 0; tree->topLevelItem(i)->text(0) == "Runs" && k < tree->topLevelItem(i)->childCount(); ++k)
+            if (tree->topLevelItem(i)->child(k)->text(0) == step)
+                return tree->topLevelItem(i)->child(k)->text(1);
+    return {};
+}
 // Where a point of the model is drawn in the view, in the view's own
 // coordinates (Qt's: y down).
 QPoint onScreen(MainWindow &w, double x, double y, double z)
@@ -1687,6 +1696,8 @@ private slots:
         QVERIFY(w.findChild<QDockWidget *>("compareDock")->isVisible());
         QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("predicted against measured, at 1 strain"));
         QVERIFY(QFile::exists(QDir(study).filePath("steps/compare/runs/1/compare.csv")));
+        // And the tree says it has run: it was asked before the worker ended.
+        QTRY_VERIFY2_WITH_TIMEOUT(runState(tree, "compare").startsWith("up to date"), qPrintable(runState(tree, "compare")), 10000);
         if (!screenshot.isEmpty()) {
             plot->resize(640, 300);
             QVERIFY(plot->grab().save(screenshot));
@@ -1715,6 +1726,53 @@ private slots:
         QTest::mouseClick(remove, Qt::LeftButton);
         QVERIFY2(!findItem(w.findChild<QTreeWidget *>("studyTree"), "Measured against predicted: Zx3.vtp"),
                  qPrintable(w.findChild<QPlainTextEdit *>("messages")->toPlainText().right(400)));
+    }
+
+    // A camera's field beside the run's: its landmarks clicked on the part,
+    // compared at once, and written for ParaView.
+    void a_camera_s_field_is_set_beside_the_run_s()
+    {
+        stand_in_ccx(false);
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QTemporaryDir dir;
+        const QString study = boxStudy(dir);
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("run")->trigger();
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        QTRY_VERIFY_WITH_TIMEOUT(hint->text().startsWith("Run 1 solved"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.readingResults(), 30000);
+        w.findChild<QAction *>("compareTest")->trigger();
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        props->findChild<QLineEdit *>("testFile")->setText(QString(GF_FIXTURES) + "/field/surview-tension.vtu");
+        props->findChild<QComboBox *>("seenOn")->setCurrentText("Pulled");
+        // Pulled is x = 10: two of its corners, one after the other.
+        const std::pair<const char *, std::array<double, 3>> places[2] = {{"Left", {10, 0, 30}}, {"Right", {10, 20, 30}}};
+        for (const auto &[name, at] : places) {
+            clickLaidOut(props->findChild<QPushButton *>(QString("pick:") + name));
+            QVERIFY2(w.statusBar()->currentMessage().contains(QString("Click %1 on the part").arg(name)), qPrintable(w.statusBar()->currentMessage()));
+            QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, at[0], at[1], at[2]) + QPoint(2, -1));
+            QCOMPARE(props->findChild<QLineEdit *>(QString("landmark:") + name)->text(), QString("%1, %2, %3").arg(at[0]).arg(at[1]).arg(at[2]));
+        }
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(100);
+            w.grab().save(screenshot);
+        }
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        clickLaidOut(props->findChild<QPushButton *>("applyCompare"));
+        QVERIFY2(findItem(w.findChild<QTreeWidget *>("studyTree"), "Measured against predicted: surview-tension.vtu"), qPrintable(messages->toPlainText().right(400)));
+        QTRY_VERIFY2_WITH_TIMEOUT(messages->toPlainText().contains("For ParaView: steps/compare/runs/1/compare.vtu"), qPrintable(messages->toPlainText().right(600)), 30000);
+        QVERIFY(messages->toPlainText().contains("Run 1 against surview-tension.vtu: measured against predicted at "));
+        QVERIFY(QFile::exists(QDir(study).filePath("steps/compare/runs/1/compare.vtu")));
+        QVERIFY(w.findChild<QDockWidget *>("compareDock")->visibleRegion().isEmpty());  // no curve to plot
+        QVERIFY(!messages->visibleRegion().isEmpty());  // the answer is in front
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(100);
+            w.grab().save(screenshot.chopped(4) + "-kept.png");
+        }
     }
 
     void the_selected_tab_has_an_ember_line_under_it()

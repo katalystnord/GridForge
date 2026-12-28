@@ -395,10 +395,10 @@ void StudyRunner::runCompare(Run &r)
         failed(nullptr, step.id, error);
         return;
     }
-    r.folder = QFileInfo(done.csv).absolutePath();
+    r.folder = QFileInfo(done.file).absolutePath();
     r.run = solved.run;
     say(&r, step.id, QString("%1 run %2 against the test: %3").arg(solveId).arg(solved.run).arg(done.words));
-    made(r, {{"comparison", QFileInfo(done.csv).fileName()}});
+    made(r, {{"comparison", QFileInfo(done.file).fileName()}});
 }
 
 void StudyRunner::made(Run &r, const std::map<QString, QString> &outputs, const QString &log)
