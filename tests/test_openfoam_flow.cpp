@@ -242,6 +242,62 @@ CASE(a_flow_starts_from_the_steady_flow_of_its_first_moment)
     CHECK(gf::openfoam::startingFrom("a\ninternalField   uniform 0;", "nothing").isEmpty());
 }
 
+// What a solver that ended by a signal is said to have ended by. The first
+// line stands at the top of every log: a crash was told as numbers that grew
+// without end (2026-12-28; the stack is that run's).
+CASE(a_crash_is_not_told_as_numbers_that_grew)
+{
+    const QString top = "sigFpe : Enabling floating point exception trapping (FOAM_SIGFPE).\nTime = 510s\n";
+    const QString stack = "#0  Foam::error::printStack(Foam::Ostream&) at ??:?\n#1  Foam::%1::sigHandler(int) at ??:?\n"
+                          "#2  ? in \"/usr/lib/x86_64-linux-gnu/libc.so.6\"\n";
+    CHECK(gf::openfoam::signalWords(top + stack.arg("sigSegv"), true).startsWith("OpenFOAM itself crashed"));
+    CHECK(gf::openfoam::signalWords(top + stack.arg("sigFpe"), true).contains("grew without end, as they do where the mesh"));
+    CHECK(gf::openfoam::signalWords(top + stack.arg("sigFpe"), false).endsWith("a finer or a more even mesh"));
+    CHECK(gf::openfoam::signalWords(top, true).isEmpty());
+}
+
+// A solved field times the speeds' ratio: every value, inside and on the
+// boundary, and nothing else (a list's length, a name with a number in it).
+CASE(a_solved_field_is_multiplied_and_nothing_else)
+{
+    const QString phi = "location \"736\";\ndimensions [0 3 -1 0 0 0 0];\ninternalField   nonuniform List<scalar> \n3\n(\n-1e-3\n2\n0.5\n)\n;\n"
+                        "boundaryField\n{\n    face1 { type calculated; value nonuniform List<scalar> 2(4 -6); }\n"
+                        "    face12 { type calculated; value uniform 8; }\n    none { value nonuniform List<scalar> 0(); }\n}\n";
+    CHECK(gf::openfoam::listedInside(phi) == 3);
+    const QString twice = gf::openfoam::timesFactor(phi, 2);
+    CHECK(twice.contains("[0 3 -1 0 0 0 0]") && twice.contains("736") && twice.contains("face1 {") && twice.contains("face12 {"));
+    CHECK(gf::openfoam::listedInside(twice) == 3);
+    CHECK(twice.contains("(\n-0.002") && twice.contains("\n4\n1\n)"));
+    CHECK(twice.contains("2(8 -12)") && twice.contains("uniform 16;") && twice.contains("0()"));
+    const QString u = "x\ninternalField   nonuniform List<vector>\n2\n(\n(1 2 3)\n(-4 5e0 0)\n)\n;\nboundaryField { }";
+    CHECK(gf::openfoam::listedInside(u) == 2);
+    CHECK(gf::openfoam::timesFactor(u, 0.5).contains("(0.5 1 1.5)\n(-2 2.5 0)\n)\n;\nboundaryField"));
+    CHECK(gf::openfoam::timesFactor(u, 1) == u);
+    CHECK(gf::openfoam::listedInside("x\ninternalField   uniform 0;") == 0);
+    CHECK(gf::openfoam::powerOfSpeed("p") == 2 && gf::openfoam::powerOfSpeed("k") == 2);
+    CHECK(gf::openfoam::powerOfSpeed("U") == 1 && gf::openfoam::powerOfSpeed("omega") == 1 && gf::openfoam::powerOfSpeed("phi") == 1);
+}
+
+// What a flow step says it is begun from is read whole, or refused by name.
+CASE(a_flows_start_is_read_and_a_wrong_one_refused)
+{
+    auto read = [](const char *start, const char *more = "") {
+        QJsonObject o = QJsonDocument::fromJson(QString(R"({"units": "mm-N-s", "groups": {"In": {"faces": [1]}, "Out": {"faces": [2]}},
+            "steps": [{"name": "Flow", "kind": "flow", "inlets": [{"group": "In", "speed": 1}], "outlets": [{"group": "Out"}], %1 "start": %2}]})")
+                                                    .arg(more, start).toUtf8()).object();
+        QString error;
+        const gf::core::Setup s = gf::core::readSetup(o, &error);
+        return std::pair{s, error};
+    };
+    const auto [good, none] = read(R"({"folder": "start", "from": "case 3", "scale": 1.5, "sha256": "ab"})");
+    CHECK(none.isEmpty() && good.steps[0].start && good.steps[0].start->from == "case 3" && good.steps[0].start->scale == 1.5);
+    CHECK(read(R"({"folder": "../else", "from": "case 3", "sha256": "ab"})").second.contains("start.folder"));
+    CHECK(read(R"({"folder": "start", "from": "case 3"})").second.contains("sha256"));
+    CHECK(read(R"({"folder": "start", "from": "case 3", "scale": 0, "sha256": "ab"})").second.contains("start.scale"));
+    CHECK(read(R"({"folder": "start", "from": "case 3", "sha256": "ab"})",
+               R"("over time": {"duration": 1, "time step": 0.1},)").second.contains("only a steady flow"));
+}
+
 CASE(a_flow_over_time_lands_on_every_time_it_keeps)
 {
     const char *step = R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 0.1}],
@@ -1531,8 +1587,67 @@ int convergeThePipe(const QString &gfStudy, const QString &examples, const QStri
     return failures == 0 ? 0 : 1;
 }
 
+// Three speeds of the pipe flow example, each begun from its nearest solved
+// case and then from still fluid: the same answers, in fewer iterations.
+int sweepThePipeBothWays(const QString &gfStudy, const QString &examples, const QString &out)
+{
+    if (!openFoamHere()) {
+        std::printf("no OpenFOAM here: skipped\n");
+        return 77;
+    }
+    QDir(out).removeRecursively();
+    QDir().mkpath(out);
+    struct Case {
+        double drop = 0;
+        int iterations = 0;
+        QString from;
+    };
+    std::map<QString, std::vector<Case>> got;
+    for (const QString &start : {QString("nearest"), QString("still")}) {
+        QFile plan(out + "/" + start + ".json");
+        CHECK(plan.open(QIODevice::WriteOnly));
+        plan.write(QJsonDocument(QJsonObject{{"format", "gridforge-parameter-study"},
+                                             {"version", "1.0"},
+                                             {"study", QDir(examples).absoluteFilePath("pipe-flow")},
+                                             {"start", start},
+                                             {"parameters", QJsonArray{QJsonObject{{"name", "speed"}, {"item", "inlet:0:0"}, {"field", "speed"},
+                                                                                   {"values", QJsonArray{9, 10, 11}}}}}})
+                       .toJson());
+        plan.close();
+        for (int go = 0; go < 2; ++go) {  // the second leaves every case as it is
+            QProcess run;
+            run.setProcessChannelMode(QProcess::MergedChannels);
+            run.start(gfStudy, {"sweep", plan.fileName(), "-o", out + "/" + start});
+            run.waitForFinished(600000);
+            std::printf("%s", run.readAll().constData());
+            CHECK(run.exitCode() == 0);
+        }
+        for (int k = 1; k <= 3; ++k) {
+            const QString runs = out + QString("/%1/cases/00%2/steps/solve/runs/").arg(start).arg(k);
+            CHECK(!QFile::exists(runs + "2"));
+            QFile report(runs + "1/results/results.json");
+            CHECK(report.open(QIODevice::ReadOnly));
+            const QJsonObject flow = QJsonDocument::fromJson(report.readAll()).object()["flow"].toObject();
+            CHECK(flow["converged"].toBool());
+            got[start].push_back({flow["pressure drop"].toDouble(), flow["iterations"].toInt(), flow["started from"].toString()});
+        }
+    }
+    for (size_t k = 0; k < 3; ++k) {
+        const Case &warm = got["nearest"][k], &cold = got["still"][k];
+        std::printf("  (case %zu: %d iterations for %d; pressure drop apart %.2g; from \"%s\")\n", k + 1, warm.iterations, cold.iterations,
+                    std::abs(warm.drop / cold.drop - 1), qPrintable(warm.from));
+        CHECK(cold.from.isEmpty() && cold.drop > 0 && std::abs(warm.drop / cold.drop - 1) < 1e-5);
+        CHECK(k == 1 ? warm.from.isEmpty() && warm.iterations == cold.iterations
+                     : warm.from.startsWith("case 2, its speeds times ") && warm.iterations < 0.9 * cold.iterations);
+    }
+    std::printf("%d failure(s)\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
+    if (argc == 5 && QString(argv[1]) == "--sweep-pipe")
+        return sweepThePipeBothWays(argv[2], argv[3], argv[4]);
     if (argc == 5 && (QString(argv[1]) == "--drive-pipe" || QString(argv[1]) == "--pipe-from-rest"))
         return driveThePipeByPressure(argv[2], argv[3], argv[4], QString(argv[1]) == "--pipe-from-rest");
     if (argc == 5 && QString(argv[1]) == "--developed-pipe")

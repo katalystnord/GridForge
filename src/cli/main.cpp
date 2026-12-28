@@ -1891,6 +1891,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
     const std::vector<std::vector<double>> cases = gf::core::sweepCases(sweep);
     // Every case's study made and read before any is run.
     std::vector<QJsonObject> studies;
+    std::vector<gf::core::Setup> setups;
     for (size_t k = 0; k < cases.size(); ++k) {
         studies.push_back(gf::core::caseStudy(asked, sweep, cases[k], &error));
         // The faces of a part drawn anew have other areas than those the
@@ -1906,9 +1907,24 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             studies.back()["setup"] = setup;
         }
         if (error.isEmpty())
-            gf::core::readStudyJson(studies.back(), from.absolutePath(), &error);
+            setups.push_back(gf::core::readStudyJson(studies.back(), from.absolutePath(), &error).setup);
         if (!error.isEmpty())
             return fail(QString("case %1: %2").arg(k + 1).arg(error));
+    }
+    // A steady flow is begun from its nearest solved case, where every case has
+    // the one mesh.
+    gf::core::SweepStarts starts;
+    const gf::core::AnalysisStep *step = study.setup.steps.empty() ? nullptr : &study.setup.steps.front();
+    const bool warm = sweep.nearest && drawn.empty() && step && step->kind == "flow" && !step->overTime && study.step(solve)->by == "openfoam"
+                      && std::all_of(studies.begin(), studies.end(), [&](const QJsonObject &one) {
+                             return one["steps"] == asked["steps"] && one["setup"].toObject()["groups"] == asked["setup"].toObject()["groups"];
+                         });
+    if (warm) {
+        starts = gf::core::sweepStarts(cases);
+    } else {
+        starts.from.assign(cases.size(), -1);
+        for (size_t k = 0; k < cases.size(); ++k)
+            starts.order.push_back(int(k));
     }
     auto shown = [](double v) { return QString::number(v, 'g', 6); };
     const auto exact = gf::core::tableNumber;
@@ -1920,6 +1936,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         QString state = "not run", why;
         std::vector<gf::core::FlowValue> values;
         int faces = 0, solids = 0;
+        int begunFrom = -1;
         QString words;
     };
     std::vector<Made> made(cases.size());
@@ -1977,8 +1994,55 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 return false;
             }
         }
+        QJsonObject own = studies[k];
+        auto withStart = [](QJsonObject one, const QJsonValue &start) {
+            QJsonObject setup = one["setup"].toObject();
+            QJsonArray steps = setup["steps"].toArray();
+            QJsonObject flow = steps[0].toObject();
+            if (start.isUndefined())
+                flow.remove("start");
+            else
+                flow["start"] = start;
+            steps[0] = flow;
+            setup["steps"] = steps;
+            one["setup"] = setup;
+            return one;
+        };
+        if (warm) {
+            // Solved already, however it was begun: left as it is.
+            QFile there(dir.filePath("study.json"));
+            const QJsonObject was = there.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(there.readAll()).object() : QJsonObject();
+            there.close();
+            QString unread;
+            const bool same = !was.isEmpty() && !was["setup"].toObject()["steps"].toArray().isEmpty() && withStart(was, QJsonValue::Undefined) == own;
+            const gf::core::Study before = same ? gf::core::readStudy(dir.absolutePath(), &unread) : gf::core::Study{};
+            const int parent = starts.from[k];
+            if (same && unread.isEmpty() && !gf::core::latestRun(before, solve).output("results").isEmpty()) {
+                own = was;
+            } else if (parent >= 0 && made[size_t(parent)].state == "solved") {
+                const gf::core::Study solved = gf::core::readStudy(caseDir(size_t(parent)).absolutePath(), &unread);
+                const QString results = unread.isEmpty() ? gf::core::latestRun(solved, solve).output("results") : QString();
+                const QDir kept(QFileInfo(results).absoluteDir().filePath("../work/case"));
+                QString last;
+                for (const QString &d : kept.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+                    if (bool number = false; d.toDouble(&number) > last.toDouble() && number)
+                        last = d;
+                // Not kept: from still fluid, as a case with none to begin from.
+                if (!results.isEmpty() && !last.isEmpty() && !gf::core::startHash(kept.filePath(last)).isEmpty()) {
+                    if (!gf::core::copyStart(kept.filePath(last), dir.filePath("start"), why))
+                        return false;
+                    own = withStart(own, QJsonObject{{"folder", "start"},
+                                                     {"from", QString("case %1").arg(parent + 1)},
+                                                     {"scale", gf::core::speedRatio(setups[k], setups[size_t(parent)])},
+                                                     {"sha256", gf::core::startHash(dir.filePath("start"))}});
+                }
+            }
+            const QJsonObject flow = own["setup"].toObject()["steps"].toArray().first().toObject();
+            const QString of = flow["start"].toObject()["from"].toString();
+            made[k].begunFrom = of.startsWith("case ") ? of.mid(5).toInt() - 1 : -1;
+        }
         QSaveFile written(dir.filePath("study.json"));
-        if (!written.open(QIODevice::WriteOnly) || !gf::core::writeAll(written, QJsonDocument(studies[k]).toJson())
+        if (!written.open(QIODevice::WriteOnly) || !gf::core::writeAll(written, QJsonDocument(own).toJson())
             || !written.commit()) {
             *why = "cannot write " + written.fileName();
             return false;
@@ -2052,6 +2116,8 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             table += gf::core::csvLine(line << m.why);
             QJsonObject one{{"case", int(k + 1)}, {"folder", to.relativeFilePath(caseDir(k).absolutePath())},
                             {"parameters", values}, {"state", m.state}};
+            if (m.begunFrom >= 0)
+                one["begun from"] = m.begunFrom + 1;
             if (!m.values.empty())
                 one["results"] = results;
             if (!m.why.isEmpty())
@@ -2110,13 +2176,15 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
         return fail(error);
 
     QEventLoop loop;
-    size_t next = 0, over = 0;
+    size_t next = 0, over = 0;  // how many begun, and how many done
+    std::vector<bool> begun(cases.size(), false), done(cases.size(), false);
     int running = 0;
     std::vector<QProcess *> runs;  // those running
     bool stopping = false;
     std::function<void()> start;
     auto ended = [&](size_t k) {
         ++over;
+        done[k] = true;
         QStringList words;
         for (size_t p = 0; p < cases[k].size(); ++p)
             words << sweep.parameters[p].name + " " + shown(cases[k][p]);
@@ -2125,13 +2193,22 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             gave << QString("%1 %2 %3").arg(v.quantity, shown(v.value), v.unit);
         const bool failed = made[k].state != "solved";
         write();
+        const QString from = made[k].begunFrom < 0 ? QString() : QString("; begun from case %1").arg(made[k].begunFrom + 1);
         std::fprintf(failed ? stderr : stdout, "case %zu (%zu of %zu): %s: %s\n", k + 1, over, cases.size(),
-                     qPrintable(words.join(", ")), qPrintable(failed ? "failed: " + made[k].why : gave.join(", ")));
+                     qPrintable(words.join(", ")), qPrintable(failed ? "failed: " + made[k].why : gave.join(", ") + from));
         std::fflush(failed ? stderr : stdout);
     };
     start = [&]() {
         while (!stopping && running < jobs && next < cases.size()) {
-            const size_t k = next++;
+            // The next whose case to begin from is done, however it ended.
+            const auto ready = std::find_if(starts.order.begin(), starts.order.end(), [&](int k) {
+                return !begun[size_t(k)] && (starts.from[size_t(k)] < 0 || done[size_t(starts.from[size_t(k)])]);
+            });
+            if (ready == starts.order.end())
+                return;  // one that is running is waited for
+            const size_t k = size_t(*ready);
+            begun[k] = true;
+            ++next;
             if (!prepare(k, &made[k].why)) {
                 made[k].state = "failed";
                 ended(k);
@@ -2141,7 +2218,7 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
             gf::core::endsWithThisProcess(*run);
             run->setProcessChannelMode(QProcess::MergedChannels);
             run->setStandardOutputFile(caseDir(k).filePath("run.log"));
-            auto done = [&, k, run](bool good) {
+            auto finished = [&, k, run](bool good) {
                 run->deleteLater();
                 --running;
                 runs.erase(std::find(runs.begin(), runs.end(), run));
@@ -2170,12 +2247,12 @@ int sweepStudy(const QString &planPath, const QString &outDir, const QString &jo
                 if (running == 0 && (stopping || next == cases.size()))
                     loop.quit();
             };
-            QObject::connect(run, &QProcess::finished, run, [done](int code, QProcess::ExitStatus status) {
-                done(status == QProcess::NormalExit && code == 0);
+            QObject::connect(run, &QProcess::finished, run, [finished](int code, QProcess::ExitStatus status) {
+                finished(status == QProcess::NormalExit && code == 0);
             });
-            QObject::connect(run, &QProcess::errorOccurred, run, [done](QProcess::ProcessError e) {
+            QObject::connect(run, &QProcess::errorOccurred, run, [finished](QProcess::ProcessError e) {
                 if (e == QProcess::FailedToStart)
-                    done(false);
+                    finished(false);
             });
             ++running;
             runs.push_back(run);

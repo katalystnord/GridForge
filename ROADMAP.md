@@ -555,6 +555,14 @@ fitted to. Steps seen so far:
   the same files (one of them under AddressSanitizer), a replay with the log given back slowly and
   two full solves, all three under it too, were clean. Next time: its core (`ulimit -c
   unlimited` before the suite; Ubuntu keeps it in /var/lib/apport/coredump).
+  A second one-off, 2026-12-28: OpenFOAM's own foamRun ended by a memory fault at
+  iteration 510 of a healthy turbulent pipe (from still fluid); the same case run three
+  times more converged each time in 734. A third the same night, in openCFS
+  (examples/piezo-strip; passed when run again), and its core says more: SuperLU's list
+  was whole in memory, 8033 where it read, while the processor's register held -1519378320
+  from that very place, the other threads idle. That points at the computer
+  (processor or memory), not at the three programs: test it before more is looked for
+  in the code.
 
 ## Release 1.0: minimal and complete (David, 2026-12-13)
 
@@ -739,7 +747,8 @@ solve beats the network on every kind of part, and a flow started from its
 nearest solved neighbor needs about half the iterations, without AI.
 Recommended first, for David to decide.
 The coarse solve is built (2026-12-28): Run, Quick Look, and `gf-study look`
-([docs/quick-look.md](docs/quick-look.md)).
+([docs/quick-look.md](docs/quick-look.md)). So is the flow begun from its nearest
+solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/parameter-studies.md)).
 
 ## Phase 7: More toolkits (M each)
 

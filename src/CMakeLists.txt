@@ -41,6 +41,7 @@ add_library(gf_core STATIC
     core/ReducedModel.cpp
     core/Refine.cpp
     core/QuickLook.cpp
+    core/FlowStart.cpp
     core/TestCurve.cpp
     core/TimeTable.cpp
     core/StudyLengths.cpp

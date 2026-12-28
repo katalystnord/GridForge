@@ -2274,13 +2274,13 @@ if(GF_XVFB_RUN)
     # material red.
     # "Give it" doing nothing: a_card_picked_and_overridden_reaches_the_
     # deck red (the box's solid section kept Steel).
-    # In three parts at once (2026-12-25: in one it ran past its 300 s on a busy
+    # In six parts (2026-12-25: in one, and 2026-12-28: in three, it ran past its 300 s on a busy
     # computer). Each looks for a free X server from its own number on, so that two do
     # not take the same one.
-    foreach(part 1 2 3)
+    foreach(part 1 2 3 4 5 6)
         math(EXPR gf_server "100 + 50 * ${part}")
         add_test(NAME the_window_is_walked_through_${part}
-                 COMMAND ${GF_XVFB_RUN} -a -n ${gf_server} -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough> --part ${part}/3)
+                 COMMAND ${GF_XVFB_RUN} -a -n ${gf_server} -s "-screen 0 1700x1100x24" $<TARGET_FILE:test_main_window_walkthrough> --part ${part}/6)
     endforeach()
 # NEGATIVE CHECK, 2026-12-09: closing_the_window_during_a_solve_stops_
 # the_solve_and_nothing_after red while another session's watcher loop ran
@@ -2289,8 +2289,8 @@ if(GF_XVFB_RUN)
 # that is looked for. A leftover wait of that form is still found.
 else()
     message(WARNING "xvfb-run not found: the walkthrough would open windows on the desktop. Install xvfb.")
-    foreach(part 1 2 3)
-        add_test(NAME the_window_is_walked_through_${part} COMMAND test_main_window_walkthrough --part ${part}/3)
+    foreach(part 1 2 3 4 5 6)
+        add_test(NAME the_window_is_walked_through_${part} COMMAND test_main_window_walkthrough --part ${part}/6)
     endforeach()
 endif()
 # NEGATIVE CHECK, 2026-12-24, the study's own solver from the window:
@@ -2489,7 +2489,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(gf_walkthrough_timeout 300)
     endif()
-    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 the_window_is_walked_through_4 the_window_is_walked_through_5 the_window_is_walked_through_6 PROPERTIES TIMEOUT ${gf_walkthrough_timeout}
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;QT_QPA_PLATFORM=xcb;WAYLAND_DISPLAY=;GF_WALKTHROUGH_XVFB=1")
     # The guide's study to its end, solved and refined by the real ccx: the
     # walkthrough's own run of it stops before Run (review 2026-12-26).
@@ -2503,9 +2503,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
 elseif(WIN32)
     # Drawn by Mesa's llvmpipe on CI's runner, about 10 minutes (2026-12-14).
-    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 1200)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 the_window_is_walked_through_4 the_window_is_walked_through_5 the_window_is_walked_through_6 PROPERTIES TIMEOUT 1200)
 else()
-    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 PROPERTIES TIMEOUT 300)
+    set_tests_properties(the_window_is_walked_through_1 the_window_is_walked_through_2 the_window_is_walked_through_3 the_window_is_walked_through_4 the_window_is_walked_through_5 the_window_is_walked_through_6 PROPERTIES TIMEOUT 300)
 endif()
 
 # NEGATIVE CHECK, 2026-12-08, a run's end and Properties: a_finished_run_
@@ -2916,6 +2916,19 @@ add_test(NAME openfoam_finds_the_flow_a_pressure_drives
 set_tests_properties(openfoam_finds_the_flow_a_pressure_drives PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 # NEGATIVE CHECK, 2026-12-24: the node values' case red while a flow's results
 # held the mesh's own tables.
+# A parameter study's flows each begun from the nearest solved one, held to the
+# same begun from still fluid.
+add_test(NAME openfoam_begins_a_studys_flows_from_their_nearest
+    COMMAND test_openfoam_flow --sweep-pipe $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples
+            ${CMAKE_CURRENT_BINARY_DIR}/openfoam-pipe-sweep)
+set_tests_properties(openfoam_begins_a_studys_flows_from_their_nearest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+# NEGATIVE CHECK, 2026-12-28: red with a gf-study that begins each from still
+# fluid. Planted and seen red: test_sweep, the inputs not taken over their
+# ranges, not the middle case first, begun from the furthest, in one long chain,
+# one inlet's ratio for all, a pressure inlet's; test_openfoam_flow, the pressure
+# multiplied once, a list's length multiplied, the boundary left, a start in a
+# flow over time, a start's folder anywhere, a start with no hash.
+# And a_crash_is_not_told_as_numbers_that_grew, red as the adapter read the log before.
 # Its water coming in fully developed (openfoam/InletProfile): the drop is
 # Hagen and Poiseuille's over the whole length.
 add_test(NAME openfoam_solves_the_pipe_developed_from_its_inlet

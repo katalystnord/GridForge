@@ -15,6 +15,8 @@
 #include "core/FaceSignature.h"
 #include "core/Temperature.h"
 
+#include "core/FlowStart.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -337,6 +339,7 @@ struct AnalysisStep {
     QStringList symmetryPlanes;
     int iterations = 2000;
     std::optional<OverTime> overTime;  // none: steady
+    std::optional<FlowStart> start;    // "flow", steady: another flow's answer it is begun from
     std::vector<Potential> potentials;  // "electric field", "electric current": what is held at a potential
     std::vector<Poling> poling;        // the piezoelectric steps': of each ceramic solid
     QStringList open;                  // "acoustic resonance": the groups of faces open to the air

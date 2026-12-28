@@ -917,6 +917,7 @@ and m2/s. It is assigned to the fluid's solid as any material is (4.4).
 | `symmetry` | `[{"group": "<faces>"}]`: planes of symmetry, the flow sliding along them |
 | `iterations` | the most iterations of the solver; absent: 2000 |
 | `turbulence` | `"k-omega SST"`: the mean flow, its turbulence by Menter's model (OpenFOAM's kOmegaSST); absent: laminar |
+| `start` | a steady flow begun from another's answer on the same mesh (added 2026-12-28), as `gf-study sweep` writes it: `folder`, in the study's, with the fields `U`, `p`, `phi` and a turbulent flow's `k`, `omega`, `nut`; `from`, whose flow it is; `scale`, what its speeds are multiplied by; `sha256`, of the fields. A solve is refused where the files are not those. Absent: from still fluid |
 
 **Over time** (added 2026-12-24). `"over time": {"duration": 10, "time
 step": 0.05}` makes it a flow over time, laminar or turbulent (added

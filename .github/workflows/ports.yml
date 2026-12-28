@@ -113,6 +113,8 @@ jobs:
           echo "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z" | sha256sum -c
           7z e -obuild/tests mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
           ls -l build/tests/opengl32.dll build/tests/libgallium_wgl.dll
+          # And beside GridForge, which gf-study picture runs.
+          cp build/tests/opengl32.dll build/tests/libgallium_wgl.dll build/src/
 
       - name: Test
         env:

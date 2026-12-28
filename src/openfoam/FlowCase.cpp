@@ -785,6 +785,68 @@ gf::core::Setup firstMoment(gf::core::Setup setup)
     return setup;
 }
 
+QString signalWords(const QString &log, bool flow)
+{
+    if (log.contains("sigFpe::sigHandler") || log.contains("Floating point exception"))
+        return flow ? "the numbers grew without end, as they do where the mesh is too coarse or uneven for the flow, or the flow "
+                      "too fast to be laminar: try a finer mesh, wall layers, or the turbulence model"
+                    : "the numbers grew without end: try a finer or a more even mesh";
+    if (log.contains("sigSegv::sigHandler") || log.contains("Segmentation fault"))
+        return "OpenFOAM itself crashed (a memory fault), which says nothing of the study: run it again";
+    return {};
+}
+
+qsizetype listedInside(const QString &field)
+{
+    static const QRegularExpression list("\\ninternalField\\s+nonuniform\\s+List<\\w+>\\s*(\\d+)");
+    const QRegularExpressionMatch m = list.match(field);
+    return m.hasMatch() ? m.captured(1).toLongLong() : 0;
+}
+
+int powerOfSpeed(const QString &field)
+{
+    return field == "p" || field == "k" ? 2 : 1;
+}
+
+QString timesFactor(const QString &field, double factor)
+{
+    if (factor == 1)
+        return field;
+    const QByteArray in = field.toUtf8();
+    QByteArray out;
+    out.reserve(in.size() + in.size() / 4);
+    // The numbers after "uniform", and those within a list's brackets (its
+    // length, before them, is not one of its values).
+    static const QRegularExpression values("\\buniform\\s+|\\bnonuniform\\s+List<\\w+>\\s*\\d*\\s*");
+    qsizetype done = 0;
+    const QString latin = QString::fromLatin1(in);  // a character a byte
+    for (auto it = values.globalMatch(latin); it.hasNext();) {
+        const qsizetype from = it.next().capturedEnd();
+        if (from < done)
+            continue;
+        out += in.mid(done, from - done);
+        qsizetype at = from;
+        int depth = 0;
+        while (at < in.size()) {
+            const char c = in[at];
+            if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.') {
+                const qsizetype begin = at;
+                while (at < in.size() && (std::isdigit(static_cast<unsigned char>(in[at])) || std::strchr("+-.eE", in[at])))
+                    ++at;
+                out += QByteArray::number(in.mid(begin, at - begin).toDouble() * factor, 'g', 17);
+                continue;
+            }
+            if (c == ';' && depth == 0)
+                break;
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            out += c;
+            ++at;
+        }
+        done = at;
+    }
+    return QString::fromUtf8(out + in.mid(done));
+}
+
 QString startingFrom(const QString &file, const QString &solved)
 {
     // From the word to the first semicolon: a list of numbers has none.

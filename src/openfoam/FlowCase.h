@@ -186,6 +186,18 @@ gf::core::Setup firstMoment(gf::core::Setup setup);
 // A case's field file `file` with the inside of a solved one, `solved`: its
 // boundary's conditions stay its own. Empty if either has no internalField.
 QString startingFrom(const QString &file, const QString &solved);
+// Why a solver ended by a signal, from the stack in its log: the numbers grew
+// without end, or OpenFOAM itself crashed. Empty for neither. Every log names
+// sigFpe at its top, where the trap for it is set; only the stack tells.
+QString signalWords(const QString &log, bool flow);
+// How many values a field file's inside lists; 0 when it is one value throughout
+// or there is none.
+qsizetype listedInside(const QString &field);
+// A field file with every value in it, inside and on the boundary, times `factor`.
+QString timesFactor(const QString &field, double factor);
+// What each field goes with when every speed is multiplied: U and phi, the
+// eddies' rate and viscosity once, the pressure and their energy squared.
+int powerOfSpeed(const QString &field);
 
 // `p` brought on by `lines`, whole lines of the log in order.
 void followFlow(FlowProgress &p, const QString &lines);

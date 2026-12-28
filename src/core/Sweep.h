@@ -21,6 +21,8 @@
 // each parameter's range cut in as many equal parts as there are cases,
 // one case in each. The same plan gives the same cases on every computer.
 
+#include "core/Setup.h"
+
 #include "core/Study.h"
 
 #include <QJsonObject>
@@ -46,7 +48,24 @@ struct Sweep {
     std::vector<SweepParameter> parameters;
     int sample = 0;
     quint64 seed = 1;
+    bool nearest = true;  // "start": a steady flow begun from its nearest solved case; "still": each from still fluid
 };
+
+// Which case each steady flow is begun from, by its number from 0 (-1: from
+// still fluid), and an order to begin them in. Settled by the values alone, so
+// a study gives the same however many run at once: the case nearest the
+// middle first, then always the one furthest from those before, each from the
+// nearest among the first 1, 2, 4, ... of them. As STAR-CCM+'s Design Reuse,
+// by the distance in the inputs, each over its range.
+struct SweepStarts {
+    std::vector<int> from;
+    std::vector<int> order;
+};
+SweepStarts sweepStarts(const std::vector<std::vector<double>> &cases);
+
+// The speeds of one flow over another's: one number where every inlet's went
+// by the same, else 1.
+double speedRatio(const Setup &to, const Setup &from);
 
 // The plan read and checked; *error, by name, if anything is not as above.
 Sweep readSweep(const QJsonObject &plan, QString *error);

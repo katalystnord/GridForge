@@ -560,6 +560,21 @@ void readFlow(const Setup &s, const QJsonObject &st, const QString &where, Analy
                   st["iterations"].toVariant().toString() + "; the most iterations, a whole number, 1 or more");
         step.iterations = *n;
     }
+    if (st.contains("start")) {
+        const QString at = where + ".start";
+        if (step.overTime)
+            fault(at, "only a steady flow is begun from another's answer; one over time has \"starts from\"");
+        const QJsonObject o = only(st["start"], at, {"folder", "from", "scale", "sha256"});
+        FlowStart start{o["folder"].toString(), o["from"].toString(), o["scale"].toDouble(1), o["sha256"].toString()};
+        static const QRegularExpression name("^[A-Za-z0-9_-]+$");
+        if (!name.match(start.folder).hasMatch())
+            fault(at + ".folder", "a folder in the study's own, a name of letters, digits, - and _");
+        if (start.from.isEmpty() || start.sha256.isEmpty())
+            fault(at, "\"from\", whose flow it is, and \"sha256\", the hash of its fields");
+        if (!std::isfinite(start.scale) || start.scale <= 0)
+            fault(at + ".scale", "a number above 0");
+        step.start = start;
+    }
 }
 
 // An electric field step (study spec 4.16) or an electric current one (4.17):
@@ -1005,7 +1020,7 @@ Setup read(const QJsonObject &o)
         // in a list (review 2026-12-23).
         static const QStringList words{"name", "kind", "supports", "loads", "output", "raw", "replace", "increments",
                                        "nonlinear geometry", "modes", "preload", "start temperature", "inlets", "outlets",
-                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving", "potentials", "openings", "poling"};
+                                       "symmetry", "iterations", "turbulence", "over time", "from", "to", "damping", "damping by mode", "points", "moving", "potentials", "openings", "poling", "start"};
         for (const QString &key : st.keys())
             if (!words.contains(key))
                 fault(where + "." + key, "not a word of a step's; those are " + words.join(", "));
@@ -1180,7 +1195,7 @@ Setup read(const QJsonObject &o)
         if (st.contains("potentials"))
             fault(where + ".potentials", "only an electric field, electric current, magnetic field or piezoelectric step has them");
         if (step.kind != "flow")
-            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence"})
+            for (const char *key : {"inlets", "outlets", "symmetry", "iterations", "turbulence", "start"})
                 if (st.contains(key))
                     fault(where + "." + key, "only a flow step has them");
         if (step.kind != "flow" && !heat && !thermal && !swings && !impact && st.contains("over time"))

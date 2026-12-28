@@ -189,8 +189,58 @@ void a_table_line_quotes_what_needs_it()
 }
 } // namespace
 
+// Which case a flow is begun from: the middle one first, each other from
+// one before it, the nearest, whatever the inputs' units.
+void a_flow_is_begun_from_its_nearest_solved_case()
+{
+    using gf::core::sweepStarts;
+    // Five speeds: the middle, then the ends from it, then those between from
+    // the nearer of the first two (equally near: the earlier).
+    const gf::core::SweepStarts five = sweepStarts({{1}, {2}, {3}, {4}, {5}});
+    CHECK((five.order == std::vector<int>{2, 0, 4, 1, 3}));
+    CHECK((five.from == std::vector<int>{2, 2, -1, 2, 2}));
+    // Two inputs count by their ranges, whatever their units: in millimetres or
+    // kilometres, the same.
+    const gf::core::SweepStarts two = sweepStarts({{0, 0}, {0, 1000}, {1, 0}, {1, 1000}, {0.4, 500}, {0.2, 900}, {0.1, 100}});
+    CHECK(two.order.front() == 4 && two.from[4] == -1 && two.from[0] == 4 && two.from[6] == 0 && two.from[5] == 4);
+    CHECK(sweepStarts({{0, 0}, {0, 1e-3}, {1, 0}, {1, 1e-3}, {0.4, 5e-4}, {0.2, 9e-4}, {0.1, 1e-4}}).from == two.from);
+    // Every case once, from one begun before it, and in few rounds.
+    std::vector<std::vector<double>> many;
+    for (int a = 0; a < 8; ++a)
+        for (int b = 0; b < 8; ++b)
+            many.push_back({double(a), b * 1e-6});
+    const gf::core::SweepStarts m = sweepStarts(many);
+    std::vector<int> round(many.size(), -1);
+    CHECK(m.order.size() == 64);
+    int most = 0;
+    for (int k : m.order) {
+        CHECK(round[size_t(k)] == -1);
+        const int from = m.from[size_t(k)];
+        CHECK(from < 0 ? k == m.order.front() : round[size_t(from)] >= 0);
+        round[size_t(k)] = from < 0 ? 0 : round[size_t(from)] + 1;
+        most = std::max(most, round[size_t(k)]);
+    }
+    CHECK(most <= 6);
+    CHECK(sweepStarts({}).order.empty() && sweepStarts({{7}, {7}}).from == (std::vector<int>{-1, 0}));
+}
+
+void the_speeds_go_by_one_ratio_or_none()
+{
+    gf::core::Setup a, b;
+    a.steps.resize(1), b.steps.resize(1);
+    a.steps[0].inlets = {{"In", 30}, {"Side", 3}}, b.steps[0].inlets = {{"In", 20}, {"Side", 2}};
+    CHECK(std::abs(gf::core::speedRatio(a, b) - 1.5) < 1e-12);
+    a.steps[0].inlets[1].speed = 2;  // one of them alone
+    CHECK(gf::core::speedRatio(a, b) == 1);
+    a.steps[0].inlets[1].speed = 3;
+    a.steps[0].inlets[0].totalPressure = 5;
+    CHECK(gf::core::speedRatio(a, b) == 1);
+}
+
 int main()
 {
+    a_flow_is_begun_from_its_nearest_solved_case();
+    the_speeds_go_by_one_ratio_or_none();
     every_combination_the_last_changing_fastest();
     listed_cases_take_one_value_of_each();
     sampled_cases_fill_each_range_evenly_and_repeat();

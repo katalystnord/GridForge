@@ -107,6 +107,53 @@ and CalculiX: 210.0, 105.0 and 52.5 MPa, as E x 0.01 / length gives (2026-12-24)
 Checked on Linux only; the Windows and Snap places are where those packages
 put it, not tried.
 
+- `start` (added 2026-12-28), for a steady flow: `"nearest"` (the default)
+  begins each case from its nearest solved one; `"still"`, each from still
+  fluid. See below.
+
+## Flows begun from their nearest
+
+A steady flow in a study whose cases share one mesh is begun from the solved
+flow of the case nearest it, instead of from still fluid. The solver still goes on
+until the case is converged as any other: only the way there is shorter.
+
+- **Which from which is settled by the values, before anything runs**, so a study
+  gives the same however many cases run at once. The case nearest the middle is
+  first; then always the one furthest from those before, each from the nearest of the
+  first 1, 2, 4, ... of them, by the distance in the inputs, each over its range.
+- Where only the speed differs, the flow is multiplied to fit: the speeds and
+  what crosses each face once, the pressure and the eddies' energy squared.
+- Each case says whose flow it was begun from: in `sweep.json` (`"begun from"`), in
+  its results (`"started from"`, and a note), and in its own `study.json`, where
+  the flow step's `"start"` names the fields by their hash. They are kept in the
+  case's `start/`.
+- A case whose neighbor failed, or whose fields do not fit its mesh, is begun
+  from still fluid. So is every case where the part or its mesh varies.
+- A case solved already is left as it is, however it was begun.
+
+STAR-CCM+'s Design Reuse does it so, from
+[the nearest successful design](https://volupe.com/simcenter-star-ccm/design-reuse-in-simcenter-star-ccm-design-manager/);
+Ansys Workbench goes from
+[the point updated before](https://ansyshelp.ansys.com/public/views/secured/corp/v261/en/wb2_help/wb2h_updatingdp.html).
+Users of the latter tell of
+[flows taken for converged at the first iteration](https://innovationspace.ansys.com/forum/forums/topic/initializing-design-points-with-different-solution-files),
+so that was measured first, with changes as small as 1 %, not yet multiplied to
+fit (2026-12-28; how far off is of the pressure drop and the force on the wall):
+
+| | from still fluid | from the neighbor | off by at most |
+|---|---|---|---|
+| laminar pipe, 1 to 20 % changed | 128 to 133 iterations | 65 to 118 | 0.0001 % |
+| turbulent pipe, 1 to 20 % changed | 734 to 740 | 72 to 543 | 0.04 % |
+
+With the flow multiplied to fit, five speeds of the turbulent pipe (8 to 12 m/s,
+two cases at once, the same day): each of the four neighbors took 340 to 432
+iterations and 94 to 109 s; from still fluid the three that can be compared took 731 to
+739 and 127 to 146 s. The pressure drops were within 0.03 %.
+
+The turbulent flow stops at a coarser mark, so its answers differ by what that
+mark leaves: a study of changes that move the answer by less than about 0.1 %
+is beyond it, begun either way.
+
 ## What it leaves
 
 ```

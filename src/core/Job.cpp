@@ -57,6 +57,17 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         if (job.exists(old) && !QFile::remove(job.filePath(old)))
             return fail(QString("cannot remove the earlier %1").arg(job.filePath(old)));
 
+    // The flow a steady one is begun from.
+    for (const AnalysisStep &step : setup.steps)
+        if (step.start) {
+            const QString kept = QDir(studyDir).filePath(step.start->folder);
+            if (startHash(kept) != step.start->sha256)
+                return fail(QString("the flow to begin from (%1) is not the one the set-up names: its files in %2 are gone or changed").arg(step.start->from, kept));
+            QString why;
+            if (!copyStart(kept, job.filePath("start"), &why))
+                return fail(why);
+        }
+
     // The set-up, resolved: values in, cards out, plastic blocks copied in.
     QJsonObject resolved = setupJson;
     QJsonObject materials;

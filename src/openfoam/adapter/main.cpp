@@ -536,6 +536,8 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                         .arg(100 * back / std::max(through, back), 0, 'g', 2);
     for (const QString &words : warnings)
         say({{"type", "log"}, {"level", "warning"}, {"text", words}});
+    if (start != "rest" && !setup.steps.front().overTime)
+        notes << QString("the solver was begun from the flow of %1, and went on until this one was converged as any other").arg(start);
     notes << warnings;
     if (!progress.converged && !still)
         warnings.prepend("the flow is not converged");
@@ -640,6 +642,8 @@ int flowResults(const QDir &job, const gf::core::SolveJob &solve, const gf::core
                                            {"table", "results/over-time.csv"}};
     } else {
         summary["converged"] = progress.converged || still;
+        if (start != "rest")
+            summary["started from"] = start;
         summary["iterations"] = iterations;
         summary["pressure drop moved over the last tenth"] = settled;
     }
@@ -753,13 +757,9 @@ std::optional<int> runSolver(const Runner &runner, const QString &program, const
     if (runner.native && uint(process.exitCode()) == 0xC0000135u)
         words = "a library it needs is not there; OpenCFD's OpenFOAM for Windows needs Microsoft MPI, which its "
                 "installer offers (msmpisetup.exe)";
-    // No FATAL ERROR: a floating point exception, whose log only holds the
-    // stack: the numbers grew without end.
-    if (words.isEmpty() && (log.contains("sigFpe") || log.contains("Floating point exception")))
-        words = program != "solidDisplacementFoam"
-                    ? "the numbers grew without end, as they do where the mesh is too coarse or uneven for the flow, or the flow "
-                      "too fast to be laminar: try a finer mesh, wall layers, or the turbulence model"
-                    : "the numbers grew without end: try a finer or a more even mesh";
+    // No FATAL ERROR: a signal, whose log only holds the stack.
+    if (words.isEmpty())
+        words = gf::openfoam::signalWords(log, program != "solidDisplacementFoam");
     return refuse(QString("%1 stopped with exit code %2%3 (work/%4)")
                       .arg(program)
                       .arg(process.exitCode())
@@ -921,6 +921,42 @@ int main(int argc, char *argv[])
                     ? QString("the steady flow of its first moment (converged in %1 iterations)").arg(come.convergedAt)
                     : QString("the steady flow of its first moment, which was NOT converged after %1 iterations").arg(come.iterations);
         say({{"type", "log"}, {"level", come.converged ? "info" : "warning"}, {"text", "starting from " + start}});
+    }
+
+    // From another flow's answer on the same mesh; from still fluid, with a
+    // word, where its fields do not fit this one.
+    if (flow && !overTime && setup.steps.front().start) {
+        const gf::core::FlowStart &from = *setup.steps.front().start;
+        std::map<QString, QString> begun;
+        QString why;
+        for (const char *name : {"U", "p", "k", "omega", "nut"}) {
+            const QString file = QString("0/") + name;
+            if (!caseFiles.count(file))
+                continue;
+            const QString solved = QString::fromUtf8(readAll(job.filePath(QString("start/") + name)));
+            if (const qsizetype n = gf::openfoam::listedInside(solved); n != qsizetype(dual.cells)) {
+                why = n == 0 ? QString("it has no %1").arg(name) : QString("it has %1 cells and this mesh %2").arg(n).arg(dual.cells);
+                break;
+            }
+            begun[file] = gf::openfoam::startingFrom(
+                caseFiles.at(file), gf::openfoam::timesFactor(solved, std::pow(from.scale, gf::openfoam::powerOfSpeed(name))));
+        }
+        // What crosses each face: without it the first iterations are lost
+        // finding it again. The solver makes it from U where it is not there.
+        if (QString phi = QString::fromUtf8(readAll(job.filePath("start/phi"))); why.isEmpty() && !phi.isEmpty()) {
+            static const QRegularExpression place("\\blocation\\s+\"[^\"]*\"");
+            phi.replace(place, "location    \"0\"");
+            begun["0/phi"] = gf::openfoam::timesFactor(phi, from.scale);
+        }
+        if (why.isEmpty()) {
+            for (const auto &[file, text] : begun)
+                if (text.isEmpty() || !writeText(QDir(casePath).filePath(file), text))
+                    return refuse("cannot write " + QDir(casePath).filePath(file), 2);
+            start = from.from + (from.scale == 1 ? QString() : QString(", its speeds times %1").arg(from.scale, 0, 'g', 4));
+            say({{"type", "log"}, {"level", "info"}, {"text", "begun from the flow of " + start}});
+        } else {
+            say({{"type", "log"}, {"level", "warning"}, {"text", QString("begun from still fluid, not from the flow of %1: %2").arg(from.from, why)}});
+        }
     }
 
     // Progress: the displacement's initial residual, per correction, from

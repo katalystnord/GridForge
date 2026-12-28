@@ -33,6 +33,7 @@ struct PictureMaker::Stage {
     vtkNew<vtkCallbackCommand> makeCurrent, isCurrent;
     ResultsView view;
     bool ready = false;
+    QString why = QStringLiteral("this computer gave no OpenGL to draw it with (with no display, install xvfb)");
 
     Stage()
     {
@@ -40,6 +41,13 @@ struct PictureMaker::Stage {
         ready = context.create() && context.makeCurrent(&surface);
         if (!ready)
             return;
+        // VTK's shaders need 3.2; a PC with no graphics driver may give less
+        // (Windows' port, 2026-12-28: 3.0, and every shader failed).
+        if (const auto [major, minor] = context.format().version(); major < 3 || (major == 3 && minor < 2)) {
+            ready = false;
+            why = QStringLiteral("this computer gives OpenGL %1.%2, and pictures need 3.2 or later: its graphics driver may be missing or old").arg(major).arg(minor);
+            return;
+        }
         window->SetOwnContext(0);
         makeCurrent->SetClientData(this);
         makeCurrent->SetCallback([](vtkObject *, unsigned long, void *self, void *) {
@@ -73,7 +81,8 @@ struct PictureMaker::Stage {
         if (context.isValid())
             context.makeCurrent(&surface);
         renderer->RemoveAllViewProps();
-        window->Finalize();
+        if (ready)
+            window->Finalize();
         context.doneCurrent();
     }
 };
@@ -120,7 +129,7 @@ QImage PictureMaker::draw(const ResultsFrame &frame, const FrameWords &words, vt
         m_stage = std::make_unique<Stage>();
     Stage &s = *m_stage;
     if (!s.ready || !frame.surface || !camera || ask.size.width() < 16 || ask.size.height() < 16) {
-        *error = !s.ready ? QStringLiteral("this computer gave no OpenGL to draw it with (with no display, install xvfb)") : QStringLiteral("there is nothing to draw");
+        *error = !s.ready ? s.why : QStringLiteral("there is nothing to draw");
         return {};
     }
     s.context.makeCurrent(&s.surface);

@@ -4,7 +4,7 @@
 // X server, never the desktop (TenSense's ensureHeadless, below).
 //
 //   test_main_window_walkthrough [--screenshot FILE]   also saves the window
-//   test_main_window_walkthrough --part 1/3   every third case from the first, for
+//   test_main_window_walkthrough --part 1/6   every sixth case from the first, for
 //                                             the suite, which runs the parts at once
 
 #include "calculix/FrdToVtk.h"
@@ -864,8 +864,9 @@ private slots:
         QTest::qWait(50);  // the form laid out
         if (!screenshot.isEmpty())
             w.grab().save(screenshot.chopped(4) + "-card-top.png");
-        w.findChild<QScrollArea *>("propertiesScroll")->ensureWidgetVisible(w.findChild<QPushButton *>("saveCardButton"));
-        QTRY_VERIFY(!w.findChild<QPushButton *>("saveCardButton")->visibleRegion().isEmpty());
+        // Scrolled to at every try: once, before the form was laid out, scrolled nowhere.
+        QTRY_VERIFY((w.findChild<QScrollArea *>("propertiesScroll")->ensureWidgetVisible(w.findChild<QPushButton *>("saveCardButton")),
+                     !w.findChild<QPushButton *>("saveCardButton")->visibleRegion().isEmpty()));
         w.findChild<QPushButton *>("saveCardButton")->click();
         const QString file = dir.filePath("data/GridForge/materials/Our steel.FCMat");
         QVERIFY(QFileInfo::exists(file));
@@ -7882,7 +7883,7 @@ int main(int argc, char *argv[])
             const QList<QByteArray> of = QByteArray(argv[++i]).split('/');
             const int part = of[0].toInt(), parts = of.size() == 2 ? of[1].toInt() : 0;
             if (part < 1 || part > parts) {
-                std::printf("--part %s: not one of so many, as 1/3\n", argv[i]);
+                std::printf("--part %s: not one of so many, as 1/6\n", argv[i]);
                 return 2;
             }
             // As QTest finds them: the private slots without arguments, its own four left out.

@@ -121,6 +121,12 @@ Sweep readSweep(const QJsonObject &plan, QString *error)
         } else {
             fault("\"cases\" is \"all\", \"listed\" or {\"sample\": how many}");
         }
+        if (plan.contains("start")) {
+            const QString start = plan["start"].toString();
+            if (start != "nearest" && start != "still")
+                fault("\"start\" is \"nearest\", a steady flow begun from its nearest solved case, or \"still\", each from still fluid");
+            s.nearest = start == "nearest";
+        }
         std::set<QString> names, targets;
         const QJsonArray parameters = plan["parameters"].toArray();
         for (int i = 0; i < parameters.size(); ++i) {
@@ -169,6 +175,77 @@ QStringList planScripts(const QString &planPath, QString *error)
                 !p.script.isEmpty() && !isFreeCadFile(s) && !scripts.contains(s))
                 scripts << s;
     return scripts;
+}
+
+SweepStarts sweepStarts(const std::vector<std::vector<double>> &cases)
+{
+    SweepStarts out;
+    const size_t n = cases.size();
+    if (n == 0)
+        return out;
+    std::vector<std::vector<double>> at(cases);
+    for (size_t p = 0; p < cases.front().size(); ++p) {
+        double lo = INFINITY, hi = -INFINITY;
+        for (const auto &c : cases)
+            lo = std::min(lo, c[p]), hi = std::max(hi, c[p]);
+        for (auto &c : at)
+            c[p] = hi > lo ? (c[p] - lo) / (hi - lo) : 0.5;
+    }
+    auto apart = [](const std::vector<double> &a, const std::vector<double> &b) {
+        double d = 0;
+        for (size_t p = 0; p < a.size(); ++p)
+            d += (a[p] - b[p]) * (a[p] - b[p]);
+        // To nine places: the same on every computer, and equal ones equal.
+        return std::round(d * 1e9) / 1e9;
+    };
+    out.from.assign(n, -1);
+    std::vector<double> nearest(n, INFINITY);
+    std::vector<bool> taken(n, false);
+    auto take = [&](size_t k) {
+        taken[k] = true;
+        out.order.push_back(int(k));
+        for (size_t j = 0; j < n; ++j)
+            nearest[j] = std::min(nearest[j], apart(at[j], at[k]));
+    };
+    const std::vector<double> middle(cases.front().size(), 0.5);
+    size_t first = 0;
+    for (size_t k = 1; k < n; ++k)
+        if (apart(at[k], middle) < apart(at[first], middle))
+            first = k;
+    take(first);
+    size_t before = 1;  // how many a case may be begun from
+    while (out.order.size() < n) {
+        if (out.order.size() == 2 * before)
+            before *= 2;
+        size_t far = n;
+        for (size_t k = 0; k < n; ++k)
+            if (!taken[k] && (far == n || nearest[k] > nearest[far]))
+                far = k;
+        int from = out.order.front();
+        for (size_t j = 1; j < before; ++j)
+            if (const int k = out.order[j]; apart(at[size_t(k)], at[far]) < apart(at[size_t(from)], at[far]))
+                from = k;
+        out.from[far] = from;
+        take(far);
+    }
+    return out;
+}
+
+double speedRatio(const Setup &to, const Setup &from)
+{
+    if (to.steps.empty() || from.steps.empty() || to.steps.front().inlets.size() != from.steps.front().inlets.size())
+        return 1;
+    double ratio = 0;
+    for (size_t k = 0; k < to.steps.front().inlets.size(); ++k) {
+        const Inlet &a = to.steps.front().inlets[k], &b = from.steps.front().inlets[k];
+        if (a.totalPressure || b.totalPressure || !(a.speed > 0) || !(b.speed > 0))
+            return 1;
+        const double r = a.speed / b.speed;
+        if (ratio != 0 && std::abs(r - ratio) > 1e-9 * ratio)
+            return 1;
+        ratio = ratio == 0 ? r : ratio;
+    }
+    return ratio > 0 ? ratio : 1;
 }
 
 std::vector<std::vector<double>> sweepCases(const Sweep &sweep)
