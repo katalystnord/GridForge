@@ -183,6 +183,8 @@ Study fromJson(const QJsonObject &o, const QString &folder)
                      && p.toArray().at(2).isDouble();
         if (!points)
             fault(QString("%1.parameters.gauge: the extensometer's two points, each [x, y, z]").arg(where));
+        if (c.parameters.contains("strainZero") && !c.parameters["strainZero"].isDouble())
+            fault(QString("%1.parameters.strainZero: a strain, where on the test's own the test begins").arg(where));
         if (c.parameters.contains("modelShare") && !(c.parameters["modelShare"].toInt(0) >= 1))
             fault(QString("%1.parameters.modelShare: the model's share is 1 or more (a quarter by symmetry: 4)")
                       .arg(where));

@@ -130,6 +130,10 @@ void a_plan_written_is_read_the_same()
         const Sweep again = readSweep(sweepJson(s), &error);
         CHECK(error.isEmpty() && sweepCases(again) == sweepCases(s) && again.study == "s");
         CHECK(again.parameters.size() == 2 && again.parameters[1].script == s.parameters[1].script);
+        // Each from still fluid, if it was to be (review 2026-12-28).
+        Sweep still = s;
+        still.nearest = false;
+        CHECK(s.nearest && again.nearest && !readSweep(sweepJson(still), &error).nearest && error.isEmpty());
     }
 }
 

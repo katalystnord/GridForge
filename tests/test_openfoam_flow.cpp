@@ -453,6 +453,11 @@ CASE(a_turbulent_flow_over_time_brings_its_turbulence_with_its_speed)
     auto last = [](const QString &e) { return e.section("uniform ", -1).section(';', 0, 0).toDouble(); };
     CHECK(error.isEmpty() && std::abs(last(entry(file(first, "0/k"), "Face3")) / 3.75e-5 - 0.25) < 1e-9);
     CHECK(std::abs(last(entry(file(first, "0/omega"), "Face3")) / 3.731343283582 - 0.5) < 1e-9);
+    // One inlet of two still shut at that moment: its turbulence is next to nothing, and still a number.
+    const QString shut = QString(step).replace("[[0, 0.5], [1, 1]", "[[0, 0], [1, 1]");
+    const gf::openfoam::FlowCase none = gf::openfoam::flowCase(gf::openfoam::firstMoment(pipeSetup(shut.toUtf8().constData())), pipeDual(), &error);
+    const double k0 = last(entry(file(none, "0/k"), "Face3")), omega0 = last(entry(file(none, "0/omega"), "Face3"));
+    CHECK(error.isEmpty() && k0 > 0 && k0 < 1e-9 && omega0 > 0 && std::isfinite(k0 / omega0));
     // A laminar one over time has none of it.
     CHECK(!file(gf::openfoam::flowCase(pipeSetup(R"({"name": "Flow", "kind": "flow", "inlets": [{"group": "Inlet", "speed": 1}],
         "outlets": [{"group": "Outlet"}], "over time": {"duration": 1, "time step": 0.1}})"), pipeDual(), &error), "system/fvSolution").contains("omega"));

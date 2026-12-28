@@ -344,11 +344,14 @@ QJsonObject sweepJson(const Sweep &sweep)
     QJsonValue cases = sweep.cases == Sweep::Cases::All ? "all" : "listed";
     if (sweep.cases == Sweep::Cases::Sample)
         cases = QJsonObject{{"sample", sweep.sample}, {"seed", qint64(sweep.seed)}};
-    return {{"format", "gridforge-parameter-study"},
-            {"version", "1.0"},
-            {"study", sweep.study},
-            {"parameters", parameters},
-            {"cases", cases}};
+    QJsonObject out{{"format", "gridforge-parameter-study"},
+                    {"version", "1.0"},
+                    {"study", sweep.study},
+                    {"parameters", parameters},
+                    {"cases", cases}};
+    if (!sweep.nearest)
+        out["start"] = "still";
+    return out;
 }
 
 std::vector<Variable> studyVariables(const Study &study)

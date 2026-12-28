@@ -375,6 +375,7 @@ is a step of its own, done by GridForge:
 | `forceOn` | the group of faces the test's force acts on: the predicted force is the sum of its nodes' reactions along the gauge |
 | `gauge` | the extensometer's two points in the part as it was made, `[x, y, z]` each, in the study's lengths: the predicted strain is the change of their distance, the points moved with the part |
 | `modelShare` | the model is 1/N of the test piece by symmetry; its force is taken N times. Default 1 |
+| `strainZero` | (added 2026-12-28) where on the test's own strains the test begins, 1 (not %): the strain its elastic line has at no force, TenSense's `strain_origin`. The measured strains are counted from it. GridForge writes it when it brings a curve in with TenSense's results beside it (`results.json`, or the curve's name with `.json`), if both give the same results. Without it the strains are taken as they were read, and the comparison says so |
 
 Each run of the solve it takes is compared, and the comparison kept as
 `steps/<id>/runs/<n>/compare.csv`, n the solve's run: where each curve

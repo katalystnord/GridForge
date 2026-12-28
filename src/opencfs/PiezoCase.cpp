@@ -402,7 +402,7 @@ PiezoCase piezoCase(const gf::core::Setup &setup, const gf::core::ResultsSeries 
                 what += QString(": %1 poled along %2 %3 %4").arg(setup.material(p.material)->ceramic, digits(along[0]), digits(along[1]), digits(along[2]));
             }
         out.materials += QString("  <!-- %1 -->\n  <material name=\"m%2\">\n<mechanical><density><linear><real>%3</real></linear></density>\n<elasticity><linear>%4</linear></elasticity></mechanical>\n")
-                             .arg(what).arg(r + 1).arg(digits(p.density > 0 ? p.density : 1), tensor(p.is.stiffness[0].data(), 6, 6));
+                             .arg(what, QString::number(r + 1), digits(p.density > 0 ? p.density : 1), tensor(p.is.stiffness[0].data(), 6, 6));  // at once: a name may hold a %1
         if (p.ceramic)
             out.materials += QString("<electric><permittivity><linear>%1</linear></permittivity></electric>\n<piezo><piezoCoupling><linear>%2</linear></piezoCoupling></piezo>\n")
                                  .arg(tensor(p.is.permittivity[0].data(), 3, 3), tensor(p.is.coupling[0].data(), 3, 6));
@@ -609,7 +609,12 @@ gf::core::ResultsSeries piezoResults(const gf::core::Setup &setup, const gf::cor
                 open = open || e.unconnected;
                 byVolts[e.volts] += q;
             }
-            if (byVolts.size() == 2 && !open && setup.steps.front().loads.empty())
+            // Not what a force or a support moved by hand pressed out of it.
+            const std::vector<gf::core::Support> &held = setup.supports;
+            const bool moved = std::any_of(held.begin(), held.end(), [](const gf::core::Support &s) {
+                return s.displacement.x.value_or(0) != 0 || s.displacement.y.value_or(0) != 0 || s.displacement.z.value_or(0) != 0;
+            });
+            if (byVolts.size() == 2 && !open && !moved && setup.steps.front().loads.empty())
                 answers->capacitance = byVolts.rbegin()->second / (byVolts.rbegin()->first - byVolts.begin()->first);
             for (const auto &[name, l] : largest)
                 answers->largest.push_back(l);

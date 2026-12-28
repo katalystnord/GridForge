@@ -14,6 +14,7 @@
 #include <QStringList>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace gf::core {
@@ -27,6 +28,18 @@ struct TestCurve {
 // TenSense's analysed curve (.vtp): its arrays "strain" and "force_N". On
 // a fault, an empty curve and *error.
 TestCurve readTenSenseCurve(const QString &path, QString *error);
+
+// Where on its strains the test begins: the strain TenSense's elastic line
+// has at no force ("strain_origin"). An extensometer rarely reads 0 there,
+// and the curve holds its strains as they were read. The .vtp does not say it;
+// TenSense's results, kept beside it, do: results.json (a test record's) or
+// <the curve's name>.json, taken only when what they determined is what the
+// curve's file says too. None: not known.
+std::optional<double> tenSenseStrainZero(const QString &path);
+
+// The curve's strains counted from there, and its source saying so; without
+// one, its source says the strains are as they were read.
+void countFrom(TestCurve &curve, std::optional<double> zero);
 
 // The curve a results file predicts: for each time point, the strain the
 // extensometer from `a` to `b` reads (the change of their distance over

@@ -68,6 +68,42 @@ int main()
     readTenSenseCurve(fixtures + "/step/box.step", &error);
     CHECK(!error.isEmpty());
 
+    // Where the test begins on its strains, in TenSense's results beside the
+    // curve: -0.0226 % (read from Zx3.json with Python). Results of another
+    // analysis are not taken: one value otherwise, or another file's name.
+    {
+        const std::optional<double> zero = tenSenseStrainZero(fixtures + "/tensense/Zx3.vtp");
+        CHECK(zero && near(*zero, -0.00022596234999686422, 1e-12));
+        QTemporaryDir alone;
+        const QString curve = alone.filePath("a.vtp");
+        QFile::copy(fixtures + "/tensense/Zx3.vtp", curve);
+        CHECK(!tenSenseStrainZero(curve));
+        QFile given(fixtures + "/tensense/Zx3.json");
+        CHECK(given.open(QIODevice::ReadOnly));
+        QByteArray text = given.readAll();
+        auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile f(alone.filePath(name));
+            CHECK(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+        };
+        put("results.json", text);  // as a test record keeps it
+        CHECK(tenSenseStrainZero(curve).has_value());
+        CHECK(text.contains("60627.81"));
+        put("results.json", QByteArray(text).replace("60627.81", "60628.81"));
+        CHECK(!tenSenseStrainZero(curve));
+        // Nor one that determined nothing to know it by, nor another program's.
+        put("results.json", QByteArray(text).replace("\"determined\"", "\"not determined\""));
+        CHECK(!tenSenseStrainZero(curve));
+        put("results.json", QByteArray(text).replace("tensense-results", "other-results"));
+        CHECK(!tenSenseStrainZero(curve));
+
+        TestCurve moved{{-0.0002, 0, 0.01}, {0, 40, 50}, "m"}, as = moved;
+        countFrom(moved, -0.0002);
+        CHECK(moved.strain[0] == 0 && near(moved.strain[1], 0.0002, 1e-12) && near(moved.strain[2], 0.0102, 1e-12));
+        CHECK(moved.source == "m, its strains counted from -0.02 %, where its elastic line has no force");
+        countFrom(as, std::nullopt);
+        CHECK(as.strain[0] == -0.0002 && as.source == "m, its strains as they were read");
+    }
+
     // box-plastic: the box (x 0 to 10) pulled 0.5 mm along x over 50
     // increments. An extensometer from x = 2 to x = 8 on its axis, the
     // force on Pulled (x = 10).
@@ -257,6 +293,12 @@ int main()
             const ComparisonRun run = runComparison(s, *step, results, 3, &error);
             CHECK(error.isEmpty());
             CHECK(run.measured.strain.size() == 1906 && run.predicted.strain.size() == series.points.size() + 1);
+            // Its zero kept in the study, and still there once the gauge is changed.
+            CHECK(near(step->parameters["strainZero"].toDouble(), -0.00022596234999686422, 1e-12));
+            CHECK(near(run.measured.strain.front(), -0.0002301 + 0.00022596234999686422, 1e-9));
+            CHECK(setComparison(study.path(), id, "Pulled", a, b, 2, &error));
+            const Study changed = readStudy(study.path(), &error);
+            CHECK(changed.step(id) && near(changed.step(id)->parameters["strainZero"].toDouble(), -0.00022596234999686422, 1e-12));
             CHECK(run.words == comparisonWords(compareCurves(run.measured, run.predicted)));
             CHECK(run.predicted.source.contains("its force times 4"));
             CHECK(run.csv == QDir(study.path()).filePath("steps/" + id + "/runs/3/compare.csv"));

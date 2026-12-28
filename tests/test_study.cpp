@@ -2302,6 +2302,25 @@ CASE(a_study_is_made_an_acoustic_resonance_and_its_openings_kept_in_its_step)
     CHECK(removeItem(folder, "opening:0:0", &error) && readStudy(folder, &error).setup.steps[0].open.isEmpty());
 }
 
+// What moves as an impact starts goes by its group's name too.
+CASE(a_moving_part_follows_its_group)
+{
+    QTemporaryDir dir;
+    const QString from = QString(GF_FIXTURES) + "/../../examples/colliding-bars/";
+    for (const char *f : {"study.json", "bars.step", "bars.geo"})
+        CHECK(QFile::copy(from + f, dir.filePath(f)));
+    QFile::setPermissions(dir.filePath("study.json"), QFile::ReadOwner | QFile::WriteOwner);
+    QString error;
+    CHECK(!deleteGroup(dir.path(), "Hammer", &error));
+    CHECK(renameGroup(dir.path(), "Hammer", "Striker", &error) && error.isEmpty());
+    const Study s = readStudy(dir.path(), &error);
+    CHECK(error.isEmpty() && s.setup.steps.size() == 1 && s.setup.steps[0].moving.size() == 1
+          && s.setup.steps[0].moving[0].group == "Striker" && s.setup.steps[0].moving[0].velocity[0] == 1000);
+    // Without its material it is the speed that holds the group.
+    CHECK(deleteMaterial(dir.path(), "Steel", &error) && !deleteGroup(dir.path(), "Striker", &error)
+          && error == "Striker is used by step Hit's moving parts; take that out first");
+}
+
 CASE(a_compare_step_the_study_cannot_take_is_refused)
 {
     QTemporaryDir dir;

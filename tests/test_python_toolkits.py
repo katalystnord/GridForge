@@ -221,6 +221,12 @@ def a_model_is_trained_on_a_parameter_study():
         return
     from gridforge import surrogate
 
+    # A lift of 0 in every case held out: of the largest there is, not 0 / 0,
+    # which model.json cannot say.
+    import numpy
+    nothing = surrogate._off(numpy.zeros(2), numpy.array([0.0, 0.01]), 2.0)
+    check("a number of 0 has an error", numpy.allclose(nothing, [0, 0.5]))
+
     box = study("box-model")
     gf_study("trust", box)
     gf_study("set", box, "mesh:mesh", "maxSize", "6")  # the stress is even: any mesh has it exactly

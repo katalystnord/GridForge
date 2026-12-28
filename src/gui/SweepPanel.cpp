@@ -432,6 +432,8 @@ void SweepPanel::setStudy(const core::Study &study)
     m_back->setText(tr("Back to %1").arg(QDir(home).dirName()));
     if (m_study.folder != was) {
         m_scripts.clear();
+        m_nearest = core::Sweep().nearest;
+        m_seed = core::Sweep().seed;
         m_rows->setRowCount(0);
         fillChoices();
         readPlan();
@@ -686,6 +688,8 @@ void SweepPanel::readPlan()
     m_kind->setCurrentIndex(int(s.cases));
     if (s.sample > 0)
         m_sample->setValue(s.sample);
+    m_nearest = s.nearest;
+    m_seed = s.seed;
     m_filling = false;
     for (const core::SweepParameter &p : s.parameters)
         addRow(&p);
@@ -697,6 +701,8 @@ core::Sweep SweepPanel::plan(QString *error) const
     s.cases = core::Sweep::Cases(m_kind->currentIndex());
     const bool sampled = s.cases == core::Sweep::Cases::Sample;
     s.sample = sampled ? m_sample->value() : 0;
+    s.nearest = m_nearest;
+    s.seed = m_seed;
     const QDir folder(core::sweepFolder(m_study.folder));
     s.study = folder.relativeFilePath(m_study.folder);
     for (int row = 0; row < m_rows->rowCount(); ++row) {

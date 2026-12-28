@@ -229,6 +229,10 @@ ReducedModel readReducedModel(const QString &folder, QString *error, bool fields
             field.components = q["components"].toInt();
             if (field.components < 1 || field.components > 9)
                 fault("fields: 1 to 9 components");
+            // Read by their components when it predicts.
+            for (const auto &[known, has] : {std::pair{"DISP", 3}, std::pair{"velocity", 3}, std::pair{"STRESS", 6}})
+                if (field.name == known && field.components != has)
+                    fault(QString("fields: %1 has %2 components, not %3").arg(field.name).arg(has).arg(field.components));
             field.constant = q["constant"].toDouble(1);
             const QJsonObject powers = q["powers"].toObject();
             for (auto it = powers.begin(); it != powers.end(); ++it)

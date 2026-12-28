@@ -228,7 +228,8 @@ FlowCase flowCase(const gf::core::Setup &setup, const gf::core::PolyMesh &mesh, 
             continue;
         }
         const double speed = in.speed * toMetres;
-        const double k = 1.5 * std::pow(speed * in.turbulenceIntensity, 2), omega = k / (in.viscosityRatio * nuSi);
+        // Shut (firstMoment), its swirls are next to none: k over omega has to be a number.
+        const double k = 1.5 * std::pow(std::max(speed, 1e-6) * in.turbulenceIntensity, 2), omega = k / (in.viscosityRatio * nuSi);
         if (k0 == 0)
             k0 = k, omega0 = omega;
         for (int f : g->faces) {
@@ -777,7 +778,7 @@ gf::core::Setup firstMoment(gf::core::Setup setup)
     for (gf::core::Inlet &in : step.inlets) {
         const double share = in.share.points.empty() ? 1 : in.share.points.front()[1];
         in.speed *= share;
-        in.viscosityRatio *= share;  // its swirls keep their size (flowCase)
+        in.viscosityRatio *= std::max(share, 0.01);  // its swirls keep their size (flowCase)
         if (in.totalPressure)
             *in.totalPressure *= share;
         in.share = {};

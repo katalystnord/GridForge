@@ -1740,7 +1740,7 @@ add_test(NAME cli_sets_a_measured_curve_beside_the_predicted
             --times 4 -o ${CMAKE_CURRENT_BINARY_DIR}/compare-out.csv)
 set_tests_properties(cli_sets_a_measured_curve_beside_the_predicted PROPERTIES
     DEPENDS cli_solves_a_setup_through_its_toolkit
-    PASS_REGULAR_EXPRESSION "measured: Zx3\\.vtp \\(TenSense's analysed curve\\)\npredicted: results\\.vtkhdf, the force on Pulled, an extensometer of 6 from \\(2, 10, 15\\), its force times 4 \\(the model is 1/4 of the test piece\\)\npredicted against measured, at 1 strain [^\n]*\nwrote [^\n]*compare-out\\.csv")
+    PASS_REGULAR_EXPRESSION "measured: Zx3\\.vtp \\(TenSense's analysed curve\\), its strains counted from -0\\.0226 %, where its elastic line has no force\npredicted: results\\.vtkhdf, the force on Pulled, an extensometer of 6 from \\(2, 10, 15\\), its force times 4 \\(the model is 1/4 of the test piece\\)\npredicted against measured, at 1 strain [^\n]*\nwrote [^\n]*compare-out\\.csv")
 add_test(NAME cli_refuses_a_comparison_without_its_gauge
     COMMAND gf-study compare ${CMAKE_CURRENT_BINARY_DIR}/solve-out/results/results.vtkhdf
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tensense/Zx3.vtp --force-on Pulled)
@@ -3344,3 +3344,14 @@ endif()
 # test_mesher; an inside face passed over, test_deck_writer; "0,5" read as two
 # values, test_sweep; no word on reactions, test_results_handoff. The mesh of
 # billions ran its minute out before its limit.
+# NEGATIVE CHECKS, 2026-12-28, the review of what is new since 1.0
+# (docs/review/2026-12-28.md), each test red on the code before its fix: a
+# moving part left behind by its group's new name, test_study; a capacitance
+# with a moved support, and "%1" in a material's name, test_opencfs; an inlet
+# shut at the first moment, test_openfoam_flow; "start": "still" lost,
+# test_sweep, and the window's panel, the walkthrough; a model's components not
+# looked at, test_reduced_model; a foam's exponent by 0, test_foam_fit. The
+# strain's zero, each planted in turn, test_test_curve: another test's file
+# believed, one with nothing determined, another program's, the zero added,
+# results.json not looked for, the study's own not used. The training's 0 / 0
+# was seen by calling the old function (nan, inf), not by the whole test.

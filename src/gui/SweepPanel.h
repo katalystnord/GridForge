@@ -113,6 +113,9 @@ private:
 
     core::Study m_study;
     QString m_opened;  // the study open in the window, m_study's or a case's
+    // What a kept plan says that the panel has no field for goes on.
+    bool m_nearest = core::Sweep().nearest;
+    decltype(core::Sweep::seed) m_seed = core::Sweep().seed;
     std::vector<Choice> m_choices;
     QStringList m_scripts;
     // A FreeCAD file's dimensions, read by FreeCAD (seconds, so not on this

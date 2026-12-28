@@ -5444,12 +5444,15 @@ private slots:
         QVERIFY(QDir().mkpath(study + "-sweep"));
         QFile kept(study + "-sweep/plan.json");
         QVERIFY(kept.open(QIODevice::WriteOnly));
-        kept.write(QJsonDocument(gf::core::sweepJson(plan)).toJson());
+        gf::core::Sweep still = plan;
+        still.nearest = false;  // words the panel has no fields for
+        kept.write(QJsonDocument(gf::core::sweepJson(still)).toJson());
         kept.close();
         MainWindow again;
         QVERIFY(again.openStudy(study));
         auto *same = again.findChild<gf::gui::SweepPanel *>();
         QCOMPARE(same->plan(&error).parameters.size(), size_t(1));
+        QVERIFY(!same->plan(&error).nearest);
         QTRY_COMPARE_WITH_TIMEOUT(same->findChild<QTableWidget *>("sweepPlan")->item(0, 1)->text(), QString("10 mm"),
                                   20000);
         qunsetenv("GF_FREECADCMD");

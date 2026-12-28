@@ -4,6 +4,7 @@
 #include "core/MaterialChoice.h"
 #include "core/PlasticCurve.h"
 #include "core/FileWrite.h"
+#include "core/TestCurve.h"
 
 #include <QDir>
 #include <QFile>
@@ -2250,13 +2251,13 @@ void eachUse(QJsonObject &setup, const QString &group,
     for (int i = 0; i < steps.size(); ++i) {
         QJsonObject step = steps[i].toObject();
         const QString name = step.value("name").toString();
-        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials", "openings", "poling"}) {
+        for (const char *list : {"supports", "loads", "inlets", "outlets", "symmetry", "potentials", "openings", "poling", "moving"}) {
             QJsonArray items = step.value(list).toArray();
             for (int k = 0; k < items.size(); ++k) {
                 QJsonObject o = items[k].toObject();
                 if (o.value("group").toString() != group)
                     continue;
-                QString what = list;
+                QString what = QString(list) == "moving" ? "moving parts" : list;
                 for (const char *kind : {"displacement", "force", "moment", "pressure", "gravity", "spin", "bolt", "unbalance"})
                     if (QString(list) == "loads" && o.contains(kind))
                         what = kind;
@@ -2847,6 +2848,8 @@ bool addComparison(const QString &folder, const QString &curve, const QString &f
             copied = true;
         }
     }
+    // Read where the curve came from: TenSense's results are not copied.
+    const std::optional<double> zero = tenSenseStrainZero(curve);
     const bool done = rewriteStudy(
         folder,
         [&](const QJsonObject &study, QString *e) {
@@ -2868,11 +2871,14 @@ bool addComparison(const QString &folder, const QString &curve, const QString &f
             const QString test = freeId(steps, "test");
             steps.append(QJsonObject{{"id", test}, {"kind", "input"}, {"file", kept}});
             *id = freeId(steps, "compare");
+            QJsonObject parameters = comparisonParameters(forceOn, from, to, modelShare);
+            if (zero)
+                parameters["strainZero"] = *zero;
             steps.append(QJsonObject{{"id", *id},
                                      {"kind", "compare"},
                                      {"by", "gridforge"},
                                      {"inputs", QJsonObject{{"results", solve + ".results"}, {"measured", test + ".file"}}},
-                                     {"parameters", comparisonParameters(forceOn, from, to, modelShare)}});
+                                     {"parameters", parameters}});
             root["steps"] = steps;
             return root;
         },
@@ -2902,7 +2908,10 @@ bool setComparison(const QString &folder, const QString &id, const QString &forc
                 QJsonObject step = steps[i].toObject();
                 if (step.value("id").toString() != id || step.value("kind").toString() != "compare")
                     continue;
-                step["parameters"] = comparisonParameters(forceOn, from, to, modelShare);
+                QJsonObject parameters = comparisonParameters(forceOn, from, to, modelShare);
+                if (const QJsonValue zero = step.value("parameters").toObject().value("strainZero"); !zero.isUndefined())
+                    parameters["strainZero"] = zero;  // the curve's, which stays
+                step["parameters"] = parameters;
                 steps[i] = step;
                 root["steps"] = steps;
                 return root;

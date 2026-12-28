@@ -62,6 +62,9 @@ void a_known_foams_curve_gives_back_its_terms()
             for (size_t i : {size_t(0), size_t(1)})
                 CHECK(std::abs(fit->terms[i].mu / kFoam[i].mu - 1) < 1e-4 && std::abs(fit->terms[i].alpha / kFoam[i].alpha - 1) < 1e-4);
     }
+    // At the edge of what is tried too: 0.084 came back, the step never narrowed (review 2026-12-28).
+    const auto edge = fitFoam(curveOf({{0.1, 0.06, 0}}, 0.6), 0, 1, &error);
+    CHECK(edge && std::abs(edge->terms[0].alpha - 0.06) < 1e-4);
     // One of one term needs no more, and is found with its own widening.
     const auto one = fitFoam(curveOf({{0.164, 8.88, 0.1}}, 0.6), 0.1, 0, &error);
     CHECK(one && one->terms.size() == 1 && std::abs(one->terms[0].alpha - 8.88) < 1e-3 && one->terms[0].nu == 0.1);

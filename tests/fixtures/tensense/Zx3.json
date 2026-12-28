@@ -1,0 +1,361 @@
+{
+ "application": {
+  "build": "v0.3.0-9-g506b4f7481be-dirty",
+  "name": "TenSense",
+  "version": "0.3.0"
+ },
+ "computed": "2026-12-28T22:07:11Z",
+ "conformity": {
+  "reasons": [
+   {
+    "code": "unconfirmed-parameter",
+    "detail": "18 of 19 profile parameters are not yet confirmed from the standard's text: results.E.method.window.from, results.E.method.window.to, results.E.report.rounding, results.Rp0.2.report.rounding, results.ReH.method.min_drop, results.ReH.method.min_span, results.ReH.method.max_plastic, results.ReH.report.rounding, results.ReL.method.ignore_initial_transient, results.ReL.report.rounding, results.Fm.report.rounding, results.Rm.report.rounding, results.Agt.report.rounding, results.Ag.report.rounding, results.At.method.ratio, results.At.method.min_drop, results.At.report.rounding, results.A.report.rounding"
+   },
+   {
+    "code": "no-force-calibration",
+    "detail": "No force calibration certificate (ISO 7500-1) is recorded with this analysis."
+   },
+   {
+    "code": "no-strain-calibration",
+    "detail": "No calibration certificate for the extensometer (ISO 9513) is recorded with this analysis."
+   }
+  ],
+  "status": "aligned"
+ },
+ "flags": [
+  "extension was measured for the first 1906 of 13134 samples",
+  "no fracture drop found; the last sample is taken as fracture"
+ ],
+ "format": "tensense-results",
+ "profile": {
+  "fixture": "grips",
+  "id": "iso-6892-1-2019",
+  "mode": "tension",
+  "profile_version": "0.1.0",
+  "sha256": "8a92b7ea8dd493c91a72dbfb6cc95471f04acf0e1b112c57f910a69f735e14fa",
+  "shipped": true,
+  "standard": "ISO 6892-1:2019",
+  "title": "Metallic materials, tensile testing at room temperature"
+ },
+ "record": null,
+ "results": [
+  {
+   "how": {
+    "fit": "regression",
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.E.method.window.from"
+     },
+     {
+      "confirmed": false,
+      "path": "results.E.method.window.to"
+     },
+     {
+      "confirmed": false,
+      "path": "results.E.report.rounding"
+     }
+    ],
+    "primitive": "linear-fit",
+    "quantity": "E",
+    "samples": {
+     "channel": "Extensometer elongation",
+     "first": 54,
+     "last": 185,
+     "n": 132
+    },
+    "statistics": {
+     "intercept": 45133082.78640516,
+     "r2": 0.9999811007136764,
+     "slope": 199737180937.58316,
+     "sm": 76157739.71318872,
+     "sm_rel": 0.0003812897496384893
+    },
+    "window": {
+     "axis": "stress",
+     "from": 37876699.834162526,
+     "to": 151506799.3366501
+    }
+   },
+   "id": "E",
+   "name": "Slope of the elastic part",
+   "reason": null,
+   "reported": {
+    "unit": "GPa",
+    "value": "199.7"
+   },
+   "status": "determined",
+   "symbol": "E",
+   "unit": "Pa",
+   "value": 199737180937.58316
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": true,
+      "path": "results.Rp0.2.method.offset"
+     },
+     {
+      "confirmed": false,
+      "path": "results.Rp0.2.report.rounding"
+     }
+    ],
+    "point": {
+     "sample": 466.14852337032073,
+     "strain": 0.003652631902954275,
+     "value": 375225120.2100056
+    },
+    "primitive": "offset-intersection",
+    "quantity": "Rp0.2"
+   },
+   "id": "Rp0.2",
+   "name": "0.2 % proof strength, non-proportional extension",
+   "reason": null,
+   "reported": {
+    "unit": "MPa",
+    "value": "375"
+   },
+   "status": "determined",
+   "symbol": "R_p0.2",
+   "unit": "Pa",
+   "value": 375225120.2100056
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.ReH.method.min_drop"
+     },
+     {
+      "confirmed": false,
+      "path": "results.ReH.method.min_span"
+     },
+     {
+      "confirmed": false,
+      "path": "results.ReH.method.max_plastic"
+     },
+     {
+      "confirmed": false,
+      "path": "results.ReH.report.rounding"
+     }
+    ],
+    "point": {
+     "sample": 516,
+     "strain": 0.0049162,
+     "value": 378766998.3416252
+    },
+    "primitive": "sustained-peak",
+    "quantity": "ReH"
+   },
+   "id": "ReH",
+   "name": "Upper yield strength",
+   "reason": null,
+   "reported": {
+    "unit": "MPa",
+    "value": "379"
+   },
+   "status": "determined",
+   "symbol": "R_eH",
+   "unit": "Pa",
+   "value": 378766998.3416252
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.ReL.method.ignore_initial_transient"
+     },
+     {
+      "confirmed": false,
+      "path": "results.ReL.report.rounding"
+     }
+    ],
+    "point": {
+     "sample": 683,
+     "strain": 0.009096400000000001,
+     "value": 370136981.7578773
+    },
+    "primitive": "minimum",
+    "quantity": "ReL"
+   },
+   "id": "ReL",
+   "name": "Lower yield strength",
+   "reason": null,
+   "reported": {
+    "unit": "MPa",
+    "value": "370"
+   },
+   "status": "determined",
+   "symbol": "R_eL",
+   "unit": "Pa",
+   "value": 370136981.7578773
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.Fm.report.rounding"
+     }
+    ],
+    "point": {
+     "sample": 8172,
+     "strain": null,
+     "value": 60627.81
+    },
+    "primitive": "maximum",
+    "quantity": "Fm"
+   },
+   "id": "Fm",
+   "name": "Maximum force",
+   "reason": null,
+   "reported": {
+    "unit": "kN",
+    "value": "60.628"
+   },
+   "status": "determined",
+   "symbol": "F_m",
+   "unit": "N",
+   "value": 60627.81
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.Rm.report.rounding"
+     }
+    ],
+    "point": {
+     "sample": 8172,
+     "strain": null,
+     "value": 502718159.20398015
+    },
+    "primitive": "maximum",
+    "quantity": "Rm"
+   },
+   "id": "Rm",
+   "name": "Tensile strength",
+   "reason": null,
+   "reported": {
+    "unit": "MPa",
+    "value": "503"
+   },
+   "status": "determined",
+   "symbol": "R_m",
+   "unit": "Pa",
+   "value": 502718159.20398015
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.Agt.report.rounding"
+     }
+    ],
+    "primitive": "value-at",
+    "quantity": "Agt"
+   },
+   "id": "Agt",
+   "name": "Percentage total extension at maximum force",
+   "reason": "the extension channel ends at a strain of 0.039052, before this point (maximum force)",
+   "reported": null,
+   "status": "not-determined",
+   "symbol": "A_gt",
+   "unit": "1",
+   "value": null
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.Ag.report.rounding"
+     }
+    ],
+    "primitive": "value-at",
+    "quantity": "Ag"
+   },
+   "id": "Ag",
+   "name": "Percentage plastic extension at maximum force",
+   "reason": "the extension channel ends at a strain of 0.039052, before this point (maximum force)",
+   "reported": null,
+   "status": "not-determined",
+   "symbol": "A_g",
+   "unit": "1",
+   "value": null
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.At.method.ratio"
+     },
+     {
+      "confirmed": false,
+      "path": "results.At.method.min_drop"
+     },
+     {
+      "confirmed": false,
+      "path": "results.At.report.rounding"
+     }
+    ],
+    "primitive": "break",
+    "quantity": "At"
+   },
+   "id": "At",
+   "name": "Percentage total extension at fracture",
+   "reason": "the extension channel ends at a strain of 0.039052, before this point (fracture)",
+   "reported": null,
+   "status": "not-determined",
+   "symbol": "A_t",
+   "unit": "1",
+   "value": null
+  },
+  {
+   "how": {
+    "parameters": [
+     {
+      "confirmed": false,
+      "path": "results.A.report.rounding"
+     }
+    ],
+    "primitive": "break",
+    "quantity": "A"
+   },
+   "id": "A",
+   "name": "Percentage elongation after fracture, from the extensometer",
+   "reason": "the extension channel ends at a strain of 0.039052, before this point (fracture)",
+   "reported": null,
+   "status": "not-determined",
+   "symbol": "A",
+   "unit": "1",
+   "value": null
+  }
+ ],
+ "source": {
+  "columns": {
+   "extension": "Extensometer elongation",
+   "force": "Load"
+  },
+  "notes": [
+   "\"Load\" taken as force by its name",
+   "\"Extensometer elongation\" taken as the extension by its name",
+   "\"Time\" taken as the machine's time, in sec",
+   "unit of \"Load\" is kN, as the file states",
+   "unit of \"Extensometer elongation\" is %, as the file states",
+   "\"Extensometer elongation\" is a strain in %; used as strain, no gauge length needed",
+   "\"Time\" taken as the machine's time, in sec"
+  ],
+  "path": "Zx3.csv",
+  "sha256": "7127e2cc85372ce8615c22a98f41b1900bdf686f978513e554a667cdb490cf82"
+ },
+ "strain_origin": -0.00022596234999686422,
+ "validity": [],
+ "version": "1.0"
+}

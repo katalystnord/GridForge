@@ -285,6 +285,17 @@ void a_damaged_model_is_refused()
     CHECK(without([](QJsonObject &o) { o.remove("peak scatter"); })
           == "the model cannot be read: model.json: no \"peak scatter\"");
     CHECK(without([](QJsonObject &o) { o["fields"] = QJsonArray{}; }).contains("DISP"));
+    // A movement of one component was read as three, past its end (review 2026-12-28).
+    for (const QString name : {"DISP", "STRESS"})
+        CHECK(without([&](QJsonObject &o) {
+                  QJsonArray fields = o["fields"].toArray();
+                  for (qsizetype k = 0; k < fields.size(); ++k)
+                      if (QJsonObject f = fields[k].toObject(); f["name"] == name) {
+                          f["components"] = 1;
+                          fields[k] = f;
+                      }
+                  o["fields"] = fields;
+              }).contains(name + (name == "DISP" ? " has 3 components, not 1" : " has 6 components, not 1")));
     CHECK(without([](QJsonObject &o) {
               QJsonArray fields = o["fields"].toArray();
               QJsonObject f = fields[0].toObject();

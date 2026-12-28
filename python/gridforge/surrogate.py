@@ -299,11 +299,11 @@ def _error(name, solved, predicted):
     return numpy.linalg.norm(b - a, axis=1) / numpy.linalg.norm(a, axis=1)
 
 
-def _off(solved, predicted):
+def _off(solved, predicted, largest):
     """A number's error, a fraction of itself a case; of one all but nothing
     beside the others (a lift near none), of a hundredth of the largest."""
     numpy, _ = _packages()
-    return (predicted - solved) / numpy.maximum(abs(solved), 0.01 * abs(solved).max())
+    return (predicted - solved) / numpy.maximum(abs(solved), 0.01 * largest)
 
 
 def train(sweep, model, called=None, line=print):
@@ -346,7 +346,7 @@ def train(sweep, model, called=None, line=print):
             if not numpy.ptp(y[~held]) > 0:
                 continue  # the same in every case: nothing of it is learnt
             numbers[name] = unit, Field(tq, y[~held, None], 1)
-            off = _off(y[held], numbers[name][1](q[held])[0][:, 0])
+            off = _off(y[held], numbers[name][1](q[held])[0][:, 0], abs(y).max())
             said |= {f"{name}, mean %": 100 * abs(off).mean(), f"{name}, worst %": 100 * abs(off).max()}
     # What the model is judged by, wherever its error is said.
     judged = "peak von Mises" if not cases.flow else next((n for n in ("pressure drop", *numbers) if n in numbers), "velocity")

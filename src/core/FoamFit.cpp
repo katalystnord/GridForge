@@ -127,9 +127,9 @@ Found search(const std::vector<Point> &points, int n, double poisson)
                 for (double by : {step[i], -step[i]}) {
                     std::vector<double> alphas = f.alphas;
                     alphas[i] += by;
-                    if (std::abs(alphas[i]) < 0.05 || std::abs(alphas[i]) > 80)
-                        continue;
-                    if (const Found g = best(points, alphas, poisson); g.square < f.square) {
+                    // Past a limit is no better, and the step is narrowed for it too.
+                    const bool within = std::abs(alphas[i]) >= 0.05 && std::abs(alphas[i]) <= 80;
+                    if (const Found g = within ? best(points, alphas, poisson) : Found(); g.square < f.square) {
                         // On in the same direction, all of them, while it helps.
                         std::vector<double> on = g.alphas;
                         const std::vector<double> from = f.alphas;

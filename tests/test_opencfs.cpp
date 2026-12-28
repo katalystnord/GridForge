@@ -492,6 +492,26 @@ CASE(a_stack_of_two_blocks_moves_and_charges_as_by_hand)
             far = p;
     CHECK(data->GetArray("DISP") && near(data->GetArray("DISP")->GetComponent(far, 0), c.d33 * field * 20, 1e-6));  // mm
 
+    // With an end moved by hand, the movement makes a part of the charge: that over the volts is no capacitance.
+    {
+        Stack pushed = stack(R"("potential": 1000)", "[]", R"({"group": "Low", "symmetry": true})",
+                             R"({"group": "Low", "symmetry": true}, {"group": "Right", "displacement": {"x": 0.01}})");
+        const PiezoCase by = piezoCase(pushed.setup, pushed.mesh, &error);
+        CHECK(by.ok());
+        PiezoState still;
+        still.moved.assign(size_t(3 * grid->GetNumberOfPoints()), 0);
+        for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+            still.potential.push_back(1000 * (1 - std::abs(grid->GetPoint(p)[0] - 10) / 10));
+        PiezoAnswers got;
+        piezoResults(pushed.setup, pushed.mesh, by, {still}, &got, &error);
+        CHECK(error.isEmpty() && got.charges.size() == 3 && !got.capacitance);
+        // Held where it is, it still has one: that of a stack that cannot move.
+        pushed.setup.supports[2].displacement.x = 0;
+        got = {};
+        piezoResults(pushed.setup, pushed.mesh, by, {still}, &got, &error);
+        CHECK(error.isEmpty() && got.capacitance);
+    }
+
     // Squeezed along x by 1 MPa with the middle unconnected: it takes -d33 T / (K33 eps0)
     // a length, the same from either side, and holds no charge.
     const Stack squeezed = stack(R"("unconnected": true)", R"([{"group": "Right", "pressure": 1}])");
@@ -529,6 +549,23 @@ CASE(a_force_is_spread_over_its_faces_and_a_metal_has_no_potential)
     // An electrode on the steel is none.
     step.potentials.push_back({"Right", 5, {}, false});
     CHECK(!piezoCase(s.setup, s.mesh, &error).ok() && error.contains("something else than ceramic"));
+}
+
+// A material is named as its user likes; "%1" in a name took the place of a number once (review, 2026-12-28).
+CASE(a_materials_name_with_a_percent_sign_leaves_its_numbers_alone)
+{
+    QString error;
+    Stack s = stack(R"("potential": 1000)", "[]");
+    const PiezoCase plain = piezoCase(s.setup, s.mesh, &error);
+    for (Material &m : s.setup.materials)
+        m.name = "Mix %1 %2 %3";
+    for (auto &[group, name] : s.setup.assign)
+        name = "Mix %1 %2 %3";
+    const PiezoCase odd = piezoCase(s.setup, s.mesh, &error);
+    CHECK(plain.ok() && odd.ok() && error.isEmpty());
+    auto bare = [](QString text) { return text.remove(QRegularExpression("<!--.*?-->")); };
+    CHECK(bare(odd.materials) == bare(plain.materials) && bare(odd.input) == bare(plain.input));
+    CHECK(odd.materials.contains("<!-- Mix %1 %2 %3: PZT-4 poled"));
 }
 
 CASE(what_a_piezo_part_cannot_be_is_refused)

@@ -6,13 +6,18 @@
 #include "core/FileWrite.h"
 
 #include <QDir>
+#include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 
 #include <QFileInfo>
 
 #include <vtkDataArray.h>
 #include <vtkDataAssembly.h>
+#include <vtkFieldData.h>
 #include <vtkHDFReader.h>
 #include <vtkInformation.h>
 #include <vtkNew.h>
@@ -53,6 +58,54 @@ TestCurve readTenSenseCurve(const QString &path, QString *error)
     }
     c.source = "measured: " + QFileInfo(path).fileName() + " (TenSense's analysed curve)";
     return c;
+}
+
+std::optional<double> tenSenseStrainZero(const QString &path)
+{
+    vtkNew<vtkXMLPolyDataReader> reader;
+    if (!QFileInfo(path).isFile() || !reader->CanReadFile(path.toUtf8().constData()))
+        return std::nullopt;
+    reader->SetFileName(path.toUtf8().constData());
+    reader->Update();
+    vtkFieldData *said = reader->GetOutput()->GetFieldData();
+    const QFileInfo curve(path);
+    for (const QString &name : {curve.completeBaseName() + ".json", QString("results.json")}) {
+        QFile f(curve.dir().filePath(name));
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonValue zero = o.value("strain_origin");
+        if (o.value("format").toString() != "tensense-results" || !zero.isDouble())
+            continue;
+        // The same test's: each result it determined is in the curve's file
+        // (as <id>_<unit>, to 8 digits; TenSense's exports spec, section 3).
+        int alike = 0, unlike = 0;
+        for (const QJsonValue &v : o.value("results").toArray()) {
+            const QJsonObject r = v.toObject();
+            if (r.value("status").toString() != "determined")
+                continue;
+            QString id = r.value("id").toString();
+            id.replace(QRegularExpression("[^A-Za-z0-9_.]"), "_");
+            vtkDataArray *there = said ? said->GetArray((id + "_" + r.value("unit").toString()).toUtf8().constData()) : nullptr;
+            const double value = r.value("value").toDouble();
+            const bool same = there && there->GetNumberOfTuples() == 1 && std::abs(there->GetTuple1(0) - value) <= 1e-6 * std::abs(value);
+            ++(same ? alike : unlike);
+        }
+        if (alike > 0 && unlike == 0)
+            return zero.toDouble();
+    }
+    return std::nullopt;
+}
+
+void countFrom(TestCurve &curve, std::optional<double> zero)
+{
+    if (!zero) {
+        curve.source += ", its strains as they were read";
+        return;
+    }
+    for (double &e : curve.strain)
+        e -= *zero;
+    curve.source += QString(", its strains counted from %1 %, where its elastic line has no force").arg(100 * *zero, 0, 'g', 4);
 }
 
 namespace {
@@ -278,6 +331,9 @@ ComparisonRun runComparison(const Study &study, const StudyStep &step, const QSt
     }
     QString why;
     out.measured = readTenSenseCurve(QDir(study.folder).filePath(test->file), &why);
+    const QJsonValue zero = step.parameters["strainZero"];
+    if (why.isEmpty())
+        countFrom(out.measured, zero.isDouble() ? std::optional(zero.toDouble()) : std::nullopt);
     if (why.isEmpty())
         out.predicted = predictedCurve(results, step.parameters["forceOn"].toString(), a, b, &why);
     if (!why.isEmpty())

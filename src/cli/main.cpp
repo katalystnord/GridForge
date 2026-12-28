@@ -712,7 +712,8 @@ int compare(const QString &results, const QString &measuredPath, const QString &
         return 1;
     }
     QString error;
-    const gf::core::TestCurve measured = gf::core::readTenSenseCurve(measuredPath, &error);
+    gf::core::TestCurve measured = gf::core::readTenSenseCurve(measuredPath, &error);
+    gf::core::countFrom(measured, gf::core::tenSenseStrainZero(measuredPath));
     gf::core::TestCurve predicted;
     if (error.isEmpty())
         predicted = gf::core::predictedCurve(results, group, ends[0], ends[1], &error);

@@ -17,3 +17,8 @@ Python, 2026-11-18): 1906 points; strain from -0.0002301 to 0.0390524;
 force from 205.36 N to 53164.14 N, the last its largest; at a strain of
 0.01, first reached at sample 720 (from 0), 44652.37 N between its
 samples.
+
+`Zx3.json`: TenSense's results of the same test (`ts-analyse --json`, TenSense
+0.3.0, the same profile, S0 and gauge; written 2026-12-28, its
+`--vtp` byte for byte the file here), with the path of the data shortened to its name. Its
+`strain_origin` is -0.00022596234999686422: the strain the test begins at.
