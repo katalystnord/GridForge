@@ -2,6 +2,9 @@
 
 #include "core/Setup.h"
 
+#include <QRegularExpression>
+
+#include <algorithm>
 #include <cmath>
 
 namespace gf::core {
@@ -121,6 +124,77 @@ QString grainWords(const Grain &grain)
     return "along " + way(grain.along)
            + (grain.center ? QString(", round the pith through %1, %2, %3").arg((*grain.center)[0]).arg((*grain.center)[1]).arg((*grain.center)[2])
                            : ", across " + way(grain.across));
+}
+
+std::optional<Vec> parseThree(const QString &text)
+{
+    const QStringList parts = text.trimmed().split(QRegularExpression("[\\s,;()]+"), Qt::SkipEmptyParts);
+    Vec out{};
+    if (parts.size() != 3)
+        return std::nullopt;
+    for (int k = 0; k < 3; ++k) {
+        bool ok = false;
+        out[size_t(k)] = parts[k].toDouble(&ok);
+        if (!ok || !std::isfinite(out[size_t(k)]))
+            return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<Vec> parseWay(const QString &text)
+{
+    const QString t = text.trimmed().toLower();
+    const QString axis = t.startsWith('-') || t.startsWith('+') ? t.mid(1).trimmed() : t;
+    if (axis == "x" || axis == "y" || axis == "z") {
+        Vec out{};
+        out[size_t(axis[0].unicode() - 'x')] = t.startsWith('-') ? -1 : 1;
+        return out;
+    }
+    const auto three = parseThree(text);
+    return three && dot(*three, *three) > 0 ? three : std::nullopt;
+}
+
+QString wayText(const Vec &v)
+{
+    const double most = std::max({std::abs(v[0]), std::abs(v[1]), std::abs(v[2])});
+    if (std::count(v.begin(), v.end(), 0.0) == 2 && most > 0)
+        return way(v);
+    return QString("%1, %2, %3").arg(v[0], 0, 'g', 10).arg(v[1], 0, 'g', 10).arg(v[2], 0, 'g', 10);
+}
+
+namespace {
+
+// The part's axis most square to `v`; of two as square, the first.
+Vec mostSquare(const Vec &v)
+{
+    size_t least = 0;
+    for (size_t k = 1; k < 3; ++k)
+        if (std::abs(v[k]) < std::abs(v[least]) - 1e-9)
+            least = k;
+    Vec out{};
+    out[least] = 1;
+    return out;
+}
+
+} // namespace
+
+Grain laidAlong(const std::optional<Grain> &now, const Vec &way)
+{
+    Grain g = now.value_or(Grain{});
+    g.along = way;
+    if (!g.center && (!now || !grainAxes(g, {})))
+        g.across = mostSquare(way);
+    return g;
+}
+
+Grain laidAcross(const std::optional<Grain> &now, const Vec &way)
+{
+    Grain g = now.value_or(Grain{});
+    g.across = way;
+    g.center.reset();
+    if (!now || !grainAxes(g, {}))
+        g.along = mostSquare(way);
+    return g;
 }
 
 } // namespace gf::core

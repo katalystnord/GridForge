@@ -25,7 +25,7 @@ namespace gf::gui {
 struct Marker {
     enum class Shape { Arrow, Cone, Turn, Line };
     Shape shape = Shape::Arrow;
-    QString role;                    // "support", "move", "force", "moment", "pressure", "poling"
+    QString role;                    // "support", "move", "force", "moment", "pressure", "poling", "grain", "across"
     QString key;                     // the item it shows ("load:0:1")
     std::array<double, 3> at{};      // on the faces: their centre
     std::array<double, 3> direction{};  // unit; a cone points along it, its tip at `at`;
@@ -36,6 +36,8 @@ struct Marker {
 
 // The markers for what holds in step `step` (set there or kept from
 // before, as the Steps dock shows it). None without a surface.
+// So does each solid's whose material lies one way (study spec 4.3): "grain" along it, "across" a shorter
+// one; round a pith, a line on the pith as far as the part goes and a turn about it.
 // A poled solid's arrow goes through its centre, where `solidCentre` says; one it gives none for
 // is not drawn.
 std::vector<Marker> markersFor(const gf::core::Study &study, int step, vtkPolyData *surface,

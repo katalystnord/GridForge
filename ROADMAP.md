@@ -442,9 +442,9 @@ directions, coloured by kind, the selected one in ember.
 ## Theme: wood and scanned materials (David, 2026-12-29)
 
 3D scans of materials into GridForge, wood first, tomviz respected and
-never a dependency. In order: a stiffness by direction (its core built
-2026-12-29, [docs/grain.md](docs/grain.md); in the window and stresses along
-the grain next); a grain and a density that vary through the part; a marked
+never a dependency. In order: a stiffness by direction (built 2026-12-29,
+in the window too, with stresses along and across the grain,
+[docs/grain.md](docs/grain.md)); a grain and a density that vary through the part; a marked
 volume meshed; a scan's inside compared with a solve's; a small cube's
 stiffness made a material card; flow through pores.
 

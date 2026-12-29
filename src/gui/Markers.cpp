@@ -1,4 +1,5 @@
 #include "gui/Markers.h"
+#include "core/MaterialCard.h"
 
 #include "core/LoadChoice.h"
 #include "core/StudyEdit.h"
@@ -58,6 +59,33 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
         for (int solid : g ? g->solids : std::vector<int>{})
             if (const auto at = solidCentre(solid))
                 out.push_back({Marker::Shape::Arrow, "poling", QString("poling:%1:%2").arg(step).arg(k), *at, v, {}, true});
+    }
+    for (const auto &[group, grain] : study.setup.directions) {
+        const core::Group *g = study.setup.group(group);
+        const auto given = study.setup.assign.find(group);
+        const core::Material *m = given == study.setup.assign.end() ? nullptr : study.setup.material(given->second);
+        if (!g || !m || !solidCentre || !core::byDirection(*m, study.folder, study.setup.units))
+            continue;
+        const QString key = "material:" + m->name;
+        for (int solid : g->solids) {
+            const auto at = solidCentre(solid);
+            // Of a log, on its pith the arrow; of a plank, through its middle.
+            const auto axes = at ? core::grainAxes({grain.along, grain.across, {}}, *at) : std::nullopt;
+            const double size = std::sqrt(dot(grain.along, grain.along));
+            const Vec along{grain.along[0] / size, grain.along[1] / size, grain.along[2] / size};
+            if (!at || (!grain.center && !axes))
+                continue;
+            if (!grain.center) {
+                out.push_back({Marker::Shape::Arrow, "grain", key, *at, along, {}, true});
+                out.push_back({Marker::Shape::Arrow, "across", key, *at, (*axes)[1], {}, true});
+                continue;
+            }
+            const Vec from{(*at)[0] - (*grain.center)[0], (*at)[1] - (*grain.center)[1], (*at)[2] - (*grain.center)[2]};
+            const double by = dot(from, along);
+            const Vec on{(*grain.center)[0] + by * along[0], (*grain.center)[1] + by * along[1], (*grain.center)[2] + by * along[2]};
+            out.push_back({Marker::Shape::Arrow, "grain", key, on, along, {}, true});
+            out.push_back({Marker::Shape::Turn, "grain", key, on, along, {}, true});
+        }
     }
     // What holds in the step, as the Steps dock shows it: set there or kept.
     for (const core::StepTable::Row &row : core::stepTable(study).rows) {

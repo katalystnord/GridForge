@@ -19,6 +19,7 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/PotentialForm.h"
+#include "gui/GrainForm.h"
 #include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
 #include "gui/SpinForm.h"
@@ -1668,6 +1669,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
         auto *edit = new QLineEdit(m_properties);
         edit->setObjectName("edit:" + f.name);
         edit->setText(f.value ? QString::number(*f.value, 'g', 12) : QString());
+        edit->setCursorPosition(0);  // a number too long for it shows its start
         edit->setPlaceholderText(f.hint);
         edit->setProperty("given", edit->text());
         connect(edit, &QLineEdit::textEdited, this, changed);
@@ -2226,6 +2228,10 @@ void MainWindow::updateNextStep()
     if (!m_mesh.points.empty())
         s.freecadGroups = freecadGroupsMissing();
     s.hasMaterial = !m_study.setup.assign.empty();
+    for (const auto &[group, material] : m_study.setup.assign)
+        if (const core::Material *m = m_study.setup.material(material);
+            m && s.unlaid.isEmpty() && !m_study.setup.directions.count(group) && core::byDirection(*m, m_study.folder, m_study.setup.units))
+            s.unlaid = tr("%1 lies in %2").arg(material, group);
     s.flow = isFlow();
     if (const core::StudyStep *mesh = m_study.step(m_meshStepId))
         s.fluid = mesh->parameters.contains("inside") || mesh->parameters.contains("around");
@@ -3388,8 +3394,11 @@ void MainWindow::showPick(bool add)
     m_hideSolid->setEnabled(m_solidSurfaces && !m_picked.empty());
     // The pick, not a tree item, is what Properties shows now.
     const QSignalBlocker quiet(m_tree);
+    const bool lit = m_tree->currentItem();
     m_tree->setCurrentItem(nullptr);
     m_tree->clearSelection();
+    if (lit)
+        refreshMarkers();  // what was chosen in the tree is ember no more
     lightFaces(m_picked);
     // One more face, or one less, for the load being filled in: what is
     // typed and chosen stays (it was wiped; review 2026-12-26).
@@ -3628,6 +3637,121 @@ void MainWindow::showPoling(const QString &key, const QJsonObject &entry)
     auto *note = new QLabel(tr("To pole it another way, click the face it is to point out of."), m_properties);
     note->setWordWrap(true);
     m_propertyForm->addRow(note);
+}
+
+// The group whose material is stiffer one way than another and has a solid seen behind these faces.
+QString MainWindow::groupLying(const std::vector<int> &faces) const
+{
+    for (int v : solidsOf(faces))
+        for (const auto &[group, material] : m_study.setup.assign) {
+            const core::Group *g = m_study.setup.group(group);
+            const core::Material *m = m_study.setup.material(material);
+            if (g && m && !m_hidden.count(v) && std::count(g->solids.begin(), g->solids.end(), v)
+                && core::byDirection(*m, m_study.folder, m_study.setup.units))
+                return group;
+        }
+    return {};
+}
+
+void MainWindow::layGrain(const QString &group, const core::Grain &grain)
+{
+    QString error;
+    if (!core::layGrain(m_study.folder, group, grain, &error)) {
+        say(tr("Cannot lay it so: %1").arg(error), Tone::Problem);
+        return;
+    }
+    const QString material = m_study.setup.assign.at(group);
+    say(tr("%1 lies %2 in %3").arg(material, core::grainWords(grain), group), Tone::Done);
+    reopenAt("material:" + material);
+}
+
+// As SolidWorks takes a plane or an axis and Abaqus a face's normal: a flat face gives the way
+// out of it, a round one its axis.
+void MainWindow::showGrainOfFace()
+{
+    const QString group = groupLying(m_picked);
+    if (group.isEmpty())
+        return;
+    const QString material = m_study.setup.assign.at(group);
+    const auto lies = m_study.setup.directions.find(group);
+    const std::optional<core::Grain> now = lies == m_study.setup.directions.end() ? std::nullopt : std::optional(lies->second);
+    vtkPolyData *seen = m_hidden.empty() ? m_outside : m_surface;
+    auto *buttons = new QWidget(m_properties);
+    auto *row = new WrapLayout(buttons);
+    auto button = [&](const QString &text, const char *name, const QString &tip, const core::Grain &grain) {
+        auto *b = new QPushButton(text, buttons);
+        b->setObjectName(QLatin1String(name));
+        b->setToolTip(tip);
+        row->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, group, grain] { layGrain(group, grain); });
+    };
+    if (auto n = mesh::outwardNormal(seen, m_picked, nullptr)) {
+        for (double &x : *n)
+            x = std::abs(x) < 1e-9 ? 0 : x;
+        button(tr("Along, out of this face"), "grainOut", tr("The grain of %1, its own X, runs square to this face, in %2").arg(material, group), core::laidAlong(now, *n));
+        button(tr("Across, out of this face"), "acrossOut", tr("The growth rings of %1 are crossed on the way out of this face: its own Y, in %2").arg(material, group), core::laidAcross(now, *n));
+    } else if (const auto round = mesh::roundAxis(seen, m_picked, nullptr)) {
+        button(tr("Rings round this face's axis"), "grainRound", tr("%1 as a log in %2: its grain along the axis of this face, its growth rings round it").arg(material, group),
+               core::Grain{round->along, {}, round->at});
+    } else {
+        delete buttons;
+        return;
+    }
+    m_propertyForm->addRow(tr("%1 lies").arg(material), buttons);
+}
+
+// In the material's Properties: for each group it is on, which way it lies there; and for a material the
+// same all ways round, a way to make it one that is not.
+void MainWindow::showGrain(const QString &material)
+{
+    const core::Material *m = m_study.setup.material(material);
+    if (!m)
+        return;
+    if (!core::byDirection(*m, m_study.folder, m_study.setup.units)) {
+        const QStringList needs = core::neededValues(m_study.setup);
+        if (!m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !needs.contains("YoungsModulus"))
+            return;
+        auto *make = new QPushButton(tr("Stiffer one way..."), m_properties);
+        make->setObjectName(QStringLiteral("makeByDirection"));
+        make->setToolTip(tr("For wood, plywood and composites: nine values in place of the two, the same stiffness to start from, and which way it lies in each part"));
+        m_propertyForm->addRow(QString(), make);
+        connect(make, &QPushButton::clicked, this, [this, material] {
+            QString error;
+            if (!core::makeByDirection(m_study.folder, material, &error)) {
+                say(tr("Cannot: %1").arg(error), Tone::Problem);
+                return;
+            }
+            say(tr("%1 now has a stiffness for each direction, all alike until you change them").arg(material), Tone::Done);
+            reopenAt("material:" + material);
+        });
+        return;
+    }
+    for (const auto &[group, given] : m_study.setup.assign) {
+        if (given != material)
+            continue;
+        const auto lies = m_study.setup.directions.find(group);
+        const bool said = lies != m_study.setup.directions.end();
+        auto *how = new QLabel(said ? core::grainWords(lies->second) : tr("not said yet. Click a face its grain points out of, or type it here"), m_properties);
+        how->setObjectName("lies:" + group);
+        how->setWordWrap(true);
+        if (!said) {
+            QPalette p = how->palette();
+            p.setColor(QPalette::WindowText, toneColour(Tone::Warning));
+            how->setPalette(p);
+        }
+        m_propertyForm->addRow(tr("Lies in %1").arg(group), how);
+        auto *form = new GrainForm(said ? std::optional(lies->second) : std::nullopt, m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m_properties);
+        m_propertyForm->addRow(form);
+        connect(form, &GrainForm::applyClicked, this, [this, form, group] {
+            QString problem;
+            const auto grain = form->grain(&problem);
+            if (!grain) {
+                say(tr("Cannot lay it so: %1").arg(problem), Tone::Problem);
+                return;
+            }
+            layGrain(group, *grain);
+        });
+    }
 }
 
 bool MainWindow::isCeramic(int solid) const
@@ -3961,6 +4085,8 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
         showPoling({}, {});
         showPotentialForm({}, {});
     }
+    if (!piezo && key.isEmpty() && placed.isEmpty() && !so)
+        showGrainOfFace();
     // The faces it acts on: the picked ones, or its group's.
     std::vector<int> faces = m_picked;
     if (!key.isEmpty()) {
@@ -4792,7 +4918,8 @@ void MainWindow::showMaterialEditing(const QString &material)
             Tone::Done);
         reopenAt("material:" + material);
     });
-    if (m->hyperfoam.empty())
+    showGrain(material);
+    if (m->hyperfoam.empty() && !core::byDirection(*m, m_study.folder, m_study.setup.units))
         showPlasticCurve(material);
     // Back to the card's value, for each value typed over one the card gives.
     if (m->card.isEmpty() || m->values.empty())
@@ -6053,6 +6180,10 @@ void MainWindow::refreshMarkers()
             return {40, 180, 160};
         if (role == "poling")
             return {120, 200, 60};
+        if (role == "grain")
+            return {165, 105, 55};
+        if (role == "across")
+            return {215, 180, 130};
         return {210, 70, 170};  // pressure
     };
     const QString selected = selectedKey();
@@ -6061,7 +6192,7 @@ void MainWindow::refreshMarkers()
         vtkSmartPointer<vtkPolyDataAlgorithm> source;
         // Both sources lie along +x; placed, turned onto the direction, sized.
         double start[3];
-        double scale = length;
+        double scale = m.role == "across" ? 0.6 * length : length;
         if (m.shape == Marker::Shape::Arrow) {
             vtkNew<vtkArrowSource> arrow;
             arrow->SetTipResolution(16);
@@ -6071,7 +6202,7 @@ void MainWindow::refreshMarkers()
             arrow->SetTipLength(0.3);
             source = arrow;
             for (int k = 0; k < 3; ++k)
-                start[k] = m.role == "poling" ? m.at[k] - 0.5 * length * m.direction[k] : m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
+                start[k] = m.role == "poling" || m.role == "grain" ? m.at[k] - 0.5 * length * m.direction[k] : m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
         } else if (m.shape == Marker::Shape::Line) {
             // As it lies: neither turned nor sized.
             vtkNew<vtkLineSource> line;
@@ -6127,7 +6258,7 @@ void MainWindow::refreshMarkers()
         for (vtkIdType i = 0; i < piece->GetNumberOfPoints(); ++i)
             colours->InsertNextTypedTuple(c.data());
         piece->GetPointData()->SetScalars(colours);
-        (m.role == "poling" ? poled : all)->AddInputData(piece);
+        (m.role == "poling" || m.role == "grain" || m.role == "across" ? poled : all)->AddInputData(piece);
     }
     // The polings' go through their solids: drawn over all, else never seen.
     for (const bool over : {false, true}) {

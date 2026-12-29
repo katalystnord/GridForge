@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <vtkMath.h>
 #include <set>
 #include <vector>
 #include <functional>
@@ -426,6 +427,137 @@ std::optional<std::array<double, 3>> outwardNormal(vtkPolyData *surface, const s
     if (problem)
         problem->clear();
     return unit(total);
+}
+
+std::optional<RoundAxis> roundAxis(vtkPolyData *surface, const std::vector<int> &faces, QString *problem)
+{
+    auto fail = [&](const QString &why) {
+        if (problem)
+            *problem = why;
+        return std::nullopt;
+    };
+    const QString which = faces.size() == 1 ? QString("face %1 is").arg(faces.front()) : QString("the faces are");
+    vtkDataArray *face = surface->GetCellData()->GetArray("face");
+    std::set<vtkIdType> on;
+    vtkNew<vtkIdList> ids;
+    for (vtkIdType c = 0; face && c < surface->GetNumberOfCells(); ++c)
+        if (std::count(faces.begin(), faces.end(), int(face->GetComponent(c, 0)))) {
+            surface->GetCellPoints(c, ids);
+            for (vtkIdType k = 0; k < ids->GetNumberOfIds(); ++k)
+                on.insert(ids->GetId(k));
+        }
+    const std::vector<Piece> pieces = piecesOf(surface, faces);
+    if (on.size() < 6)
+        return fail(which + " not on the surface, or too few triangles to tell its shape");
+    // To start from: its normals are square to the axis, so their spread along it is the least.
+    double spread[3][3] = {}, turned[3][3], found[3];
+    double *rows[3] = {spread[0], spread[1], spread[2]}, *vectors[3] = {turned[0], turned[1], turned[2]};
+    for (const Piece &p : pieces)
+        for (int i = 0; i < 3 && p.area > 0; ++i)
+            for (int j = 0; j < 3; ++j)
+                spread[i][j] += p.normal[size_t(i)] * p.normal[size_t(j)] / p.area;
+    vtkMath::Jacobi(rows, found, vectors);  // largest first
+    if (!(found[1] > 1e-3 * found[0]))
+        return fail(which + " flat, not round");
+    using Vec = std::array<double, 3>;
+    const Vec w = unit({turned[0][2], turned[1][2], turned[2][2]}), u = unit({turned[0][0], turned[1][0], turned[2][0]});
+    const Vec v{w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]};
+    const Vec middle = centreOf(surface, faces);
+    // In u, v and w from its middle: the axis passes (a, b) and leans (c, d) for each length along w.
+    // A circle through them all first, then Gauss and Newton's steps on all five.
+    std::vector<Vec> points;
+    for (vtkIdType id : on) {
+        double x[3];
+        surface->GetPoint(id, x);
+        const Vec from{x[0] - middle[0], x[1] - middle[1], x[2] - middle[2]};
+        points.push_back({dot(from, u), dot(from, v), dot(from, w)});
+    }
+    auto solve = [](auto &m, auto &r) {  // by elimination, the largest pivot first
+        const size_t n = r.size();
+        for (size_t k = 0; k < n; ++k) {
+            size_t best = k;
+            for (size_t i = k + 1; i < n; ++i)
+                if (std::abs(m[i][k]) > std::abs(m[best][k]))
+                    best = i;
+            std::swap(m[k], m[best]);
+            std::swap(r[k], r[best]);
+            if (!(std::abs(m[k][k]) > 0))
+                return false;
+            for (size_t i = k + 1; i < n; ++i) {
+                const double f = m[i][k] / m[k][k];
+                for (size_t j = k; j < n; ++j)
+                    m[i][j] -= f * m[k][j];
+                r[i] -= f * r[k];
+            }
+        }
+        for (size_t k = n; k-- > 0;) {
+            for (size_t j = k + 1; j < n; ++j)
+                r[k] -= m[k][j] * r[j];
+            r[k] /= m[k][k];
+        }
+        return true;
+    };
+    std::array<std::array<double, 3>, 3> cm{};
+    std::array<double, 3> cr{};
+    for (const Vec &p : points) {
+        const double row[3] = {2 * p[0], 2 * p[1], 1}, right = p[0] * p[0] + p[1] * p[1];
+        for (size_t i = 0; i < 3; ++i) {
+            cr[i] += row[i] * right;
+            for (size_t j = 0; j < 3; ++j)
+                cm[i][j] += row[i] * row[j];
+        }
+    }
+    if (!solve(cm, cr))
+        return fail(which + " not round");
+    double a = cr[0], b = cr[1], c = 0, d = 0, radius = std::sqrt(std::max(0.0, cr[2] + a * a + b * b));
+    for (int turn = 0; turn < 20; ++turn) {
+        std::array<std::array<double, 5>, 5> m{};
+        std::array<double, 5> r{};
+        for (const Vec &p : points) {
+            const double x = p[0] - a - c * p[2], y = p[1] - b - d * p[2], off = std::hypot(x, y);
+            if (off == 0)
+                continue;
+            const double row[5] = {-x / off, -y / off, -x * p[2] / off, -y * p[2] / off, -1};
+            for (size_t i = 0; i < 5; ++i) {
+                r[i] -= row[i] * (off - radius);
+                for (size_t j = 0; j < 5; ++j)
+                    m[i][j] += row[i] * row[j];
+            }
+        }
+        if (!solve(m, r))
+            return fail(which + " not round, or too little of a cylinder to tell its axis");
+        a += r[0], b += r[1], c += r[2], d += r[3], radius += r[4];
+    }
+    RoundAxis out;
+    out.along = unit({w[0] + c * u[0] + d * v[0], w[1] + c * u[1] + d * v[1], w[2] + c * u[2] + d * v[2]});
+    const Vec at{middle[0] + a * u[0] + b * v[0], middle[1] + a * u[1] + b * v[1], middle[2] + a * u[2] + b * v[2]};
+    // What a mesh's rounding left of an axis along x, y or z; and its first number above 0.
+    double sign = 0;
+    for (double &x : out.along)
+        x = std::abs(x) < 1e-5 ? 0 : x, sign = sign == 0 ? x : sign;
+    out.along = unit(out.along);
+    for (double &x : out.along)
+        x = sign < 0 && x != 0 ? -x : x;
+    double worst = 0;
+    for (vtkIdType id : on) {
+        double x[3];
+        surface->GetPoint(id, x);
+        const Vec from{x[0] - at[0], x[1] - at[1], x[2] - at[2]};
+        const double by = dot(from, out.along);
+        worst = std::max(worst, std::abs(std::sqrt(std::max(0.0, dot(from, from) - by * by)) - radius));
+    }
+    if (!std::isfinite(radius) || !(radius > 0) || !(worst < 1e-3 * radius))
+        return fail(which + " not a cylinder's: it has no one axis");
+    const double by = dot(at, out.along);
+    for (size_t k = 0; k < 3; ++k) {
+        out.at[k] = at[k] - by * out.along[k];
+        if (std::abs(out.at[k]) < 1e-5 * radius)
+            out.at[k] = 0;
+    }
+    out.radius = radius;
+    if (problem)
+        problem->clear();
+    return out;
 }
 
 std::array<double, 3> meanNormal(vtkPolyData *surface, const std::vector<int> &faces)

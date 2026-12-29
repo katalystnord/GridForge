@@ -1,5 +1,7 @@
 #include "core/StudyOutline.h"
 
+#include "core/MaterialCard.h"
+
 #include <algorithm>
 #include <QJsonArray>
 
@@ -289,13 +291,18 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         out.push_back({title, detail, "mesh", "mesh:" + m->id, {}});
     }
 
+    QStringList unlaid;  // stiffer one way than another, and which way it lies not said
     OutlineItem materials{"Materials", {}, "materials", "materials", {}};
     bool anyPlastic = false;  // or a hyperfoam: either turns on large displacements
     for (const Material &m : setup.materials) {
         QStringList detail;
         detail << (!m.ceramic.isEmpty() ? "piezoelectric ceramic " + m.ceramic : m.card.isEmpty() ? QString("values in the study") : "card " + QFileInfo(m.card).fileName());
-        if (byDirection(m))
+        if (byDirection(m, study.folder, setup.units)) {
             detail << "stiffness by direction";
+            for (const auto &[group, given] : setup.assign)
+                if (given == m.name && !setup.directions.count(group))
+                    unlaid << QString("%1 lies in %2").arg(m.name, group);
+        }
         if (!m.plastic.isEmpty()) {
             detail << "plastic";
             anyPlastic = true;
@@ -317,6 +324,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     }
     if (setup.assign.empty())
         materials.status = "missing", materials.statusNote = "No material is assigned to a solid yet";
+    else if (!unlaid.isEmpty())
+        materials.status = "missing", materials.statusNote = "Which way " + unlaid.join(", ") + " is not said yet";
     else
         materials.status = "done";
     out.push_back(materials);

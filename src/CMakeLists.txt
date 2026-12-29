@@ -83,6 +83,7 @@ endforeach()
 add_library(gf_calculix STATIC
     calculix/FrdReader.cpp
     calculix/FrdToVtk.cpp
+    calculix/GrainStress.cpp
     calculix/BoltCut.cpp
     calculix/FrequencyResponse.cpp
     calculix/Impact.cpp
@@ -163,6 +164,7 @@ add_library(gf_gui STATIC
     gui/SpinForm.cpp
     gui/FlowForm.cpp
     gui/PotentialForm.cpp
+    gui/GrainForm.cpp
     gui/Picture.cpp
     gui/KeptPicture.cpp
     gui/Film.cpp

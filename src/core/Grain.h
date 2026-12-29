@@ -47,4 +47,16 @@ std::optional<std::array<std::array<double, 3>, 3>> grainAxes(const Grain &grain
 // "along x, across y" or "along z, round the pith through 0, 0, 0".
 QString grainWords(const Grain &grain);
 
+// A direction as it is typed: an axis ("x", "-y") or three numbers, not all 0; and any three numbers.
+std::optional<std::array<double, 3>> parseWay(const QString &text);
+std::optional<std::array<double, 3>> parseThree(const QString &text);
+// The same, to be typed again.
+QString wayText(const std::array<double, 3> &way);
+
+// `now` (none yet: a material just given) with its X, or its Y, laid along `way`. What is not said
+// yet, or now lies the same way, is laid along the part's axis most square to it; one that lies
+// round a pith keeps it as its X turns, and lies straight once its Y is said.
+Grain laidAlong(const std::optional<Grain> &now, const std::array<double, 3> &way);
+Grain laidAcross(const std::optional<Grain> &now, const std::array<double, 3> &way);
+
 } // namespace gf::core

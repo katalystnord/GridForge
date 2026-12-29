@@ -445,10 +445,7 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
             }
             const bool foam = !m->hyperfoam.empty();
             // By direction where the study's values are, or the card's and the study says no other.
-            const bool ways = byDirection(*m)
-                              || (!foam && !m->values.count("YoungsModulus") && !m->values.count("PoissonRatio")
-                                  && std::any_of(valuesByDirection().begin(), valuesByDirection().end(),
-                                                 [&](const QString &n) { return read.values.count(n) > 0; }));
+            const bool ways = byDirection(*m, study.folder, study.setup.units);
             for (const QString &name : ways ? valuesByDirection() : QStringList()) {
                 const auto it = m->values.find(name);
                 const QString unit = valueUnit(name, study.setup.units);
@@ -1862,6 +1859,82 @@ bool removeContact(const QString &folder, int index, QString *error)
                 setup["steps"] = steps;
             } else
                 setup["contact"] = pairs;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+namespace {
+
+QJsonObject grainJson(const Grain &g)
+{
+    auto three = [](const std::array<double, 3> &v) { return QJsonObject{{"x", v[0]}, {"y", v[1]}, {"z", v[2]}}; };
+    QJsonObject out{{"along", three(g.along)}};
+    if (g.center)
+        out["center"] = three(*g.center);
+    else
+        out["across"] = three(g.across);
+    return out;
+}
+
+} // namespace
+
+bool layGrain(const QString &folder, const QString &group, const Grain &grain, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), directions = setup.value("directions").toObject();
+            directions[group] = grainJson(grain);
+            setup["directions"] = directions;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+bool makeByDirection(const QString &folder, const QString &material, QString *error)
+{
+    const Study before = readStudy(folder, error);
+    const Material *m = before.setup.material(material);
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (!m)
+        return fail(QString("there is no material named %1").arg(material));
+    if (byDirection(*m, folder, before.setup.units))
+        return fail(QString("%1's stiffness goes by direction already").arg(material));
+    if (!m->plastic.isEmpty() || !m->hyperfoam.empty() || !m->ceramic.isEmpty() || m->strike)
+        return fail(QString("%1 has a curve or a law of its own, which is the same all ways round").arg(material));
+    std::map<QString, double> has = m->values;
+    if (!m->card.isEmpty())
+        for (const auto &[name, value] : readMaterialCard(QDir(folder).filePath(m->card), before.setup.units).values)
+            has.insert({name, value.value});
+    if (!has.count("YoungsModulus") || !has.count("PoissonRatio") || m->byTemperature.count("YoungsModulus") || m->byTemperature.count("PoissonRatio"))
+        return fail(QString("give %1 one Young's modulus and one Poisson's ratio first, to start from").arg(material));
+    const double e = has["YoungsModulus"], nu = has["PoissonRatio"];
+    // To six digits, to be read and typed over: a millionth of it, far inside what is known of any.
+    const double g = QString::number(e / (2 * (1 + nu)), 'g', 6).toDouble();
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), materials = setup.value("materials").toObject();
+            QJsonObject one = materials.value(material).toObject(), values = one.value("values").toObject();
+            values.remove("YoungsModulus");
+            values.remove("PoissonRatio");
+            for (const QString &name : valuesByDirection())
+                values[name] = name.startsWith("Young") ? e : name.startsWith("Poisson") ? nu : g;
+            one["values"] = values;
+            materials[material] = one;
+            setup["materials"] = materials;
+            QJsonObject directions = setup.value("directions").toObject();
+            for (const auto &[group, given] : before.setup.assign)
+                if (given == material && !directions.contains(group))
+                    directions[group] = grainJson({{1, 0, 0}, {0, 1, 0}, {}});
+            setup["directions"] = directions;
             root["setup"] = setup;
             return root;
         },

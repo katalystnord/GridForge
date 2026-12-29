@@ -5,6 +5,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
+
 namespace gf::core {
 
 namespace {
@@ -276,6 +278,16 @@ bool fillFromCards(Setup &setup, const QString &studyDir, QString *error)
     if (error)
         error->clear();
     return true;
+}
+
+bool byDirection(const Material &m, const QString &studyDir, Units units)
+{
+    if (byDirection(m))
+        return true;
+    if (m.card.isEmpty() || !m.hyperfoam.empty() || !m.ceramic.isEmpty() || m.values.count("YoungsModulus") || m.values.count("PoissonRatio"))
+        return false;
+    const MaterialCard card = readMaterialCard(QDir(studyDir).filePath(m.card), units);
+    return std::any_of(valuesByDirection().begin(), valuesByDirection().end(), [&](const QString &n) { return card.values.count(n) > 0; });
 }
 
 } // namespace gf::core

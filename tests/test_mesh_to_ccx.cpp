@@ -33,6 +33,7 @@
 // (box-gfmesh/tension.inp says how), and all must give it.
 
 #include "CellChecks.h"
+#include "calculix/GrainStress.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
@@ -49,6 +50,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <vtkIdList.h>
+#include <vtkNew.h>
 #include <vtkPointData.h>
 
 #include <cmath>
@@ -500,6 +503,71 @@ CASE(a_block_of_wood_strains_by_its_grain)
     CHECK(others < 10e-4);  // MPa
     if (worst >= 2e-6 || others >= 10e-4)
         std::printf("  (moved off by %.3g, stress by %.3g)\n", worst, others);
+}
+
+CASE(the_pull_is_told_along_and_across_the_grain)
+{
+    const bool slant = QString(dir) == "box-slant-grain", ring = QString(dir) == "ring-grain";
+    if (!slant && !ring && QString(dir) != "box-grain")
+        return;
+    // 10 MPa along x: with the grain 30 degrees off, 10 cos2 along it, 10 sin2 across, 10 sin cos of
+    // shear; with the grain along z, all of it across. In the ring the grain is z: across it the larger of
+    // out and round, which is round, 1.57 at the bore by hand and below that further out.
+    ResultsSeries s = results();
+    QFile f(job(".json"));
+    QString error;
+    const bool read = f.open(QIODevice::ReadOnly);
+    const gf::core::Setup setup = gf::core::readSetup(read ? QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject() : QJsonObject(), &error);
+    CHECK(read && error.isEmpty() && !s.points.empty());
+    if (s.points.empty())
+        return;
+    gf::calculix::addSets(s, gf::calculix::readInpSets(QString(GF_FIXTURES) + "/calculix/" + dir + "/mesh.inp"), "mesh.inp");
+    CHECK(gf::calculix::addGrainStresses(s, setup).isEmpty());
+    vtkPointData *pd = s.points.back().grid->GetPointData();
+    vtkDataArray *along = pd->GetArray(gf::calculix::kAlongGrainName), *across = pd->GetArray(gf::calculix::kAcrossGrainName), *shear = pd->GetArray(gf::calculix::kShearGrainName);
+    CHECK(along && across && shear);
+    if (!along || !across || !shear)
+        return;
+    double worst = 0, least = 1e9, most = -1e9;
+    for (vtkIdType p = 0; p < along->GetNumberOfTuples(); ++p) {
+        const double a = along->GetTuple1(p), c = across->GetTuple1(p), t = shear->GetTuple1(p);
+        if (ring) {
+            least = std::min(least, c), most = std::max(most, c);
+            worst = std::max(worst, std::abs(a - pd->GetArray("STRESS")->GetComponent(p, 2)));
+        } else
+            worst = std::max({worst, std::abs(a - (slant ? 7.5 : 0)), std::abs(c - (slant ? 2.5 : 10)), std::abs(t - (slant ? 10 * std::sqrt(0.1875) : 0))});
+    }
+    CHECK(worst < 1e-3);
+    CHECK(!ring || (most > 1.55 && most < 1.6 && least > 0));
+
+    // Half of it another way: left out where the halves meet, and told.
+    if (slant) {
+        gf::core::Setup two = setup;
+        two.assign["Half"] = "Wood";
+        two.directions["Half"] = gf::core::Grain{{0, 0, 1}, {1, 0, 0}, {}};
+        gf::core::NamedSet half{"Half", false, {}};
+        vtkUnstructuredGrid *g = s.points.back().grid;
+        std::vector<int> of(size_t(g->GetNumberOfPoints()), 0);
+        for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+            const bool in = c % 2 == 0;
+            if (in)
+                half.members.push_back(c);
+            vtkNew<vtkIdList> ids;
+            g->GetCellPoints(c, ids);
+            for (vtkIdType k = 0; k < ids->GetNumberOfIds(); ++k)
+                of[size_t(ids->GetId(k))] |= in ? 1 : 2;
+        }
+        s.sets.push_back(half);
+        // The set-up's groups come by name, Block before Half, so Half's lay stands in its elements.
+        CHECK(gf::calculix::addGrainStresses(s, two).contains("averaged stress for both"));
+        along = g->GetPointData()->GetArray(gf::calculix::kAlongGrainName);
+        bool right = true;
+        for (size_t p = 0; p < of.size(); ++p) {
+            const double a = along->GetTuple1(vtkIdType(p));
+            right = right && (of[p] == 3 ? std::isnan(a) : std::abs(a - (of[p] == 1 ? 0 : 7.5)) < 1e-3);
+        }
+        CHECK(right);
+    }
 }
 
 CASE(a_ring_of_wood_round_its_pith_opens_as_lekhnitskii_says)

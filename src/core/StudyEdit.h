@@ -120,6 +120,13 @@ bool deleteStep(const QString &folder, int index, QString *error);
 bool addContact(const QString &folder, const Contact &contact, QString *error);
 bool removeContact(const QString &folder, int index, QString *error);
 
+// Which way the material of a group of solids lies there (study spec 4.3, "directions").
+bool layGrain(const QString &folder, const QString &group, const Grain &grain, QString *error);
+// A material given the nine values by direction that are the same as its Young's modulus and Poisson's
+// ratio, the study's or its card's, to be changed from there; laid along x, across y wherever it is, which
+// for such values is any way. The solve is the same, to a millionth, until one is changed.
+bool makeByDirection(const QString &folder, const QString &material, QString *error);
+
 // Adds a piezoelectric ceramic (study spec 4.20) by its name in core/Ceramic.
 bool addCeramic(const QString &folder, const QString &name, const QString &ceramic, QString *error);
 

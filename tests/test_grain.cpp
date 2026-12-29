@@ -8,6 +8,7 @@
 #include "core/MaterialSave.h"
 #include "core/Setup.h"
 #include "core/StudyEdit.h"
+#include "core/StudyOutline.h"
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 
@@ -269,6 +270,70 @@ CASE(a_group_renamed_keeps_which_way_it_lies)
     for (const EditableField &f : editableFields(now, "material:Wood"))
         names << f.name;
     CHECK(names.contains("ShearModulusYZ") && !names.contains("YoungsModulus") && !names.contains("PoissonRatio"));
+}
+
+CASE(a_direction_is_typed_as_an_axis_or_three_numbers)
+{
+    using V = std::array<double, 3>;
+    CHECK(parseWay(" -Y ") == V({0, -1, 0}) && parseWay("x") == V({1, 0, 0}) && parseWay("0.5, 0 ; -2") == V({0.5, 0, -2}));
+    CHECK(!parseWay("") && !parseWay("w") && !parseWay("0 0 0") && !parseWay("1, 2") && !parseWay("1 2 nan"));
+    CHECK(parseThree("0, 0, 0") == V({0, 0, 0}));
+    CHECK(wayText({0, 0, -3}) == "-z" && wayText({0.5, 0, -2}) == "0.5, 0, -2" && parseWay(wayText({0.1, 0.2, 0.3})) == V({0.1, 0.2, 0.3}));
+}
+
+CASE(a_face_picked_lays_one_way_and_the_other_follows)
+{
+    using V = std::array<double, 3>;
+    // The first: the other along the part's axis most square to it.
+    const Grain a = laidAlong({}, {0, 0, 1});
+    CHECK(a.across == V({1, 0, 0}) && !a.center);
+    // Across said next, the grain stays; along laid the same way as across, across moves.
+    const Grain b = laidAcross(a, {0, -1, 0});
+    CHECK(b.along == V({0, 0, 1}) && b.across == V({0, -1, 0}));
+    const Grain c = laidAlong(b, {0, 1, 0});
+    CHECK(c.along == V({0, 1, 0}) && c.across == V({1, 0, 0}));
+    const Grain d = laidAcross(b, {0, 0, 1});
+    CHECK(d.along == V({1, 0, 0}) && d.across == V({0, 0, 1}));
+    // A log keeps its pith as its grain turns; its Y said, it is a plank.
+    const Grain log{{0, 0, 1}, {}, V{1, 2, 3}};
+    CHECK(laidAlong(log, {1, 0, 0}).center && !laidAcross(log, {1, 0, 0}).center);
+}
+
+CASE(a_material_the_same_all_round_is_made_one_by_direction)
+{
+    QTemporaryDir dir;
+    QFile study(dir.filePath("study.json"));
+    CHECK(study.open(QIODevice::WriteOnly));
+    QJsonObject setup = setupJson();
+    setup.remove("directions");
+    setup["materials"] = QJsonObject{{"Wood", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 9000}, {"PoissonRatio", 0.25}, {"Density", 4.5e-10}}}}}};
+    study.write(QJsonDocument(QJsonObject{{"format", "gridforge-study"}, {"version", "1.0"}, {"steps", QJsonArray{}}, {"setup", setup}}).toJson());
+    study.close();
+    QString error;
+    CHECK(makeByDirection(dir.path(), "Wood", &error));
+    const Study now = readStudy(dir.path(), &error);
+    const Material &m = now.setup.materials.at(0);
+    CHECK(m.values.size() == 10 && given(m, "YoungsModulusZ") == 9000 && given(m, "PoissonRatioXZ") == 0.25 && near(given(m, "ShearModulusYZ"), 3600));
+    CHECK(now.setup.directions.size() == 1 && nineValues(m, nullptr));
+    CHECK(!makeByDirection(dir.path(), "Wood", &error) && error == "Wood's stiffness goes by direction already");
+    CHECK(layGrain(dir.path(), "Block", {{0, 0, 1}, {}, std::array<double, 3>{1, 2, 0}}, &error));
+    CHECK(grainWords(readStudy(dir.path(), &error).setup.directions.at("Block")) == "along z, round the pith through 1, 2, 0");
+    CHECK(!layGrain(dir.path(), "Block", {{0, 0, 1}, {0, 0, 2}, {}}, &error) && error.contains("the same way as along"));
+
+    // One given without its directions is said in the tree.
+    QJsonObject root = QJsonDocument::fromJson([&] { QFile f(dir.filePath("study.json")); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }()).object();
+    QJsonObject bare = root["setup"].toObject();
+    bare.remove("directions");
+    root["setup"] = bare;
+    QFile again(dir.filePath("study.json"));
+    CHECK(again.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    again.write(QJsonDocument(root).toJson());
+    again.close();
+    QString note;
+    for (const OutlineItem &item : studyOutline(readStudy(dir.path(), &error)))
+        if (item.title == "Materials")
+            note = item.status + ": " + item.statusNote;
+    CHECK(note == "missing: Which way Wood lies in Block is not said yet");
 }
 
 int main()

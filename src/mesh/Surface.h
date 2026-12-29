@@ -54,6 +54,15 @@ vtkSmartPointer<vtkPolyData> withoutSolids(vtkPolyData *every, const std::set<in
 std::optional<std::array<double, 3>> outwardNormal(vtkPolyData *surface, const std::vector<int> &faces,
                                                    QString *problem);
 
+// The axis of a round face, a cylinder's, found from its triangles: a point on it, the nearest to the
+// origin, and its way, a unit vector. None, with *problem, if the faces are not one cylinder's (a
+// thousandth of its radius allowed), or too little of one to tell.
+struct RoundAxis {
+    std::array<double, 3> at{}, along{};
+    double radius = 0;
+};
+std::optional<RoundAxis> roundAxis(vtkPolyData *surface, const std::vector<int> &faces, QString *problem);
+
 // The faces' normals averaged by area, curved or not: which way they face
 // as a whole, for drawing. Zero if they cancel or are not on the surface.
 std::array<double, 3> meanNormal(vtkPolyData *surface, const std::vector<int> &faces);

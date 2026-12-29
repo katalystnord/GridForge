@@ -999,6 +999,99 @@ private slots:
         QTRY_VERIFY(says->isVisible());
     }
 
+    // Wood in the window: made of a material the same all ways round, its grain laid out of a face,
+    // typed at an angle, and round the bore of a ring.
+    void wood_is_laid_by_a_face_picked()
+    {
+        QTemporaryDir dir;
+        QString error;
+        for (const QString part : {"box", "quarter-ring"}) {
+            const QString study = dir.filePath(part);
+            QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/" + part + ".step", 5, &error), qPrintable(error));
+            QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
+            QVERIFY2(gf::core::addMaterial(study, "Spruce", {{"YoungsModulus", 11000}, {"PoissonRatio", 0.37}}, {}, &error), qPrintable(error));
+            QString note;
+            QVERIFY2(gf::core::giveMaterial(study, "Part", "Spruce", &note, &error), qPrintable(error));
+        }
+        MainWindow w;
+        w.resize(1500, 1400);
+        w.show();
+        const QString study = dir.filePath("box");
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *view = w.findChild<QVTKOpenGLNativeWidget *>("view");
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *hint = w.findChild<QLabel *>("nextStep");
+        auto lies = [&](const QString &folder) { return gf::core::readStudy(folder, &error).setup.directions; };
+
+        w.findChild<QAction *>("pqZMinus")->trigger();  // from above
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 10, 30));
+        QVERIFY(!props->findChild<QPushButton *>("grainOut"));  // the same all ways round
+        tree->setCurrentItem(findItem(tree, "Spruce"));
+        clickLaidOut(props->findChild<QPushButton *>("makeByDirection"));
+        QTRY_COMPARE(findItem(tree, "Spruce")->text(1), QString("values in the study, stiffness by direction"));
+        QVERIFY(!props->findChild<QPushButton *>("makeByDirection") && props->findChild<QWidget *>("grainForm"));
+        QCOMPARE(lies(study).size(), size_t(1));
+
+        // Out of the top: the grain up, its across moved off nothing (x was along, y stays).
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 10, 30));
+        QVERIFY(props->findChild<QPushButton *>("acrossOut"));
+        // Its arrows in their own brown, no more in the ember of what is chosen in the tree: seen
+        // where the grain's shaft crosses the lit face.
+        auto shaft = [&] { return w.grab().toImage().pixelColor(view->mapTo(&w, onScreen(w, 4, 10, 15))); };
+        QTRY_VERIFY2(shaft().red() < 180 && shaft().blue() > 25, qPrintable(shaft().name()));
+        if (!screenshot.isEmpty())
+            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-pick.png");
+        clickLaidOut(props->findChild<QPushButton *>("grainOut"));
+        QTRY_COMPARE(gf::core::grainWords(lies(study).at("Part")), QString("along z, across y"));
+        QCOMPARE(props->findChild<QLabel *>("lies:Part")->text(), QString("along z, across y"));
+
+        // Typed at an angle; and what says nothing is not taken.
+        auto *along = props->findChild<QLineEdit *>("grainAlong");
+        along->setText("sideways");
+        clickLaidOut(props->findChild<QPushButton *>("applyGrain"));
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Along takes an axis (x, -y) or three numbers"));
+        along->setText("0, 0.5, 1");
+        clickLaidOut(props->findChild<QPushButton *>("applyGrain"));
+        QTRY_COMPARE(gf::core::grainWords(lies(study).at("Part")), QString("along (0, 0.5, 1), across y"));
+        if (!screenshot.isEmpty()) {
+            w.findChild<QAction *>("pqXPlus")->trigger();
+            QTest::qWait(300);
+            w.grab().save(screenshot);
+        }
+
+        // The ring: its bore gives the axis its growth rings go round.
+        const QString ring = dir.filePath("quarter-ring");
+        QVERIFY2(gf::core::makeByDirection(ring, "Spruce", &error), qPrintable(error));
+        QVERIFY(w.openStudy(ring));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        w.findChild<QAction *>("pqXMinus")->trigger();
+        const double c = std::sqrt(0.5);
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 20 * c, 20 * c, 2));
+        QVERIFY(props->findChild<QPushButton *>("grainRound") && !props->findChild<QPushButton *>("grainOut"));
+        clickLaidOut(props->findChild<QPushButton *>("grainRound"));
+        QTRY_COMPARE(gf::core::grainWords(lies(ring).at("Part")), QString("along z, round the pith through 0, 0, 0"));
+        if (!screenshot.isEmpty()) {
+            QTest::qWait(300);
+            w.grab().save(screenshot.chopped(4) + "-ring.png");
+        }
+
+        // Not said: the next step asks for it.
+        QFile file(ring + "/study.json");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object(), setup = root["setup"].toObject();
+        file.close();
+        setup.remove("directions");
+        root["setup"] = setup;
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(root).toJson());
+        file.close();
+        QVERIFY(w.openStudy(ring));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        QVERIFY2(hint->text().startsWith("Say which way Spruce lies in Part"), qPrintable(hint->text()));
+    }
+
     // The ceramic strip on steel (examples/piezo-strip) by clicks: poled out of a face, an
     // electrode on it and one between the two parts, held at its end.
     void a_piezo_strip_is_set_up_in_the_window()

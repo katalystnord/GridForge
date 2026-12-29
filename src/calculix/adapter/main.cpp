@@ -25,6 +25,7 @@
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
+#include "calculix/GrainStress.h"
 #include "calculix/FrequencyResponse.h"
 #include "calculix/Impact.h"
 #include "calculix/HeatFlow.h"
@@ -341,6 +342,7 @@ int main(int argc, char *argv[])
         gf::calculix::timesFromTheShaking(results, *setup.steps.back().overTime);
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
+    const QString besideTheGrain = gf::calculix::addGrainStresses(results, setup);
     // Natural frequencies: those in the range asked for, each by the number it has
     // from the lowest up. ccx could leave the others out itself, but then says
     // neither how far it looked nor, with none left, anything at all.
@@ -431,6 +433,8 @@ int main(int argc, char *argv[])
     notes << gf::calculix::elasticNotes(resting, setup.units);
     const QStringList beware = notes;  // the rest only says how to read what is there
     notes << gf::calculix::readingNotes(results, setup);
+    if (!besideTheGrain.isEmpty())
+        notes << besideTheGrain;
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     if (!setup.quickLook.isEmpty())

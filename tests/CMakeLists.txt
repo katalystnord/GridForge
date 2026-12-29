@@ -1054,6 +1054,13 @@ add_test(NAME wood_is_stiff_by_its_grain COMMAND test_grain)
 #   a group renamed without its directions (setup.directions: no group "Block");
 #   a card's values of both kinds taken together; a shear modulus not read as a
 #   pressure; thermal stress let through: each red here.
+# And of the window and the results, ten more the same day, each seen red:
+#   across left where it was as along is laid the same way; a log kept round its pith once its
+#   Y is said; a direction not said, not told in the tree; the shear modulus of a material made one by direction
+#   E and not E / 2 (1 + nu): here. A round face's axis not let lean, and any curved face taken for
+#   a cylinder: test_outer_surface. A log's arrow through the part and not on its pith: test_markers.
+#   Nodes two lays share given one's stress, and half the sum across the grain for the largest: test_mesh_to_ccx.
+#   Arrows left in ember once a face is picked: the walkthrough (wood_is_laid_by_a_face_picked).
 # NEGATIVE CHECKS, 2026-11-17, deck writer and the round trip: the 9
 # writer cases written first, all red against a stub (24 checks). Two
 # round-trip expectations were wrong and corrected: the .frd keeps six
@@ -1504,7 +1511,7 @@ add_test(NAME a_folded_quadratic_element_is_mended COMMAND test_second_order_rep
 # The mesh's outer surface, each triangle on its geometry face: the box's
 # six faces have areas known without a mesher (fixtures/step/README.md).
 add_executable(test_outer_surface test_outer_surface.cpp)
-target_link_libraries(test_outer_surface PRIVATE gf_mesh gf_gmsh)
+target_link_libraries(test_outer_surface PRIVATE gf_mesh gf_gmsh VTK::FiltersGeneral VTK::CommonTransforms)
 target_compile_definitions(test_outer_surface PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_outer_surface_knows_its_geometry_faces COMMAND test_outer_surface)

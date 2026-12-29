@@ -288,6 +288,12 @@ private:
     // plane of symmetry, in place of the load form.
     void showFlowForm(const QString &key, const QJsonObject &entry);
     void showPoling(const QString &key, const QJsonObject &entry);
+    // Which way a material stiffer one way than another lies (study spec 4.3): by the face
+    // picked, and typed in the material's own Properties.
+    QString groupLying(const std::vector<int> &faces) const;
+    void showGrainOfFace();
+    void showGrain(const QString &material);
+    void layGrain(const QString &group, const core::Grain &grain);
     void pole(bool into);
     bool isCeramic(int solid) const;
     void showPotentialForm(const QString &key, const QJsonObject &entry);

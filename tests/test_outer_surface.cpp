@@ -16,6 +16,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <vtkTransform.h>
+#include <vtkTransformPolyDataFilter.h>
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkIdList.h>
@@ -284,6 +286,49 @@ CASE(a_flat_faces_outward_normal_and_centre_are_measured)
     CHECK(problem == QString("faces %1 and %2 do not face the same way").arg(std::min(plusX, minusX)).arg(std::max(plusX, minusX)));
     CHECK(!outwardNormal(s, {plusX, plusY}, &problem));
     CHECK(!outwardNormal(s, {99}, &problem) && problem == "face 99 is not on the surface");
+}
+
+CASE(a_round_face_gives_its_axis_however_it_lies)
+{
+    // The quarter ring's bore (radius 10) and outside (20) about z, a quarter of each; then the
+    // same ring turned and moved, its axis known from how.
+    const ResultsSeries ring = mesh("quarter-ring.step", 2);
+    vtkSmartPointer<vtkPolyData> s = outerSurface(ring);
+    QString problem;
+    for (const auto &[face, radius] : {std::pair{6, 10.0}, std::pair{1, 20.0}}) {
+        const auto a = roundAxis(s, {face}, &problem);
+        CHECK(a && problem.isEmpty());
+        if (!a)
+            continue;
+        CHECK((a->along == std::array<double, 3>{0, 0, 1}) && (a->at == std::array<double, 3>{0, 0, 0}));
+        CHECK(std::abs(a->radius - radius) < 1e-5 * radius);
+        if (std::abs(a->radius - radius) >= 1e-5 * radius)
+            std::printf("  (face %d: radius %.10g, at %.3g %.3g)\n", face, a->radius, a->at[0], a->at[1]);
+    }
+    vtkNew<vtkTransform> way;
+    way->Translate(100, -40, 7);
+    way->RotateWXYZ(33, 0.6, 0.8, 0);
+    vtkNew<vtkTransformPolyDataFilter> moved;
+    moved->SetInputData(s);
+    moved->SetTransform(way);
+    moved->Update();
+    const auto a = roundAxis(moved->GetOutput(), {6}, &problem);
+    CHECK(a.has_value());
+    if (a) {
+        const double *z = way->TransformDoubleVector(0, 0, 1);
+        const std::array<double, 3> along{z[0], z[1], z[2]};
+        const double by = 100 * along[0] - 40 * along[1] + 7 * along[2];
+        const double sign = a->along[0] * along[0] + a->along[1] * along[1] + a->along[2] * along[2] > 0 ? 1 : -1;
+        const double from[3] = {100, -40, 7};
+        for (size_t k = 0; k < 3; ++k) {
+            CHECK(std::abs(sign * a->along[k] - along[k]) < 1e-6);
+            CHECK(std::abs(a->at[k] - (from[k] - by * along[k])) < 1e-4);
+        }
+    }
+    CHECK(!roundAxis(s, {4}, &problem) && problem == "face 4 is flat, not round");
+    CHECK(!roundAxis(s, {99}, &problem));
+    CHECK(!roundAxis(outerSurface(mesh("torus.step", 2)), {1}, &problem) && problem.startsWith("face 1 is not"));
+    CHECK(!roundAxis(outerSurface(mesh("ball.step", 2)), {1}, &problem) && problem.startsWith("face 1 is not"));
 }
 
 CASE(a_curved_face_has_no_one_normal)

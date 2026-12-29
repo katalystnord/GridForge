@@ -63,6 +63,7 @@ them apart.
 | openCFS | `sound pressure` | an acoustic resonance (4.18): its shape, the largest made 1 by GridForge |
 | GridForge | `current density`, `heat made` | the same way, A per the study's length squared and mW/mm3 or W/m3 |
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
+| GridForge | `stress along the grain (derived)`, `largest pull across the grain (derived)`, `shear along the grain (derived)` | of a material by direction (study spec 4.3): the first below 0 where pressed; the second the largest of every way square to the grain; NaN at a node of another material, or shared with a solid that lies another way, where ccx has averaged the two |
 | ccx | `DUCT` | how much of what the tearing law lets a metal stretch is used up: 1 and it tears (study spec 4.3) |
 | GridForge | `torn (derived)`, on elements | 1 where the element has torn away by then, else 0 (study spec 4.15); the window leaves those out, in ParaView a Threshold at 0 does. An element gone before the first time kept is not in the file |
 | GridForge | `... in the cycle (derived)`, `displacement furthest out (derived)` | a shaken part's cycle (study spec 4.12) |
