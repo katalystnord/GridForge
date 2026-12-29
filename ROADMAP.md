@@ -445,7 +445,7 @@ directions, coloured by kind, the selected one in ember.
 never a dependency. In order: a stiffness by direction (built 2026-12-29,
 in the window too, with stresses along and across the grain,
 [docs/grain.md](docs/grain.md)); a grain and a density that vary
-through the part, from a scan (built 2026-12-29, named in `study.json`; adding one in the window next); a marked
+through the part, from a scan (built 2026-12-29, in the window too); a marked
 volume meshed; a scan's inside compared with a solve's; a small cube's
 stiffness made a material card; flow through pores.
 

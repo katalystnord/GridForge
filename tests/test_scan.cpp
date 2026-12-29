@@ -368,6 +368,53 @@ CASE(where_the_grain_turns_fast_its_stresses_are_left_out)
     CHECK(out > 0 && out < box().points.front().grid->GetNumberOfPoints() / 2 && note.startsWith(QString("at %1 of ").arg(out)));
 }
 
+CASE(a_scan_is_given_to_a_group_and_taken_out)
+{
+    QString error;
+    ScanFile seen = lookAtScan(scans + "/slant.vti", &error);
+    CHECK(error.isEmpty() && seen.arrays.size() == 2 && seen.arrays[0].name == "grain" && seen.arrays[0].parts == 3 && seen.places == 48);
+    CHECK(std::abs(seen.size[2] - 0.03) < 1e-12);
+    seen = lookAtScan(scans + "/gradient.vti", &error);
+    CHECK(seen.arrays.size() == 1 && seen.arrays[0].parts == 1 && std::abs(seen.arrays[0].least - 0.3) < 1e-12 && std::abs(seen.arrays[0].most - 0.6) < 1e-12);
+    CHECK(lookAtScan(scans + "/README.md", &error).arrays.empty() && error.startsWith("README.md: a scan is read from"));
+
+    QTemporaryDir dir;
+    QFile study(dir.filePath("study.json"));
+    CHECK(study.open(QIODevice::WriteOnly));
+    QJsonObject setup = with(slanted(), {"scans"}, QJsonValue());
+    setup["directions"] = object(R"({"Block": {"along": {"x": 1}, "across": {"y": 1}}})");
+    study.write(QJsonDocument(QJsonObject{{"format", "gridforge-study"}, {"version", "1.0"}, {"steps", QJsonArray{}}, {"setup", setup}}).toJson());
+    study.close();
+    // Its file kept, once however often it is given; another of its name beside it.
+    QString kept;
+    CHECK(keepScan(dir.path(), scans + "/slant.vti", &kept, &error) && kept == "inputs/slant.vti");
+    CHECK(keepScan(dir.path(), scans + "/slant.vti", &kept, &error) && kept == "inputs/slant.vti");
+    CHECK(keepScan(dir.path(), dir.filePath("inputs/slant.vti"), &kept, &error) && kept == "inputs/slant.vti");
+    QDir().mkpath(dir.filePath("other"));
+    CHECK(QFile::copy(scans + "/gradient.vti", dir.filePath("other/slant.vti")));
+    CHECK(keepScan(dir.path(), dir.filePath("other/slant.vti"), &kept, &error) && kept == "inputs/slant-2.vti");
+
+    // The grain in place of the way said by hand; the density only for a material that has its own.
+    const Scan grain{"inputs/slant.vti", "m", "grain", "rings", {}, {}, {}}, density{"inputs/slant-2.vti", "mm", {}, {}, "density", "g/cm^3", {}};
+    CHECK(giveScan(dir.path(), "Block", grain, {}, &error));
+    Study now = readStudy(dir.path(), &error);
+    CHECK(error.isEmpty() && now.setup.directions.empty() && now.setup.grainFromScan("Block"));
+    CHECK(!giveScan(dir.path(), "Block", density, ByDensity{2, {}, 5e-10}, &error) && error.startsWith("give Wood its Density first"));
+    CHECK(!giveScan(dir.path(), "Pulled", grain, {}, &error) && error == "give Pulled a material first");
+    CHECK(removeScan(dir.path(), "Block", &error));
+    now = readStudy(dir.path(), &error);
+    CHECK(now.setup.scans.empty() && QFile::exists(dir.filePath("inputs/slant.vti")));
+
+    CHECK(study.open(QIODevice::WriteOnly));
+    study.write(QJsonDocument(QJsonObject{{"format", "gridforge-study"}, {"version", "1.0"}, {"steps", QJsonArray{}}, {"setup", with(with(pulled(), {"scans"}, QJsonValue()), {"materials", "Foam", "by density"}, QJsonValue())}}).toJson());
+    study.close();
+    CHECK(!giveScan(dir.path(), "Block", grain, {}, &error) && error.startsWith("Foam is as stiff all ways round"));
+    CHECK(giveScan(dir.path(), "Block", density, ByDensity{2, {}, 5e-10}, &error));
+    now = readStudy(dir.path(), &error);
+    const Material *foam = now.setup.material("Foam");
+    CHECK(foam && foam->byDensity && foam->byDensity->power == 2 && foam->byDensity->most == 5e-10 && now.setup.scans.at("Block").densityUnit == "g/cm^3");
+}
+
 CASE(a_scan_that_has_the_grain_is_asked_for_no_other)
 {
     // Not said to be missing in the tree; and a material made stiffer one way is not laid where a scan lays it.

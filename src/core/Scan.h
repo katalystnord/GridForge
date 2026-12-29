@@ -40,6 +40,20 @@ extern const char *const kScanDensity;  // in the study's units
 double metresIn(const QString &lengthUnit);
 double kilogramsPerCubicMetreIn(const QString &densityUnit);
 
+// What is in a scan's file, to choose from.
+struct ScanFile {
+    struct Array {
+        QString name;
+        int parts = 1;               // numbers to a place: 1 a density, 3 a direction
+        double least = 0, most = 0;  // of 1: its values, those that are numbers
+    };
+    std::vector<Array> arrays;
+    std::array<double, 3> size{};  // from end to end, in the file's own lengths
+    long long places = 0;          // voxels or cells
+};
+// On a fault, one without arrays and *error.
+ScanFile lookAtScan(const QString &path, QString *error);
+
 struct ScanValues {
     std::vector<std::array<double, 3>> along, across;  // empty: the scan has none
     std::vector<double> density;                       // in the file's unit

@@ -1001,6 +1001,81 @@ private slots:
 
     // Wood in the window: made of a material the same all ways round, its grain laid out of a face,
     // typed at an angle, and round the bore of a ring.
+    void a_scan_of_a_parts_inside_is_chosen_in_the_window()
+    {
+        QTemporaryDir dir;
+        QString error, note;
+        const QString study = dir.filePath("box"), scans = QString(GF_FIXTURES) + "/scan/";
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 5, &error), qPrintable(error));
+        QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
+        QVERIFY2(gf::core::addMaterial(study, "Spruce", {{"YoungsModulus", 11000}, {"PoissonRatio", 0.37}, {"Density", 4e-10}}, {}, &error), qPrintable(error));
+        QVERIFY2(gf::core::giveMaterial(study, "Part", "Spruce", &note, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1500, 1400);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto choose = [&](const char *name, const QString &what) {
+            auto *c = props->findChild<QComboBox *>(name);
+            QVERIFY2(c && c->findData(what) >= 0, name);
+            c->setCurrentIndex(c->findData(what));
+        };
+        tree->setCurrentItem(findItem(tree, "Spruce"));
+        QVERIFY(props->findChild<QPushButton *>("addScan:Part"));
+
+        // A density: what the file holds is shown, and nothing it does not say is taken for granted.
+        w.readScan("Part", scans + "gradient.vti");
+        QTRY_VERIFY(props->findChild<QWidget *>("scanForm"));
+        QCOMPARE(props->findChild<QLabel *>("scanSize")->text(), QString("10 x 20 x 30 in its own lengths; the model is 10 x 20 x 30 mm"));
+        QVERIFY(!props->findChild<QComboBox *>("scanAlong"));
+        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        QVERIFY(messages->toPlainText().contains("choose what the scan's lengths are in"));
+        choose("scanLength", "mm");
+        choose("scanDensity", "density");
+        QCOMPARE(props->findChild<QLabel *>("scanRange")->text(), QString("0.3 to 0.6"));
+        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        QVERIFY(messages->toPlainText().contains("choose what its density is in"));
+        choose("scanDensityUnit", "g/cm^3");
+        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        QVERIFY(messages->toPlainText().contains("give the power"));
+        props->findChild<QLineEdit *>("scanPower")->setText("2");
+        props->findChild<QLineEdit *>("scanMost")->setText("500");
+        if (!screenshot.isEmpty())
+            QTest::qWait(300), w.grab().save(screenshot);
+        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        QTRY_VERIFY(props->findChild<QLabel *>("scan:Part"));
+        gf::core::Setup now = gf::core::readStudy(study, &error).setup;
+        QCOMPARE(now.scans.at("Part").file, QString("inputs/gradient.vti"));
+        QVERIFY(std::abs(*now.material("Spruce")->byDensity->most / 5e-10 - 1) < 1e-12);
+
+        // Taken out; then a grain, once the material has one to lay.
+        clickLaidOut(props->findChild<QPushButton *>("removeScan:Part"));
+        QTRY_VERIFY(props->findChild<QPushButton *>("addScan:Part"));
+        QVERIFY(gf::core::readStudy(study, &error).setup.scans.empty());
+        clickLaidOut(props->findChild<QPushButton *>("makeByDirection"));
+        QTRY_VERIFY(props->findChild<QWidget *>("grainForm"));
+        w.readScan("Part", scans + "slant.vti");
+        QTRY_VERIFY(props->findChild<QComboBox *>("scanAlong"));
+        choose("scanLength", "m");
+        choose("scanAlong", "grain");
+        choose("scanAcross", "rings");
+        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        QTRY_VERIFY(props->findChild<QLabel *>("scan:Part"));
+        QVERIFY(!props->findChild<QWidget *>("grainForm"));  // the scan lays it
+        now = gf::core::readStudy(study, &error).setup;
+        QVERIFY(now.grainFromScan("Part") && now.directions.empty());
+        if (!screenshot.isEmpty())
+            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-grain.png");
+
+        // One that cannot be read says why, and changes nothing.
+        w.readScan("Part", scans + "README.md");
+        QTRY_VERIFY(messages->toPlainText().contains("Cannot take the scan: README.md: a scan is read from .vti"));
+        QVERIFY(!props->findChild<QWidget *>("scanForm"));
+    }
+
     void wood_is_laid_by_a_face_picked()
     {
         QTemporaryDir dir;

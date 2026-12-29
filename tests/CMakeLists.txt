@@ -1057,6 +1057,10 @@ endif()
 #   not taken into the study's units; the scan left out of what a solve goes by; a material made by direction laid
 #   over a scan's grain; a scan's grain said to be missing in the tree; every element the first one's way; a stiffness
 #   not held below the least and above the most; the stresses kept where the grain turns by up to 80 degrees.
+# And of adding one in the window, the same day, seven more, each seen red: the way said by hand left beside the
+#   scan's; another file of the same name taken for the one kept; a density for a material without its own; the
+#   least value misread: here. The least value again, lengths not asked for, a limit not taken from kg/m3, and the
+#   form for laying the grain still shown under a scan's: the walkthrough (a_scan_of_a_parts_inside_is_chosen_in_the_window).
 # Beside a published beam of 88933 elements, by hand and not in the suite: docs/grain.md.
 # Stiffness by direction: its nine values, which way they lie, cards, refusals.
 # Its answers in ccx are test_mesh_to_ccx's (box-grain, box-slant-grain, ring-grain).

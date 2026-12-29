@@ -122,6 +122,15 @@ bool removeContact(const QString &folder, int index, QString *error);
 
 // Which way the material of a group of solids lies there (study spec 4.3, "directions").
 bool layGrain(const QString &folder, const QString &group, const Grain &grain, QString *error);
+// A scan's file put in the study's inputs/, its place there in *kept: one there already is taken as it is, and
+// another of its name is numbered beside it. It may be large: not for the window's own thread.
+bool keepScan(const QString &folder, const QString &path, QString *kept, QString *error);
+// What a scan in the study says of a group's inside (study spec 4.3, "From a scan"), in place of the directions
+// said by hand where it has them; with a density, how the stiffness of the group's material goes with it. False with
+// *error where it cannot be solved so: a grain for a material as stiff all ways round, a density for one without its own.
+bool giveScan(const QString &folder, const QString &group, const Scan &scan, const std::optional<ByDensity> &by, QString *error);
+// Taken out again; the file stays in the study.
+bool removeScan(const QString &folder, const QString &group, QString *error);
 // A material given the nine values by direction that are the same as its Young's modulus and Poisson's
 // ratio, the study's or its card's, to be changed from there; laid along x, across y wherever it is, which
 // for such values is any way. The solve is the same, to a millionth, until one is changed.

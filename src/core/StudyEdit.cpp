@@ -1941,6 +1941,124 @@ bool makeByDirection(const QString &folder, const QString &material, QString *er
         error);
 }
 
+bool keepScan(const QString &folder, const QString &path, QString *kept, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    const QFileInfo scan(path);
+    if (!scan.isFile())
+        return refuse("no scan at " + path);
+    if (error)
+        error->clear();
+    const QDir dir(folder);
+    const QString inputs = QFileInfo(dir.filePath("inputs")).canonicalFilePath();
+    if (!inputs.isEmpty() && scan.dir().canonicalPath() == inputs) {
+        *kept = "inputs/" + scan.fileName();
+        return true;
+    }
+    if (!dir.mkpath("inputs"))
+        return refuse("cannot make " + dir.filePath("inputs"));
+    // Held side by side a piece at a time: it may be larger than the memory.
+    auto same = [&](const QString &there) {
+        QFile a(path), b(there);
+        if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly) || a.size() != b.size())
+            return false;
+        while (!a.atEnd())
+            if (a.read(1 << 22) != b.read(1 << 22))
+                return false;
+        return true;
+    };
+    QString name = scan.fileName();
+    for (int n = 2; QFile::exists(dir.filePath("inputs/" + name)); ++n) {
+        if (same(dir.filePath("inputs/" + name))) {
+            *kept = "inputs/" + name;
+            return true;
+        }
+        name = QString("%1-%2.%3").arg(scan.completeBaseName()).arg(n).arg(scan.suffix());
+    }
+    if (!QFile::copy(path, dir.filePath("inputs/" + name))) {
+        QFile::remove(dir.filePath("inputs/" + name));  // half of one, on a full disk
+        return refuse("cannot copy " + path + " into " + dir.filePath("inputs"));
+    }
+    *kept = "inputs/" + name;
+    return true;
+}
+
+bool giveScan(const QString &folder, const QString &group, const Scan &scan, const std::optional<ByDensity> &by, QString *error)
+{
+    auto refuse = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    QString why;
+    const Study before = readStudy(folder, &why);
+    if (!why.isEmpty())
+        return refuse(why);
+    const auto given = before.setup.assign.find(group);
+    if (given == before.setup.assign.end())
+        return refuse(QString("give %1 a material first").arg(group));
+    Setup filled = before.setup;
+    fillFromCards(filled, folder, &why);
+    if (!why.isEmpty())
+        return refuse(why);
+    const Material *m = filled.material(given->second);
+    if (!scan.along.isEmpty() && !byDirection(*m))
+        return refuse(QString("%1 is as stiff all ways round, and has no grain to lay: make it stiffer one way first").arg(m->name));
+    if (!scan.density.isEmpty() && !m->values.count("Density"))
+        return refuse(QString("give %1 its Density first: the stiffness it has is that at its own density, and goes by the scan's from there").arg(m->name));
+    if (!scan.density.isEmpty() && !by)
+        return refuse("say how the stiffness goes with the density");
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), scans = setup.value("scans").toObject();
+            QJsonObject one{{"file", scan.file}, {"length", scan.length}};
+            if (!scan.along.isEmpty()) {
+                one["along"] = scan.along;
+                one["across"] = scan.across;
+                QJsonObject directions = setup.value("directions").toObject();
+                directions.remove(group);
+                setup["directions"] = directions;
+            }
+            if (!scan.density.isEmpty()) {
+                one["density"] = scan.density;
+                one["density unit"] = scan.densityUnit;
+                QJsonObject law{{"power", by->power}};
+                if (by->least)
+                    law["least"] = *by->least;
+                if (by->most)
+                    law["most"] = *by->most;
+                QJsonObject materials = setup.value("materials").toObject(), material = materials.value(given->second).toObject();
+                material["by density"] = law;
+                materials[given->second] = material;
+                setup["materials"] = materials;
+            }
+            scans[group] = one;
+            setup["scans"] = scans;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+bool removeScan(const QString &folder, const QString &group, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), scans = setup.value("scans").toObject();
+            scans.remove(group);
+            setup["scans"] = scans;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
 bool addCeramic(const QString &folder, const QString &name, const QString &ceramic, QString *error)
 {
     const QString named = name.trimmed();

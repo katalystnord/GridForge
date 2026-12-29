@@ -200,6 +200,8 @@ public:
     // applied with Apply. False, and said, if the file cannot be read or no
     // material's plastic curve is shown.
     bool readPlasticCurveFile(const QString &path);
+    // A scan of a group's inside looked at beside the window, then offered in its material's Properties.
+    void readScan(const QString &group, const QString &path);
     // The Add Material form's foam terms filled in from a compression test
     // (core/FoamFit). False, and said, for a file that is none, or no such form.
     bool fitFoamTo(const QString &path);
@@ -294,6 +296,9 @@ private:
     void showGrainOfFace();
     void showGrain(const QString &material);
     void layGrain(const QString &group, const core::Grain &grain);
+    void showScans(const QString &material);
+    void onScanRead();
+    void useScan(const core::Scan &scan, const std::optional<core::ByDensity> &by);
     void pole(bool into);
     bool isCeramic(int solid) const;
     void showPotentialForm(const QString &key, const QJsonObject &entry);
@@ -431,6 +436,16 @@ private:
     bool m_readAgain = false;
     bool jobRunning() const { return m_preparing || m_runner.running(); }
     QFutureWatcher<RunReady> m_prepareWatch;
+    // A scan being added: looked at, offered, then copied into the study.
+    struct ScanSeen {
+        QString folder, group, path, error;
+        core::ScanFile file;
+        bool kept = false;     // copied: `scan` has its place in the study
+        core::Scan scan;
+        std::optional<core::ByDensity> by;
+    };
+    QFutureWatcher<ScanSeen> m_scanWatch;
+    ScanSeen m_scanSeen;  // offered now; no group: none is
     bool m_preparing = false, m_prepareStopped = false;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;

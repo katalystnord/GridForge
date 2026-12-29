@@ -20,6 +20,7 @@
 #include "gui/FlowForm.h"
 #include "gui/PotentialForm.h"
 #include "gui/GrainForm.h"
+#include "gui/ScanForm.h"
 #include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
 #include "gui/SpinForm.h"
@@ -382,6 +383,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_runner, &core::JobRunner::finished, this, &MainWindow::onJobFinished);
 
     connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
+    connect(&m_scanWatch, &QFutureWatcher<ScanSeen>::finished, this, &MainWindow::onScanRead);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
@@ -431,6 +433,8 @@ MainWindow::~MainWindow()
     m_studyRun.disconnect(this);
     m_prepareWatch.disconnect(this);
     m_prepareWatch.waitForFinished();
+    m_scanWatch.disconnect(this);
+    m_scanWatch.waitForFinished();
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -3702,21 +3706,149 @@ void MainWindow::showGrainOfFace()
 
 // In the material's Properties: for each group it is on, which way it lies there; and for a material the
 // same all ways round, a way to make it one that is not.
+void MainWindow::readScan(const QString &group, const QString &path)
+{
+    if (m_scanWatch.isRunning()) {
+        say(tr("A scan is being read; wait for it"), Tone::Warning);
+        return;
+    }
+    say(tr("Reading %1...").arg(QFileInfo(path).fileName()));
+    m_scanWatch.setFuture(QtConcurrent::run([folder = m_study.folder, group, path] {
+        ScanSeen seen{folder, group, path, {}, {}, false, {}, {}};
+        seen.file = core::lookAtScan(path, &seen.error);
+        return seen;
+    }));
+}
+
+void MainWindow::useScan(const core::Scan &scan, const std::optional<core::ByDensity> &by)
+{
+    if (m_scanWatch.isRunning())
+        return;
+    say(tr("Copying %1 into the study...").arg(QFileInfo(m_scanSeen.path).fileName()));
+    m_scanWatch.setFuture(QtConcurrent::run([seen = m_scanSeen, scan, by]() mutable {
+        seen.scan = scan;
+        seen.by = by;
+        seen.kept = core::keepScan(seen.folder, seen.path, &seen.scan.file, &seen.error);
+        return seen;
+    }));
+}
+
+void MainWindow::onScanRead()
+{
+    const ScanSeen seen = m_scanWatch.result();
+    if (seen.folder != m_study.folder)
+        return;  // another study was opened meanwhile
+    if (!seen.error.isEmpty()) {
+        say(tr("Cannot take the scan: %1").arg(seen.error), Tone::Problem);
+        return;
+    }
+    const auto given = m_study.setup.assign.find(seen.group);
+    if (given == m_study.setup.assign.end()) {
+        say(tr("Cannot take the scan: %1 has no material now").arg(seen.group), Tone::Problem);
+        return;
+    }
+    const QString key = "material:" + given->second;
+    if (!seen.kept) {
+        m_scanSeen = seen;
+        say(tr("%1: say what its lengths are in and what to take from it, in Properties").arg(QFileInfo(seen.path).fileName()));
+        if (selectedKey() == key)
+            showProperties(m_tree->currentItem());
+        else
+            selectKey(key);
+        if (auto *form = m_properties->findChild<ScanForm *>())
+            QTimer::singleShot(0, form, [this, form] {
+                for (QWidget *up = m_properties; up; up = up->parentWidget())
+                    if (auto *area = qobject_cast<QScrollArea *>(up)) {
+                        area->ensureWidgetVisible(form);
+                        break;
+                    }
+            });
+        return;
+    }
+    QString error;
+    if (!core::giveScan(m_study.folder, seen.group, seen.scan, seen.by, &error)) {
+        say(tr("Cannot use the scan: %1").arg(error), Tone::Problem);
+        return;
+    }
+    m_scanSeen = {};
+    say(tr("%1 takes the inside of %2 from %3").arg(given->second, seen.group, seen.scan.file), Tone::Done);
+    reopenAt(key);
+}
+
+void MainWindow::showScans(const QString &material)
+{
+    const core::Material *m = m_study.setup.material(material);
+    if (!m || !m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !core::neededValues(m_study.setup).contains("YoungsModulus"))
+        return;
+    for (const auto &[group, given] : m_study.setup.assign) {
+        if (given != material)
+            continue;
+        if (m_scanSeen.group == group && m_scanSeen.folder == m_study.folder) {
+            double b[6] = {0, 0, 0, 0, 0, 0};
+            if (m_outside)
+                m_outside->GetBounds(b);
+            auto *form = new ScanForm(m_scanSeen.file, core::byDirection(*m, m_study.folder, m_study.setup.units), {b[1] - b[0], b[3] - b[2], b[5] - b[4]},
+                                      m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m->byDensity, m_study.setup.units, m_properties);
+            auto *title = new QLabel(tr("%1, for %2").arg(QFileInfo(m_scanSeen.path).fileName(), group), m_properties);
+            title->setWordWrap(true);
+            m_propertyForm->addRow(title);
+            m_propertyForm->addRow(form);
+            connect(form, &ScanForm::cancelClicked, this, [this] {
+                m_scanSeen = {};
+                QTimer::singleShot(0, this, [this] { showProperties(m_tree->currentItem()); });  // the form goes with it
+            });
+            connect(form, &ScanForm::applyClicked, this, [this, form] {
+                QString problem;
+                const auto scan = form->scan(&problem);
+                const auto by = scan && !scan->density.isEmpty() ? form->byDensity(&problem) : std::nullopt;
+                if (!scan || (!scan->density.isEmpty() && !by)) {
+                    say(tr("Cannot use the scan: %1").arg(problem), Tone::Problem);
+                    return;
+                }
+                useScan(*scan, by);
+            });
+            continue;
+        }
+        const auto has = m_study.setup.scans.find(group);
+        if (has != m_study.setup.scans.end()) {
+            const core::Scan &scan = has->second;
+            const QString gives = scan.along.isEmpty() ? tr("its density") : scan.density.isEmpty() ? tr("which way its grain runs") : tr("which way its grain runs, and its density");
+            auto *from = new QLabel(tr("%1: %2, place by place").arg(scan.file, gives), m_properties);
+            from->setObjectName("scan:" + group);
+            from->setWordWrap(true);
+            m_propertyForm->addRow(tr("Scan of %1").arg(group), from);
+            auto *out = new QPushButton(tr("Take the scan out"), m_properties);
+            out->setObjectName("removeScan:" + group);
+            m_propertyForm->addRow(QString(), out);
+            connect(out, &QPushButton::clicked, this, [this, group, material] {
+                QString error;
+                if (!core::removeScan(m_study.folder, group, &error)) {
+                    say(tr("Cannot: %1").arg(error), Tone::Problem);
+                    return;
+                }
+                say(tr("%1 is the same throughout again; the scan stays in the study's inputs").arg(group), Tone::Done);
+                reopenAt("material:" + material);
+            });
+            continue;
+        }
+        auto *add = new QPushButton(tr("Scan of %1's inside...").arg(group), m_properties);
+        add->setObjectName("addScan:" + group);
+        add->setToolTip(tr("Its density, and which way its grain runs, place by place, from a file of voxels (.vti) or cells (.vtu), as a CT scan gives them"));
+        m_propertyForm->addRow(QString(), add);
+        connect(add, &QPushButton::clicked, this, [this, group] {
+            const QString path = QFileDialog::getOpenFileName(this, tr("A scan of the inside of %1").arg(group), m_study.folder, tr("Scans (*.vti *.vtu);;All files (*)"));
+            if (!path.isEmpty())
+                readScan(group, path);
+        });
+    }
+}
+
 void MainWindow::showGrain(const QString &material)
 {
     const core::Material *m = m_study.setup.material(material);
     if (!m)
         return;
-    for (const auto &[group, scan] : m_study.setup.scans) {
-        const auto given = m_study.setup.assign.find(group);
-        if (given == m_study.setup.assign.end() || given->second != material)
-            continue;
-        const QString gives = scan.along.isEmpty() ? tr("its density") : scan.density.isEmpty() ? tr("which way its grain runs") : tr("which way its grain runs, and its density");
-        auto *from = new QLabel(tr("%1: %2, place by place").arg(scan.file, gives), m_properties);
-        from->setObjectName("scan:" + group);
-        from->setWordWrap(true);
-        m_propertyForm->addRow(tr("Scan of %1").arg(group), from);
-    }
+    showScans(material);
     if (!core::byDirection(*m, m_study.folder, m_study.setup.units)) {
         const QStringList needs = core::neededValues(m_study.setup);
         if (!m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !needs.contains("YoungsModulus"))

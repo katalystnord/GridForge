@@ -32,8 +32,11 @@ averaged stress for both, so the three are left out there, and the run says so.
 
 A CT scan shows where the grain runs round a knot and how dense the wood is. A file with these, as voxels (`.vti`) or cells
 (`.vtu`), can be named in the study (its specification, section 4.3, "From a scan"); any program that writes such files will do. Each element
-then has its own grain and its own density, and its stiffness goes with the density by a power you give. Adding a scan is done in `study.json` for
-now; the window shows what is there, and the results carry each element's grain and density.
+then has its own grain and its own density, and its stiffness goes with the density by a power you give.
+
+In the window, the material's Properties have "Scan of ...'s inside..." for each part made of it. GridForge reads the file, says how
+large it is beside the model and what values it holds, and asks what its lengths and its density are in, as the file does
+not say. The file is copied into the study. The results carry each element's grain and density.
 
 Each element takes the mean of the scan inside it. That matters: a scan is speckled, and where the stiffness goes with the
 square of the density, a mean is softer than a pick of single voxels. On the beam below, whose published model has a density in
@@ -90,5 +93,5 @@ law, nor the beam against its test. Two small blocks with answers by hand are in
 ## Not there yet
 
 - A limit to hold the stresses along and across the grain against.
-- Adding a scan in the window.
+- Seeing the scan in the window before the solve.
 - Finding the grain in a plain CT scan, which holds densities alone: the file has to have its directions already.

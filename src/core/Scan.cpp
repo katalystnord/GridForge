@@ -85,6 +85,47 @@ struct Source {
     vtkNew<vtkGenericCell> cell;
     double size = 0;  // of a voxel, its shortest side; or of a cell
 
+    // The file read; null and *why where it cannot be. `name` is what to call it.
+    vtkDataSet *open(const QString &path, const QString &name, QString *why)
+    {
+        const QByteArray file = path.toUtf8();
+        if (!QFileInfo(path).isFile()) {
+            *why = QString("no scan %1").arg(name);
+            return nullptr;
+        }
+        if (path.endsWith(".vti", Qt::CaseInsensitive)) {
+            vtkNew<vtkXMLImageDataReader> reader;
+            reader->SetFileName(file.constData());
+            reader->Update();
+            image = reader->GetOutput();
+            if (!image || image->GetNumberOfCells() < 1 || image->GetDataDimension() != 3) {
+                *why = QString("%1 holds no voxels in three directions").arg(name);
+                return nullptr;
+            }
+            const double *s = image->GetSpacing();
+            size = std::min({s[0], s[1], s[2]});
+            return image;
+        }
+        if (path.endsWith(".vtu", Qt::CaseInsensitive)) {
+            vtkNew<vtkXMLUnstructuredGridReader> reader;
+            reader->SetFileName(file.constData());
+            reader->Update();
+            cells = reader->GetOutput();
+            if (!cells || cells->GetNumberOfCells() < 1) {
+                *why = QString("%1 holds no cells").arg(name);
+                return nullptr;
+            }
+            locator->SetDataSet(cells);
+            locator->BuildLocator();
+            double b[6];
+            cells->GetBounds(b);
+            size = std::cbrt((b[1] - b[0]) * (b[3] - b[2]) * (b[5] - b[4]) / double(cells->GetNumberOfCells()));
+            return cells;
+        }
+        *why = QString("%1: a scan is read from .vti (voxels) or .vtu (cells)").arg(name);
+        return nullptr;
+    }
+
     // What the value at x is made of, in the file's cells and in its points; false outside it.
     bool at(const Vec &x, vtkIdType *in, Shares *points)
     {
@@ -131,6 +172,37 @@ struct Source {
 
 } // namespace
 
+ScanFile lookAtScan(const QString &path, QString *error)
+{
+    ScanFile out;
+    Source source;
+    QString why;
+    vtkDataSet *data = source.open(path, QFileInfo(path).fileName(), &why);
+    if (data) {
+        double b[6];
+        data->GetBounds(b);
+        out.size = {b[1] - b[0], b[3] - b[2], b[5] - b[4]};
+        out.places = data->GetNumberOfCells();
+        for (vtkFieldData *f : {static_cast<vtkFieldData *>(data->GetCellData()), static_cast<vtkFieldData *>(data->GetPointData())})
+            for (int k = 0; k < f->GetNumberOfArrays(); ++k) {
+                vtkDataArray *a = f->GetArray(k);
+                if (!a || !a->GetName() || (a->GetNumberOfComponents() != 1 && a->GetNumberOfComponents() != 3))
+                    continue;
+                const QString name = QString::fromUtf8(a->GetName());
+                if (std::any_of(out.arrays.begin(), out.arrays.end(), [&](const ScanFile::Array &o) { return o.name == name; }))
+                    continue;  // of the cells and of the points: the cells' is read
+                double range[2] = {0, 0};
+                a->GetFiniteRange(range, 0);
+                out.arrays.push_back({name, a->GetNumberOfComponents(), range[0], range[1]});
+            }
+        if (out.arrays.empty())
+            why = QString("%1 holds no density and no directions: nothing with one number or three to a place").arg(QFileInfo(path).fileName());
+    }
+    if (error)
+        *error = why;
+    return why.isEmpty() ? out : ScanFile{};
+}
+
 ScanValues readScan(const QString &path, const Scan &scan, vtkUnstructuredGrid *mesh, const std::vector<vtkIdType> &elements,
                     double lengthInFile, QString *error)
 {
@@ -139,37 +211,11 @@ ScanValues readScan(const QString &path, const Scan &scan, vtkUnstructuredGrid *
             *error = why;
         return ScanValues{};
     };
-    if (!QFileInfo(path).isFile())
-        return fail(QString("no scan %1").arg(scan.file));
     Source source;
-    vtkDataSet *data = nullptr;
-    const QByteArray name = path.toUtf8();
-    if (path.endsWith(".vti", Qt::CaseInsensitive)) {
-        vtkNew<vtkXMLImageDataReader> reader;
-        reader->SetFileName(name.constData());
-        reader->Update();
-        source.image = reader->GetOutput();
-        data = source.image;
-        if (!data || source.image->GetNumberOfCells() < 1 || source.image->GetDataDimension() != 3)
-            return fail(QString("%1 holds no voxels in three directions").arg(scan.file));
-        const double *s = source.image->GetSpacing();
-        source.size = std::min({s[0], s[1], s[2]});
-    } else if (path.endsWith(".vtu", Qt::CaseInsensitive)) {
-        vtkNew<vtkXMLUnstructuredGridReader> reader;
-        reader->SetFileName(name.constData());
-        reader->Update();
-        source.cells = reader->GetOutput();
-        data = source.cells;
-        if (!data || data->GetNumberOfCells() < 1)
-            return fail(QString("%1 holds no cells").arg(scan.file));
-        source.locator->SetDataSet(source.cells);
-        source.locator->BuildLocator();
-        double b[6];
-        data->GetBounds(b);
-        source.size = std::cbrt((b[1] - b[0]) * (b[3] - b[2]) * (b[5] - b[4]) / double(data->GetNumberOfCells()));
-    } else {
-        return fail(QString("%1: a scan is read from .vti (voxels) or .vtu (cells)").arg(scan.file));
-    }
+    QString unread;
+    vtkDataSet *data = source.open(path, scan.file, &unread);
+    if (!data)
+        return fail(unread);
 
     struct Read {
         vtkDataArray *array = nullptr;
