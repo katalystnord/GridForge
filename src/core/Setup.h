@@ -13,6 +13,7 @@
 
 #include "core/Direction.h"
 #include "core/FaceSignature.h"
+#include "core/Grain.h"
 #include "core/Temperature.h"
 
 #include "core/FlowStart.h"
@@ -419,6 +420,7 @@ struct Setup {
     std::vector<Group> groups;
     std::vector<Material> materials;
     std::map<QString, QString> assign;  // group of solids -> material
+    std::map<QString, Grain> directions;  // group of solids -> which way its material lies (4.3)
     std::vector<Support> supports;      // from the start
     std::vector<AnalysisStep> steps;
     std::vector<Contact> contacts;

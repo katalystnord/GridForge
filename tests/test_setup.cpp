@@ -564,7 +564,9 @@ CASE(each_fault_is_refused_saying_what_and_where)
     // 2026-11-28): misspelt, a card's value was used in its place.
     CHECK(errorWith("materials.Steel.values.YoungModulus", "200000")
           == "materials.Steel.values.YoungModulus: not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, "
-             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability");
+             "ThermalConductivity, ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability, "
+             "or, by direction, YoungsModulusX, YoungsModulusY, YoungsModulusZ, PoissonRatioXY, PoissonRatioXZ, PoissonRatioYZ, "
+             "ShearModulusXY, ShearModulusXZ, ShearModulusYZ");
     // Whole numbers beyond what the program counts in are refused, not cast
     // (review 2026-11-28: cast to int unchecked).
     CHECK(errorWith("groups.Back", "{\"faces\": [3e9]}")

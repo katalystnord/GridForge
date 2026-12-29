@@ -31,6 +31,7 @@ add_library(gf_core STATIC
     core/StudyEdit.cpp
     core/Direction.cpp
     core/Ceramic.cpp
+    core/Grain.cpp
     core/FaceSignature.cpp
     core/LoadChoice.cpp
     core/JobRunner.cpp

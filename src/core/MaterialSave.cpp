@@ -31,6 +31,10 @@ struct Model {
 const std::vector<Model> models{
     {"IsotropicLinearElastic", "f6f9e48c-b116-4e82-ad7f-3659a9219c50",
      {{"YoungsModulus", "MPa", "Pa", 1}, {"PoissonRatio", "", "", 1}}},
+    {"OrthotropicLinearElastic", "b19ccc6b-a431-418e-91c2-0ac8c649d146",
+     {{"YoungsModulusX", "MPa", "Pa", 1}, {"YoungsModulusY", "MPa", "Pa", 1}, {"YoungsModulusZ", "MPa", "Pa", 1},
+      {"PoissonRatioXY", "", "", 1}, {"PoissonRatioXZ", "", "", 1}, {"PoissonRatioYZ", "", "", 1},
+      {"ShearModulusXY", "MPa", "Pa", 1}, {"ShearModulusXZ", "MPa", "Pa", 1}, {"ShearModulusYZ", "MPa", "Pa", 1}}},
     {"Density", "454661e5-265b-4320-8e6f-fcf6223ac3af", {{"Density", "kg/m^3", "kg/m^3", 1e12}}},
     {"Fluid", "1ae66d8c-1ba1-4211-ad12-b9917573b202", {{"KinematicViscosity", "mm^2/s", "m^2/s", 1}}},
     {"Thermal", "9959d007-a970-4ea7-bae4-3eb1b8b883c7",

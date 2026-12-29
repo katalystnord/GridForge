@@ -8,7 +8,7 @@ namespace gf::core {
 
 namespace {
 
-const QStringList order = {"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity",
+const QStringList order = QStringList{"YoungsModulus", "PoissonRatio"} + valuesByDirection() + QStringList{"Density", "KinematicViscosity",
                            "ThermalConductivity", "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"};
 
 QString number(double v) { return QString::number(v, 'g', 6); }
@@ -17,7 +17,9 @@ QString number(double v) { return QString::number(v, 'g', 6); }
 QString inSentence(const QString &key)
 {
     const QString label = valueLabel(key);
-    return key == "YoungsModulus" || key == "PoissonRatio" ? label : label.toLower();
+    if (key.startsWith("ShearModulus"))
+        return "shear modulus " + key.right(2);
+    return key.startsWith("YoungsModulus") || key.startsWith("PoissonRatio") ? label : label.toLower();
 }
 
 } // namespace
@@ -74,6 +76,8 @@ QString valueLabel(const QString &key)
         return "Young's modulus";
     if (key == "PoissonRatio")
         return "Poisson's ratio";
+    if (valuesByDirection().contains(key))
+        return key.startsWith("Y") ? "Young's modulus " + key.right(1) : (key.startsWith("P") ? "Poisson's ratio " : "Shear modulus ") + key.right(2);
     if (key == "Density")
         return "Density";
     if (key == "KinematicViscosity")
@@ -98,7 +102,7 @@ QString valueLabel(const QString &key)
 QString valueUnit(const QString &key, Units units)
 {
     const bool mm = units == Units::MillimetreNewtonSecond;
-    if (key == "YoungsModulus")
+    if (key.startsWith("YoungsModulus") || key.startsWith("ShearModulus"))
         return mm ? "MPa" : "Pa";
     if (key == "Density")
         return mm ? "t/mm^3" : "kg/m^3";
@@ -120,7 +124,10 @@ QString valueUnit(const QString &key, Units units)
 std::vector<ValueRow> valueRows(const LibraryCard &card, const QStringList &needed, Units units)
 {
     std::vector<ValueRow> out;
+    const bool ways = std::any_of(valuesByDirection().begin(), valuesByDirection().end(), [&](const QString &k) { return card.card.values.count(k) > 0; });
     for (const QString &key : order) {
+        if (ways && (key == "YoungsModulus" || key == "PoissonRatio") && !card.card.values.count(key))
+            continue;  // it has them by direction
         const auto it = card.card.values.find(key);
         const bool given = it != card.card.values.end();
         const auto unread = card.card.unread.find(key);
@@ -143,8 +150,16 @@ QString unusableReason(const LibraryCard &card, const QStringList &needed)
 {
     if (!card.card.ok())
         return card.card.error;
-    QStringList lacking;
+    // A stiffness by direction stands in for the one the same all ways round.
+    const bool ways = std::any_of(valuesByDirection().begin(), valuesByDirection().end(), [&](const QString &k) { return card.card.values.count(k) > 0; });
+    QStringList asked;
     for (const QString &key : needed)
+        if (key == "YoungsModulus" && ways)
+            asked << valuesByDirection();
+        else if (key != "PoissonRatio" || !ways)
+            asked << key;
+    QStringList lacking;
+    for (const QString &key : asked)
         if (!card.card.values.count(key))
             lacking << "no " + inSentence(key);
     return lacking.join(", ");

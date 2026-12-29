@@ -143,6 +143,8 @@ PiezoCase piezoCase(const gf::core::Setup &setup, const gf::core::ResultsSeries 
                 part.is = *gf::core::poled(*ceramic, step.poling[size_t(k)].along);
                 part.density = ceramic->density;
             } else {
+                if (core::byDirection(*m))
+                    return fail(QString("\"%1\" has a stiffness by direction; beside a ceramic one the same all ways round is taken").arg(name));
                 const auto e = m->values.find("YoungsModulus"), nu = m->values.find("PoissonRatio"), rho = m->values.find("Density");
                 if (e == m->values.end() || nu == m->values.end())
                     return fail(QString("\"%1\" needs its Young's modulus and its Poisson's ratio, or to be a piezoelectric ceramic").arg(name));

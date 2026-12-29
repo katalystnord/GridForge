@@ -21,6 +21,10 @@ const std::string standardModel = "1e2c0088-904a-4537-925f-64064c07d700";  // Ma
 // the density and adds the viscosities.
 const std::string fluidModel = "1ae66d8c-1ba1-4211-ad12-b9917573b202";
 
+// FreeCAD's OrthotropicLinearElastic model: a stiffness by direction (study
+// spec 4.3), core/Grain's nine values.
+const std::string orthotropicLinearElastic = "b19ccc6b-a431-418e-91c2-0ac8c649d146";
+
 // Each unit's factor to MPa (pressures) or to kg/m^3 (densities).
 const std::map<QString, double> pressure = {{"Pa", 1e-6}, {"kPa", 1e-3}, {"MPa", 1},
                                             {"GPa", 1e3}, {"N/mm^2", 1}, {"N/m^2", 1e-6}};
@@ -79,7 +83,7 @@ double convert(const QString &text, const QString &property, Units units)
     const QString where = QString("%1 \"%2\"").arg(property, text);
     if (!ok)
         throw Fault{where + ": not a number"};
-    if (property == "PoissonRatio") {
+    if (property.startsWith("PoissonRatio")) {
         if (!unit.isEmpty())
             throw Fault{where + ": Poisson's ratio has no unit"};
         return value;
@@ -124,7 +128,7 @@ double convert(const QString &text, const QString &property, Units units)
         return value * it->second
                * (property == "SpecificHeat" && units == Units::MillimetreNewtonSecond ? 1e6 : 1);
     }
-    const bool isPressure = property == "YoungsModulus";
+    const bool isPressure = property.startsWith("YoungsModulus") || property.startsWith("ShearModulus");
     const auto &table = isPressure ? pressure : density;
     const auto it = table.find(unit);
     if (it == table.end())
@@ -181,6 +185,8 @@ MaterialCard readMaterialCard(const QString &path, Units units)
                 properties = {"YoungsModulus", "PoissonRatio"};
             else if (uuid == linearElastic)
                 properties = {"YoungsModulus", "PoissonRatio", "Density"};
+            else if (uuid == orthotropicLinearElastic)
+                properties = valuesByDirection();
             else if (uuid == densityModel)
                 properties = {"Density"};
             else if (uuid == fluidModel)
@@ -216,6 +222,24 @@ MaterialCard readMaterialCard(const QString &path, Units units)
 
 bool fillFromCards(Setup &setup, const QString &studyDir, QString *error)
 {
+    // A stiffness is the same all ways round or by direction. What gives one
+    // first settles which, the study before its card and the card before those it
+    // inherits from; the other's values are passed over. By direction where one
+    // gives both: it says more.
+    static const QStringList allRound{"YoungsModulus", "PoissonRatio"};
+    auto settled = [](Material &m, const std::map<QString, CardValue> &from, const QString &key) {
+        const bool all = allRound.contains(key), byWay = valuesByDirection().contains(key);
+        if (!all && !byWay)
+            return true;
+        const auto gives = [&](const QStringList &names) {
+            return std::any_of(names.begin(), names.end(), [&](const QString &n) { return m.values.count(n) > 0; });
+        };
+        if (gives(valuesByDirection()))
+            return byWay;
+        if (gives(allRound))
+            return all;
+        return byWay || std::none_of(valuesByDirection().begin(), valuesByDirection().end(), [&](const QString &n) { return from.count(n) > 0; });
+    };
     for (Material &m : setup.materials) {
         for (const auto &[key, value] : m.values)
             m.source.emplace(key, "entered in the study");  // a job's set-up already says
@@ -228,7 +252,7 @@ bool fillFromCards(Setup &setup, const QString &studyDir, QString *error)
             return false;
         }
         for (const auto &[key, value] : card.values)
-            if (!m.values.count(key)) {
+            if (!m.values.count(key) && settled(m, card.values, key)) {
                 m.values[key] = value.value;
                 m.source[key] = QString("%1 in %2").arg(value.asWritten, QFileInfo(m.card).fileName());
             }
@@ -242,7 +266,7 @@ bool fillFromCards(Setup &setup, const QString &studyDir, QString *error)
                 return false;
             }
             for (const auto &[key, value] : parent.values)
-                if (!m.values.count(key) && !card.unread.count(key)) {
+                if (!m.values.count(key) && !card.unread.count(key) && settled(m, parent.values, key)) {
                     m.values[key] = value.value;
                     m.source[key] = QString("%1 in %2, which %3 inherits")
                                         .arg(value.asWritten, QFileInfo(file).fileName(), QFileInfo(m.card).fileName());

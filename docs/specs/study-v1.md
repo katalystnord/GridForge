@@ -580,6 +580,7 @@ A material is a FreeCAD 1.x material card (`.FCMat`, YAML), copied into
 |---|---|---|
 | IsotropicLinearElastic | f6f9e48c-b116-4e82-ad7f-3659a9219c50 | YoungsModulus, PoissonRatio |
 | LinearElastic | 7b561d1d-fb9b-44f6-9da9-56a4f74d7536 | YoungsModulus, PoissonRatio |
+| OrthotropicLinearElastic (added 2026-12-29) | b19ccc6b-a431-418e-91c2-0ac8c649d146 | YoungsModulusX, Y, Z, PoissonRatioXY, XZ, YZ, ShearModulusXY, XZ, YZ (By direction, below) |
 | Density | 454661e5-265b-4320-8e6f-fcf6223ac3af | Density |
 | Fluid (added 2026-12-13) | 1ae66d8c-1ba1-4211-ad12-b9917573b202 | Density, KinematicViscosity (m^2/s, cm^2/s or mm^2/s), for a flow (4.10) |
 | Thermal (added 2026-12-22) | 9959d007-a970-4ea7-bae4-3eb1b8b883c7 | ThermalConductivity (W/m/K), ThermalExpansionCoefficient (1/K, m/m/K, mm/mm/K, um/m/K), SpecificHeat (J/kg/K, kJ/kg/K); shown, for heat to come. One not understood is said and left out, the card kept |
@@ -657,6 +658,36 @@ An expansion by a table is the mean from 20 degrees C (293.15 K) to each
 temperature, as data sheets give it, whatever temperature the part starts at
 (`*EXPANSION, ZERO=293.15`). A step that has no temperatures takes each table's
 value at 293.15 K, and the deck says so.
+
+**By direction** (added 2026-12-29): wood, plywood, fiber composites and printed parts are stiffer one way
+than another. Such a material is given by nine values, by FreeCAD's names, in `"values"` or from its card, in
+place of YoungsModulus and PoissonRatio:
+
+```json
+"materials": {"Spruce": {"values": {
+    "YoungsModulusX": 11000, "YoungsModulusY": 900, "YoungsModulusZ": 500,
+    "PoissonRatioXY": 0.37, "PoissonRatioXZ": 0.47, "PoissonRatioYZ": 0.43,
+    "ShearModulusXY": 700, "ShearModulusXZ": 650, "ShearModulusYZ": 35}}},
+"assign": {"Plank": "Spruce", "Log": "Spruce"},
+"directions": {"Plank": {"along": {"x": 1}, "across": {"y": 1}},
+               "Log": {"along": {"z": 1}, "center": {"x": 0, "y": 0, "z": 0}}}
+```
+
+X, Y and Z are the material's own. PoissonRatioXY is how much it narrows along Y when pulled along X. For wood
+X is along the grain (a data sheet's L), Y across the growth rings (R) and Z along them (T). The set-up's
+`"directions"` says, for each group given such a material, which way it lies there: X is `along`; Y is `across`,
+made square to it; or, with a `center` in its place, Y is straight out from the line through that point along X,
+as in a log round its pith. The same material may lie several ways: the plies of plywood are one card.
+
+Refused: some of the nine without the rest; one beside YoungsModulus or PoissonRatio in `"values"`; a modulus
+not above 0; ratios no material can have (each below the root of its two moduli's ratio, and the three
+together such that it pushes back when pressed from all sides), which most often are a ratio read the other way
+round, YX for XY; a plastic curve, a hyperfoam or Johnson-Cook beside them; and a part whose directions are
+not said, which ccx would take as along x, y and z without a word. A card that gives both kinds is taken by
+direction; values typed in the study go before a card's of the other kind. Solved by CalculiX
+(`*ELASTIC, TYPE=ENGINEERING CONSTANTS` and `*ORIENTATION`) in static, buckling and frequency steps and those
+made of modes. Not checked yet and refused: thermal stress and an impact. Stresses and strains are along the
+part's x, y and z, as for any other material.
 
 **Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
 given by its terms, 1 to 3, in the study's units, with no elastic values

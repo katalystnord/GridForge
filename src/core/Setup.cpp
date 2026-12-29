@@ -745,12 +745,12 @@ void readPiezo(const Setup &s, const QJsonObject &st, const QString &where, Anal
 Setup read(const QJsonObject &o)
 {
     Setup s;
-    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "supports",
+    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "directions", "supports",
                  "steps", "contact", "quick look"});
     if (o.contains("quick look") && o["quick look"].toString().isEmpty())
         fault("quick look", "words saying how the study was made coarse");
     s.quickLook = o["quick look"].toString();
-    for (const char *key : {"groups", "materials", "assign"})
+    for (const char *key : {"groups", "materials", "assign", "directions"})
         if (o.contains(key) && !o[key].isObject())
             fault(key, "not an object, by name");
     if (!o.contains("units"))
@@ -826,10 +826,12 @@ Setup read(const QJsonObject &o)
             // and a card's value used in its place (review 2026-11-28).
             if (!QStringList{"YoungsModulus", "PoissonRatio", "Density", "KinematicViscosity", "ThermalConductivity",
                              "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"}
-                     .contains(v.key()))
+                     .contains(v.key())
+                && !valuesByDirection().contains(v.key()))
                 fault(where + ".values." + v.key(),
                       "not one of YoungsModulus, PoissonRatio, Density, KinematicViscosity, ThermalConductivity, "
-                      "ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability");
+                      "ThermalExpansionCoefficient, SpecificHeat, RelativePermittivity, ElectricalConductivity, SpeedOfSound, RelativePermeability, "
+                      "or, by direction, " + valuesByDirection().join(", "));
             if (v.value().isArray()) {
                 const QString here = where + ".values." + v.key();
                 if (!valuesByTemperature().contains(v.key()))
@@ -870,6 +872,22 @@ Setup read(const QJsonObject &o)
                 fault(where + ".values." + v.key(),
                       QString::number(v.value().toDouble()) + "; a Young's modulus is above 0");
             material.values[v.key()] = v.value().toDouble();
+        }
+        if (byDirection(material)) {
+            for (const char *key : {"YoungsModulus", "PoissonRatio"})
+                if (material.values.count(key))
+                    fault(where + ".values." + key, "and a stiffness by direction (" + valuesByDirection().filter(QString(key).left(5)).first()
+                                                        + " and the rest); it is the same all ways round, or not");
+            if (!material.plastic.isEmpty())
+                fault(where, "its stiffness goes by direction, and a plastic curve is one metal's, the same all ways round");
+            for (const char *key : {"hyperfoam", "johnson cook"})
+                if (m.contains(key))
+                    fault(where + "." + key, "beside a stiffness by direction; a material has one of them");
+            // Those given are held against each other here; with a card's, when solved.
+            QString why;
+            if (std::all_of(valuesByDirection().begin(), valuesByDirection().end(), [&](const QString &k) { return material.values.count(k) > 0; })
+                && !nineValues(material, &why))
+                fault(where + ".values", why);
         }
         // Where the values came from, in a job's resolved set-up.
         const QJsonObject source = m["source"].toObject();
@@ -1001,6 +1019,37 @@ Setup read(const QJsonObject &o)
                                     .arg(std::min(at->second, it.key()), std::max(at->second, it.key())));
         }
         s.assign[it.key()] = material;
+    }
+    // Which way a part's material lies, for one whose stiffness goes by direction.
+    const QJsonObject directions = o["directions"].toObject();
+    for (auto it = directions.begin(); it != directions.end(); ++it) {
+        const QString at = "directions." + it.key();
+        const Group *g = s.group(it.key());
+        if (!g)
+            fault("directions", QString("no group \"%1\"").arg(it.key()));
+        if (g->solids.empty())
+            fault("directions", QString("group \"%1\" holds no solids").arg(it.key()));
+        const QJsonObject d = only(it.value(), at, {"along", "across", "center"});
+        auto vector = [&](const char *key) {
+            const Movement m = movement(d[key], at + "." + key);
+            return std::array<double, 3>{m.x.value_or(0), m.y.value_or(0), m.z.value_or(0)};
+        };
+        if (!d.contains("along"))
+            fault(at + ".along", "not given: which way the material's X lies, the grain of wood, {\"x\": 1}");
+        if (d.contains("across") == d.contains("center"))
+            fault(at, "it takes \"across\", which way the material's Y lies, or \"center\", a point on the line its rings go round: one of them");
+        Grain grain;
+        grain.along = vector("along");
+        if (grain.along == std::array<double, 3>{})
+            fault(at + ".along", "0 long; it points somewhere, {\"x\": 1}");
+        if (d.contains("center"))
+            grain.center = vector("center");
+        else
+            grain.across = vector("across");
+        if (!grain.center && !grainAxes(grain, {}))
+            fault(at + ".across", grain.across == std::array<double, 3>{} ? QString("0 long; it points somewhere, {\"y\": 1}")
+                                                                          : QString("the same way as along; it goes across it"));
+        s.directions[it.key()] = grain;
     }
 
     for (const char *key : {"supports", "steps"})

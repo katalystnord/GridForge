@@ -444,6 +444,18 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                 out.push_back({"nu" + n, "nu, term " + n, {}, t.nu, {}});
             }
             const bool foam = !m->hyperfoam.empty();
+            // By direction where the study's values are, or the card's and the study says no other.
+            const bool ways = byDirection(*m)
+                              || (!foam && !m->values.count("YoungsModulus") && !m->values.count("PoissonRatio")
+                                  && std::any_of(valuesByDirection().begin(), valuesByDirection().end(),
+                                                 [&](const QString &n) { return read.values.count(n) > 0; }));
+            for (const QString &name : ways ? valuesByDirection() : QStringList()) {
+                const auto it = m->values.find(name);
+                const QString unit = valueUnit(name, study.setup.units);
+                out.push_back({name, valueLabel(name), unit, it == m->values.end() ? std::nullopt : std::optional<double>(it->second), hintFor(name, unit)});
+                if (const auto c = read.values.find(name); read.ok() && c != read.values.end())
+                    out.back().inherited = c->second.value;
+            }
             for (const auto &[name, label, unit] :
                  {std::tuple{"YoungsModulus", "Young's modulus", u.stress}, std::tuple{"PoissonRatio", "Poisson's ratio", QString()},
                   std::tuple{"Density", "Density", u.length == "mm" ? QString("t/mm3") : QString("kg/m3")},
@@ -456,6 +468,8 @@ std::vector<EditableField> editableFields(const Study &study, const QString &key
                   std::tuple{"SpeedOfSound", "Speed of sound", QString("m/s")},
                   std::tuple{"RelativePermeability", "Relative permeability", QString()}}) {
                 if (foam && QString(name) != "Density")
+                    continue;
+                if (ways && (QString(name) == "YoungsModulus" || QString(name) == "PoissonRatio"))
                     continue;
                 // Heat's values, a fluid's and an electric field's, where the study is one, or
                 // has them.
@@ -1124,7 +1138,7 @@ QJsonObject withEdit(const QJsonObject &study, const QString &key, const Edit &e
                 m.remove(which == 0 ? "johnson cook" : "tearing");  // all blank: it springs back, or never tears
             else
                 m[which == 0 ? "johnson cook" : "tearing"] = laws[which];
-        const auto changed = apply(m.value("values").toObject(), {"YoungsModulus", "PoissonRatio", "Density",
+        const auto changed = apply(m.value("values").toObject(), valuesByDirection() + QStringList{"YoungsModulus", "PoissonRatio", "Density",
                                                                       "KinematicViscosity", "ThermalConductivity",
                                                                       "ThermalExpansionCoefficient", "SpecificHeat", "RelativePermittivity", "ElectricalConductivity", "SpeedOfSound", "RelativePermeability"}, &plain);
         if (!changed)
@@ -2344,6 +2358,10 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 assign[named] = assign.take(from);
                 setup["assign"] = assign;
             }
+            if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(from)) {
+                directions[named] = directions.take(from);
+                setup["directions"] = directions;
+            }
             eachUse(setup, from, [&](const QString &, QJsonObject &item) { item["group"] = named; });
             if (setup.contains("contact")) {
                 QJsonArray pairs = setup.value("contact").toArray();
@@ -2438,6 +2456,10 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
                 return fail(QString("%1 is used by %2; take that out first").arg(name, usedBy));
             groups.remove(name);
             setup["groups"] = groups;
+            if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(name)) {
+                directions.remove(name);
+                setup["directions"] = directions;
+            }
             root["setup"] = setup;
             return root;
         },
@@ -3122,6 +3144,11 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
                         setup["groups"] = groups;
                     }
                     assign[own] = had;
+                    // They lie as they did.
+                    if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(other) && !directions.contains(own)) {
+                        directions[own] = directions.value(other);
+                        setup["directions"] = directions;
+                    }
                 }
                 moved << QString("%1 (group %2)").arg(had, other);
             }

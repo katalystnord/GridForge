@@ -13,6 +13,8 @@
 //               steel, past yield, in 50 increments: see its README.
 //   box-foam    the box crushed 3 mm (stretch 0.7) in a hyperfoam, in 10
 //               increments: see its README.
+//   box-grain, box-slant-grain, ring-grain   wood-like stiffness by direction:
+//               the grain upright, turned 30 degrees, and round a pith (their README).
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
 //   box-mortar  the same blocks pushed through hard (mortar) contact.
@@ -100,6 +102,8 @@ struct Fixture {
     double volume = 6000;               // mm3
     int throughWall = 2;                // the recipe's elements through a thin wall
     double length = 1;                  // the study's length per mm: 0.001 in m-N-s
+    double size = 5;                    // the recipe's largest element, mm
+    bool curved = false;                // round faces: met to the elements' own accuracy
 };
 const double weight = 7.9e-9 * 9810 * 6000;
 const Fixture fixtures[] = {
@@ -113,6 +117,12 @@ const Fixture fixtures[] = {
     {"box-plastic", "tension", true, false, "Face1", 0, 0, 50},
     // The foam's nominal stress by hand (README) on the box's 600 mm2.
     {"box-foam", "compression", true, false, "Face2", 0, -0.0702070912 * 600, 10},
+    // Stiffness by direction (box-grain's README): 10 MPa on 600 mm2; held by springs all but
+    // none, so nothing on its base; and a ring's cut face, holding the pressure on its bore
+    // (1 MPa on 10 x 4 mm).
+    {"box-grain", "pull", true, false, "Face1", 0, -6000, 1},
+    {"box-slant-grain", "pull", true, false, "Face5", 2, 0, 1},
+    {"ring-grain", "press", true, false, "Face5", 1, -40, 1, "quarter-ring.step", 432, 974, 300 * 3.14159265358979, 2, 1, 2, true},
     // The last step's force alone, on the face held.
     {"box-replace", "steps", true, false, "Face1", 0, -31500, 3},
     // Two blocks in series, a contact spring between them (README): the
@@ -126,6 +136,8 @@ const Fixture fixtures[] = {
     // The same blocks pushed through hard (mortar) contact: no spring.
     {"box-mortar", "push", true, false, "Face8", 0, -22050, 1, "twoboxes.step", 51, 167, 2000},
     {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    // The same column of wood lying across it (box-grain's README).
+    {"column-grain", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     // The same column pressed with 5000 N, then buckled on that preload:
     // the static step's increment, then the buckling step's four.
     {"column-preload", "preload", true, false, "Face5", 2, 0, 5, "column.step", 844, 1859, 20000, 0},
@@ -168,7 +180,7 @@ ResultsSeries results()
 // the set-up's lengths.
 ResultsSeries meshToday(QString *error)
 {
-    gf::mesh::Recipe recipe{5, 2};
+    gf::mesh::Recipe recipe{now->size, 2};
     recipe.throughWall = now->throughWall;
     gf::core::Units units = gf::core::Units::MillimetreNewtonSecond;
     if (now->fromSetup) {
@@ -208,7 +220,9 @@ CASE(ccx_took_the_mesh_as_written)
     CHECK(g->GetNumberOfCells() == now->cells && g->GetNumberOfPoints() == now->nodes);
     for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c)
         CHECK(g->GetCellType(c) == VTK_QUADRATIC_TETRA);
-    CHECK(std::abs(gf::test::enclosedVolume(g) - now->volume) < 1e-9 * std::pow(now->length, 3));
+    // Summed by the elements' corners, straight between them: 0.021 % over on the
+    // ring (by its curved sides the same mesh is within 1e-6 of its volume).
+    CHECK(std::abs(gf::test::enclosedVolume(g) - now->volume) < (now->curved ? 3e-4 * now->volume : 1e-9 * std::pow(now->length, 3)));
     // Each node where GridForge put it, to the six digits the .frd keeps,
     // under the id the deck gave it.
     QString error;
@@ -431,6 +445,104 @@ CASE(a_foam_pressed_past_its_test_is_told)
     CHECK(told("inputs/foam.csv", 0, 0, 0).isEmpty());
 }
 
+CASE(a_block_of_wood_strains_by_its_grain)
+{
+    const bool slant = QString(dir) == "box-slant-grain";
+    if (!slant && QString(dir) != "box-grain")
+        return;
+    // Pulled along x by 10 MPa, the same everywhere. Upright, the grain (X) along z and
+    // Y along x: 10 / EY along x, and across it the ratios' shares. Turned 30 degrees in
+    // the plane, Lekhnitskii's: along x, 10 (c4 / EX + s4 / EY + s2 c2 (1 / GXY - 2 nXY / EX)),
+    // and the block shears too, though nothing shears it.
+    const double ex = 11000, ey = 900, nxy = 0.37, nxz = 0.47, nyz = 0.43, gxy = 700;
+    const double c2 = 0.75, s2 = 0.25, sc = std::sqrt(c2 * s2), mixed = 1 / gxy - 2 * nxy / ex;
+    double e[3][3] = {{10 / ey, 0, 0}, {0, -10 * nyz / ey, 0}, {0, 0, -10 * nxy / ex}};
+    if (slant) {
+        e[0][0] = 10 * (c2 * c2 / ex + s2 * s2 / ey + s2 * c2 * mixed);
+        e[1][1] = 10 * (s2 * c2 * (1 / ex + 1 / ey - 1 / gxy) - nxy / ex * (c2 * c2 + s2 * s2));
+        e[2][2] = -10 * (nxz / ex * c2 + nyz / ey * s2);
+        e[0][1] = e[1][0] = 5 * sc * (2 * c2 / ex - 2 * s2 / ey - (c2 - s2) * mixed);
+    }
+    const ResultsSeries s = results();
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *g = s.points.back().grid;
+    vtkDataArray *stress = g->GetPointData()->GetArray("STRESS"), *u = g->GetPointData()->GetArray("DISP");
+    CHECK(stress && u);
+    if (!stress || !u)
+        return;
+    // Between each node and the first: the strain times the way between, and, where
+    // springs hold it, a turn about z found from the nodes themselves.
+    const auto first = gf::test::point(g, 0);
+    auto off = [&](vtkIdType p, int k) {
+        const auto x = gf::test::point(g, p);
+        double by = u->GetComponent(p, k) - u->GetComponent(0, k);
+        for (int d = 0; d < 3; ++d)
+            by -= e[k][d] * (x[d] - first[d]);
+        return by;
+    };
+    double top = 0, bottom = 0, worst = 0, others = 0;
+    for (vtkIdType p = 0; slant && p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        const double dx = x[0] - first[0], dy = x[1] - first[1];
+        top += dx * off(p, 1) - dy * off(p, 0);
+        bottom += dx * dx + dy * dy;
+    }
+    const double turn = slant ? top / bottom : 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        worst = std::max({worst, std::abs(off(p, 0) + turn * (x[1] - first[1])), std::abs(off(p, 1) - turn * (x[0] - first[0])), std::abs(off(p, 2))});
+        others = std::max(others, std::abs(stress->GetComponent(p, 0) - 10));
+        for (int k = 1; k < 6; ++k)
+            others = std::max(others, std::abs(stress->GetComponent(p, k)));
+    }
+    CHECK(worst < 2e-6);    // of 0.1 mm, to the .frd's six digits
+    CHECK(others < 10e-4);  // MPa
+    if (worst >= 2e-6 || others >= 10e-4)
+        std::printf("  (moved off by %.3g, stress by %.3g)\n", worst, others);
+}
+
+CASE(a_ring_of_wood_round_its_pith_opens_as_lekhnitskii_says)
+{
+    if (QString(dir) != "ring-grain")
+        return;
+    // The grain along z, the growth rings about it, 1 MPa in the bore and no strain
+    // along z. Lekhnitskii: out from the pith A r^(k-1) + B r^(-k-1), round it k times
+    // the same with B's sign turned, k the root of the two compliances' ratio.
+    const double srr = 1 / 900., stt = 1 / 500., szz = 1 / 11000., srt = -0.43 / 900, srz = -0.37 / 11000, stz = -0.47 / 11000;
+    const double brr = srr - srz * srz / szz, btt = stt - stz * stz / szz, brt = srt - srz * stz / szz;
+    const double k = std::sqrt(brr / btt), a = 10, b = 20;
+    // Nothing at b: B = -A b^2k; -1 at a.
+    const double A = -1 / (std::pow(a, k - 1) - std::pow(b, 2 * k) * std::pow(a, -k - 1)), B = -A * std::pow(b, 2 * k);
+    const ResultsSeries s = results();
+    if (s.points.empty())
+        return;
+    vtkUnstructuredGrid *g = s.points.back().grid;
+    vtkDataArray *stress = g->GetPointData()->GetArray("STRESS"), *u = g->GetPointData()->GetArray("DISP");
+    CHECK(stress && u);
+    if (!stress || !u)
+        return;
+    double moved = 0, most = 0, round = 0, along = 0;
+    for (vtkIdType p = 0; p < g->GetNumberOfPoints(); ++p) {
+        const auto x = gf::test::point(g, p);
+        const double r = std::hypot(x[0], x[1]), c = x[0] / r, n = x[1] / r;
+        const double out = A * std::pow(r, k - 1) + B * std::pow(r, -k - 1), rnd = k * (A * std::pow(r, k - 1) - B * std::pow(r, -k - 1));
+        const double by = r * (brt * out + btt * rnd);
+        auto t = [&](int i) { return stress->GetComponent(p, i); };
+        moved = std::max(moved, std::abs(u->GetComponent(p, 0) * c + u->GetComponent(p, 1) * n - by));
+        most = std::max(most, by);
+        round += std::pow(t(0) * n * n + t(1) * c * c - 2 * t(3) * n * c - rnd, 2);
+        along += std::pow(t(2) + (srz * out + stz * rnd) / szz, 2);
+    }
+    const double n = double(g->GetNumberOfPoints());
+    // On 432 elements: the movement within 0.2 % of the most (0.036 mm), the stresses
+    // at the nodes, carried out from inside the elements, within 1 % of 1.57 and 2 % of 0.37 MPa.
+    CHECK(most > 0.0359 && most < 0.0361 && moved < 0.002 * most);
+    CHECK(std::sqrt(round / n) < 0.0157 && std::sqrt(along / n) < 0.0075);
+    if (moved >= 0.002 * most)
+        std::printf("  (moved off by %.3g of %.3g)\n", moved, most);
+}
+
 CASE(each_replacing_step_holds_its_own_load_alone)
 {
     if (QString(dir) != "box-replace")
@@ -609,6 +721,35 @@ CASE(the_column_buckles_as_euler_says)
         CHECK(std::abs(ratio / expected - 1) < 0.01);
         if (!(std::abs(ratio / expected - 1) < 0.01))
             std::printf("  (mode %d: half height %.4g of the top, by hand %.4g)\n", k, ratio, expected);
+    }
+}
+
+CASE(a_column_of_wood_across_its_length_gives_way_first_where_it_shears_most)
+{
+    if (QString(dir) != "column-grain")
+        return;
+    // Grain along x, Y along y, so Z up the column: E 500 both ways, 25.702 N by Euler; and
+    // it bends toward y by the shear YZ, 35 MPa, toward x by XZ, 650. A beam with its shear taken
+    // in (k = 5/6, solved on 300 pieces) gives way at 25.478 N toward y, then at 25.690 toward x.
+    const FrdFile frd = readFrd(job(".frd"));
+    const ResultsSeries s = results();
+    CHECK(frd.ok() && frd.datasets.size() > 0 && s.points.size() == 4);
+    if (s.points.size() != 4)
+        return;
+    std::vector<double> factors;
+    for (const FrdDataset &d : frd.datasets)
+        if (d.name == "DISP")
+            factors.push_back(d.value);
+    CHECK(factors.size() == 4 && std::abs(factors[1] / 25.478 - 1) < 0.0015 && std::abs(factors[2] / 25.690 - 1) < 0.0015);
+    for (const int k : {1, 2}) {
+        vtkUnstructuredGrid *g = s.points[size_t(k)].grid;
+        vtkDataArray *u = g->GetPointData()->GetArray("DISP");
+        CHECK(u);
+        double most[2] = {0, 0};
+        for (vtkIdType p = 0; u && p < g->GetNumberOfPoints(); ++p)
+            for (int c : {0, 1})
+                most[c] = std::max(most[c], std::abs(u->GetComponent(p, c)));
+        CHECK(k == 1 ? most[1] > 20 * most[0] : most[0] > 20 * most[1]);
     }
 }
 
@@ -1020,7 +1161,7 @@ CASE(a_preload_takes_its_share_of_the_buckling_load)
 
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
-    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-preload"
+    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-grain" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
         || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir).endsWith("-table") || QString(dir) == "column-cooling" || QString(dir) == "column-radiating" || QString(dir) == "column-dimming" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none
@@ -1068,8 +1209,9 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
         }
     }
     // The .frd keeps six digits of each node's share.
-    CHECK(std::abs(fx - now->reaction) < 1e-4 * std::abs(now->reaction));
-    if (std::abs(fx - now->reaction) >= 1e-4 * std::abs(now->reaction))
+    const double allowed = now->reaction == 0 ? 1e-3 : (now->curved ? 1e-3 : 1e-4) * std::abs(now->reaction);
+    CHECK(std::abs(fx - now->reaction) < allowed);
+    if (std::abs(fx - now->reaction) >= allowed)
         std::printf("  (%s: reaction %.9g, expected %.9g)\n", dir, fx, now->reaction);
 }
 

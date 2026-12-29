@@ -117,6 +117,10 @@ What a test measured can be set beside a solve: TenSense's curve, or the
 movements and strains SurView measured on a face from photographs, compared
 point for point ([docs/measured-fields.md](docs/measured-fields.md)).
 
+Wood, plywood and composites are stiffer one way than another: such a
+material takes nine values and a direction in each part
+([docs/grain.md](docs/grain.md)).
+
 A linear elastic study can also be solved by finite volumes, with
 OpenFOAM®'s solid solver (`solidDisplacement`, the OpenFOAM Foundation's
 OpenFOAM 14), on the mesh's polyhedral dual: a solve step with `"by":

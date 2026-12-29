@@ -735,6 +735,16 @@ QString freeToMove(vtkUnstructuredGrid *grid, const Held &held)
     return {};
 }
 
+// ccx's order (elastics.f): the moduli along 1, 2 and 3, the ratios 12, 13 and 23, the
+// shear moduli 12 and 13, eight to a line, and 23 on the next.
+QString elasticByDirection(const gf::core::NineValues &v)
+{
+    QStringList first;
+    for (double x : {v.ex, v.ey, v.ez, v.nxy, v.nxz, v.nyz, v.gxy, v.gxz})
+        first << inpNumber(x);
+    return "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n" + first.join(", ") + "\n" + inpNumber(v.gyz) + "\n";
+}
+
 QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
               const std::vector<Bolt> &bolts)
 {
@@ -792,13 +802,45 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 return QString("JC%1_%2").arg(k + 1).arg(inpName(name)).left(60);
         return inpName(name);
     };
+    // A stiffness by direction, about a line: ccx's axes there are out from it,
+    // round it and along it, so the material's own come in that order, in a
+    // material of their own (the same one may lie straight in another part).
+    auto roundName = [&](const QString &name) {
+        for (size_t k = 0; k < setup.materials.size(); ++k)
+            if (setup.materials[k].name == name)
+                return QString("ROUND%1_%2").arg(k + 1).arg(inpName(name)).left(60);
+        return inpName(name);
+    };
     for (const gf::core::Material &m : setup.materials) {
-        bool used = false;
-        for (const auto &[group, material] : setup.assign)
-            used = used || material == m.name;
+        bool used = false, straight = false, round = false;
+        const bool ways = gf::core::byDirection(m) && !heatOnly;
+        for (const auto &[group, material] : setup.assign) {
+            if (material != m.name)
+                continue;
+            used = true;
+            if (!ways)
+                continue;
+            const auto lies = setup.directions.find(group);
+            if (lies == setup.directions.end())
+                fault(QString("material %1's stiffness goes by direction, and the set-up does not say which way it lies in %2: give \"directions\", "
+                              "{\"%2\": {\"along\": {\"x\": 1}, \"across\": {\"y\": 1}}}").arg(m.name, group));
+            (lies->second.center ? round : straight) = true;
+        }
+        std::optional<gf::core::NineValues> nine;
+        if (ways && used) {
+            QString why;
+            nine = gf::core::nineValues(m, &why);
+            if (!nine)
+                fault(QString("material %1: %2").arg(m.name, why));
+            if (!m.plastic.isEmpty())
+                fault(QString("material %1: its stiffness goes by direction, and a plastic curve is one metal's, the same all ways round").arg(m.name));
+            if (hot || impact)
+                fault(QString("step %1: %2 with %3, whose stiffness goes by direction, is not checked yet")
+                          .arg(setup.steps.front().name, impact ? QString("an impact") : QString("thermal stress"), m.name));
+        }
         const bool foam = !m.hyperfoam.empty();
         QStringList given;
-        QStringList written = heatOnly ? QStringList() : QStringList{"YoungsModulus", "PoissonRatio", "Density"};
+        QStringList written = heatOnly ? QStringList() : (ways ? gf::core::valuesByDirection() : QStringList{"YoungsModulus", "PoissonRatio"}) + QStringList{"Density"};
         if (hot)
             written << "ThermalConductivity";
         if (hot && !heatOnly)
@@ -821,7 +863,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                                   source != m.source.end() ? source->second : QString("entered in the study"));
             }
         QStringList needed;
-        if (!foam && !heatOnly)
+        if (!foam && !heatOnly && !ways)
             needed << "YoungsModulus" << "PoissonRatio";
         if (hot && used)
             needed << "ThermalConductivity";
@@ -836,6 +878,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                               : QString("material %1: no %2, neither in the study nor in its card").arg(m.name, key));
         if (!given.isEmpty())
             text += QString("** material %1: %2\n").arg(m.name, given.join(", "));
+        const qsizetype begins = materials.size();
         materials += QString("*MATERIAL, NAME=%1\n").arg(materialName(m.name));
         // A value's data lines: one, or with temperatures one to each, last on
         // the line, which ccx takes straight between and holds beyond.
@@ -878,6 +921,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 materials += (first + nus).join(", ") + "\n";
             else
                 materials += (first + nus.mid(0, 2)).join(", ") + "\n" + nus[2] + "\n";
+        } else if (ways) {
+            if (!nine)
+                materials.truncate(begins);  // no part is made of it: nothing says it is whole
+            else
+                materials += elasticByDirection(*nine);
         } else {
             materials += "*ELASTIC\n" + lines("YoungsModulus", ", " + inpNumber(m.values.at("PoissonRatio")));
         }
@@ -916,6 +964,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             materials += QString("*DAMAGE INITIATION, CRITERION=JOHNSON COOK\n%1, %2, %3, %4, 0, 1.e10, 1.e9, %5\n%6\n")
                              .arg(inpNumber(law->d1), inpNumber(law->d2), inpNumber(law->d3 == 0 ? 0 : -law->d3), inpNumber(law->d4), inpNumber(law->rate),
                                   impact ? QString("1") : QString("1.e30"));
+        }
+        if (nine && round) {
+            // The rest of it (its density) is the same.
+            const QString body = materials.mid(begins);
+            const QString other = QString(body).replace(QString("*MATERIAL, NAME=%1\n").arg(materialName(m.name)), QString("*MATERIAL, NAME=%1\n").arg(roundName(m.name)))
+                                      .replace(elasticByDirection(*nine), elasticByDirection(gf::core::aboutALine(*nine)));
+            text += QString("** %1 is %2 as its axes lie about a line: out from it Y, round it Z, along it X\n").arg(roundName(m.name), m.name);
+            materials = materials.left(begins) + (straight ? body : QString()) + other;
         }
         if (used && largeName.isEmpty() && (foam || !m.plastic.isEmpty() || m.strike)) {
             largeName = m.name;
@@ -966,8 +1022,34 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     }
 
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
-    for (const auto &[group, material] : setup.assign)
-        deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), materialName(material));
+    int lying = 0;
+    for (const auto &[group, material] : setup.assign) {
+        const gf::core::Material *m = setup.material(material);
+        if (heatOnly || !m || !gf::core::byDirection(*m)) {
+            deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), materialName(material));
+            continue;
+        }
+        // Two points: on X and in the plane of X and Y; or two on the line.
+        const gf::core::Grain &g = setup.directions.at(group);
+        std::array<double, 6> points{};
+        if (g.center) {
+            const double size = std::sqrt(g.along[0] * g.along[0] + g.along[1] * g.along[1] + g.along[2] * g.along[2]);
+            for (size_t k : {size_t(0), size_t(1), size_t(2)})
+                points[k] = (*g.center)[k], points[k + 3] = (*g.center)[k] + g.along[k] / size;
+        } else {
+            const auto axes = gf::core::grainAxes(g, {});
+            for (size_t k : {size_t(0), size_t(1), size_t(2)})
+                points[k] = (*axes)[0][k], points[k + 3] = (*axes)[1][k];
+        }
+        QStringList numbers;
+        for (double p : points)
+            numbers << inpNumber(p);
+        deck += QString("** %1 in %2 lies %3\n*ORIENTATION, NAME=LIES%4, SYSTEM=%5\n%6\n*SOLID SECTION, ELSET=%7, MATERIAL=%8, ORIENTATION=LIES%4\n")
+                    .arg(gf::core::oneLine(material), gf::core::oneLine(group), gf::core::grainWords(g))
+                    .arg(++lying)
+                    .arg(g.center ? QString("CYLINDRICAL") : QString("RECTANGULAR"), numbers.join(", "), inpName(group),
+                         g.center ? roundName(material) : materialName(material));
+    }
 
     if (hot) {
         for (const gf::core::Contact &c : setup.contacts) {

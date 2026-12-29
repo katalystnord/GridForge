@@ -1040,6 +1040,20 @@ target_link_libraries(test_mesh_to_ccx PRIVATE gf_calculix gf_mesh)
 target_compile_definitions(test_mesh_to_ccx PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gridforges_mesh_solves_in_ccx_as_by_hand COMMAND test_mesh_to_ccx)
+# Stiffness by direction: its nine values, which way they lie, cards, refusals.
+# Its answers in ccx are test_mesh_to_ccx's (box-grain, box-slant-grain, ring-grain).
+add_executable(test_grain test_grain.cpp)
+target_link_libraries(test_grain PRIVATE gf_calculix gf_mesh)
+target_compile_definitions(test_grain PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME wood_is_stiff_by_its_grain COMMAND test_grain)
+# NEGATIVE CHECKS, 2026-12-29, each planted, seen red and put back:
+#   about a line, the nine left in X, Y, Z order: the deck's text here; and a ring
+#   solved by ccx from such a deck, its movement 0.021 of 0.036 mm off: red in test_mesh_to_ccx;
+#   the shear moduli XY and XZ changed places in the slanted block's deck, solved: 0.005 mm off, red there;
+#   across not made square to along; a ratio not held against its two moduli;
+#   a group renamed without its directions (setup.directions: no group "Block");
+#   a card's values of both kinds taken together; a shear modulus not read as a
+#   pressure; thermal stress let through: each red here.
 # NEGATIVE CHECKS, 2026-11-17, deck writer and the round trip: the 9
 # writer cases written first, all red against a stub (24 checks). Two
 # round-trip expectations were wrong and corrected: the .frd keeps six

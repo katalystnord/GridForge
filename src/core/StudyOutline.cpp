@@ -294,6 +294,8 @@ std::vector<OutlineItem> studyOutline(const Study &study)
     for (const Material &m : setup.materials) {
         QStringList detail;
         detail << (!m.ceramic.isEmpty() ? "piezoelectric ceramic " + m.ceramic : m.card.isEmpty() ? QString("values in the study") : "card " + QFileInfo(m.card).fileName());
+        if (byDirection(m))
+            detail << "stiffness by direction";
         if (!m.plastic.isEmpty()) {
             detail << "plastic";
             anyPlastic = true;
