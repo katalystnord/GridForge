@@ -25,7 +25,7 @@
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
-#include "calculix/GrainStress.h"
+#include "calculix/MaterialAxes.h"
 #include "calculix/FrequencyResponse.h"
 #include "calculix/Impact.h"
 #include "calculix/HeatFlow.h"
@@ -111,8 +111,8 @@ int main(int argc, char *argv[])
     for (gf::core::Material &m : setup.materials)
         if (!m.plastic.isEmpty())
             m.plastic = "../" + m.plastic;  // ccx runs in work/
-    for (const auto &[group, scan] : setup.scans)
-        for (const QString &note : scan.notes)
+    for (const auto &[group, from] : setup.mapped)
+        for (const QString &note : from.notes)
             say({{"type", "log"}, {"level", "warning"}, {"text", group + ": " + note}});
     std::vector<gf::calculix::Bolt> bolts;
     solve.mesh = gf::calculix::cutBolts(solve.mesh, setup, &bolts, &error);
@@ -345,8 +345,8 @@ int main(int argc, char *argv[])
         gf::calculix::timesFromTheShaking(results, *setup.steps.back().overTime);
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
-    gf::calculix::addScanValues(results, solve.mesh);
-    const QString besideTheGrain = gf::calculix::addGrainStresses(results, setup);
+    gf::calculix::addMappedValues(results, solve.mesh);
+    const QString ofTheAxes = gf::calculix::addMaterialStress(results, setup);
     // Natural frequencies: those in the range asked for, each by the number it has
     // from the lowest up. ccx could leave the others out itself, but then says
     // neither how far it looked nor, with none left, anything at all.
@@ -437,8 +437,17 @@ int main(int argc, char *argv[])
     notes << gf::calculix::elasticNotes(resting, setup.units);
     const QStringList beware = notes;  // the rest only says how to read what is there
     notes << gf::calculix::readingNotes(results, setup);
-    if (!besideTheGrain.isEmpty())
-        notes << besideTheGrain;
+    if (!ofTheAxes.isEmpty())
+        notes << ofTheAxes;
+    // What nobody said and the solve took all the same.
+    for (const auto &[group, material] : setup.assign)
+        if (const gf::core::Material *m = setup.material(material); m && gf::core::byDirection(*m) && !setup.orientations.count(group) && setup.steps.front().kind != "heat")
+            if (const auto from = setup.mapped.find(group); from == setup.mapped.end() || (from->second.x.isEmpty() && from->second.y.isEmpty()))
+                notes << QString("%1 has values by direction, and the study does not say how it is turned in %2: its X, Y and Z were taken as the model's").arg(material, group);
+    for (const auto &[group, material] : setup.assign)
+        if (const gf::core::Material *m = setup.material(material); m && !m->byDensity.empty())
+            if (const auto from = setup.mapped.find(group); from == setup.mapped.end() || from->second.density.isEmpty())
+                notes << QString("%1 has a table against density, and no file gives %2 a density place by place: its own stiffness was taken there").arg(material, group);
     for (const QString &note : notes)
         results.provenance << "note: " + note;
     if (!setup.quickLook.isEmpty())

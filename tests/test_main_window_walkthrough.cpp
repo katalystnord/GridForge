@@ -806,7 +806,7 @@ private slots:
             emit tree->customContextMenuRequested(tree->visualItemRect(findItem(tree, item)).center());
             return names;
         };
-        QCOMPARE(menuOf("Steel"), (QStringList{"saveCard", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Steel"), (QStringList{"giveDirections", "saveCard", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Materials"), QStringList{"addMaterial"});
         QCOMPARE(menuOf("Step 1"), (QStringList{"addStep", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Geometry"), QStringList{"replaceGeometry"});
@@ -999,17 +999,16 @@ private slots:
         QTRY_VERIFY(says->isVisible());
     }
 
-    // Wood in the window: made of a material the same all ways round, its grain laid out of a face,
-    // typed at an angle, and round the bore of a ring.
-    void a_scan_of_a_parts_inside_is_chosen_in_the_window()
+    // Values place by place from a file, for one part: offered in its menu, chosen from in its Properties.
+    void a_part_takes_values_from_a_file_in_the_window()
     {
         QTemporaryDir dir;
         QString error, note;
-        const QString study = dir.filePath("box"), scans = QString(GF_FIXTURES) + "/scan/";
+        const QString study = dir.filePath("box"), files = QString(GF_FIXTURES) + "/mapped/";
         QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 5, &error), qPrintable(error));
         QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
-        QVERIFY2(gf::core::addMaterial(study, "Spruce", {{"YoungsModulus", 11000}, {"PoissonRatio", 0.37}, {"Density", 4e-10}}, {}, &error), qPrintable(error));
-        QVERIFY2(gf::core::giveMaterial(study, "Part", "Spruce", &note, &error), qPrintable(error));
+        QVERIFY2(gf::core::addMaterial(study, "Foam", {{"YoungsModulus", 10000}, {"PoissonRatio", 0.3}, {"Density", 4e-10}}, {}, &error), qPrintable(error));
+        QVERIFY2(gf::core::giveMaterial(study, "Part", "Foam", &note, &error), qPrintable(error));
         MainWindow w;
         w.resize(1500, 1400);
         w.show();
@@ -1020,63 +1019,79 @@ private slots:
         auto *messages = w.findChild<QPlainTextEdit *>("messages");
         auto choose = [&](const char *name, const QString &what) {
             auto *c = props->findChild<QComboBox *>(name);
-            QVERIFY2(c && c->findData(what) >= 0, name);
-            c->setCurrentIndex(c->findData(what));
+            QVERIFY2(c && c->findText(what) > 0, name);
+            c->setCurrentIndex(c->findText(what));
         };
-        tree->setCurrentItem(findItem(tree, "Spruce"));
-        QVERIFY(props->findChild<QPushButton *>("addScan:Part"));
+        // Nothing asks for it: no word of a file, a density table or a direction in what is shown of either.
+        auto *give = w.findChild<QAction *>("giveMapped");
+        tree->setCurrentItem(findItem(tree, "Foam"));
+        QVERIFY(!give->isEnabled() && !props->findChild<QComboBox *>("byDensity"));
+        tree->setCurrentItem(findItem(tree, "Part"));
+        QVERIFY(give->isEnabled() && !props->findChild<QWidget *>("orientationForm") && !props->findChild<QLabel *>("mapped:Part"));
 
         // A density: what the file holds is shown, and nothing it does not say is taken for granted.
-        w.readScan("Part", scans + "gradient.vti");
-        QTRY_VERIFY(props->findChild<QWidget *>("scanForm"));
-        QCOMPARE(props->findChild<QLabel *>("scanSize")->text(), QString("10 x 20 x 30 in its own lengths; the model is 10 x 20 x 30 mm"));
-        QVERIFY(!props->findChild<QComboBox *>("scanAlong"));
-        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
-        QVERIFY(messages->toPlainText().contains("choose what the scan's lengths are in"));
-        choose("scanLength", "mm");
-        choose("scanDensity", "density");
-        QCOMPARE(props->findChild<QLabel *>("scanRange")->text(), QString("0.3 to 0.6"));
-        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
+        w.readMapped("Part", files + "gradient.vti");
+        QTRY_VERIFY(props->findChild<QWidget *>("mappedForm"));
+        QCOMPARE(props->findChild<QLabel *>("mappedSize")->text(), QString("10 x 20 x 30 in its own lengths; the model is 10 x 20 x 30 mm"));
+        QVERIFY(!props->findChild<QComboBox *>("mappedX"));
+        clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
+        QVERIFY(messages->toPlainText().contains("choose what the file's lengths are in"));
+        choose("mappedLength", "mm");
+        clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
+        QVERIFY(messages->toPlainText().contains("choose what to take from it"));
+        choose("mappedDensity", "density");
+        QCOMPARE(props->findChild<QLabel *>("mappedRange")->text(), QString("0.3 to 0.6"));
+        clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
         QVERIFY(messages->toPlainText().contains("choose what its density is in"));
-        choose("scanDensityUnit", "g/cm^3");
-        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
-        QVERIFY(messages->toPlainText().contains("give the power"));
-        props->findChild<QLineEdit *>("scanPower")->setText("2");
-        props->findChild<QLineEdit *>("scanMost")->setText("500");
+        choose("mappedDensityUnit", "g/cm^3");
         if (!screenshot.isEmpty())
             QTest::qWait(300), w.grab().save(screenshot);
-        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
-        QTRY_VERIFY(props->findChild<QLabel *>("scan:Part"));
-        gf::core::Setup now = gf::core::readStudy(study, &error).setup;
-        QCOMPARE(now.scans.at("Part").file, QString("inputs/gradient.vti"));
-        QVERIFY(std::abs(*now.material("Spruce")->byDensity->most / 5e-10 - 1) < 1e-12);
+        clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
+        QTRY_VERIFY(props->findChild<QLabel *>("mapped:Part"));
+        QCOMPARE(props->findChild<QLabel *>("mapped:Part")->text(), QString("inputs/gradient.vti: density"));
+        QCOMPARE(gf::core::readStudy(study, &error).setup.mapped.at("Part").file, QString("inputs/gradient.vti"));
 
-        // Taken out; then a grain, once the material has one to lay.
-        clickLaidOut(props->findChild<QPushButton *>("removeScan:Part"));
-        QTRY_VERIFY(props->findChild<QPushButton *>("addScan:Part"));
-        QVERIFY(gf::core::readStudy(study, &error).setup.scans.empty());
-        clickLaidOut(props->findChild<QPushButton *>("makeByDirection"));
-        QTRY_VERIFY(props->findChild<QWidget *>("grainForm"));
-        w.readScan("Part", scans + "slant.vti");
-        QTRY_VERIFY(props->findChild<QComboBox *>("scanAlong"));
-        choose("scanLength", "m");
-        choose("scanAlong", "grain");
-        choose("scanAcross", "rings");
-        clickLaidOut(props->findChild<QPushButton *>("applyScan"));
-        QTRY_VERIFY(props->findChild<QLabel *>("scan:Part"));
-        QVERIFY(!props->findChild<QWidget *>("grainForm"));  // the scan lays it
-        now = gf::core::readStudy(study, &error).setup;
-        QVERIFY(now.grainFromScan("Part") && now.directions.empty());
+        // Its material may now have a table against density: offered, not asked for.
+        tree->setCurrentItem(findItem(tree, "Foam"));
+        auto *which = props->findChild<QComboBox *>("byDensity");
+        QVERIFY(which && which->findData("YoungsModulus") > 0 && which->currentIndex() == 0);
+        which->setCurrentIndex(which->findData("YoungsModulus"));
+        auto *rows = which->parentWidget()->findChild<QTableWidget *>("shareTable");
+        QTRY_VERIFY(rows && rows->isVisible());
+        QVERIFY2(rows->horizontalHeaderItem(0)->text().startsWith("Density ("), qPrintable(rows->horizontalHeaderItem(0)->text()));
+        while (rows->rowCount() < 2)
+            rows->insertRow(rows->rowCount());
+        const char *typed[2][2] = {{"3e-10", "5000"}, {"6e-10", "20000"}};
+        for (int r : {0, 1})
+            for (int c : {0, 1})
+                rows->setItem(r, c, new QTableWidgetItem(typed[r][c]));
         if (!screenshot.isEmpty())
-            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-grain.png");
+            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-table.png");
+        clickLaidOut(props->findChild<QPushButton *>("applyByDensity"));
+        QTRY_VERIFY(!gf::core::readStudy(study, &error).setup.material("Foam")->byDensity.empty());
+        QCOMPARE(gf::core::readStudy(study, &error).setup.material("Foam")->byDensity.at("YoungsModulus"), (std::vector<std::array<double, 2>>{{3e-10, 5000}, {6e-10, 20000}}));
+
+        // Taken out; then directions, one of the two alone.
+        tree->setCurrentItem(findItem(tree, "Part"));
+        clickLaidOut(props->findChild<QPushButton *>("removeMapped:Part"));
+        QTRY_VERIFY(gf::core::readStudy(study, &error).setup.mapped.empty());
+        w.readMapped("Part", files + "slant.vti");
+        QTRY_VERIFY(props->findChild<QComboBox *>("mappedX"));
+        choose("mappedLength", "m");
+        choose("mappedX", "first");
+        clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
+        QTRY_VERIFY(props->findChild<QLabel *>("mapped:Part"));
+        QCOMPARE(props->findChild<QLabel *>("mapped:Part")->text(), QString("inputs/slant.vti: the material's X"));
 
         // One that cannot be read says why, and changes nothing.
-        w.readScan("Part", scans + "README.md");
-        QTRY_VERIFY(messages->toPlainText().contains("Cannot take the scan: README.md: a scan is read from .vti"));
-        QVERIFY(!props->findChild<QWidget *>("scanForm"));
+        w.readMapped("Part", files + "README.md");
+        QTRY_VERIFY(messages->toPlainText().contains("Cannot take the file: README.md: values place by place are read from .vti"));
+        QVERIFY(!props->findChild<QWidget *>("mappedForm"));
     }
 
-    void wood_is_laid_by_a_face_picked()
+    // A material given values by direction, for those who want them, and turned in a part: by a face picked,
+    // typed at an angle, and about the axis of a bore.
+    void a_material_by_direction_is_turned_by_a_face_picked()
     {
         QTemporaryDir dir;
         QString error;
@@ -1084,9 +1099,9 @@ private slots:
             const QString study = dir.filePath(part);
             QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/" + part + ".step", 5, &error), qPrintable(error));
             QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
-            QVERIFY2(gf::core::addMaterial(study, "Spruce", {{"YoungsModulus", 11000}, {"PoissonRatio", 0.37}}, {}, &error), qPrintable(error));
+            QVERIFY2(gf::core::addMaterial(study, "Laminate", {{"YoungsModulus", 11000}, {"PoissonRatio", 0.37}}, {}, &error), qPrintable(error));
             QString note;
-            QVERIFY2(gf::core::giveMaterial(study, "Part", "Spruce", &note, &error), qPrintable(error));
+            QVERIFY2(gf::core::giveMaterial(study, "Part", "Laminate", &note, &error), qPrintable(error));
         }
         MainWindow w;
         w.resize(1500, 1400);
@@ -1098,73 +1113,84 @@ private slots:
         auto *props = w.findChild<QWidget *>("properties");
         auto *tree = w.findChild<QTreeWidget *>("studyTree");
         auto *hint = w.findChild<QLabel *>("nextStep");
-        auto lies = [&](const QString &folder) { return gf::core::readStudy(folder, &error).setup.directions; };
+        auto turned = [&](const QString &folder) { return gf::core::readStudy(folder, &error).setup.orientations; };
 
+        // A material the same in all directions: no word of directions, by the face or in its Properties.
         w.findChild<QAction *>("pqZMinus")->trigger();  // from above
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 10, 30));
-        QVERIFY(!props->findChild<QPushButton *>("grainOut"));  // the same all ways round
-        tree->setCurrentItem(findItem(tree, "Spruce"));
-        clickLaidOut(props->findChild<QPushButton *>("makeByDirection"));
-        QTRY_COMPARE(findItem(tree, "Spruce")->text(1), QString("values in the study, stiffness by direction"));
-        QVERIFY(!props->findChild<QPushButton *>("makeByDirection") && props->findChild<QWidget *>("grainForm"));
-        QCOMPARE(lies(study).size(), size_t(1));
+        QVERIFY(!props->findChild<QPushButton *>("xOut"));
+        tree->setCurrentItem(findItem(tree, "Laminate"));
+        for (const auto *label : props->findChildren<QLabel *>())
+            QVERIFY2(!label->text().contains("direction"), qPrintable(label->text()));
+        QVERIFY(!w.findChild<QAction *>("askMaterialAxes")->isVisible());
+        const QString next = hint->text();
+        w.findChild<QAction *>("giveDirections")->trigger();
+        QTRY_COMPARE(findItem(tree, "Laminate")->text(1), QString("values in the study, values by direction"));
+        QVERIFY(!w.findChild<QAction *>("giveDirections")->isEnabled());
+        // Only now is the stress in its axes offered, for a step that gives a stress; and given once asked for.
+        tree->setCurrentItem(findItem(tree, "Step 1"));
+        auto *ask = w.findChild<QAction *>("askMaterialAxes");
+        QVERIFY(ask->isVisible() && ask->isEnabled() && !ask->isChecked());
+        ask->trigger();
+        QTRY_VERIFY(gf::core::readStudy(study, &error).setup.steps.front().output.contains(gf::core::kStressInMaterialAxes));
+        QVERIFY(ask->isChecked());
+        ask->trigger();
+        QTRY_VERIFY(!gf::core::readStudy(study, &error).setup.steps.front().output.contains(gf::core::kStressInMaterialAxes));
+        QCOMPARE(hint->text(), next);  // nothing more is wanted of anyone
+        QVERIFY(turned(study).empty());
+        tree->setCurrentItem(findItem(tree, "Part"));
+        QCOMPARE(props->findChild<QLabel *>("turned:Part")->text(), QString("its X, Y and Z as the model's"));
 
-        // Out of the top: the grain up, its across moved off nothing (x was along, y stays).
+        // Out of the top: X up, Y along the model's axis most square to it.
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 5, 10, 30));
-        QVERIFY(props->findChild<QPushButton *>("acrossOut"));
-        // Its arrows in their own brown, no more in the ember of what is chosen in the tree: seen
-        // where the grain's shaft crosses the lit face.
-        auto shaft = [&] { return w.grab().toImage().pixelColor(view->mapTo(&w, onScreen(w, 4, 10, 15))); };
-        QTRY_VERIFY2(shaft().red() < 180 && shaft().blue() > 25, qPrintable(shaft().name()));
+        QVERIFY(props->findChild<QPushButton *>("yOut"));
+        clickLaidOut(props->findChild<QPushButton *>("xOut"));
+        QTRY_COMPARE(gf::core::orientationWords(turned(study).at("Part")), QString("X along z, Y along x"));
+        QCOMPARE(props->findChild<QLabel *>("turned:Part")->text(), QString("X along z, Y along x"));
+        // Its arrows in the ember of what is chosen in the tree, and in their own tan once a face is picked: seen
+        // on the shaft of the one along Y, from above.
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto shaft = [&] { return w.grab().toImage().pixelColor(view->mapTo(&w, onScreen(w, 6.5, 10, 15))); };
+        QTRY_VERIFY2(shaft().red() > 2 * shaft().green(), qPrintable(shaft().name()));
+        QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 2, 4, 30));
+        QTRY_VERIFY2(shaft().red() < 1.5 * shaft().green() && shaft().red() > 1.3 * shaft().blue(), qPrintable(shaft().name()));
         if (!screenshot.isEmpty())
             QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-pick.png");
-        clickLaidOut(props->findChild<QPushButton *>("grainOut"));
-        QTRY_COMPARE(gf::core::grainWords(lies(study).at("Part")), QString("along z, across y"));
-        QCOMPARE(props->findChild<QLabel *>("lies:Part")->text(), QString("along z, across y"));
 
-        // Typed at an angle; and what says nothing is not taken.
-        auto *along = props->findChild<QLineEdit *>("grainAlong");
-        along->setText("sideways");
-        clickLaidOut(props->findChild<QPushButton *>("applyGrain"));
-        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Along takes an axis (x, -y) or three numbers"));
-        along->setText("0, 0.5, 1");
-        clickLaidOut(props->findChild<QPushButton *>("applyGrain"));
-        QTRY_COMPARE(gf::core::grainWords(lies(study).at("Part")), QString("along (0, 0.5, 1), across y"));
+        // Typed at an angle; what says nothing is not taken; and all left empty is the model's again.
+        tree->setCurrentItem(findItem(tree, "Part"));
+        props->findChild<QLineEdit *>("materialX")->setText("sideways");
+        clickLaidOut(props->findChild<QPushButton *>("applyOrientation"));
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("its X takes an axis (x, -y) or three numbers"));
+        props->findChild<QLineEdit *>("materialX")->setText("0, 0.5, 1");
+        clickLaidOut(props->findChild<QPushButton *>("applyOrientation"));
+        QTRY_COMPARE(gf::core::orientationWords(turned(study).at("Part")), QString("X along (0, 0.5, 1), Y along x"));
         if (!screenshot.isEmpty()) {
             w.findChild<QAction *>("pqXPlus")->trigger();
             QTest::qWait(300);
             w.grab().save(screenshot);
         }
+        QTRY_COMPARE(props->findChild<QLineEdit *>("materialX")->text(), QString("0, 0.5, 1"));
+        props->findChild<QLineEdit *>("materialX")->clear();
+        props->findChild<QLineEdit *>("materialY")->clear();
+        clickLaidOut(props->findChild<QPushButton *>("applyOrientation"));
+        QTRY_VERIFY(turned(study).empty());
 
-        // The ring: its bore gives the axis its growth rings go round.
+        // About the axis of a bore.
         const QString ring = dir.filePath("quarter-ring");
-        QVERIFY2(gf::core::makeByDirection(ring, "Spruce", &error), qPrintable(error));
+        QVERIFY2(gf::core::makeByDirection(ring, "Laminate", &error), qPrintable(error));
         QVERIFY(w.openStudy(ring));
         QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
         w.findChild<QAction *>("pqXMinus")->trigger();
         const double c = std::sqrt(0.5);
         QTest::mouseClick(view, Qt::LeftButton, {}, onScreen(w, 20 * c, 20 * c, 2));
-        QVERIFY(props->findChild<QPushButton *>("grainRound") && !props->findChild<QPushButton *>("grainOut"));
-        clickLaidOut(props->findChild<QPushButton *>("grainRound"));
-        QTRY_COMPARE(gf::core::grainWords(lies(ring).at("Part")), QString("along z, round the pith through 0, 0, 0"));
+        QVERIFY(props->findChild<QPushButton *>("aboutAxis") && !props->findChild<QPushButton *>("xOut"));
+        clickLaidOut(props->findChild<QPushButton *>("aboutAxis"));
+        QTRY_COMPARE(gf::core::orientationWords(turned(ring).at("Part")), QString("X along z, Y out from the line through 0, 0, 0"));
         if (!screenshot.isEmpty()) {
             QTest::qWait(300);
             w.grab().save(screenshot.chopped(4) + "-ring.png");
         }
-
-        // Not said: the next step asks for it.
-        QFile file(ring + "/study.json");
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QJsonObject root = QJsonDocument::fromJson(file.readAll()).object(), setup = root["setup"].toObject();
-        file.close();
-        setup.remove("directions");
-        root["setup"] = setup;
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        file.write(QJsonDocument(root).toJson());
-        file.close();
-        QVERIFY(w.openStudy(ring));
-        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
-        QVERIFY2(hint->text().startsWith("Say which way Spruce lies in Part"), qPrintable(hint->text()));
     }
 
     // The ceramic strip on steel (examples/piezo-strip) by clicks: poled out of a face, an

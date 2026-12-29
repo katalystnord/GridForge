@@ -200,8 +200,8 @@ public:
     // applied with Apply. False, and said, if the file cannot be read or no
     // material's plastic curve is shown.
     bool readPlasticCurveFile(const QString &path);
-    // A scan of a group's inside looked at beside the window, then offered in its material's Properties.
-    void readScan(const QString &group, const QString &path);
+    // A file of values place by place looked at beside the window, then offered in the part's Properties.
+    void readMapped(const QString &group, const QString &path);
     // The Add Material form's foam terms filled in from a compression test
     // (core/FoamFit). False, and said, for a file that is none, or no such form.
     bool fitFoamTo(const QString &path);
@@ -290,15 +290,14 @@ private:
     // plane of symmetry, in place of the load form.
     void showFlowForm(const QString &key, const QJsonObject &entry);
     void showPoling(const QString &key, const QJsonObject &entry);
-    // Which way a material stiffer one way than another lies (study spec 4.3): by the face
-    // picked, and typed in the material's own Properties.
-    QString groupLying(const std::vector<int> &faces) const;
-    void showGrainOfFace();
-    void showGrain(const QString &material);
-    void layGrain(const QString &group, const core::Grain &grain);
-    void showScans(const QString &material);
-    void onScanRead();
-    void useScan(const core::Scan &scan, const std::optional<core::ByDensity> &by);
+    // How a part's material is turned, and its values place by place (study spec 4.3): by the face
+    // picked, and in the part's own Properties, where it has any.
+    QString groupTurned(const std::vector<int> &faces) const;
+    void showAxesOfFace();
+    void showPart(const QString &group);
+    void orient(const QString &group, const std::optional<core::Orientation> &turned);  // none: as the model's
+    void onMappedRead();
+    void useMapped(const core::Mapped &chosen);
     void pole(bool into);
     bool isCeramic(int solid) const;
     void showPotentialForm(const QString &key, const QJsonObject &entry);
@@ -436,16 +435,15 @@ private:
     bool m_readAgain = false;
     bool jobRunning() const { return m_preparing || m_runner.running(); }
     QFutureWatcher<RunReady> m_prepareWatch;
-    // A scan being added: looked at, offered, then copied into the study.
-    struct ScanSeen {
+    // A file being added: looked at, offered, then copied into the study.
+    struct MappedSeen {
         QString folder, group, path, error;
-        core::ScanFile file;
-        bool kept = false;     // copied: `scan` has its place in the study
-        core::Scan scan;
-        std::optional<core::ByDensity> by;
+        core::MappedFile file;
+        bool kept = false;     // copied: `chosen` has its place in the study
+        core::Mapped chosen;
     };
-    QFutureWatcher<ScanSeen> m_scanWatch;
-    ScanSeen m_scanSeen;  // offered now; no group: none is
+    QFutureWatcher<MappedSeen> m_mappedWatch;
+    MappedSeen m_mappedSeen;  // offered now; no group: none is
     bool m_preparing = false, m_prepareStopped = false;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;
@@ -648,6 +646,7 @@ private:
     SliceAsk sliceAsk() const;
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr, *m_saveCard = nullptr;
+    QAction *m_giveDirections = nullptr, *m_giveMapped = nullptr, *m_askMaterialAxes = nullptr;
     // The material window's Favorites and Recent (core::cardKey's), kept
     // in the settings with the layout.
     QStringList m_materialFavorites, m_materialRecent;

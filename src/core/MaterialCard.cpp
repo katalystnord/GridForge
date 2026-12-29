@@ -24,7 +24,7 @@ const std::string standardModel = "1e2c0088-904a-4537-925f-64064c07d700";  // Ma
 const std::string fluidModel = "1ae66d8c-1ba1-4211-ad12-b9917573b202";
 
 // FreeCAD's OrthotropicLinearElastic model: a stiffness by direction (study
-// spec 4.3), core/Grain's nine values.
+// spec 4.3), core/Orientation's nine values.
 const std::string orthotropicLinearElastic = "b19ccc6b-a431-418e-91c2-0ac8c649d146";
 
 // Each unit's factor to MPa (pressures) or to kg/m^3 (densities).

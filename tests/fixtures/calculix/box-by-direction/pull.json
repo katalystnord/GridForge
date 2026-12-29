@@ -1,0 +1,92 @@
+{
+  "setup": {
+    "units": "mm-N-s",
+    "groups": {
+      "Back": {
+        "faces": [
+          1
+        ]
+      },
+      "Pulled": {
+        "faces": [
+          2
+        ]
+      },
+      "Side": {
+        "faces": [
+          3
+        ]
+      },
+      "Bottom": {
+        "faces": [
+          5
+        ]
+      },
+      "Block": {
+        "solids": [
+          1
+        ]
+      }
+    },
+    "materials": {
+      "Wood": {
+        "values": {
+          "YoungsModulusX": 11000,
+          "YoungsModulusY": 900,
+          "YoungsModulusZ": 500,
+          "PoissonRatioXY": 0.37,
+          "PoissonRatioXZ": 0.47,
+          "PoissonRatioYZ": 0.43,
+          "ShearModulusXY": 700,
+          "ShearModulusXZ": 650,
+          "ShearModulusYZ": 35
+        }
+      }
+    },
+    "assign": {
+      "Block": "Wood"
+    },
+    "orientations": {
+      "Block": {
+        "X": {
+          "z": 1
+        },
+        "Y": {
+          "x": 1
+        }
+      }
+    },
+    "supports": [
+      {
+        "group": "Back",
+        "symmetry": true
+      },
+      {
+        "group": "Side",
+        "symmetry": true
+      },
+      {
+        "group": "Bottom",
+        "symmetry": true
+      }
+    ],
+    "steps": [
+      {
+        "name": "Pull",
+        "kind": "static",
+        "loads": [
+          {
+            "group": "Pulled",
+            "pressure": -10
+          }
+        ],
+        "output": [
+          "displacement",
+          "reaction",
+          "stress",
+          "strain"
+        ]
+      }
+    ]
+  }
+}

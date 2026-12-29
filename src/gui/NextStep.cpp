@@ -115,8 +115,6 @@ QString nextStep(const WindowState &s)
             return ready(QStringLiteral("Mesh ready. Press Run (F5) to solve the electric field with %1.").arg(s.toolkit));
         if (!s.hasMaterial)
             return QStringLiteral("Give the part a material: Study, Add Material.");
-        if (!s.unlaid.isEmpty())
-            return QStringLiteral("Say which way %1: click a face its grain points out of, then Along in Properties.").arg(s.unlaid);
         if (s.impact && !s.hasLoad)
             return QStringLiteral("Say what moves: select the impact step, then a part and its velocity in Properties.");
         if (s.impact && !s.hasContact)

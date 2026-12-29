@@ -1040,49 +1040,49 @@ target_link_libraries(test_mesh_to_ccx PRIVATE gf_calculix gf_mesh)
 target_compile_definitions(test_mesh_to_ccx PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gridforges_mesh_solves_in_ccx_as_by_hand COMMAND test_mesh_to_ccx)
-# A scan of a part's inside: its grain and density on each element, in the deck and in ccx.
-add_executable(test_scan test_scan.cpp)
-target_link_libraries(test_scan PRIVATE gf_calculix gf_mesh VTK::IOHDF)
-target_compile_definitions(test_scan PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-add_test(NAME a_scan_gives_each_element_its_grain_and_density COMMAND test_scan)
+# Values place by place from a file: on each element, in the deck and in ccx.
+add_executable(test_mapped test_mapped.cpp)
+target_link_libraries(test_mapped PRIVATE gf_calculix gf_mesh VTK::IOHDF)
+target_compile_definitions(test_mapped PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME values_place_by_place_reach_the_deck COMMAND test_mapped)
 if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
-    add_dependencies(test_scan gf-calculix)
-    add_test(NAME ccx_solves_a_scanned_block_as_by_hand
-        COMMAND test_scan --solve $<TARGET_FILE:gf-calculix> ${CMAKE_CURRENT_BINARY_DIR}/scanned-block)
-    set_tests_properties(ccx_solves_a_scanned_block_as_by_hand PROPERTIES
+    add_dependencies(test_mapped gf-calculix)
+    add_test(NAME ccx_solves_values_place_by_place_as_by_hand
+        COMMAND test_mapped --solve $<TARGET_FILE:gf-calculix> ${CMAKE_CURRENT_BINARY_DIR}/mapped-block)
+    set_tests_properties(ccx_solves_values_place_by_place_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
 endif()
-# NEGATIVE CHECKS, 2026-12-29, nine planted at once, each seen red here:
-#   the grain's arrows added up as arrows and not as lines; an element asked nearer one corner; a density
-#   not taken into the study's units; the scan left out of what a solve goes by; a material made by direction laid
-#   over a scan's grain; a scan's grain said to be missing in the tree; every element the first one's way; a stiffness
-#   not held below the least and above the most; the stresses kept where the grain turns by up to 80 degrees.
-# And of adding one in the window, the same day, seven more, each seen red: the way said by hand left beside the
-#   scan's; another file of the same name taken for the one kept; a density for a material without its own; the
-#   least value misread: here. The least value again, lengths not asked for, a limit not taken from kg/m3, and the
-#   form for laying the grain still shown under a scan's: the walkthrough (a_scan_of_a_parts_inside_is_chosen_in_the_window).
-# Beside a published beam of 88933 elements, by hand and not in the suite: docs/grain.md.
-# Stiffness by direction: its nine values, which way they lie, cards, refusals.
-# Its answers in ccx are test_mesh_to_ccx's (box-grain, box-slant-grain, ring-grain).
-add_executable(test_grain test_grain.cpp)
-target_link_libraries(test_grain PRIVATE gf_calculix gf_mesh)
-target_compile_definitions(test_grain PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-add_test(NAME wood_is_stiff_by_its_grain COMMAND test_grain)
+# NEGATIVE CHECKS, 2026-12-29, each seen red here before the rework to general values, the cases kept since:
+#   arrows added up as arrows and not as lines; an element asked nearer one corner; a density not taken into the
+#   study's units; the file left out of what a solve goes by; every element the first one's way; another file of the
+#   same name taken for the one kept; the least value misread. The stress kept where the axes turn by up to 80 degrees.
+# And of the rework, the same day, each seen red:
+#   a table not held beyond its last row; directions for a uniform material not said to change nothing; a table for a
+#   value the material does not go by let through; XZ and YZ changed places in the stress in the material's axes; an element
+#   without a density not told of: here.
+#   A uniform material's part shown how it is turned: the walkthrough (a_part_takes_values_from_a_file_in_the_window).
+# Beside a published beam of 88933 elements, by hand and not in the suite: docs/materials-by-direction-and-place.md.
+# Stiffness by direction: its nine values, how they are turned, cards, refusals.
+# Its answers in ccx are test_mesh_to_ccx's (box-by-direction, box-by-direction-turned, ring-by-direction).
+add_executable(test_orientation test_orientation.cpp)
+target_link_libraries(test_orientation PRIVATE gf_calculix gf_mesh)
+target_compile_definitions(test_orientation PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME values_by_direction_and_how_they_are_turned COMMAND test_orientation)
 # NEGATIVE CHECKS, 2026-12-29, each planted, seen red and put back:
 #   about a line, the nine left in X, Y, Z order: the deck's text here; and a ring
 #   solved by ccx from such a deck, its movement 0.021 of 0.036 mm off: red in test_mesh_to_ccx;
-#   the shear moduli XY and XZ changed places in the slanted block's deck, solved: 0.005 mm off, red there;
-#   across not made square to along; a ratio not held against its two moduli;
-#   a group renamed without its directions (setup.directions: no group "Block");
-#   a card's values of both kinds taken together; a shear modulus not read as a
-#   pressure; thermal stress let through: each red here.
-# And of the window and the results, ten more the same day, each seen red:
-#   across left where it was as along is laid the same way; a log kept round its pith once its
-#   Y is said; a direction not said, not told in the tree; the shear modulus of a material made one by direction
-#   E and not E / 2 (1 + nu): here. A round face's axis not let lean, and any curved face taken for
-#   a cylinder: test_outer_surface. A log's arrow through the part and not on its pith: test_markers.
-#   Nodes two lays share given one's stress, and half the sum across the grain for the largest: test_mesh_to_ccx.
-#   Arrows left in ember once a face is picked: the walkthrough (wood_is_laid_by_a_face_picked).
+#   the shear moduli XY and XZ changed places in the turned block's deck, solved: 0.005 mm off, red there;
+#   Y not made square to X; a ratio not held against its two moduli; a group renamed without its orientation;
+#   a card's values of both kinds taken together; a shear modulus not read as a pressure; thermal stress let through;
+#   Y left where it was as X is turned the same way; the line kept once Y is said; the shear modulus of a material given
+#   values by direction E and not E / 2 (1 + nu): each red here. A round face's axis not let lean, and any curved face
+#   taken for a cylinder: test_outer_surface. An arrow through the part and not on its line: test_markers. Nodes two
+#   parts share given one's stress: test_mesh_to_ccx.
+# And of the rework, the same day, each seen red:
+#   the model's axes taken and not said in the deck; an output asked for twice, and not taken out again: here. The stress in
+#   the material's axes given unasked: test_mesh_to_ccx. All left empty in the form taken as said: the walkthrough
+#   (a_material_by_direction_is_turned_by_a_face_picked). The stress in the material's axes offered where no material
+#   has any: the same, and the_tree_has_a_menu_and_its_items_are_renamed_and_deleted.
 # NEGATIVE CHECKS, 2026-11-17, deck writer and the round trip: the 9
 # writer cases written first, all red against a stub (24 checks). Two
 # round-trip expectations were wrong and corrected: the .frd keeps six

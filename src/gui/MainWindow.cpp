@@ -8,7 +8,7 @@
 #include "gui/Legend.h"
 #include "gui/ResultsView.h"
 #include "gui/GroupForm.h"
-#include "gui/ByTemperatureForm.h"
+#include "gui/ValueTableForm.h"
 #include "gui/ContactForm.h"
 #include "gui/CompareForm.h"
 #include "gui/StepForms.h"
@@ -19,8 +19,8 @@
 #include "gui/Icon.h"
 #include "gui/FlowForm.h"
 #include "gui/PotentialForm.h"
-#include "gui/GrainForm.h"
-#include "gui/ScanForm.h"
+#include "gui/OrientationForm.h"
+#include "gui/MappedForm.h"
 #include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
 #include "gui/SpinForm.h"
@@ -383,7 +383,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_runner, &core::JobRunner::finished, this, &MainWindow::onJobFinished);
 
     connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
-    connect(&m_scanWatch, &QFutureWatcher<ScanSeen>::finished, this, &MainWindow::onScanRead);
+    connect(&m_mappedWatch, &QFutureWatcher<MappedSeen>::finished, this, &MainWindow::onMappedRead);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
@@ -433,8 +433,8 @@ MainWindow::~MainWindow()
     m_studyRun.disconnect(this);
     m_prepareWatch.disconnect(this);
     m_prepareWatch.waitForFinished();
-    m_scanWatch.disconnect(this);
-    m_scanWatch.waitForFinished();
+    m_mappedWatch.disconnect(this);
+    m_mappedWatch.waitForFinished();
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -742,6 +742,43 @@ void MainWindow::buildActions()
     m_saveCard->setObjectName(QStringLiteral("saveCard"));
     m_saveCard->setToolTip(tr("The material chosen in the Study tree, its values as a card to choose in other studies"));
     connect(m_saveCard, &QAction::triggered, this, &MainWindow::saveShownCard);
+    // For those who want them; nothing asks for them.
+    m_giveDirections = studyMenu->addAction(tr("Values by Direction"));
+    m_giveDirections->setObjectName(QStringLiteral("giveDirections"));
+    m_giveDirections->setToolTip(tr("The material chosen in the Study tree gets a stiffness for each of its own X, Y and Z, all alike until you change them. A card may have them already"));
+    connect(m_giveDirections, &QAction::triggered, this, [this] {
+        const QString material = selectedKey().section(':', 1);
+        QString error;
+        if (!core::makeByDirection(m_study.folder, material, &error)) {
+            say(tr("Cannot: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(tr("%1 now has a stiffness for each direction, all alike until you change them").arg(material), Tone::Done);
+        reopenAt("material:" + material);
+    });
+    m_giveMapped = studyMenu->addAction(tr("Values from a File..."));
+    m_giveMapped->setObjectName(QStringLiteral("giveMapped"));
+    m_giveMapped->setToolTip(tr("The group of solids chosen in the Study tree takes its density or its material's directions place by place, from a file of voxels (.vti) or cells (.vtu)"));
+    connect(m_giveMapped, &QAction::triggered, this, [this] {
+        const QString group = selectedKey().section(':', 1);
+        const QString path = QFileDialog::getOpenFileName(this, tr("Values place by place for %1").arg(group), m_study.folder, tr("VTK files (*.vti *.vtu);;All files (*)"));
+        if (!path.isEmpty())
+            readMapped(group, path);
+    });
+    m_askMaterialAxes = studyMenu->addAction(tr("Stress in the Material's Axes"));
+    m_askMaterialAxes->setObjectName(QStringLiteral("askMaterialAxes"));
+    m_askMaterialAxes->setCheckable(true);
+    m_askMaterialAxes->setToolTip(tr("The step chosen in the Study tree also gives its stress along each material's own X, Y and Z"));
+    connect(m_askMaterialAxes, &QAction::triggered, this, [this](bool on) {
+        const QString key = selectedKey();
+        QString error;
+        if (!core::setStepOutput(m_study.folder, key.section(':', 1).toInt(), core::kStressInMaterialAxes, on, &error)) {
+            say(tr("Cannot: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(on ? tr("The step also gives the stress in the material's axes") : tr("The step no longer gives the stress in the material's axes"), Tone::Done);
+        reopenAt(key);
+    });
     m_addStep = studyMenu->addAction(tr("Add Step..."));
     m_addStep->setObjectName(QStringLiteral("addStep"));
     m_addStep->setToolTip(tr("A static, buckling or natural frequency step after the last; what a step changes stays for the next, "
@@ -1581,6 +1618,7 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
     m_editKey = item->data(0, Qt::UserRole).toString();
     if (m_editKey.startsWith("group:")) {
         showGroupEditing(m_editKey.mid(6));
+        showPart(m_editKey.mid(6));
         return;
     }
     if (m_editKey.startsWith("compare:")) {
@@ -2232,10 +2270,6 @@ void MainWindow::updateNextStep()
     if (!m_mesh.points.empty())
         s.freecadGroups = freecadGroupsMissing();
     s.hasMaterial = !m_study.setup.assign.empty();
-    for (const auto &[group, material] : m_study.setup.assign)
-        if (const core::Material *m = m_study.setup.material(material);
-            m && s.unlaid.isEmpty() && !m_study.setup.directions.count(group) && core::byDirection(*m, m_study.folder, m_study.setup.units))
-            s.unlaid = tr("%1 lies in %2").arg(material, group);
     s.flow = isFlow();
     if (const core::StudyStep *mesh = m_study.step(m_meshStepId))
         s.fluid = mesh->parameters.contains("inside") || mesh->parameters.contains("around");
@@ -2332,6 +2366,17 @@ void MainWindow::updateActions()
     const QString chosen = selectedKey(), sort = chosen.section(':', 0, 0);
     const core::Material *shown = sort == "material" ? m_study.setup.material(chosen.section(':', 1)) : nullptr;
     m_saveCard->setEnabled(shown && core::canBeCard(*shown));
+    m_giveDirections->setEnabled(shown && shown->hyperfoam.empty() && shown->ceramic.isEmpty() && shown->plastic.isEmpty() && !shown->strike
+                                 && core::neededValues(m_study.setup).contains("YoungsModulus") && !core::byDirection(*shown, m_study.folder, m_study.setup.units));
+    const core::Group *part = sort == "group" ? m_study.setup.group(chosen.section(':', 1)) : nullptr;
+    m_giveMapped->setEnabled(part && !part->solids.empty());
+    const size_t at = sort == "step" ? size_t(chosen.section(':', 1).toInt()) : m_study.setup.steps.size();
+    const bool stepShown = at < m_study.setup.steps.size() && m_study.setup.steps[at].output.contains("stress") && !core::ofModes(m_study.setup.steps[at]);
+    // Not offered at all in a study where no material has axes of its own.
+    m_askMaterialAxes->setVisible(std::any_of(m_study.setup.materials.begin(), m_study.setup.materials.end(),
+                                              [&](const core::Material &m) { return core::byDirection(m, m_study.folder, m_study.setup.units); }));
+    m_askMaterialAxes->setEnabled(stepShown);
+    m_askMaterialAxes->setChecked(stepShown && m_study.setup.steps[at].output.contains(core::kStressInMaterialAxes));
     m_renameItem->setEnabled(QStringList{"group", "material", "step"}.contains(sort) && chosen.contains(':'));
     m_deleteItem->setEnabled(m_renameItem->isEnabled() || (chosen.contains(':') && QStringList{"contact", "compare", "support", "load", "inlet", "outlet", "symmetry", "potential", "opening", "poling"}.contains(sort)));
     const bool meshed = !m_mesh.points.empty();
@@ -3643,119 +3688,115 @@ void MainWindow::showPoling(const QString &key, const QJsonObject &entry)
     m_propertyForm->addRow(note);
 }
 
-// The group whose material is stiffer one way than another and has a solid seen behind these faces.
-QString MainWindow::groupLying(const std::vector<int> &faces) const
+// The group whose material has values by direction and that has a solid seen behind these faces.
+QString MainWindow::groupTurned(const std::vector<int> &faces) const
 {
     for (int v : solidsOf(faces))
         for (const auto &[group, material] : m_study.setup.assign) {
             const core::Group *g = m_study.setup.group(group);
             const core::Material *m = m_study.setup.material(material);
-            if (g && m && !m_hidden.count(v) && std::count(g->solids.begin(), g->solids.end(), v) && !m_study.setup.grainFromScan(group)
+            if (g && m && !m_hidden.count(v) && std::count(g->solids.begin(), g->solids.end(), v)
                 && core::byDirection(*m, m_study.folder, m_study.setup.units))
                 return group;
         }
     return {};
 }
 
-void MainWindow::layGrain(const QString &group, const core::Grain &grain)
+void MainWindow::orient(const QString &group, const std::optional<core::Orientation> &turned)
 {
     QString error;
-    if (!core::layGrain(m_study.folder, group, grain, &error)) {
-        say(tr("Cannot lay it so: %1").arg(error), Tone::Problem);
+    if (!(turned ? core::orient(m_study.folder, group, *turned, &error) : core::removeOrientation(m_study.folder, group, &error))) {
+        say(tr("Cannot turn it so: %1").arg(error), Tone::Problem);
         return;
     }
-    const QString material = m_study.setup.assign.at(group);
-    say(tr("%1 lies %2 in %3").arg(material, core::grainWords(grain), group), Tone::Done);
-    reopenAt("material:" + material);
+    say(tr("%1 in %2: %3").arg(m_study.setup.assign.at(group), group, turned ? core::orientationWords(*turned) : tr("its X, Y and Z as the model's")), Tone::Done);
+    reopenAt("group:" + group);
 }
 
 // As SolidWorks takes a plane or an axis and Abaqus a face's normal: a flat face gives the way
 // out of it, a round one its axis.
-void MainWindow::showGrainOfFace()
+void MainWindow::showAxesOfFace()
 {
-    const QString group = groupLying(m_picked);
+    const QString group = groupTurned(m_picked);
     if (group.isEmpty())
         return;
     const QString material = m_study.setup.assign.at(group);
-    const auto lies = m_study.setup.directions.find(group);
-    const std::optional<core::Grain> now = lies == m_study.setup.directions.end() ? std::nullopt : std::optional(lies->second);
+    const auto lies = m_study.setup.orientations.find(group);
+    const std::optional<core::Orientation> now = lies == m_study.setup.orientations.end() ? std::nullopt : std::optional(lies->second);
     vtkPolyData *seen = m_hidden.empty() ? m_outside : m_surface;
     auto *buttons = new QWidget(m_properties);
     auto *row = new WrapLayout(buttons);
-    auto button = [&](const QString &text, const char *name, const QString &tip, const core::Grain &grain) {
+    auto button = [&](const QString &text, const char *name, const QString &tip, const core::Orientation &turned) {
         auto *b = new QPushButton(text, buttons);
         b->setObjectName(QLatin1String(name));
         b->setToolTip(tip);
         row->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [this, group, grain] { layGrain(group, grain); });
+        connect(b, &QPushButton::clicked, this, [this, group, turned] { orient(group, turned); });
     };
     if (auto n = mesh::outwardNormal(seen, m_picked, nullptr)) {
         for (double &x : *n)
             x = std::abs(x) < 1e-9 ? 0 : x;
-        button(tr("Along, out of this face"), "grainOut", tr("The grain of %1, its own X, runs square to this face, in %2").arg(material, group), core::laidAlong(now, *n));
-        button(tr("Across, out of this face"), "acrossOut", tr("The growth rings of %1 are crossed on the way out of this face: its own Y, in %2").arg(material, group), core::laidAcross(now, *n));
+        button(tr("X out of this face"), "xOut", tr("The own X of %1 points square out of this face, in %2").arg(material, group), core::turnedX(now, *n));
+        button(tr("Y out of this face"), "yOut", tr("The own Y of %1 points square out of this face, in %2").arg(material, group), core::turnedY(now, *n));
     } else if (const auto round = mesh::roundAxis(seen, m_picked, nullptr)) {
-        button(tr("Rings round this face's axis"), "grainRound", tr("%1 as a log in %2: its grain along the axis of this face, its growth rings round it").arg(material, group),
-               core::Grain{round->along, {}, round->at});
+        button(tr("About this face's axis"), "aboutAxis", tr("The own X of %1 along the axis of this face in %2, its Y straight out from it, as in a wound tube").arg(material, group),
+               core::Orientation{round->along, {0, 1, 0}, round->at});
     } else {
         delete buttons;
         return;
     }
-    m_propertyForm->addRow(tr("%1 lies").arg(material), buttons);
+    m_propertyForm->addRow(tr("Turn %1").arg(material), buttons);
 }
 
-// In the material's Properties: for each group it is on, which way it lies there; and for a material the
-// same all ways round, a way to make it one that is not.
-void MainWindow::readScan(const QString &group, const QString &path)
+// A file of values place by place, for one part: looked at, chosen from in its Properties, copied into the study.
+void MainWindow::readMapped(const QString &group, const QString &path)
 {
-    if (m_scanWatch.isRunning()) {
-        say(tr("A scan is being read; wait for it"), Tone::Warning);
+    if (m_mappedWatch.isRunning()) {
+        say(tr("A file is being read; wait for it"), Tone::Warning);
         return;
     }
     say(tr("Reading %1...").arg(QFileInfo(path).fileName()));
-    m_scanWatch.setFuture(QtConcurrent::run([folder = m_study.folder, group, path] {
-        ScanSeen seen{folder, group, path, {}, {}, false, {}, {}};
-        seen.file = core::lookAtScan(path, &seen.error);
+    m_mappedWatch.setFuture(QtConcurrent::run([folder = m_study.folder, group, path] {
+        MappedSeen seen{folder, group, path, {}, {}, false, {}};
+        seen.file = core::lookAtMapped(path, &seen.error);
         return seen;
     }));
 }
 
-void MainWindow::useScan(const core::Scan &scan, const std::optional<core::ByDensity> &by)
+void MainWindow::useMapped(const core::Mapped &chosen)
 {
-    if (m_scanWatch.isRunning())
+    if (m_mappedWatch.isRunning())
         return;
-    say(tr("Copying %1 into the study...").arg(QFileInfo(m_scanSeen.path).fileName()));
-    m_scanWatch.setFuture(QtConcurrent::run([seen = m_scanSeen, scan, by]() mutable {
-        seen.scan = scan;
-        seen.by = by;
-        seen.kept = core::keepScan(seen.folder, seen.path, &seen.scan.file, &seen.error);
+    say(tr("Copying %1 into the study...").arg(QFileInfo(m_mappedSeen.path).fileName()));
+    m_mappedWatch.setFuture(QtConcurrent::run([seen = m_mappedSeen, chosen]() mutable {
+        seen.chosen = chosen;
+        seen.kept = core::keepMapped(seen.folder, seen.path, &seen.chosen.file, &seen.error);
         return seen;
     }));
 }
 
-void MainWindow::onScanRead()
+void MainWindow::onMappedRead()
 {
-    const ScanSeen seen = m_scanWatch.result();
+    const MappedSeen seen = m_mappedWatch.result();
     if (seen.folder != m_study.folder)
         return;  // another study was opened meanwhile
     if (!seen.error.isEmpty()) {
-        say(tr("Cannot take the scan: %1").arg(seen.error), Tone::Problem);
+        say(tr("Cannot take the file: %1").arg(seen.error), Tone::Problem);
         return;
     }
-    const auto given = m_study.setup.assign.find(seen.group);
-    if (given == m_study.setup.assign.end()) {
-        say(tr("Cannot take the scan: %1 has no material now").arg(seen.group), Tone::Problem);
+    if (!m_study.setup.group(seen.group)) {
+        say(tr("Cannot take the file: there is no %1 now").arg(seen.group), Tone::Problem);
         return;
     }
-    const QString key = "material:" + given->second;
+    const QString key = "group:" + seen.group;
     if (!seen.kept) {
-        m_scanSeen = seen;
+        m_mappedSeen = seen;
         say(tr("%1: say what its lengths are in and what to take from it, in Properties").arg(QFileInfo(seen.path).fileName()));
         if (selectedKey() == key)
             showProperties(m_tree->currentItem());
         else
             selectKey(key);
-        if (auto *form = m_properties->findChild<ScanForm *>())
+        if (auto *form = m_properties->findChild<MappedForm *>())
             QTimer::singleShot(0, form, [this, form] {
                 for (QWidget *up = m_properties; up; up = up->parentWidget())
                     if (auto *area = qobject_cast<QScrollArea *>(up)) {
@@ -3766,132 +3807,87 @@ void MainWindow::onScanRead()
         return;
     }
     QString error;
-    if (!core::giveScan(m_study.folder, seen.group, seen.scan, seen.by, &error)) {
-        say(tr("Cannot use the scan: %1").arg(error), Tone::Problem);
+    if (!core::giveMapped(m_study.folder, seen.group, seen.chosen, &error)) {
+        say(tr("Cannot use the file: %1").arg(error), Tone::Problem);
         return;
     }
-    m_scanSeen = {};
-    say(tr("%1 takes the inside of %2 from %3").arg(given->second, seen.group, seen.scan.file), Tone::Done);
+    m_mappedSeen = {};
+    say(tr("%1 takes values place by place from %2").arg(seen.group, seen.chosen.file), Tone::Done);
     reopenAt(key);
 }
 
-void MainWindow::showScans(const QString &material)
+// In a part's Properties: how its material is turned, where that has values by direction; and the values it takes
+// place by place, where it takes any. Nothing for a part without them.
+void MainWindow::showPart(const QString &group)
 {
-    const core::Material *m = m_study.setup.material(material);
-    if (!m || !m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !core::neededValues(m_study.setup).contains("YoungsModulus"))
-        return;
-    for (const auto &[group, given] : m_study.setup.assign) {
-        if (given != material)
-            continue;
-        if (m_scanSeen.group == group && m_scanSeen.folder == m_study.folder) {
-            double b[6] = {0, 0, 0, 0, 0, 0};
-            if (m_outside)
-                m_outside->GetBounds(b);
-            auto *form = new ScanForm(m_scanSeen.file, core::byDirection(*m, m_study.folder, m_study.setup.units), {b[1] - b[0], b[3] - b[2], b[5] - b[4]},
-                                      m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m->byDensity, m_study.setup.units, m_properties);
-            auto *title = new QLabel(tr("%1, for %2").arg(QFileInfo(m_scanSeen.path).fileName(), group), m_properties);
-            title->setWordWrap(true);
-            m_propertyForm->addRow(title);
-            m_propertyForm->addRow(form);
-            connect(form, &ScanForm::cancelClicked, this, [this] {
-                m_scanSeen = {};
-                QTimer::singleShot(0, this, [this] { showProperties(m_tree->currentItem()); });  // the form goes with it
-            });
-            connect(form, &ScanForm::applyClicked, this, [this, form] {
-                QString problem;
-                const auto scan = form->scan(&problem);
-                const auto by = scan && !scan->density.isEmpty() ? form->byDensity(&problem) : std::nullopt;
-                if (!scan || (!scan->density.isEmpty() && !by)) {
-                    say(tr("Cannot use the scan: %1").arg(problem), Tone::Problem);
-                    return;
-                }
-                useScan(*scan, by);
-            });
-            continue;
-        }
-        const auto has = m_study.setup.scans.find(group);
-        if (has != m_study.setup.scans.end()) {
-            const core::Scan &scan = has->second;
-            const QString gives = scan.along.isEmpty() ? tr("its density") : scan.density.isEmpty() ? tr("which way its grain runs") : tr("which way its grain runs, and its density");
-            auto *from = new QLabel(tr("%1: %2, place by place").arg(scan.file, gives), m_properties);
-            from->setObjectName("scan:" + group);
-            from->setWordWrap(true);
-            m_propertyForm->addRow(tr("Scan of %1").arg(group), from);
-            auto *out = new QPushButton(tr("Take the scan out"), m_properties);
-            out->setObjectName("removeScan:" + group);
-            m_propertyForm->addRow(QString(), out);
-            connect(out, &QPushButton::clicked, this, [this, group, material] {
-                QString error;
-                if (!core::removeScan(m_study.folder, group, &error)) {
-                    say(tr("Cannot: %1").arg(error), Tone::Problem);
-                    return;
-                }
-                say(tr("%1 is the same throughout again; the scan stays in the study's inputs").arg(group), Tone::Done);
-                reopenAt("material:" + material);
-            });
-            continue;
-        }
-        auto *add = new QPushButton(tr("Scan of %1's inside...").arg(group), m_properties);
-        add->setObjectName("addScan:" + group);
-        add->setToolTip(tr("Its density, and which way its grain runs, place by place, from a file of voxels (.vti) or cells (.vtu), as a CT scan gives them"));
-        m_propertyForm->addRow(QString(), add);
-        connect(add, &QPushButton::clicked, this, [this, group] {
-            const QString path = QFileDialog::getOpenFileName(this, tr("A scan of the inside of %1").arg(group), m_study.folder, tr("Scans (*.vti *.vtu);;All files (*)"));
-            if (!path.isEmpty())
-                readScan(group, path);
+    const auto given = m_study.setup.assign.find(group);
+    const core::Material *m = given == m_study.setup.assign.end() ? nullptr : m_study.setup.material(given->second);
+    const QString length = m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm";
+    if (m && core::byDirection(*m, m_study.folder, m_study.setup.units)) {
+        const auto turned = m_study.setup.orientations.find(group);
+        const bool said = turned != m_study.setup.orientations.end();
+        auto *how = new QLabel(said ? core::orientationWords(turned->second) : tr("its X, Y and Z as the model's"), m_properties);
+        how->setObjectName("turned:" + group);
+        how->setWordWrap(true);
+        m_propertyForm->addRow(m->name, how);
+        auto *form = new OrientationForm(said ? std::optional(turned->second) : std::nullopt, length, m_properties);
+        m_propertyForm->addRow(form);
+        connect(form, &OrientationForm::applyClicked, this, [this, form, group] {
+            QString problem;
+            std::optional<core::Orientation> typed;
+            if (!form->orientation(&typed, &problem)) {
+                say(tr("Cannot turn it so: %1").arg(problem), Tone::Problem);
+                return;
+            }
+            orient(group, typed);
         });
     }
-}
-
-void MainWindow::showGrain(const QString &material)
-{
-    const core::Material *m = m_study.setup.material(material);
-    if (!m)
+    if (m_mappedSeen.group == group && m_mappedSeen.folder == m_study.folder) {
+        double b[6] = {0, 0, 0, 0, 0, 0};
+        if (m_outside)
+            m_outside->GetBounds(b);
+        auto *form = new MappedForm(m_mappedSeen.file, {b[1] - b[0], b[3] - b[2], b[5] - b[4]}, length, m_properties);
+        auto *title = new QLabel(tr("From %1:").arg(QFileInfo(m_mappedSeen.path).fileName()), m_properties);
+        title->setWordWrap(true);
+        m_propertyForm->addRow(title);
+        m_propertyForm->addRow(form);
+        connect(form, &MappedForm::cancelClicked, this, [this] {
+            m_mappedSeen = {};
+            QTimer::singleShot(0, this, [this] { showProperties(m_tree->currentItem()); });  // the form goes with it
+        });
+        connect(form, &MappedForm::applyClicked, this, [this, form] {
+            QString problem;
+            if (const auto chosen = form->chosen(&problem))
+                useMapped(*chosen);
+            else
+                say(tr("Cannot use the file: %1").arg(problem), Tone::Problem);
+        });
         return;
-    showScans(material);
-    if (!core::byDirection(*m, m_study.folder, m_study.setup.units)) {
-        const QStringList needs = core::neededValues(m_study.setup);
-        if (!m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !needs.contains("YoungsModulus"))
-            return;
-        auto *make = new QPushButton(tr("Stiffer one way..."), m_properties);
-        make->setObjectName(QStringLiteral("makeByDirection"));
-        make->setToolTip(tr("For wood, plywood and composites: nine values in place of the two, the same stiffness to start from, and which way it lies in each part"));
-        m_propertyForm->addRow(QString(), make);
-        connect(make, &QPushButton::clicked, this, [this, material] {
+    }
+    if (const auto has = m_study.setup.mapped.find(group); has != m_study.setup.mapped.end()) {
+        const core::Mapped &from = has->second;
+        QStringList gives;
+        if (!from.density.isEmpty())
+            gives << tr("density");
+        if (!from.x.isEmpty())
+            gives << tr("the material's X");
+        if (!from.y.isEmpty())
+            gives << tr("the material's Y");
+        auto *words = new QLabel(tr("%1: %2").arg(from.file, gives.join(", ")), m_properties);
+        words->setObjectName("mapped:" + group);
+        words->setWordWrap(true);
+        m_propertyForm->addRow(tr("Place by place"), words);
+        auto *out = new QPushButton(tr("Take it out"), m_properties);
+        out->setObjectName("removeMapped:" + group);
+        m_propertyForm->addRow(QString(), out);
+        connect(out, &QPushButton::clicked, this, [this, group] {
             QString error;
-            if (!core::makeByDirection(m_study.folder, material, &error)) {
+            if (!core::removeMapped(m_study.folder, group, &error)) {
                 say(tr("Cannot: %1").arg(error), Tone::Problem);
                 return;
             }
-            say(tr("%1 now has a stiffness for each direction, all alike until you change them").arg(material), Tone::Done);
-            reopenAt("material:" + material);
-        });
-        return;
-    }
-    for (const auto &[group, given] : m_study.setup.assign) {
-        if (given != material || m_study.setup.grainFromScan(group))
-            continue;
-        const auto lies = m_study.setup.directions.find(group);
-        const bool said = lies != m_study.setup.directions.end();
-        auto *how = new QLabel(said ? core::grainWords(lies->second) : tr("not said yet. Click a face its grain points out of, or type it here"), m_properties);
-        how->setObjectName("lies:" + group);
-        how->setWordWrap(true);
-        if (!said) {
-            QPalette p = how->palette();
-            p.setColor(QPalette::WindowText, toneColour(Tone::Warning));
-            how->setPalette(p);
-        }
-        m_propertyForm->addRow(tr("Lies in %1").arg(group), how);
-        auto *form = new GrainForm(said ? std::optional(lies->second) : std::nullopt, m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m_properties);
-        m_propertyForm->addRow(form);
-        connect(form, &GrainForm::applyClicked, this, [this, form, group] {
-            QString problem;
-            const auto grain = form->grain(&problem);
-            if (!grain) {
-                say(tr("Cannot lay it so: %1").arg(problem), Tone::Problem);
-                return;
-            }
-            layGrain(group, *grain);
+            say(tr("%1 is the same throughout again; the file stays in the study's inputs").arg(group), Tone::Done);
+            reopenAt("group:" + group);
         });
     }
 }
@@ -3996,14 +3992,15 @@ void MainWindow::treeMenu(const QPoint &at)
     // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
     const std::map<QString, std::vector<QAction *>> own{
         {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
-        {"materials", {m_addMaterial}},      {"material", {m_saveCard}},
-        {"groups", {m_addFreecadGroups}},    {"contacts", {m_addContact}},
-        {"steps", {m_addStep}},              {"step", {m_addStep}},
+        {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_saveCard}},
+        {"groups", {m_addFreecadGroups}},    {"group", {m_giveMapped}},    {"contacts", {m_addContact}},
+        {"steps", {m_addStep}},              {"step", {m_askMaterialAxes, m_addStep}},
         {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
         {"run", {m_runAgain}},               {"results", {m_savePicture, m_saveFilm, m_openParaView, m_compareTest}}};
     if (const auto of = own.find(kind); of != own.end())
         for (QAction *a : of->second)
-            menu.addAction(a);
+            if (a->isVisible())
+                menu.addAction(a);
     if (m_deleteItem->isEnabled()) {
         menu.addSeparator();
         if (m_renameItem->isEnabled())
@@ -4228,7 +4225,7 @@ void MainWindow::showLoadForm(const QString &key, const QJsonObject &entry, cons
         showPotentialForm({}, {});
     }
     if (!piezo && key.isEmpty() && placed.isEmpty() && !so)
-        showGrainOfFace();
+        showAxesOfFace();
     // The faces it acts on: the picked ones, or its group's.
     std::vector<int> faces = m_picked;
     if (!key.isEmpty()) {
@@ -4902,7 +4899,7 @@ void MainWindow::showMaterialEditing(const QString &material)
             for (const core::EditableField &f : core::editableFields(m_study, key))
                 if (!f.value && f.inherited)
                     known.values[f.name] = *f.inherited;
-            auto *form = new ByTemperatureForm(m_study.folder, known, keys, m_study.setup.units, m_properties);
+            auto *form = new ValueTableForm(m_study.folder, known, keys, m_study.setup.units, false, m_properties);
             m_propertyForm->addRow(form);
             connectEdits(form);
         }
@@ -5060,7 +5057,18 @@ void MainWindow::showMaterialEditing(const QString &material)
             Tone::Done);
         reopenAt("material:" + material);
     });
-    showGrain(material);
+    // Against density, where a file gives a part made of it one, or a table is there already.
+    const bool dense = std::any_of(m_study.setup.mapped.begin(), m_study.setup.mapped.end(), [&](const auto &p) {
+        const auto given = m_study.setup.assign.find(p.first);
+        return !p.second.density.isEmpty() && given != m_study.setup.assign.end() && given->second == material;
+    });
+    if (dense || !m->byDensity.empty()) {
+        auto *form = new ValueTableForm(m_study.folder, *m,
+                                        core::byDirection(*m, m_study.folder, m_study.setup.units) ? core::valuesByDirection() : QStringList{"YoungsModulus", "PoissonRatio"},
+                                        m_study.setup.units, true, m_properties);
+        m_propertyForm->addRow(form);
+        connectEdits(form);
+    }
     if (m->hyperfoam.empty() && !core::byDirection(*m, m_study.folder, m_study.setup.units))
         showPlasticCurve(material);
     // Back to the card's value, for each value typed over one the card gives.
@@ -6322,9 +6330,9 @@ void MainWindow::refreshMarkers()
             return {40, 180, 160};
         if (role == "poling")
             return {120, 200, 60};
-        if (role == "grain")
+        if (role == "material X")
             return {165, 105, 55};
-        if (role == "across")
+        if (role == "material Y")
             return {215, 180, 130};
         return {210, 70, 170};  // pressure
     };
@@ -6334,7 +6342,7 @@ void MainWindow::refreshMarkers()
         vtkSmartPointer<vtkPolyDataAlgorithm> source;
         // Both sources lie along +x; placed, turned onto the direction, sized.
         double start[3];
-        double scale = m.role == "across" ? 0.6 * length : length;
+        double scale = m.role == "material Y" ? 0.6 * length : length;
         if (m.shape == Marker::Shape::Arrow) {
             vtkNew<vtkArrowSource> arrow;
             arrow->SetTipResolution(16);
@@ -6344,7 +6352,7 @@ void MainWindow::refreshMarkers()
             arrow->SetTipLength(0.3);
             source = arrow;
             for (int k = 0; k < 3; ++k)
-                start[k] = m.role == "poling" || m.role == "grain" ? m.at[k] - 0.5 * length * m.direction[k] : m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
+                start[k] = m.role == "poling" || m.role == "material X" ? m.at[k] - 0.5 * length * m.direction[k] : m.outward ? m.at[k] : m.at[k] - length * m.direction[k];
         } else if (m.shape == Marker::Shape::Line) {
             // As it lies: neither turned nor sized.
             vtkNew<vtkLineSource> line;
@@ -6400,7 +6408,7 @@ void MainWindow::refreshMarkers()
         for (vtkIdType i = 0; i < piece->GetNumberOfPoints(); ++i)
             colours->InsertNextTypedTuple(c.data());
         piece->GetPointData()->SetScalars(colours);
-        (m.role == "poling" || m.role == "grain" || m.role == "across" ? poled : all)->AddInputData(piece);
+        (m.role == "poling" || m.role == "material X" || m.role == "material Y" ? poled : all)->AddInputData(piece);
     }
     // The polings' go through their solids: drawn over all, else never seen.
     for (const bool over : {false, true}) {

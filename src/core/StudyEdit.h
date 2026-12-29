@@ -120,20 +120,21 @@ bool deleteStep(const QString &folder, int index, QString *error);
 bool addContact(const QString &folder, const Contact &contact, QString *error);
 bool removeContact(const QString &folder, int index, QString *error);
 
-// Which way the material of a group of solids lies there (study spec 4.3, "directions").
-bool layGrain(const QString &folder, const QString &group, const Grain &grain, QString *error);
-// A scan's file put in the study's inputs/, its place there in *kept: one there already is taken as it is, and
-// another of its name is numbered beside it. It may be large: not for the window's own thread.
-bool keepScan(const QString &folder, const QString &path, QString *kept, QString *error);
-// What a scan in the study says of a group's inside (study spec 4.3, "From a scan"), in place of the directions
-// said by hand where it has them; with a density, how the stiffness of the group's material goes with it. False with
-// *error where it cannot be solved so: a grain for a material as stiff all ways round, a density for one without its own.
-bool giveScan(const QString &folder, const QString &group, const Scan &scan, const std::optional<ByDensity> &by, QString *error);
-// Taken out again; the file stays in the study.
-bool removeScan(const QString &folder, const QString &group, QString *error);
-// A material given the nine values by direction that are the same as its Young's modulus and Poisson's
-// ratio, the study's or its card's, to be changed from there; laid along x, across y wherever it is, which
-// for such values is any way. The solve is the same, to a millionth, until one is changed.
+// How the material of a group of solids is turned there (study spec 4.3, "orientations"); and no longer said.
+bool orient(const QString &folder, const QString &group, const Orientation &turned, QString *error);
+bool removeOrientation(const QString &folder, const QString &group, QString *error);
+// A file of values place by place put in the study's inputs/, its place there in *kept: one there already is taken as
+// it is, and another of its name is numbered beside it. It may be large: not for the window's own thread.
+bool keepMapped(const QString &folder, const QString &path, QString *kept, QString *error);
+// What such a file in the study gives a group of solids (study spec 4.3, "mapped"); and taken out again, the file kept.
+bool giveMapped(const QString &folder, const QString &group, const Mapped &from, QString *error);
+bool removeMapped(const QString &folder, const QString &group, QString *error);
+// A value of a material's stiffness by a table against density, in the study's units; no rows: its own value again.
+bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error);
+// One more result asked of a step, or no longer.
+bool setStepOutput(const QString &folder, int step, const QString &output, bool asked, QString *error);
+// A material given the nine values by direction that are the same as its Young's modulus and Poisson's ratio, the
+// study's or its card's, to be changed from there. The solve is the same, to a millionth, until one is changed.
 bool makeByDirection(const QString &folder, const QString &material, QString *error);
 
 // Adds a piezoelectric ceramic (study spec 4.20) by its name in core/Ceramic.

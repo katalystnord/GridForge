@@ -51,7 +51,7 @@ MaterialCard readMaterialCard(const QString &path, Units units);
 // Material::source. False with *error set if a card cannot be read.
 bool fillFromCards(Setup &setup, const QString &studyDir, QString *error);
 
-// Whether its stiffness goes by direction (core/Grain), its card in `studyDir` asked where the
+// Whether its stiffness goes by direction (core/Orientation), its card in `studyDir` asked where the
 // study's own values do not say.
 bool byDirection(const Material &material, const QString &studyDir, Units units);
 

@@ -72,8 +72,18 @@ ShareView::ShareView(QWidget *parent) : QWidget(parent)
     });
 }
 
-void ShareView::setValues(const QString &what, const QString &unit, Against against)
+void ShareView::setValues(const QString &what, const QString &unit, Against against, const QString &densityUnit)
 {
+    if (against == Against::Density) {
+        const QString density = tr("density (%1)").arg(densityUnit);
+        m_along = density;
+        m_up = unit;
+        m_wants = tr("a density and a value");
+        m_table->setHorizontalHeaderLabels({tr("Density (%1)").arg(densityUnit), unit.isEmpty() ? what : QString("%1 (%2)").arg(what, unit)});
+        m_table->setToolTip(tr("The value at each density, straight between them and held beyond both ends. Rows can be pasted from a spreadsheet"));
+        m_plot->update();
+        return;
+    }
     const bool warm = against == Against::Temperature;
     m_along = warm ? tr("temperature (%1)").arg(QString::fromUtf8("\u00b0C")) : tr("time (s)");
     m_up = unit;

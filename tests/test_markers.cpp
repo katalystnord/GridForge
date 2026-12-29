@@ -161,7 +161,7 @@ CASE(the_box_studys_symmetry_and_pull_are_drawn_where_they_act)
     CHECK(cones == 3 && arrows == 1);
 }
 
-CASE(which_way_wood_lies_is_drawn_through_it)
+CASE(how_a_material_is_turned_is_drawn_where_the_study_says_it)
 {
     QTemporaryDir dir;
     const QString folder = boxStudy(dir);
@@ -171,20 +171,21 @@ CASE(which_way_wood_lies_is_drawn_through_it)
     auto drawn = [&] {
         std::vector<gui::Marker> out;
         for (const gui::Marker &m : gui::markersFor(core::readStudy(folder, &error), 0, boxSurface(), [](int) { return std::optional(std::array<double, 3>{5, 10, 15}); }))
-            if (m.role == "grain" || m.role == "across")
+            if (m.role == "material X" || m.role == "material Y")
                 out.push_back(m);
         return out;
     };
     CHECK(drawn().empty());
     CHECK(core::makeByDirection(folder, steel, &error));
-    CHECK(core::layGrain(folder, in, {{0, 0, 2}, {0, 3, 1}, {}}, &error));
-    const auto plank = drawn();
-    CHECK(plank.size() == 2 && near(plank[0].direction, axisVector(2, 1)) && near(plank[1].direction, axisVector(1, 1)));
-    CHECK(plank.size() == 2 && plank[0].key == "material:" + steel && plank[1].role == "across" && near(plank[0].at, {5, 10, 15}));
-    // A log's on its pith, beside the part here, as high as its middle.
-    CHECK(core::layGrain(folder, in, {{0, 0, 1}, {}, std::array<double, 3>{-20, 0, 100}}, &error));
-    const auto log = drawn();
-    CHECK(log.size() == 2 && near(log[0].at, {-20, 0, 15}) && log[1].shape == gui::Marker::Shape::Turn);
+    CHECK(drawn().empty());  // nobody has said
+    CHECK(core::orient(folder, in, {{0, 0, 2}, {0, 3, 1}, {}}, &error));
+    const auto block = drawn();
+    CHECK(block.size() == 2 && near(block[0].direction, axisVector(2, 1)) && near(block[1].direction, axisVector(1, 1)));
+    CHECK(block.size() == 2 && block[0].key == "group:" + in && block[1].role == "material Y" && near(block[0].at, {5, 10, 15}));
+    // About a line beside the part: on the line, as high as the part's middle.
+    CHECK(core::orient(folder, in, {{0, 0, 1}, {}, std::array<double, 3>{-20, 0, 100}}, &error));
+    const auto wound = drawn();
+    CHECK(wound.size() == 2 && near(wound[0].at, {-20, 0, 15}) && wound[1].shape == gui::Marker::Shape::Turn);
 }
 
 CASE(each_kind_is_drawn_in_its_true_direction)

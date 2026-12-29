@@ -745,31 +745,52 @@ QString elasticByDirection(const gf::core::NineValues &v)
     return "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n" + first.join(", ") + "\n" + inpNumber(v.gyz) + "\n";
 }
 
-// Each element of a scanned part with its own grain and density (study spec 4.3, "From a
-// scan"). The grain by *DISTRIBUTION, a way to an element. The density in groups 1 % wide,
-// a material to each, as Bonemat does: on a published beam of spruce, 1 % and 5 % groups
-// gave stresses 0.4 % and 1.3 % off the one solved with a stiffness of each element's own.
-QString scannedSections(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &group, const gf::core::Material &m,
-                        const gf::core::Scan &scan, const QString &wholeName, int number)
+// A value of the stiffness at a density: its table's, straight between the rows and held
+// beyond; the material's own where it has no table.
+double atDensity(const gf::core::Material &m, const QString &key, double density)
+{
+    const auto table = m.byDensity.find(key);
+    if (table == m.byDensity.end())
+        return m.values.at(key);
+    const auto &rows = table->second;
+    if (density <= rows.front()[0])
+        return rows.front()[1];
+    for (size_t k = 1; k < rows.size(); ++k)
+        if (density <= rows[k][0])
+            return rows[k - 1][1] + (rows[k][1] - rows[k - 1][1]) * (density - rows[k - 1][0]) / (rows[k][0] - rows[k - 1][0]);
+    return rows.back()[1];
+}
+
+// A part whose values a file gives place by place (study spec 4.3). Its directions by
+// *DISTRIBUTION, one to an element. Its density in groups 1 % wide, a material to each, as
+// Bonemat does: on a published beam 1 % and 5 % groups gave stresses 0.4 % and 1.3 % off
+// the one solved with a stiffness of each element's own.
+QString mappedSections(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &group, const gf::core::Material &m,
+                       const gf::core::Mapped &from, const QString &wholeName, int number)
 {
     vtkUnstructuredGrid *grid = mesh.points.front().grid;
-    vtkDataArray *ids = grid->GetCellData()->GetArray("element id"), *along = grid->GetCellData()->GetArray(gf::core::kScanAlong),
-                 *across = grid->GetCellData()->GetArray(gf::core::kScanAcross), *density = grid->GetCellData()->GetArray(gf::core::kScanDensity);
+    vtkDataArray *ids = grid->GetCellData()->GetArray("element id"), *mappedX = grid->GetCellData()->GetArray(gf::core::kMappedX),
+                 *mappedY = grid->GetCellData()->GetArray(gf::core::kMappedY), *density = grid->GetCellData()->GetArray(gf::core::kMappedDensity);
     const std::vector<vtkIdType> cells = cellsOf(mesh, group);
     auto id = [&](vtkIdType c) { return QString::number(ids ? static_cast<long long>(ids->GetTuple1(c)) : c + 1); };
-    const bool ways = gf::core::byDirection(m);
-    QString out = QString("** the inside of %1 by the scan %2\n").arg(gf::core::oneLine(group), gf::core::oneLine(scan.file));
+    const bool ways = gf::core::byDirection(m), turned = !from.x.isEmpty() || !from.y.isEmpty();
+    QString out = QString("** %1 takes values place by place from %2\n").arg(gf::core::oneLine(group), gf::core::oneLine(from.file));
     QString oriented;
-    if (!scan.along.isEmpty()) {
-        if (!ways)
-            fault(QString("scans.%1: it has the way the grain runs, but %2 is as stiff all ways round: give it its nine values by direction, or take along and across out").arg(group, m.name));
+    const gf::core::Orientation own = setup.orientationOf(group);
+    if (ways && (turned || own.center)) {
         QString lines = "0, 1, 0, 0, 0, 1, 0\n";
         for (vtkIdType c : cells) {
-            double x[3] = {NAN, NAN, NAN}, y[3] = {NAN, NAN, NAN};
-            if (along && across)
-                along->GetTuple(c, x), across->GetTuple(c, y);
+            std::array<double, 3> x{NAN, NAN, NAN}, y = x;
+            if (turned && mappedX && mappedY) {
+                mappedX->GetTuple(c, x.data()), mappedY->GetTuple(c, y.data());
+            } else if (!turned) {
+                double b[6];
+                grid->GetCellBounds(c, b);
+                if (const auto axes = gf::core::orientationAxes(own, {0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), 0.5 * (b[4] + b[5])}))
+                    x = (*axes)[0], y = (*axes)[1];
+            }
             if (!std::isfinite(x[0] + x[1] + x[2] + y[0] + y[1] + y[2]))
-                fault(QString("scans.%1: element %2 of the job's mesh has no grain from the scan").arg(group, id(c)));
+                fault(QString("mapped.%1: element %2 of the job's mesh has no directions").arg(group, id(c)));
             lines += id(c);
             for (double v : {x[0], x[1], x[2], y[0], y[1], y[2]})
                 lines += ", " + inpNumber(v);
@@ -778,10 +799,7 @@ QString scannedSections(const gf::core::Setup &setup, const gf::core::ResultsSer
         out += QString("*DISTRIBUTION, NAME=WAYS%1, LOCATION=ELEMENT\n%2*ORIENTATION, NAME=LIES%1, SYSTEM=RECTANGULAR\nWAYS%1\n").arg(number).arg(lines);
         oriented = QString(", ORIENTATION=LIES%1").arg(number);
     } else if (ways) {
-        const gf::core::Grain &g = setup.directions.at(group);
-        if (g.center)
-            fault(QString("scans.%1: a density from a scan in a part whose rings go round a pith is not checked yet").arg(group));
-        const auto axes = gf::core::grainAxes(g, {});
+        const auto axes = gf::core::orientationAxes(own, {});
         QStringList numbers;
         for (size_t a : {size_t(0), size_t(1)})
             for (double v : (*axes)[a])
@@ -789,51 +807,48 @@ QString scannedSections(const gf::core::Setup &setup, const gf::core::ResultsSer
         out += QString("*ORIENTATION, NAME=LIES%1, SYSTEM=RECTANGULAR\n%2\n").arg(number).arg(numbers.join(", "));
         oriented = QString(", ORIENTATION=LIES%1").arg(number);
     }
-    if (scan.density.isEmpty())
+    if (from.density.isEmpty())
         return out + QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2%3\n").arg(inpName(group), wholeName, oriented);
 
-    if (!m.byDensity)
-        fault(QString("scans.%1: it has a density, and material %2 does not say how its stiffness goes with it: \"by density\": {\"power\": 1}, or 0 for a stiffness the same "
-                      "everywhere").arg(group, m.name));
-    const auto own = m.values.find("Density");
-    if (own == m.values.end())
-        fault(QString("scans.%1: material %2 has no Density; its stiffness is that at its own density, and goes by a scan's from there").arg(group, m.name));
     if (!m.plastic.isEmpty() || !m.hyperfoam.empty() || m.strike)
-        fault(QString("scans.%1: only a linear stiffness goes with the density, and %2 is not linear").arg(group, m.name));
+        fault(QString("mapped.%1: a density place by place with %2, which is not linear, is not checked yet").arg(group, m.name));
+    const auto usual = m.values.find("Density");
     constexpr double kWidth = 0.01;
     std::map<int, std::vector<vtkIdType>> groups;
+    size_t without = 0;
     for (vtkIdType c : cells) {
-        const double rho = density ? density->GetTuple1(c) : NAN;
+        double rho = density ? density->GetTuple1(c) : NAN;
+        if (!std::isfinite(rho) && usual != m.values.end())
+            rho = usual->second, ++without;
         if (!(rho > 0) || !std::isfinite(rho))
-            fault(QString("scans.%1: element %2 of the job's mesh has no density from the scan").arg(group, id(c)));
-        groups[int(std::lround(std::log(rho / own->second) / kWidth))].push_back(c);
+            fault(QString("mapped.%1: %2 has no density for element %3, and %4 has no Density of its own to take there").arg(group, from.file, id(c), m.name));
+        groups[int(std::lround(std::log(rho) / kWidth))].push_back(c);
     }
-    const auto at = [&](int k) { return own->second * std::exp(kWidth * k); };
-    out += QString("** its density %1 to %2 in %3 groups 1 % wide; the stiffness of %4 at %5, times (density / that) to the power %6%7%8\n")
+    const auto at = [&](int k) { return std::exp(kWidth * k); };
+    out += QString("** its density %1 to %2, in %3 groups 1 % wide%4\n")
                .arg(inpNumber(at(groups.begin()->first)), inpNumber(at(groups.rbegin()->first))).arg(groups.size())
-               .arg(gf::core::oneLine(m.name), inpNumber(own->second), inpNumber(m.byDensity->power),
-                    m.byDensity->least ? ", as at " + inpNumber(*m.byDensity->least) + " below it" : QString(),
-                    m.byDensity->most ? ", as at " + inpNumber(*m.byDensity->most) + " above it" : QString());
-    std::optional<gf::core::NineValues> nine;
-    if (ways)
-        nine = gf::core::nineValues(m, nullptr);
+               .arg(m.byDensity.empty() ? QString("; the stiffness is the same throughout") : QString("; the stiffness by the material's tables against density"));
+    if (without)
+        out += QString("** %1 elements without one there take the material's own\n").arg(without);
     int k = 0;
     for (const auto &[bin, members] : groups) {
         const double rho = at(bin);
-        const double counted = std::clamp(rho, m.byDensity->least.value_or(0), m.byDensity->most.value_or(INFINITY));
-        const double times = std::pow(counted / own->second, m.byDensity->power);
-        const QString name = QString("SCAN%1_%2").arg(number).arg(++k);
+        const QString name = QString("MAPPED%1_%2").arg(number).arg(++k);
         out += QString("*ELSET, ELSET=%1\n").arg(name);
         for (size_t e = 0; e < members.size(); ++e)
             out += id(members[e]) + (e + 1 == members.size() || e % 10 == 9 ? "\n" : ", ");
         out += QString("*MATERIAL, NAME=%1\n").arg(name);
-        if (nine) {
-            gf::core::NineValues v = *nine;
-            for (double *stiff : {&v.ex, &v.ey, &v.ez, &v.gxy, &v.gxz, &v.gyz})
-                *stiff *= times;
-            out += elasticByDirection(v);
+        gf::core::Material here = m;
+        for (const auto &[key, table] : m.byDensity)
+            here.values[key] = atDensity(m, key, rho);
+        if (ways) {
+            QString why;
+            const auto nine = gf::core::nineValues(here, &why);
+            if (!nine)
+                fault(QString("material %1, at a density of %2: %3").arg(m.name).arg(rho).arg(why));
+            out += elasticByDirection(*nine);
         } else {
-            out += QString("*ELASTIC\n%1, %2\n").arg(inpNumber(m.values.at("YoungsModulus") * times), inpNumber(m.values.at("PoissonRatio")));
+            out += QString("*ELASTIC\n%1, %2\n").arg(inpNumber(here.values.at("YoungsModulus")), inpNumber(here.values.at("PoissonRatio")));
         }
         out += QString("*DENSITY\n%1\n*SOLID SECTION, ELSET=%2, MATERIAL=%2%3\n").arg(inpNumber(rho), name, oriented);
     }
@@ -915,15 +930,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             used = true;
             if (!ways)
                 continue;
-            if (setup.grainFromScan(group)) {
-                straight = true;
-                continue;
-            }
-            const auto lies = setup.directions.find(group);
-            if (lies == setup.directions.end())
-                fault(QString("material %1's stiffness goes by direction, and the set-up does not say which way it lies in %2: give \"directions\", "
-                              "{\"%2\": {\"along\": {\"x\": 1}, \"across\": {\"y\": 1}}}").arg(m.name, group));
-            (lies->second.center ? round : straight) = true;
+            (setup.orientationOf(group).center && !setup.mapped.count(group) ? round : straight) = true;
         }
         std::optional<gf::core::NineValues> nine;
         if (ways && used) {
@@ -1124,8 +1131,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     int lying = 0;
     for (const auto &[group, material] : setup.assign) {
         const gf::core::Material *m = setup.material(material);
-        if (const auto scan = setup.scans.find(group); m && scan != setup.scans.end()) {
-            deck += scannedSections(setup, mesh, group, *m, scan->second, materialName(material), ++lying);
+        // A table for a value the material does not go by would be passed over in silence.
+        if (m && !heatOnly)
+            for (const auto &[key, table] : m->byDensity)
+                if (gf::core::valuesByDirection().contains(key) != gf::core::byDirection(*m))
+                    fault(QString("material %1 has a table of %2 against density, and its stiffness is %3").arg(material, key,
+                                  gf::core::byDirection(*m) ? "given by direction (YoungsModulusX and the rest)" : "the same in all directions (YoungsModulus and PoissonRatio)"));
+        if (const auto from = setup.mapped.find(group); m && !heatOnly && from != setup.mapped.end()) {
+            deck += mappedSections(setup, mesh, group, *m, from->second, materialName(material), ++lying);
             continue;
         }
         if (heatOnly || !m || !gf::core::byDirection(*m)) {
@@ -1133,25 +1146,26 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             continue;
         }
         // Two points: on X and in the plane of X and Y; or two on the line.
-        const gf::core::Grain &g = setup.directions.at(group);
+        const gf::core::Orientation g = setup.orientationOf(group);
         std::array<double, 6> points{};
         if (g.center) {
-            const double size = std::sqrt(g.along[0] * g.along[0] + g.along[1] * g.along[1] + g.along[2] * g.along[2]);
+            const double size = std::sqrt(g.x[0] * g.x[0] + g.x[1] * g.x[1] + g.x[2] * g.x[2]);
             for (size_t k : {size_t(0), size_t(1), size_t(2)})
-                points[k] = (*g.center)[k], points[k + 3] = (*g.center)[k] + g.along[k] / size;
+                points[k] = (*g.center)[k], points[k + 3] = (*g.center)[k] + g.x[k] / size;
         } else {
-            const auto axes = gf::core::grainAxes(g, {});
+            const auto axes = gf::core::orientationAxes(g, {});
             for (size_t k : {size_t(0), size_t(1), size_t(2)})
                 points[k] = (*axes)[0][k], points[k + 3] = (*axes)[1][k];
         }
         QStringList numbers;
         for (double p : points)
             numbers << inpNumber(p);
-        deck += QString("** %1 in %2 lies %3\n*ORIENTATION, NAME=LIES%4, SYSTEM=%5\n%6\n*SOLID SECTION, ELSET=%7, MATERIAL=%8, ORIENTATION=LIES%4\n")
-                    .arg(gf::core::oneLine(material), gf::core::oneLine(group), gf::core::grainWords(g))
+        deck += QString("** %1 in %2: %3%9\n*ORIENTATION, NAME=LIES%4, SYSTEM=%5\n%6\n*SOLID SECTION, ELSET=%7, MATERIAL=%8, ORIENTATION=LIES%4\n")
+                    .arg(gf::core::oneLine(material), gf::core::oneLine(group), gf::core::orientationWords(g))
                     .arg(++lying)
                     .arg(g.center ? QString("CYLINDRICAL") : QString("RECTANGULAR"), numbers.join(", "), inpName(group),
-                         g.center ? roundName(material) : materialName(material));
+                         g.center ? roundName(material) : materialName(material),
+                         setup.orientations.count(group) ? QString() : QString(" (the study does not say, so as the model's)"));
     }
 
     if (hot) {
@@ -1452,7 +1466,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         {"temperature", {true, "NT"}}, {"heat flow", {true, "RFL"}}, {"heat flux", {false, "HFL"}},
         // ccx's estimate of the stress error at each node, in percent
         // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
-        {"stress error", {false, "ERR"}}};
+        {"stress error", {false, "ERR"}},
+        // Worked out from the stress when the results are read (calculix/MaterialAxes).
+        {gf::core::kStressInMaterialAxes, {false, "S"}}};
     // The forces in effect, each group's share at each node and direction.
     // ccx adds what one step gives a node twice, but a later step's replaces
     // an earlier one's (forcadd.f, 2.23): so where a step's force meets
@@ -2367,7 +2383,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             const auto it = outputs.find(o);
             if (it == outputs.end())
                 fault(QString("step %1: output \"%2\" is not one of displacement, reaction, stress, strain, "
-                              "plastic strain, velocity, stress error, contact, temperature, heat flux, heat flow")
+                              "plastic strain, velocity, stress error, stress in material axes, contact, temperature, heat flux, heat flow")
                           .arg(step.name, o));
             const bool ofHeat = o == "temperature" || o == "heat flux" || o == "heat flow";
             if (ofHeat && !hot)
@@ -2377,7 +2393,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!ofHeat && heatOnly)
                 fault(QString("step %1: output \"%2\"; a heat step gives temperature, heat flux and heat flow")
                           .arg(step.name, o));
-            (it->second.first ? node : element) << it->second.second;
+            if (QStringList &list = it->second.first ? node : element; !list.contains(it->second.second))
+                list << it->second.second;
         }
         // What GridForge tells of an impact needs how fast its nodes go.
         if (impact && !node.contains("V"))

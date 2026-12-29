@@ -88,13 +88,15 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         out["source"] = source;
         if (!m.ceramic.isEmpty())
             out["ceramic"] = m.ceramic;
-        if (const auto &by = m.byDensity) {
-            QJsonObject o{{"power", by->power}};
-            if (by->least)
-                o["least"] = *by->least;
-            if (by->most)
-                o["most"] = *by->most;
-            out["by density"] = o;
+        if (!m.byDensity.empty()) {
+            QJsonObject tables;
+            for (const auto &[key, table] : m.byDensity) {
+                QJsonArray rows;
+                for (const auto &[density, value] : table)
+                    rows.append(QJsonArray{density, value});
+                tables[key] = rows;
+            }
+            out["by density"] = tables;
         }
         if (!m.hyperfoam.empty()) {
             QJsonArray terms;
@@ -143,21 +145,21 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         materials[m.name] = out;
     }
     resolved["materials"] = materials;
-    // What scans say, one value to an element, on the mesh: the job needs no scan.
-    vtkSmartPointer<vtkUnstructuredGrid> scanned;
-    if (!setup.scans.empty()) {
+    // What files say place by place, one value to an element, on the mesh: the job needs no such file.
+    vtkSmartPointer<vtkUnstructuredGrid> withValues;
+    if (!setup.mapped.empty()) {
         std::map<QString, QStringList> notes;
         QString why;
-        scanned = withScans(mesh, setup, studyDir, &notes, &why);
-        if (!scanned)
+        withValues = withMapped(mesh, setup, studyDir, &notes, &why);
+        if (!withValues)
             return fail(why);
-        QJsonObject scans = resolved["scans"].toObject();
+        QJsonObject all = resolved["mapped"].toObject();
         for (const auto &[group, said] : notes) {
-            QJsonObject scan = scans[group].toObject();
-            scan["notes"] = QJsonArray::fromStringList(said);
-            scans[group] = scan;
+            QJsonObject one = all[group].toObject();
+            one["notes"] = QJsonArray::fromStringList(said);
+            all[group] = one;
         }
-        resolved["scans"] = scans;
+        resolved["mapped"] = all;
     }
     const QJsonObject document{{"format", "gridforge-job"}, {"version", "1.0"}, {"stage", "solve"},
                                {"kind", kind},              {"setup", resolved}};
@@ -166,7 +168,7 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         return fail("cannot write " + job.filePath("job.json"));
 
     // The mesh, its sets as arrays on a copy of the grid.
-    vtkUnstructuredGrid *grid = scanned ? scanned.Get() : mesh.points.front().grid.Get();
+    vtkUnstructuredGrid *grid = withValues ? withValues.Get() : mesh.points.front().grid.Get();
     auto copy = vtkSmartPointer<vtkUnstructuredGrid>::New();
     copy->ShallowCopy(grid);
     for (const NamedSet &set : mesh.sets) {

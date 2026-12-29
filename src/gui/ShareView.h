@@ -19,9 +19,9 @@ class ShareView : public QWidget
 public:
     explicit ShareView(QWidget *parent = nullptr);
     // A table of the values themselves, in `unit`, rather than of shares.
-    // Against time in s, or temperature in degrees C.
-    enum class Against { Time, Temperature };
-    void setValues(const QString &what, const QString &unit, Against against = Against::Time);
+    // Against time in s, temperature in degrees C, or density in `densityUnit`.
+    enum class Against { Time, Temperature, Density };
+    void setValues(const QString &what, const QString &unit, Against against = Against::Time, const QString &densityUnit = {});
     // Shares against frequency in Hz (4.12).
     void setByFrequency();
     // A spectrum in g2/Hz against frequency (4.12).

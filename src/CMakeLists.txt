@@ -31,8 +31,8 @@ add_library(gf_core STATIC
     core/StudyEdit.cpp
     core/Direction.cpp
     core/Ceramic.cpp
-    core/Grain.cpp
-    core/Scan.cpp
+    core/Orientation.cpp
+    core/Mapped.cpp
     core/FaceSignature.cpp
     core/LoadChoice.cpp
     core/JobRunner.cpp
@@ -84,7 +84,7 @@ endforeach()
 add_library(gf_calculix STATIC
     calculix/FrdReader.cpp
     calculix/FrdToVtk.cpp
-    calculix/GrainStress.cpp
+    calculix/MaterialAxes.cpp
     calculix/BoltCut.cpp
     calculix/FrequencyResponse.cpp
     calculix/Impact.cpp
@@ -165,8 +165,8 @@ add_library(gf_gui STATIC
     gui/SpinForm.cpp
     gui/FlowForm.cpp
     gui/PotentialForm.cpp
-    gui/GrainForm.cpp
-    gui/ScanForm.cpp
+    gui/OrientationForm.cpp
+    gui/MappedForm.cpp
     gui/Picture.cpp
     gui/KeptPicture.cpp
     gui/Film.cpp
@@ -179,7 +179,7 @@ add_library(gf_gui STATIC
     gui/CameraFit.cpp
     gui/PlasticCurveView.cpp
     gui/ShareView.cpp
-    gui/ByTemperatureForm.cpp
+    gui/ValueTableForm.cpp
     gui/MetricPlot.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp

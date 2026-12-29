@@ -43,10 +43,10 @@ const Group *Setup::group(const QString &name) const
     return nullptr;
 }
 
-bool Setup::grainFromScan(const QString &group) const
+Orientation Setup::orientationOf(const QString &group) const
 {
-    const auto scan = scans.find(group);
-    return scan != scans.end() && !scan->second.along.isEmpty();
+    const auto said = orientations.find(group);
+    return said == orientations.end() ? Orientation{} : said->second;
 }
 
 const Material *Setup::material(const QString &name) const
@@ -751,12 +751,12 @@ void readPiezo(const Setup &s, const QJsonObject &st, const QString &where, Anal
 Setup read(const QJsonObject &o)
 {
     Setup s;
-    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "directions", "scans", "supports",
+    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "orientations", "mapped", "supports",
                  "steps", "contact", "quick look"});
     if (o.contains("quick look") && o["quick look"].toString().isEmpty())
         fault("quick look", "words saying how the study was made coarse");
     s.quickLook = o["quick look"].toString();
-    for (const char *key : {"groups", "materials", "assign", "directions", "scans"})
+    for (const char *key : {"groups", "materials", "assign", "orientations", "mapped"})
         if (o.contains(key) && !o[key].isObject())
             fault(key, "not an object, by name");
     if (!o.contains("units"))
@@ -974,25 +974,34 @@ Setup read(const QJsonObject &o)
             if (!values.isEmpty())
                 fault(where + ".values", "a ceramic's numbers are all its own; take these out, or \"ceramic\"");
         }
-        // How its stiffness goes with a scan's density (spec 4.3, "From a scan").
+        // Stiffness against density (spec 4.3, "By density").
         if (m.contains("by density")) {
             const QString at = where + ".by density";
-            const QJsonObject o = only(m["by density"], at, {"power", "least", "most"});
-            auto number = [&](const char *key, bool needed) -> std::optional<double> {
-                if (!o.contains(key) && !needed)
-                    return {};
-                const double v = o[key].toDouble(-1);
-                if (!o[key].isDouble() || !std::isfinite(v) || !(needed ? v >= 0 : v > 0))
-                    fault(at + "." + key, needed ? "a number, 0 (the same everywhere) or above" : "a density above 0, in the study's units");
-                return v;
-            };
-            ByDensity by{*number("power", true), number("least", false), number("most", false)};
-            if (by.least && by.most && !(*by.least < *by.most))
-                fault(at + ".least", "not below most");
+            const QStringList stiffness = QStringList{"YoungsModulus", "PoissonRatio"} + valuesByDirection();
+            const QJsonObject tables = only(m["by density"], at, stiffness);
+            for (auto t = tables.begin(); t != tables.end(); ++t) {
+                const QString here = at + "." + t.key();
+                std::vector<std::array<double, 2>> table;
+                for (const QJsonValue &row : t.value().toArray()) {
+                    const QJsonArray pair = row.toArray();
+                    if (pair.size() != 2 || !pair[0].isDouble() || !pair[1].isDouble())
+                        fault(here, "rows of a density and the value there, in the study's units: [[3e-10, 700], [4e-10, 1200]]");
+                    const double density = pair[0].toDouble(), value = pair[1].toDouble();
+                    if (!(density > 0) || (!table.empty() && !(density > table.back()[0])))
+                        fault(here, QString("the densities are above 0, each above the one before; %1 is not").arg(density));
+                    if (!t.key().startsWith("PoissonRatio") && !(value > 0))
+                        fault(here, QString("%1 at %2; it is above 0").arg(value).arg(density));
+                    if (t.key() == "PoissonRatio" && !(value > -1 && value < 0.5))
+                        fault(here, QString("%1; a Poisson's ratio lies above -1 and below 0.5").arg(value));
+                    table.push_back({density, value});
+                }
+                if (table.size() < 2)
+                    fault(here, "a table has two rows or more");
+                material.byDensity[t.key()] = table;
+            }
             for (const char *key : {"plastic", "hyperfoam", "johnson cook", "tearing", "ceramic"})
                 if (m.contains(key))
-                    fault(at, QString("beside \"%1\"; only a linear stiffness goes with the density").arg(key));
-            material.byDensity = by;
+                    fault(at, QString("beside \"%1\"; only a linear stiffness goes by density").arg(key));
         }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
@@ -1046,66 +1055,79 @@ Setup read(const QJsonObject &o)
         }
         s.assign[it.key()] = material;
     }
-    // Which way a part's material lies, for one whose stiffness goes by direction.
-    const QJsonObject directions = o["directions"].toObject();
-    for (auto it = directions.begin(); it != directions.end(); ++it) {
-        const QString at = "directions." + it.key();
+    // How a material is turned in a part, where somebody says so.
+    const QJsonObject turned = o["orientations"].toObject();
+    for (auto it = turned.begin(); it != turned.end(); ++it) {
+        const QString at = "orientations." + it.key();
         const Group *g = s.group(it.key());
         if (!g)
-            fault("directions", QString("no group \"%1\"").arg(it.key()));
+            fault("orientations", QString("no group \"%1\"").arg(it.key()));
         if (g->solids.empty())
-            fault("directions", QString("group \"%1\" holds no solids").arg(it.key()));
-        const QJsonObject d = only(it.value(), at, {"along", "across", "center"});
+            fault("orientations", QString("group \"%1\" holds no solids").arg(it.key()));
+        const QJsonObject d = only(it.value(), at, {"X", "Y", "center"});
         auto vector = [&](const char *key) {
             const Movement m = movement(d[key], at + "." + key);
             return std::array<double, 3>{m.x.value_or(0), m.y.value_or(0), m.z.value_or(0)};
         };
-        if (!d.contains("along"))
-            fault(at + ".along", "not given: which way the material's X lies, the grain of wood, {\"x\": 1}");
-        if (d.contains("across") == d.contains("center"))
-            fault(at, "it takes \"across\", which way the material's Y lies, or \"center\", a point on the line its rings go round: one of them");
-        Grain grain;
-        grain.along = vector("along");
-        if (grain.along == std::array<double, 3>{})
-            fault(at + ".along", "0 long; it points somewhere, {\"x\": 1}");
+        auto pointing = [&](const char *key) {
+            const std::array<double, 3> v = vector(key);
+            if (v == std::array<double, 3>{})
+                fault(at + "." + key, "0 long; it points somewhere, {\"x\": 1}");
+            return v;
+        };
+        if (d.contains("Y") && d.contains("center"))
+            fault(at, "\"Y\", which way the material's Y points, or \"center\", a point on the line it points out from; not both");
+        // What is not said goes along the model's axis most square to what is.
+        std::optional<Orientation> now;
+        if (d.contains("X"))
+            now = turnedX(now, pointing("X"));
+        if (d.contains("Y")) {
+            const std::array<double, 3> y = pointing("Y");
+            if (now && !orientationAxes({now->x, y, {}}, {}))
+                fault(at + ".Y", "the same way as X; it is made square to it, and cannot be");
+            now = turnedY(now, y);
+        }
+        Orientation one = now.value_or(Orientation{});
         if (d.contains("center"))
-            grain.center = vector("center");
-        else
-            grain.across = vector("across");
-        if (!grain.center && !grainAxes(grain, {}))
-            fault(at + ".across", grain.across == std::array<double, 3>{} ? QString("0 long; it points somewhere, {\"y\": 1}")
-                                                                          : QString("the same way as along; it goes across it"));
-        s.directions[it.key()] = grain;
+            one.center = vector("center");
+        s.orientations[it.key()] = one;
     }
-    // What a scan says of a part's inside.
-    const QJsonObject scans = o["scans"].toObject();
-    for (auto it = scans.begin(); it != scans.end(); ++it) {
-        const QString at = "scans." + it.key();
+    // Values place by place, from a file.
+    const QJsonObject files = o["mapped"].toObject();
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        const QString at = "mapped." + it.key();
         const Group *g = s.group(it.key());
         if (!g)
-            fault("scans", QString("no group \"%1\"").arg(it.key()));
+            fault("mapped", QString("no group \"%1\"").arg(it.key()));
         if (g->solids.empty())
-            fault("scans", QString("group \"%1\" holds no solids").arg(it.key()));
-        const QJsonObject d = only(it.value(), at, {"file", "length", "along", "across", "density", "density unit", "notes"});
-        for (const QString &key : d.keys())
-            if (key != "notes" && d[key].toString().isEmpty())
+            fault("mapped", QString("group \"%1\" holds no solids").arg(it.key()));
+        const QJsonObject d = only(it.value(), at, {"file", "length", "X", "Y", "density", "density unit", "notes"});
+        auto names = [&](const char *key) {  // one array of three numbers, or three of one
+            QStringList out;
+            if (d[key].isArray())
+                for (const QJsonValue &v : d[key].toArray())
+                    out << v.toString();
+            else if (d.contains(key))
+                out << d[key].toString();
+            if (d.contains(key) && ((out.size() != 1 && out.size() != 3) || out.contains(QString())))
+                fault(at + "." + key, "the file's name for the direction, or its three names for the direction's x, y and z");
+            return out;
+        };
+        for (const char *key : {"file", "length", "density", "density unit"})
+            if (d.contains(key) && d[key].toString().isEmpty())
                 fault(at + "." + key, "a word or a name, in quotes");
-        Scan scan{d["file"].toString(), d["length"].toString(), d["along"].toString(), d["across"].toString(), d["density"].toString(), d["density unit"].toString(), {}};
+        Mapped one{d["file"].toString(), d["length"].toString(), names("X"), names("Y"), d["density"].toString(), d["density unit"].toString(), {}};
         for (const QJsonValue &note : d["notes"].toArray())
-            scan.notes << note.toString();
-        if (scan.file.isEmpty())
-            fault(at + ".file", "not given: the scan, .vti or .vtu, in the study");
-        if (metresIn(scan.length) == 0)
+            one.notes << note.toString();
+        if (one.file.isEmpty())
+            fault(at + ".file", "not given: a .vti or .vtu file in the study");
+        if (metresIn(one.length) == 0)
             fault(at + ".length", "what the file's lengths are in: mm, m or um. The file does not say");
-        if (scan.along.isEmpty() != scan.across.isEmpty())
-            fault(at, "along and across, the file's names for the two directions: both or neither");
-        if (scan.density.isEmpty() != scan.densityUnit.isEmpty() || (!scan.density.isEmpty() && kilogramsPerCubicMetreIn(scan.densityUnit) == 0))
+        if (one.density.isEmpty() != one.densityUnit.isEmpty() || (!one.density.isEmpty() && kilogramsPerCubicMetreIn(one.densityUnit) == 0))
             fault(at + ".density", "the file's name for it, with \"density unit\": kg/m^3, g/cm^3 or t/mm^3");
-        if (scan.along.isEmpty() && scan.density.isEmpty())
-            fault(at, "it takes along and across, or density, or all three: the file's names for them");
-        if (!scan.along.isEmpty() && s.directions.count(it.key()))
-            fault(at + ".along", "and \"directions\" for the same group; its grain comes from one of them");
-        s.scans[it.key()] = scan;
+        if (one.x.isEmpty() && one.y.isEmpty() && one.density.isEmpty())
+            fault(at, "nothing is taken from the file: name what it calls \"X\", \"Y\" or \"density\"");
+        s.mapped[it.key()] = one;
     }
 
     for (const char *key : {"supports", "steps"})

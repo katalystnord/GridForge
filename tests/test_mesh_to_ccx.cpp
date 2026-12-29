@@ -13,8 +13,8 @@
 //               steel, past yield, in 50 increments: see its README.
 //   box-foam    the box crushed 3 mm (stretch 0.7) in a hyperfoam, in 10
 //               increments: see its README.
-//   box-grain, box-slant-grain, ring-grain   wood-like stiffness by direction:
-//               the grain upright, turned 30 degrees, and round a pith (their README).
+//   box-by-direction, box-by-direction-turned, ring-by-direction   wood-like stiffness by direction:
+//               X upright, turned 30 degrees, and Y out from an axis (their README).
 //   box-replace three steps, the second and third replacing what came
 //               before: a force, a pressure, a smaller force (its README).
 //   box-mortar  the same blocks pushed through hard (mortar) contact.
@@ -33,7 +33,7 @@
 // (box-gfmesh/tension.inp says how), and all must give it.
 
 #include "CellChecks.h"
-#include "calculix/GrainStress.h"
+#include "calculix/MaterialAxes.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/HeatFlow.h"
 #include "calculix/InpSets.h"
@@ -120,12 +120,12 @@ const Fixture fixtures[] = {
     {"box-plastic", "tension", true, false, "Face1", 0, 0, 50},
     // The foam's nominal stress by hand (README) on the box's 600 mm2.
     {"box-foam", "compression", true, false, "Face2", 0, -0.0702070912 * 600, 10},
-    // Stiffness by direction (box-grain's README): 10 MPa on 600 mm2; held by springs all but
+    // Stiffness by direction (box-by-direction's README): 10 MPa on 600 mm2; held by springs all but
     // none, so nothing on its base; and a ring's cut face, holding the pressure on its bore
     // (1 MPa on 10 x 4 mm).
-    {"box-grain", "pull", true, false, "Face1", 0, -6000, 1},
-    {"box-slant-grain", "pull", true, false, "Face5", 2, 0, 1},
-    {"ring-grain", "press", true, false, "Face5", 1, -40, 1, "quarter-ring.step", 432, 974, 300 * 3.14159265358979, 2, 1, 2, true},
+    {"box-by-direction", "pull", true, false, "Face1", 0, -6000, 1},
+    {"box-by-direction-turned", "pull", true, false, "Face5", 2, 0, 1},
+    {"ring-by-direction", "press", true, false, "Face5", 1, -40, 1, "quarter-ring.step", 432, 974, 300 * 3.14159265358979, 2, 1, 2, true},
     // The last step's force alone, on the face held.
     {"box-replace", "steps", true, false, "Face1", 0, -31500, 3},
     // Two blocks in series, a contact spring between them (README): the
@@ -139,8 +139,8 @@ const Fixture fixtures[] = {
     // The same blocks pushed through hard (mortar) contact: no spring.
     {"box-mortar", "push", true, false, "Face8", 0, -22050, 1, "twoboxes.step", 51, 167, 2000},
     {"column-buckle", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
-    // The same column of wood lying across it (box-grain's README).
-    {"column-grain", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
+    // The same column of wood lying across it (box-by-direction's README).
+    {"column-by-direction", "buckle", true, false, "Face5", 2, 0, 4, "column.step", 844, 1859, 20000, 0},
     // The same column pressed with 5000 N, then buckled on that preload:
     // the static step's increment, then the buckling step's four.
     {"column-preload", "preload", true, false, "Face5", 2, 0, 5, "column.step", 844, 1859, 20000, 0},
@@ -448,13 +448,13 @@ CASE(a_foam_pressed_past_its_test_is_told)
     CHECK(told("inputs/foam.csv", 0, 0, 0).isEmpty());
 }
 
-CASE(a_block_of_wood_strains_by_its_grain)
+CASE(a_block_strains_by_its_directions)
 {
-    const bool slant = QString(dir) == "box-slant-grain";
-    if (!slant && QString(dir) != "box-grain")
+    const bool slant = QString(dir) == "box-by-direction-turned";
+    if (!slant && QString(dir) != "box-by-direction")
         return;
-    // Pulled along x by 10 MPa, the same everywhere. Upright, the grain (X) along z and
-    // Y along x: 10 / EY along x, and across it the ratios' shares. Turned 30 degrees in
+    // Pulled along x by 10 MPa, the same everywhere. Upright, X along z and
+    // Y along x: 10 / EY along x, and along the others the ratios' shares. Turned 30 degrees in
     // the plane, Lekhnitskii's: along x, 10 (c4 / EX + s4 / EY + s2 c2 (1 / GXY - 2 nXY / EX)),
     // and the block shears too, though nothing shears it.
     const double ex = 11000, ey = 900, nxy = 0.37, nxz = 0.47, nyz = 0.43, gxy = 700;
@@ -505,46 +505,52 @@ CASE(a_block_of_wood_strains_by_its_grain)
         std::printf("  (moved off by %.3g, stress by %.3g)\n", worst, others);
 }
 
-CASE(the_pull_is_told_along_and_across_the_grain)
+CASE(the_stress_is_told_in_the_materials_axes)
 {
-    const bool slant = QString(dir) == "box-slant-grain", ring = QString(dir) == "ring-grain";
-    if (!slant && !ring && QString(dir) != "box-grain")
+    const bool slant = QString(dir) == "box-by-direction-turned", ring = QString(dir) == "ring-by-direction";
+    if (!slant && !ring && QString(dir) != "box-by-direction")
         return;
-    // 10 MPa along x: with the grain 30 degrees off, 10 cos2 along it, 10 sin2 across, 10 sin cos of
-    // shear; with the grain along z, all of it across. In the ring the grain is z: across it the larger of
-    // out and round, which is round, 1.57 at the bore by hand and below that further out.
+    // 10 MPa along x: with X 30 degrees off, 10 cos2 along X, 10 sin2 along Y, -10 sin cos of shear XY; with X
+    // along z and Y along x, all of it along Y. In the ring X is z, Y out from the axis and Z round it: round,
+    // 1.57 at the bore by hand and below that further out; out, -1 at the bore and 0 outside.
     ResultsSeries s = results();
     QFile f(job(".json"));
     QString error;
     const bool read = f.open(QIODevice::ReadOnly);
-    const gf::core::Setup setup = gf::core::readSetup(read ? QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject() : QJsonObject(), &error);
+    gf::core::Setup setup = gf::core::readSetup(read ? QJsonDocument::fromJson(f.readAll()).object()["setup"].toObject() : QJsonObject(), &error);
     CHECK(read && error.isEmpty() && !s.points.empty());
     if (s.points.empty())
         return;
     gf::calculix::addSets(s, gf::calculix::readInpSets(QString(GF_FIXTURES) + "/calculix/" + dir + "/mesh.inp"), "mesh.inp");
-    CHECK(gf::calculix::addGrainStresses(s, setup).isEmpty());
     vtkPointData *pd = s.points.back().grid->GetPointData();
-    vtkDataArray *along = pd->GetArray(gf::calculix::kAlongGrainName), *across = pd->GetArray(gf::calculix::kAcrossGrainName), *shear = pd->GetArray(gf::calculix::kShearGrainName);
-    CHECK(along && across && shear);
-    if (!along || !across || !shear)
+    CHECK(gf::calculix::addMaterialStress(s, setup).isEmpty() && !pd->GetArray(gf::calculix::kMaterialStressName));  // nobody asked
+    setup.steps.front().output << gf::core::kStressInMaterialAxes;
+    CHECK(gf::calculix::addMaterialStress(s, setup).isEmpty());
+    vtkDataArray *own = pd->GetArray(gf::calculix::kMaterialStressName);
+    CHECK(own && own->GetNumberOfComponents() == 6);
+    if (!own)
         return;
-    double worst = 0, least = 1e9, most = -1e9;
-    for (vtkIdType p = 0; p < along->GetNumberOfTuples(); ++p) {
-        const double a = along->GetTuple1(p), c = across->GetTuple1(p), t = shear->GetTuple1(p);
+    double worst = 0, least = 1e9, most = -1e9, out = 0;
+    for (vtkIdType p = 0; p < own->GetNumberOfTuples(); ++p) {
+        double t[6];
+        own->GetTuple(p, t);
         if (ring) {
-            least = std::min(least, c), most = std::max(most, c);
-            worst = std::max(worst, std::abs(a - pd->GetArray("STRESS")->GetComponent(p, 2)));
-        } else
-            worst = std::max({worst, std::abs(a - (slant ? 7.5 : 0)), std::abs(c - (slant ? 2.5 : 10)), std::abs(t - (slant ? 10 * std::sqrt(0.1875) : 0))});
+            least = std::min(least, t[2]), most = std::max(most, t[2]), out = std::min(out, t[1]);
+            worst = std::max(worst, std::abs(t[0] - pd->GetArray("STRESS")->GetComponent(p, 2)));
+        } else {
+            const double by[6] = {slant ? 7.5 : 0, slant ? 2.5 : 10, 0, slant ? -10 * std::sqrt(0.1875) : 0, 0, 0};
+            for (int k = 0; k < 6; ++k)
+                worst = std::max(worst, std::abs(t[k] - by[k]));
+        }
     }
     CHECK(worst < 1e-3);
-    CHECK(!ring || (most > 1.55 && most < 1.6 && least > 0));
+    CHECK(!ring || (most > 1.55 && most < 1.6 && least > 0 && out > -1.05 && out < -0.95));
 
     // Half of it another way: left out where the halves meet, and told.
     if (slant) {
         gf::core::Setup two = setup;
         two.assign["Half"] = "Wood";
-        two.directions["Half"] = gf::core::Grain{{0, 0, 1}, {1, 0, 0}, {}};
+        two.orientations["Half"] = gf::core::Orientation{{0, 0, 1}, {1, 0, 0}, {}};
         gf::core::NamedSet half{"Half", false, {}};
         vtkUnstructuredGrid *g = s.points.back().grid;
         std::vector<int> of(size_t(g->GetNumberOfPoints()), 0);
@@ -558,12 +564,12 @@ CASE(the_pull_is_told_along_and_across_the_grain)
                 of[size_t(ids->GetId(k))] |= in ? 1 : 2;
         }
         s.sets.push_back(half);
-        // The set-up's groups come by name, Block before Half, so Half's lay stands in its elements.
-        CHECK(gf::calculix::addGrainStresses(s, two).contains("averaged stress for both"));
-        along = g->GetPointData()->GetArray(gf::calculix::kAlongGrainName);
+        // The set-up's groups come by name, Block before Half, so Half's stands in its elements.
+        CHECK(gf::calculix::addMaterialStress(s, two).contains("averaged stress for both"));
+        own = g->GetPointData()->GetArray(gf::calculix::kMaterialStressName);
         bool right = true;
         for (size_t p = 0; p < of.size(); ++p) {
-            const double a = along->GetTuple1(vtkIdType(p));
+            const double a = own->GetComponent(vtkIdType(p), 0);
             right = right && (of[p] == 3 ? std::isnan(a) : std::abs(a - (of[p] == 1 ? 0 : 7.5)) < 1e-3);
         }
         CHECK(right);
@@ -572,10 +578,10 @@ CASE(the_pull_is_told_along_and_across_the_grain)
 
 CASE(a_ring_of_wood_round_its_pith_opens_as_lekhnitskii_says)
 {
-    if (QString(dir) != "ring-grain")
+    if (QString(dir) != "ring-by-direction")
         return;
-    // The grain along z, the growth rings about it, 1 MPa in the bore and no strain
-    // along z. Lekhnitskii: out from the pith A r^(k-1) + B r^(-k-1), round it k times
+    // X along z, Y out from the axis, 1 MPa in the bore and no strain
+    // along z. Lekhnitskii: out from the axis A r^(k-1) + B r^(-k-1), round it k times
     // the same with B's sign turned, k the root of the two compliances' ratio.
     const double srr = 1 / 900., stt = 1 / 500., szz = 1 / 11000., srt = -0.43 / 900, srz = -0.37 / 11000, stz = -0.47 / 11000;
     const double brr = srr - srz * srz / szz, btt = stt - stz * stz / szz, brt = srt - srz * stz / szz;
@@ -794,9 +800,9 @@ CASE(the_column_buckles_as_euler_says)
 
 CASE(a_column_of_wood_across_its_length_gives_way_first_where_it_shears_most)
 {
-    if (QString(dir) != "column-grain")
+    if (QString(dir) != "column-by-direction")
         return;
-    // Grain along x, Y along y, so Z up the column: E 500 both ways, 25.702 N by Euler; and
+    // X along x, Y along y, so Z up the column: E 500 both ways, 25.702 N by Euler; and
     // it bends toward y by the shear YZ, 35 MPa, toward x by XZ, 650. A beam with its shear taken
     // in (k = 5/6, solved on 300 pieces) gives way at 25.478 N toward y, then at 25.690 toward x.
     const FrdFile frd = readFrd(job(".frd"));
@@ -1229,7 +1235,7 @@ CASE(a_preload_takes_its_share_of_the_buckling_load)
 
 CASE(the_reaction_on_the_held_face_is_the_hand_answer)
 {
-    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-grain" || QString(dir) == "column-preload"
+    if (QString(dir) == "box-plastic" || QString(dir) == "column-buckle" || QString(dir) == "column-by-direction" || QString(dir) == "column-preload"
         || QString(dir) == "column-frequency" || QString(dir) == "column-heat"
         || QString(dir).startsWith("column-warming") || QString(dir) == "column-ramped" || QString(dir).endsWith("-table") || QString(dir) == "column-cooling" || QString(dir) == "column-radiating" || QString(dir) == "column-dimming" || QString(dir) == "column-settled" || QString(dir) == "column-pulsed")
         return;  // the plastic box's follows from its stress, checked above; buckling has none

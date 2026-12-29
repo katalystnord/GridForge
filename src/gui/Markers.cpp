@@ -60,31 +60,31 @@ std::vector<Marker> markersFor(const core::Study &study, int step, vtkPolyData *
             if (const auto at = solidCentre(solid))
                 out.push_back({Marker::Shape::Arrow, "poling", QString("poling:%1:%2").arg(step).arg(k), *at, v, {}, true});
     }
-    for (const auto &[group, grain] : study.setup.directions) {
+    for (const auto &[group, turned] : study.setup.orientations) {
         const core::Group *g = study.setup.group(group);
         const auto given = study.setup.assign.find(group);
         const core::Material *m = given == study.setup.assign.end() ? nullptr : study.setup.material(given->second);
         if (!g || !m || !solidCentre || !core::byDirection(*m, study.folder, study.setup.units))
             continue;
-        const QString key = "material:" + m->name;
+        const QString key = "group:" + group;
         for (int solid : g->solids) {
             const auto at = solidCentre(solid);
-            // Of a log, on its pith the arrow; of a plank, through its middle.
-            const auto axes = at ? core::grainAxes({grain.along, grain.across, {}}, *at) : std::nullopt;
-            const double size = std::sqrt(dot(grain.along, grain.along));
-            const Vec along{grain.along[0] / size, grain.along[1] / size, grain.along[2] / size};
-            if (!at || (!grain.center && !axes))
+            // Through its middle; or, about a line, on the line.
+            const auto axes = at ? core::orientationAxes({turned.x, turned.y, {}}, *at) : std::nullopt;
+            const double size = std::sqrt(dot(turned.x, turned.x));
+            const Vec along{turned.x[0] / size, turned.x[1] / size, turned.x[2] / size};
+            if (!at || (!turned.center && !axes))
                 continue;
-            if (!grain.center) {
-                out.push_back({Marker::Shape::Arrow, "grain", key, *at, along, {}, true});
-                out.push_back({Marker::Shape::Arrow, "across", key, *at, (*axes)[1], {}, true});
+            if (!turned.center) {
+                out.push_back({Marker::Shape::Arrow, "material X", key, *at, along, {}, true});
+                out.push_back({Marker::Shape::Arrow, "material Y", key, *at, (*axes)[1], {}, true});
                 continue;
             }
-            const Vec from{(*at)[0] - (*grain.center)[0], (*at)[1] - (*grain.center)[1], (*at)[2] - (*grain.center)[2]};
+            const Vec from{(*at)[0] - (*turned.center)[0], (*at)[1] - (*turned.center)[1], (*at)[2] - (*turned.center)[2]};
             const double by = dot(from, along);
-            const Vec on{(*grain.center)[0] + by * along[0], (*grain.center)[1] + by * along[1], (*grain.center)[2] + by * along[2]};
-            out.push_back({Marker::Shape::Arrow, "grain", key, on, along, {}, true});
-            out.push_back({Marker::Shape::Turn, "grain", key, on, along, {}, true});
+            const Vec on{(*turned.center)[0] + by * along[0], (*turned.center)[1] + by * along[1], (*turned.center)[2] + by * along[2]};
+            out.push_back({Marker::Shape::Arrow, "material X", key, on, along, {}, true});
+            out.push_back({Marker::Shape::Turn, "material X", key, on, along, {}, true});
         }
     }
     // What holds in the step, as the Steps dock shows it: set there or kept.

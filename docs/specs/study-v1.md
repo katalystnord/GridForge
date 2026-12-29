@@ -659,65 +659,79 @@ temperature, as data sheets give it, whatever temperature the part starts at
 (`*EXPANSION, ZERO=293.15`). A step that has no temperatures takes each table's
 value at 293.15 K, and the deck says so.
 
-**By direction** (added 2026-12-29): wood, plywood, fiber composites and printed parts are stiffer one way
-than another. Such a material is given by nine values, by FreeCAD's names, in `"values"` or from its card, in
-place of YoungsModulus and PoissonRatio:
+**By direction** (added 2026-12-29, reworked the same day): a material may be given nine values, by FreeCAD's
+names, in `"values"` or from its card, in place of YoungsModulus and PoissonRatio. One without them is the same
+in all directions, and nothing in this section concerns it.
 
 ```json
-"materials": {"Spruce": {"values": {
+"materials": {"Laminate": {"values": {
     "YoungsModulusX": 11000, "YoungsModulusY": 900, "YoungsModulusZ": 500,
     "PoissonRatioXY": 0.37, "PoissonRatioXZ": 0.47, "PoissonRatioYZ": 0.43,
     "ShearModulusXY": 700, "ShearModulusXZ": 650, "ShearModulusYZ": 35}}},
-"assign": {"Plank": "Spruce", "Log": "Spruce"},
-"directions": {"Plank": {"along": {"x": 1}, "across": {"y": 1}},
-               "Log": {"along": {"z": 1}, "center": {"x": 0, "y": 0, "z": 0}}}
+"assign": {"Plate": "Laminate", "Tube": "Laminate"},
+"orientations": {"Plate": {"X": {"x": 1, "y": 1}, "Y": {"z": 1}},
+                 "Tube": {"X": {"z": 1}, "center": {"x": 0, "y": 0, "z": 0}}}
 ```
 
-X, Y and Z are the material's own. PoissonRatioXY is how much it narrows along Y when pulled along X. For wood
-X is along the grain (a data sheet's L), Y across the growth rings (R) and Z along them (T). The set-up's
-`"directions"` says, for each group given such a material, which way it lies there: X is `along`; Y is `across`,
-made square to it; or, with a `center` in its place, Y is straight out from the line through that point along X,
-as in a log round its pith. The same material may lie several ways: the plies of plywood are one card.
+X, Y and Z are the material's own. PoissonRatioXY is how much it narrows along Y when pulled along X.
 
-Refused: some of the nine without the rest; one beside YoungsModulus or PoissonRatio in `"values"`; a modulus
-not above 0; ratios no material can have (each below the root of its two moduli's ratio, and the three
-together such that it pushes back when pressed from all sides), which most often are a ratio read the other way
-round, YX for XY; a plastic curve, a hyperfoam or Johnson-Cook beside them; and a part whose directions are
-not said, which ccx would take as along x, y and z without a word. A card that gives both kinds is taken by
-direction; values typed in the study go before a card's of the other kind. Solved by CalculiX
-(`*ELASTIC, TYPE=ENGINEERING CONSTANTS` and `*ORIENTATION`) in static, buckling and frequency steps and those
-made of modes. Not checked yet and refused: thermal stress and an impact. Stresses and strains are along the
-part's x, y and z, as for any other material.
+`"orientations"` says how those are turned in a group of solids: which way `X` points in the model, and `Y`, made square to
+it; or, with a `center` in place of `Y`, Y points straight out from the line through that point along X, as in a
+wound tube. All of it is optional. A group that is not named there has the model's x, y and z; `X` or `Y` alone puts the
+other along the model's axis most square to it. The deck, the job's log and the results say it where the model's were taken
+because nobody said. One material may be turned differently in each group.
 
-**From a scan** (added 2026-12-29): the grain of real wood turns round its knots, and its density changes from ring
-to ring. The set-up's `"scans"` gives a group of solids a file of what is inside it, place by place:
+Refused, as contradicting themselves: some of the nine without the rest; one beside YoungsModulus or PoissonRatio
+in `"values"`; a modulus not above 0; ratios no material can have (each below the root of its two moduli's ratio, and
+the three together such that it pushes back when pressed from all sides), which most often are a ratio read the other
+way round, YX for XY; a plastic curve, a hyperfoam or Johnson-Cook beside them; `X` and `Y` the same way. A card that
+gives both kinds is taken by direction; values typed in the study go before a card's of the other kind.
+
+Solved by CalculiX (`*ELASTIC, TYPE=ENGINEERING CONSTANTS` and `*ORIENTATION`) in static, buckling and frequency steps
+and those made of modes. Not checked yet and refused: thermal stress and an impact. Stresses and strains are along the
+model's x, y and z, as for any other material; a step whose `output` has `stress in material axes` also gives the stress
+along the material's own (results-v1).
+
+**Place by place** (added 2026-12-29, reworked the same day): `"mapped"` gives a group of solids a file of values that
+differ through it: a density, directions, or both. Any program may have made it.
 
 ```json
-"materials": {"Spruce": {"values": {"YoungsModulusX": 10700, "...": 0, "Density": 3.9e-10},
-                         "by density": {"power": 2, "most": 8e-10}}},
-"scans": {"Beam": {"file": "inputs/beam.vti", "length": "mm",
-                   "along": "grain", "across": "rings",
-                   "density": "density", "density unit": "kg/m^3"}}
+"mapped": {"Plate": {"file": "inputs/plate.vti", "length": "mm",
+                     "density": "rho", "density unit": "kg/m^3",
+                     "X": "direction", "Y": ["Dir2 X", "Dir2 Y", "Dir2 Z"]}}
 ```
 
-`file` is a VTK file of voxels (`.vti`) or of cells (`.vtu`), and lies where the part does. `length` is what its
-lengths are in (mm, m or um), which such a file does not say. `along` and `across` name its two arrays of directions,
-three numbers each, in the place of the group's `"directions"`; `density` names its density, with its unit (kg/m^3, g/cm^3
-or t/mm^3). Either the two directions, or the density, or all three. An array may be of the cells or of the points.
+`file` is a VTK file of voxels (`.vti`) or of cells (`.vtu`), and lies where the part does. `length` is what its lengths
+are in (mm, m or um), which such a file does not say. `density` names its array for the density, with the unit (kg/m^3,
+g/cm^3 or t/mm^3). `X` and `Y` name those for the directions of the material's own X and Y: one array of three numbers,
+or three of one. Any of the three may be given alone; an axis the file does not give is the group's own (`"orientations"`,
+or the model's), made square to the one it does. An array may be of the cells or of the points.
 
 Each element of the mesh takes the mean of what the file has at points spread evenly through it, more of them the
-finer the file is. The mean of a direction is of the line it lies on, whichever way it points: grain has no front and
-back. A place without a value (NaN, a direction of no length) counts for nothing; an element with no value at all stops the job, by
-its place. The values go into the job on its mesh, as `scan along`, `scan across` and `scan density` (toolkits-v1), and
-come back beside the results.
+finer the file is. The mean of a direction is of the line it lies on, whichever way along it an arrow points. A place without
+a value (NaN, a direction of no length) counts for nothing; an element with no value at all takes the material's own density or
+the group's own axes, and the run says how many did. Elements that lie outside the file stop the job. The values go
+into the job on its mesh, as `mapped X`, `mapped Y` and `mapped density` (toolkits-v1), and come back beside the results.
 
-`"by density"` says how the material's stiffness goes with the density: its values are those at its own `Density`, and
-elsewhere times (density / that) to `power`; below `least` and above `most` (in the study's units, either may be left out) as at
-those. Poisson's ratios stay. A material that is as stiff all ways round takes it too. A scan with a density and a
-material without `"by density"` is refused: a power of 0 says that only the weight changes.
+What a file gives and the material does not go by is said and not refused: directions change nothing for a material
+that is the same in all of them, and a density changes only the weight, unless the material has a table against it.
 
 Solved by CalculiX in static, buckling and frequency steps and those made of modes: the directions by
 `*DISTRIBUTION`, one to an element; the density in groups 1 % wide, each a material. Refused elsewhere, by name.
+
+**By density** (added 2026-12-29): `"by density"` gives a value of the stiffness by a table against density, both in the
+study's units:
+
+```json
+"materials": {"Foam": {"values": {"YoungsModulus": 900, "PoissonRatio": 0.3, "Density": 3.5e-10},
+                       "by density": {"YoungsModulus": [[3e-10, 700], [4e-10, 1200], [6e-10, 2600]]}}}
+```
+
+Two rows or more, the densities rising; straight between the rows, and held beyond both ends. YoungsModulus and
+PoissonRatio, or any of the nine; a value without a table is the material's own at every density. It is used where a
+file gives the density place by place; elsewhere the material's own values are taken, and the run says so. FreeCAD's cards have
+nothing for this, so it is in the study beside the card. Refused beside a plastic curve, a hyperfoam, Johnson-Cook, a tearing
+law or a ceramic.
 
 **Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
 given by its terms, 1 to 3, in the study's units, with no elastic values
@@ -785,7 +799,7 @@ An ordered list, one CalculiX `*STEP` each. Version 1:
 | `nonlinear geometry` | large displacements (`NLGEOM`); off by default, on when a plastic material is used |
 | `increments` | `initial`, `period`, `min`, `max`, times; absent: the solver's defaults |
 | `loads`, `supports` | added in this step (4.6) |
-| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
+| `output` | `displacement`, `reaction`, `stress`, `strain`, `plastic strain`, `stress in material axes` (GridForge's, from ccx's stress: By direction, 4.3; added 2026-12-29), `stress error` (ccx's estimate of the stress error at each node, in percent; added 2026-12-10). a mesh step can be sized by it (2.1). Linear tetrahedra give none: ccx estimates 0 for them, `contact` (the gap and pressure at the dependent side's nodes, 4.9; only with contact) |
 | `raw` | keyword lines given by hand, written into this step unchanged and marked in the deck as such (the roadmap's passthrough) |
 
 A word that this specification does not have is refused, in a step and

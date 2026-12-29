@@ -439,15 +439,16 @@ directions, coloured by kind, the selected one in ember.
   photographs made from a solve (docs/measured-fields.md). Still to do: two
   cameras (`specimen_mm`), and a test of a real part.
 
-## Theme: wood and scanned materials (David, 2026-12-29)
+## Theme: materials that vary by direction and place (David, 2026-12-29)
 
-3D scans of materials into GridForge, wood first, tomviz respected and
-never a dependency. In order: a stiffness by direction (built 2026-12-29,
-in the window too, with stresses along and across the grain,
-[docs/grain.md](docs/grain.md)); a grain and a density that vary
-through the part, from a scan (built 2026-12-29, in the window too); a marked
-volume meshed; a scan's inside compared with a solve's; a small cube's
-stiffness made a material card; flow through pores.
+For any material: what a user can define, and nothing GridForge expects.
+Built 2026-12-29, in the window too: a stiffness by direction, from a card
+or typed; how it is turned in a part; a density and directions place by
+place from a file; stiffness by a table against density
+([docs/materials-by-direction-and-place.md](docs/materials-by-direction-and-place.md)).
+Possible next: a marked volume meshed; the inside of a part compared with a
+solve's; a small cube's stiffness made a material card; flow through pores.
+Work for one kind of material alone would be a toolkit, if it comes at all.
 
 ## Theme: foams and cellular materials (David, 2026-11-18)
 

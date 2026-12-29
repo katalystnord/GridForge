@@ -13,8 +13,8 @@
 
 #include "core/Direction.h"
 #include "core/FaceSignature.h"
-#include "core/Grain.h"
-#include "core/Scan.h"
+#include "core/Orientation.h"
+#include "core/Mapped.h"
 #include "core/Temperature.h"
 
 #include "core/FlowStart.h"
@@ -67,14 +67,6 @@ struct TearLaw {
 // The plastic strain it tears at, slowly, under one triaxiality: a third in a pulled bar.
 double strainAtTearing(const TearLaw &law, double triaxiality);
 
-// How a stiffness goes with the density a scan gives (4.3): its values are those at
-// the material's own Density, and elsewhere times (density / that) to a power, the
-// density taken as `least` or `most` beyond them (in the study's units).
-struct ByDensity {
-    double power = 1;
-    std::optional<double> least, most;
-};
-
 struct Material {
     QString name;
     QString card;     // a FreeCAD .FCMat in the study, or empty
@@ -108,7 +100,9 @@ struct Material {
     // A piezoelectric ceramic (core/Ceramic) by its name, "PZT-5A": all its numbers are
     // that table's, in place of any above (study spec 4.20).
     QString ceramic;
-    std::optional<ByDensity> byDensity;
+    // Those of its stiffness given against density (study spec 4.3), in the study's units:
+    // straight between the rows and held beyond, for a part whose density a file gives.
+    std::map<QString, std::vector<std::array<double, 2>>> byDensity;
 };
 
 // A given movement of some directions (the others free), or none.
@@ -430,8 +424,8 @@ struct Setup {
     std::vector<Group> groups;
     std::vector<Material> materials;
     std::map<QString, QString> assign;  // group of solids -> material
-    std::map<QString, Grain> directions;  // group of solids -> which way its material lies (4.3)
-    std::map<QString, Scan> scans;        // group of solids -> what a scan says of its inside (4.3)
+    std::map<QString, Orientation> orientations;  // group of solids -> how its material is turned, where said (4.3)
+    std::map<QString, Mapped> mapped;             // group of solids -> values place by place from a file (4.3)
     std::vector<Support> supports;      // from the start
     std::vector<AnalysisStep> steps;
     std::vector<Contact> contacts;
@@ -439,7 +433,8 @@ struct Setup {
 
     const Group *group(const QString &name) const;
     const Material *material(const QString &name) const;
-    bool grainFromScan(const QString &group) const;  // its scan says which way its material lies
+    // How the material of a group is turned: as the study says, or else as the model's x, y and z.
+    Orientation orientationOf(const QString &group) const;
 };
 
 // Whether its first step tightens bolts.

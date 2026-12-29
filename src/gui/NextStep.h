@@ -20,7 +20,6 @@ struct WindowState {
     // Set-up still to do before a solve (each said in turn):
     int freecadGroups = 0;    // groups in a FreeCAD group file the study lacks
     bool hasMaterial = true;  // a material assigned
-    QString unlaid;           // "Wood lies in Plank": stiffer one way, and which way not said
     bool hasSupport = true;   // a support, from the start or in a step
     bool hasLoad = true;      // a load in a step
     bool flow = false;        // a flow (study spec 4.10): these instead of a support and a load
