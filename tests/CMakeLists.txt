@@ -2236,6 +2236,8 @@ add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND te
 # NEGATIVE CHECKS, 2026-12-27, pictures and films saved: that walkthrough red,
 # one at a time, with the part left under the legend, a see-through picture's
 # ground filled, the results' whole path in the file, every moment the first's.
+# NEGATIVE CHECK, 2026-12-29: it is red too with a picture's own drawing left
+# current after it (the sanitizers: gf-study's pictures used it once freed).
 add_executable(test_results_file test_results_file.cpp)
 target_link_libraries(test_results_file PRIVATE gf_gui gf_calculix)
 target_compile_definitions(test_results_file PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

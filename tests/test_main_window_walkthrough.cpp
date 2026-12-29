@@ -20,6 +20,7 @@
 #include "gui/TimePlot.h"
 #include "core/MaterialCard.h"
 #include "gui/MainWindow.h"
+#include "gui/Picture.h"
 #include "gui/PictureForm.h"
 #include "gui/KeptPicture.h"
 #include "gui/MaterialWindow.h"
@@ -56,6 +57,7 @@
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QMouseEvent>
+#include <QOpenGLContext>
 #include <QSettings>
 #include <QTreeWidgetItemIterator>
 #include <QDialogButtonBox>
@@ -2999,6 +3001,17 @@ private slots:
         QVERIFY(image.text("Software").startsWith("GridForge "));
         for (const QString &key : image.textKeys())
             QVERIFY2(!image.text(key).contains(dir.path()) && !image.text(key).contains(QDir::homePath()), qPrintable(image.text(key)));
+        // With no drawing going on before it, a picture leaves none behind:
+        // left current, its own was handed back to after it was gone.
+        {
+            if (QOpenGLContext *now = QOpenGLContext::currentContext())
+                now->doneCurrent();
+            gf::gui::PictureMaker maker;
+            QString why;
+            QVERIFY(maker.draw({}, {}, nullptr, {}, &why).isNull());
+            QCOMPARE(why, QString("there is nothing to draw"));
+            QVERIFY(!QOpenGLContext::currentContext());
+        }
         // Kept with the study: drawn again by gf-study with no window, it is the
         // window's own picture to the last dot, and no step is put out of date.
         {

@@ -118,12 +118,16 @@ void PictureMaker::newFilm(bool allRound)
 QImage PictureMaker::draw(const ResultsFrame &frame, const FrameWords &words, vtkCamera *camera, const PictureAsk &ask,
                           QString *error, double turn)
 {
-    // The window's own drawing goes on where it was.
+    // The window's own drawing goes on where it was. With none (gf-study), this
+    // one is not left current: the next call took it for the window's, and the
+    // destructor handed back to it once it was gone.
     QOpenGLContext *before = QOpenGLContext::currentContext();
     QSurface *on = before ? before->surface() : nullptr;
     const auto back = qScopeGuard([&] {
         if (before)
             before->makeCurrent(on);
+        else if (m_stage)
+            m_stage->context.doneCurrent();
     });
     if (!m_stage)
         m_stage = std::make_unique<Stage>();

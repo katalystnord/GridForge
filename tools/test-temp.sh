@@ -11,7 +11,10 @@ if [ -z "${TMPDIR:-}" ] && [ -d /var/tmp ]; then
     tests_tmp="/var/tmp/gridforge-tests-$(id -u)"
     if mkdir -p -m 700 "$tests_tmp" && [ -O "$tests_tmp" ] && [ ! -L "$tests_tmp" ]; then
         export TMPDIR="$tests_tmp"
-        find "$tests_tmp" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} +
+        # What cannot be cleared (a container's files, owned by its root) stays:
+        # it stopped the sanitizer's run before its first test, 2026-12-29.
+        find "$tests_tmp" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null \
+            || echo "test-temp: some of what earlier runs left in $tests_tmp cannot be removed" >&2
     fi
 fi
 
