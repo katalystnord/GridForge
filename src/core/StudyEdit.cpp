@@ -1932,7 +1932,7 @@ bool makeByDirection(const QString &folder, const QString &material, QString *er
             setup["materials"] = materials;
             QJsonObject directions = setup.value("directions").toObject();
             for (const auto &[group, given] : before.setup.assign)
-                if (given == material && !directions.contains(group))
+                if (given == material && !directions.contains(group) && !before.setup.grainFromScan(group))
                     directions[group] = grainJson({{1, 0, 0}, {0, 1, 0}, {}});
             setup["directions"] = directions;
             root["setup"] = setup;
@@ -2431,10 +2431,11 @@ bool renameGroup(const QString &folder, const QString &from, const QString &to, 
                 assign[named] = assign.take(from);
                 setup["assign"] = assign;
             }
-            if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(from)) {
-                directions[named] = directions.take(from);
-                setup["directions"] = directions;
-            }
+            for (const char *key : {"directions", "scans"})
+                if (QJsonObject lies = setup.value(key).toObject(); lies.contains(from)) {
+                    lies[named] = lies.take(from);
+                    setup[key] = lies;
+                }
             eachUse(setup, from, [&](const QString &, QJsonObject &item) { item["group"] = named; });
             if (setup.contains("contact")) {
                 QJsonArray pairs = setup.value("contact").toArray();
@@ -2529,10 +2530,11 @@ bool deleteGroup(const QString &folder, const QString &name, QString *error)
                 return fail(QString("%1 is used by %2; take that out first").arg(name, usedBy));
             groups.remove(name);
             setup["groups"] = groups;
-            if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(name)) {
-                directions.remove(name);
-                setup["directions"] = directions;
-            }
+            for (const char *key : {"directions", "scans"})
+                if (QJsonObject lies = setup.value(key).toObject(); lies.contains(name)) {
+                    lies.remove(name);
+                    setup[key] = lies;
+                }
             root["setup"] = setup;
             return root;
         },
@@ -3218,10 +3220,11 @@ bool giveMaterial(const QString &folder, const QString &group, const QString &ma
                     }
                     assign[own] = had;
                     // They lie as they did.
-                    if (QJsonObject directions = setup.value("directions").toObject(); directions.contains(other) && !directions.contains(own)) {
-                        directions[own] = directions.value(other);
-                        setup["directions"] = directions;
-                    }
+                    for (const char *key : {"directions", "scans"})
+                        if (QJsonObject lies = setup.value(key).toObject(); lies.contains(other) && !lies.contains(own)) {
+                            lies[own] = lies.value(other);
+                            setup[key] = lies;
+                        }
                 }
                 moved << QString("%1 (group %2)").arg(had, other);
             }

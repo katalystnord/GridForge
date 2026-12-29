@@ -745,6 +745,101 @@ QString elasticByDirection(const gf::core::NineValues &v)
     return "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n" + first.join(", ") + "\n" + inpNumber(v.gyz) + "\n";
 }
 
+// Each element of a scanned part with its own grain and density (study spec 4.3, "From a
+// scan"). The grain by *DISTRIBUTION, a way to an element. The density in groups 1 % wide,
+// a material to each, as Bonemat does: on a published beam of spruce, 1 % and 5 % groups
+// gave stresses 0.4 % and 1.3 % off the one solved with a stiffness of each element's own.
+QString scannedSections(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &group, const gf::core::Material &m,
+                        const gf::core::Scan &scan, const QString &wholeName, int number)
+{
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkDataArray *ids = grid->GetCellData()->GetArray("element id"), *along = grid->GetCellData()->GetArray(gf::core::kScanAlong),
+                 *across = grid->GetCellData()->GetArray(gf::core::kScanAcross), *density = grid->GetCellData()->GetArray(gf::core::kScanDensity);
+    const std::vector<vtkIdType> cells = cellsOf(mesh, group);
+    auto id = [&](vtkIdType c) { return QString::number(ids ? static_cast<long long>(ids->GetTuple1(c)) : c + 1); };
+    const bool ways = gf::core::byDirection(m);
+    QString out = QString("** the inside of %1 by the scan %2\n").arg(gf::core::oneLine(group), gf::core::oneLine(scan.file));
+    QString oriented;
+    if (!scan.along.isEmpty()) {
+        if (!ways)
+            fault(QString("scans.%1: it has the way the grain runs, but %2 is as stiff all ways round: give it its nine values by direction, or take along and across out").arg(group, m.name));
+        QString lines = "0, 1, 0, 0, 0, 1, 0\n";
+        for (vtkIdType c : cells) {
+            double x[3] = {NAN, NAN, NAN}, y[3] = {NAN, NAN, NAN};
+            if (along && across)
+                along->GetTuple(c, x), across->GetTuple(c, y);
+            if (!std::isfinite(x[0] + x[1] + x[2] + y[0] + y[1] + y[2]))
+                fault(QString("scans.%1: element %2 of the job's mesh has no grain from the scan").arg(group, id(c)));
+            lines += id(c);
+            for (double v : {x[0], x[1], x[2], y[0], y[1], y[2]})
+                lines += ", " + inpNumber(v);
+            lines += "\n";
+        }
+        out += QString("*DISTRIBUTION, NAME=WAYS%1, LOCATION=ELEMENT\n%2*ORIENTATION, NAME=LIES%1, SYSTEM=RECTANGULAR\nWAYS%1\n").arg(number).arg(lines);
+        oriented = QString(", ORIENTATION=LIES%1").arg(number);
+    } else if (ways) {
+        const gf::core::Grain &g = setup.directions.at(group);
+        if (g.center)
+            fault(QString("scans.%1: a density from a scan in a part whose rings go round a pith is not checked yet").arg(group));
+        const auto axes = gf::core::grainAxes(g, {});
+        QStringList numbers;
+        for (size_t a : {size_t(0), size_t(1)})
+            for (double v : (*axes)[a])
+                numbers << inpNumber(v);
+        out += QString("*ORIENTATION, NAME=LIES%1, SYSTEM=RECTANGULAR\n%2\n").arg(number).arg(numbers.join(", "));
+        oriented = QString(", ORIENTATION=LIES%1").arg(number);
+    }
+    if (scan.density.isEmpty())
+        return out + QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2%3\n").arg(inpName(group), wholeName, oriented);
+
+    if (!m.byDensity)
+        fault(QString("scans.%1: it has a density, and material %2 does not say how its stiffness goes with it: \"by density\": {\"power\": 1}, or 0 for a stiffness the same "
+                      "everywhere").arg(group, m.name));
+    const auto own = m.values.find("Density");
+    if (own == m.values.end())
+        fault(QString("scans.%1: material %2 has no Density; its stiffness is that at its own density, and goes by a scan's from there").arg(group, m.name));
+    if (!m.plastic.isEmpty() || !m.hyperfoam.empty() || m.strike)
+        fault(QString("scans.%1: only a linear stiffness goes with the density, and %2 is not linear").arg(group, m.name));
+    constexpr double kWidth = 0.01;
+    std::map<int, std::vector<vtkIdType>> groups;
+    for (vtkIdType c : cells) {
+        const double rho = density ? density->GetTuple1(c) : NAN;
+        if (!(rho > 0) || !std::isfinite(rho))
+            fault(QString("scans.%1: element %2 of the job's mesh has no density from the scan").arg(group, id(c)));
+        groups[int(std::lround(std::log(rho / own->second) / kWidth))].push_back(c);
+    }
+    const auto at = [&](int k) { return own->second * std::exp(kWidth * k); };
+    out += QString("** its density %1 to %2 in %3 groups 1 % wide; the stiffness of %4 at %5, times (density / that) to the power %6%7%8\n")
+               .arg(inpNumber(at(groups.begin()->first)), inpNumber(at(groups.rbegin()->first))).arg(groups.size())
+               .arg(gf::core::oneLine(m.name), inpNumber(own->second), inpNumber(m.byDensity->power),
+                    m.byDensity->least ? ", as at " + inpNumber(*m.byDensity->least) + " below it" : QString(),
+                    m.byDensity->most ? ", as at " + inpNumber(*m.byDensity->most) + " above it" : QString());
+    std::optional<gf::core::NineValues> nine;
+    if (ways)
+        nine = gf::core::nineValues(m, nullptr);
+    int k = 0;
+    for (const auto &[bin, members] : groups) {
+        const double rho = at(bin);
+        const double counted = std::clamp(rho, m.byDensity->least.value_or(0), m.byDensity->most.value_or(INFINITY));
+        const double times = std::pow(counted / own->second, m.byDensity->power);
+        const QString name = QString("SCAN%1_%2").arg(number).arg(++k);
+        out += QString("*ELSET, ELSET=%1\n").arg(name);
+        for (size_t e = 0; e < members.size(); ++e)
+            out += id(members[e]) + (e + 1 == members.size() || e % 10 == 9 ? "\n" : ", ");
+        out += QString("*MATERIAL, NAME=%1\n").arg(name);
+        if (nine) {
+            gf::core::NineValues v = *nine;
+            for (double *stiff : {&v.ex, &v.ey, &v.ez, &v.gxy, &v.gxz, &v.gyz})
+                *stiff *= times;
+            out += elasticByDirection(v);
+        } else {
+            out += QString("*ELASTIC\n%1, %2\n").arg(inpNumber(m.values.at("YoungsModulus") * times), inpNumber(m.values.at("PoissonRatio")));
+        }
+        out += QString("*DENSITY\n%1\n*SOLID SECTION, ELSET=%2, MATERIAL=%2%3\n").arg(inpNumber(rho), name, oriented);
+    }
+    return out;
+}
+
 QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
               const std::vector<Bolt> &bolts)
 {
@@ -820,6 +915,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             used = true;
             if (!ways)
                 continue;
+            if (setup.grainFromScan(group)) {
+                straight = true;
+                continue;
+            }
             const auto lies = setup.directions.find(group);
             if (lies == setup.directions.end())
                 fault(QString("material %1's stiffness goes by direction, and the set-up does not say which way it lies in %2: give \"directions\", "
@@ -1025,6 +1124,10 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
     int lying = 0;
     for (const auto &[group, material] : setup.assign) {
         const gf::core::Material *m = setup.material(material);
+        if (const auto scan = setup.scans.find(group); m && scan != setup.scans.end()) {
+            deck += scannedSections(setup, mesh, group, *m, scan->second, materialName(material), ++lying);
+            continue;
+        }
         if (heatOnly || !m || !gf::core::byDirection(*m)) {
             deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), materialName(material));
             continue;

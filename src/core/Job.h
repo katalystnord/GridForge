@@ -12,6 +12,7 @@
 //     mesh/mesh.vtu    the mesh, with "node id" and "element id", and each
 //                       named set as an array "set <name>" (1 on its points
 //                       or cells, 0 elsewhere)
+//                      and what scans say of its elements (core/Scan)
 //     materials/       <material>-plastic.inp, where a material has one
 //     results/         the toolkit's results
 //     work/            the toolkit's own files, kept

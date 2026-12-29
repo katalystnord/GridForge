@@ -1040,6 +1040,24 @@ target_link_libraries(test_mesh_to_ccx PRIVATE gf_calculix gf_mesh)
 target_compile_definitions(test_mesh_to_ccx PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME gridforges_mesh_solves_in_ccx_as_by_hand COMMAND test_mesh_to_ccx)
+# A scan of a part's inside: its grain and density on each element, in the deck and in ccx.
+add_executable(test_scan test_scan.cpp)
+target_link_libraries(test_scan PRIVATE gf_calculix gf_mesh VTK::IOHDF)
+target_compile_definitions(test_scan PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_scan_gives_each_element_its_grain_and_density COMMAND test_scan)
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
+    add_dependencies(test_scan gf-calculix)
+    add_test(NAME ccx_solves_a_scanned_block_as_by_hand
+        COMMAND test_scan --solve $<TARGET_FILE:gf-calculix> ${CMAKE_CURRENT_BINARY_DIR}/scanned-block)
+    set_tests_properties(ccx_solves_a_scanned_block_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+endif()
+# NEGATIVE CHECKS, 2026-12-29, nine planted at once, each seen red here:
+#   the grain's arrows added up as arrows and not as lines; an element asked nearer one corner; a density
+#   not taken into the study's units; the scan left out of what a solve goes by; a material made by direction laid
+#   over a scan's grain; a scan's grain said to be missing in the tree; every element the first one's way; a stiffness
+#   not held below the least and above the most; the stresses kept where the grain turns by up to 80 degrees.
+# Beside a published beam of 88933 elements, by hand and not in the suite: docs/grain.md.
 # Stiffness by direction: its nine values, which way they lie, cards, refusals.
 # Its answers in ccx are test_mesh_to_ccx's (box-grain, box-slant-grain, ring-grain).
 add_executable(test_grain test_grain.cpp)

@@ -32,6 +32,7 @@ add_library(gf_core STATIC
     core/Direction.cpp
     core/Ceramic.cpp
     core/Grain.cpp
+    core/Scan.cpp
     core/FaceSignature.cpp
     core/LoadChoice.cpp
     core/JobRunner.cpp

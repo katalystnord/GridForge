@@ -194,6 +194,11 @@ else a copy; outputs are never written again). The toolkit writes its
 result under `results/` and names it with a `file` line (section 5), and
 `results/results.json` with its `trust`.
 
+Where the set-up has `"scans"` (study spec 4.3), the job's `mesh/mesh.vtu` has on its elements what they say:
+`scan along` and `scan across` (three numbers each, of length 1) and `scan density` (in the study's units), NaN where there is
+none. A toolkit reads those and not the scan, which is not in the job. Only static, buckling and frequency steps and those
+made of modes are given them; a toolkit that solves such a step and does not take them refuses the job by name.
+
 A **mesh stage** (added 2026-11-28, built for Gmsh) is handed the
 geometry as GridForge would mesh it: `geometry/part.brep`, the shape
 (touching solids joined unless kept apart, for contact), and

@@ -28,6 +28,20 @@ Three fields beside the von Mises stress, which says little of wood: `stress alo
 across the grain` and `shear along the grain`. Where plies that lie different ways are joined, CalculiX gives one
 averaged stress for both, so the three are left out there, and the run says so.
 
+## From a scan
+
+A CT scan shows where the grain runs round a knot and how dense the wood is. A file with these, as voxels (`.vti`) or cells
+(`.vtu`), can be named in the study (its specification, section 4.3, "From a scan"); any program that writes such files will do. Each element
+then has its own grain and its own density, and its stiffness goes with the density by a power you give. Adding a scan is done in `study.json` for
+now; the window shows what is there, and the results carry each element's grain and density.
+
+Each element takes the mean of the scan inside it. That matters: a scan is speckled, and where the stiffness goes with the
+square of the density, a mean is softer than a pick of single voxels. On the beam below, whose published model has a density in
+each element 38 % from its neighbor's, reading it back through voxels of 2.5 mm made it bend 7 % less stiffly.
+
+Where, of the elements that meet at a node, one has its grain more than 10 degrees off their middle one, the stresses along and across it are
+left out there, as CalculiX averages them.
+
 ## What it refuses, and why
 
 - **Ratios no material can have.** Every pair of directions has two ratios, XY and YX, far apart in wood
@@ -55,7 +69,26 @@ elsewhere by CalculiX with a grain for every element
 its grain is well defined, the formulas give its own stress along the grain within 0.1 % of that stress's root mean
 square, and the pull and shear across within 6 %.
 
+### A real beam, element by element
+
+Board 1 of the same dataset, a reclaimed spruce beam two metres long, 88 933 elements, solved by its authors with CalculiX
+and by GridForge from their mesh. Their files give averages at the nodes; each element's own grain and density were
+worked back from those (98 of 100 directions came out of length 1 within 0.03 %, which nothing in the sum asked for). Their law is not in the files
+and was found from their stresses: the stiffness goes with the square of the density, 10700 MPa along the grain at 390 kg/m3, held
+from about 800.
+
+| GridForge beside the authors' result | off by |
+|---|---|
+| the bent shape, the ends moved as theirs | 0.016 % |
+| the stress, the same (rms) | 1.4 % |
+| the bent shape, held at one end and turned at the other by 1 Nm | 0.65 %, its size 0.01 % |
+
+This checks that GridForge gives each element what the scan says and solves it as others do. It does not check the
+law, nor the beam against its test. Two small blocks with answers by hand are in the tests: one of a density that rises evenly (within 0.4 % at
+5 mm elements and 0.12 % at 2.5 mm) and one of slanted grain whose arrows point back and forth.
+
 ## Not there yet
 
 - A limit to hold the stresses along and across the grain against.
-- A grain that turns or a density that varies through the part, as a scan would show it.
+- Adding a scan in the window.
+- Finding the grain in a plain CT scan, which holds densities alone: the file has to have its directions already.

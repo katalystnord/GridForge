@@ -111,6 +111,9 @@ int main(int argc, char *argv[])
     for (gf::core::Material &m : setup.materials)
         if (!m.plastic.isEmpty())
             m.plastic = "../" + m.plastic;  // ccx runs in work/
+    for (const auto &[group, scan] : setup.scans)
+        for (const QString &note : scan.notes)
+            say({{"type", "log"}, {"level", "warning"}, {"text", group + ": " + note}});
     std::vector<gf::calculix::Bolt> bolts;
     solve.mesh = gf::calculix::cutBolts(solve.mesh, setup, &bolts, &error);
     if (!error.isEmpty())
@@ -342,6 +345,7 @@ int main(int argc, char *argv[])
         gf::calculix::timesFromTheShaking(results, *setup.steps.back().overTime);
     if (sets.ok())
         gf::calculix::addSets(results, sets, "mesh.inp");
+    gf::calculix::addScanValues(results, solve.mesh);
     const QString besideTheGrain = gf::calculix::addGrainStresses(results, setup);
     // Natural frequencies: those in the range asked for, each by the number it has
     // from the lowest up. ccx could leave the others out itself, but then says

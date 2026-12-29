@@ -43,6 +43,12 @@ const Group *Setup::group(const QString &name) const
     return nullptr;
 }
 
+bool Setup::grainFromScan(const QString &group) const
+{
+    const auto scan = scans.find(group);
+    return scan != scans.end() && !scan->second.along.isEmpty();
+}
+
 const Material *Setup::material(const QString &name) const
 {
     for (const Material &m : materials)
@@ -745,12 +751,12 @@ void readPiezo(const Setup &s, const QJsonObject &st, const QString &where, Anal
 Setup read(const QJsonObject &o)
 {
     Setup s;
-    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "directions", "supports",
+    only(o, "", {"format", "version", "written by", "geometry", "units", "groups", "materials", "assign", "directions", "scans", "supports",
                  "steps", "contact", "quick look"});
     if (o.contains("quick look") && o["quick look"].toString().isEmpty())
         fault("quick look", "words saying how the study was made coarse");
     s.quickLook = o["quick look"].toString();
-    for (const char *key : {"groups", "materials", "assign", "directions"})
+    for (const char *key : {"groups", "materials", "assign", "directions", "scans"})
         if (o.contains(key) && !o[key].isObject())
             fault(key, "not an object, by name");
     if (!o.contains("units"))
@@ -813,7 +819,7 @@ Setup read(const QJsonObject &o)
         nameable(it.key(), "materials");
         const QJsonObject m =
             only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
-                                     "tearing", "parents", "library", "ceramic"});
+                                     "tearing", "parents", "library", "ceramic", "by density"});
         for (const char *key : {"card", "plastic"})
             if (m.contains(key) && !m[key].isString())
                 fault(where + "." + key, "the name of a file in the study");
@@ -968,6 +974,26 @@ Setup read(const QJsonObject &o)
             if (!values.isEmpty())
                 fault(where + ".values", "a ceramic's numbers are all its own; take these out, or \"ceramic\"");
         }
+        // How its stiffness goes with a scan's density (spec 4.3, "From a scan").
+        if (m.contains("by density")) {
+            const QString at = where + ".by density";
+            const QJsonObject o = only(m["by density"], at, {"power", "least", "most"});
+            auto number = [&](const char *key, bool needed) -> std::optional<double> {
+                if (!o.contains(key) && !needed)
+                    return {};
+                const double v = o[key].toDouble(-1);
+                if (!o[key].isDouble() || !std::isfinite(v) || !(needed ? v >= 0 : v > 0))
+                    fault(at + "." + key, needed ? "a number, 0 (the same everywhere) or above" : "a density above 0, in the study's units");
+                return v;
+            };
+            ByDensity by{*number("power", true), number("least", false), number("most", false)};
+            if (by.least && by.most && !(*by.least < *by.most))
+                fault(at + ".least", "not below most");
+            for (const char *key : {"plastic", "hyperfoam", "johnson cook", "tearing", "ceramic"})
+                if (m.contains(key))
+                    fault(at, QString("beside \"%1\"; only a linear stiffness goes with the density").arg(key));
+            material.byDensity = by;
+        }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
             if (!m["parents"].isArray() || material.card.isEmpty())
@@ -1050,6 +1076,36 @@ Setup read(const QJsonObject &o)
             fault(at + ".across", grain.across == std::array<double, 3>{} ? QString("0 long; it points somewhere, {\"y\": 1}")
                                                                           : QString("the same way as along; it goes across it"));
         s.directions[it.key()] = grain;
+    }
+    // What a scan says of a part's inside.
+    const QJsonObject scans = o["scans"].toObject();
+    for (auto it = scans.begin(); it != scans.end(); ++it) {
+        const QString at = "scans." + it.key();
+        const Group *g = s.group(it.key());
+        if (!g)
+            fault("scans", QString("no group \"%1\"").arg(it.key()));
+        if (g->solids.empty())
+            fault("scans", QString("group \"%1\" holds no solids").arg(it.key()));
+        const QJsonObject d = only(it.value(), at, {"file", "length", "along", "across", "density", "density unit", "notes"});
+        for (const QString &key : d.keys())
+            if (key != "notes" && d[key].toString().isEmpty())
+                fault(at + "." + key, "a word or a name, in quotes");
+        Scan scan{d["file"].toString(), d["length"].toString(), d["along"].toString(), d["across"].toString(), d["density"].toString(), d["density unit"].toString(), {}};
+        for (const QJsonValue &note : d["notes"].toArray())
+            scan.notes << note.toString();
+        if (scan.file.isEmpty())
+            fault(at + ".file", "not given: the scan, .vti or .vtu, in the study");
+        if (metresIn(scan.length) == 0)
+            fault(at + ".length", "what the file's lengths are in: mm, m or um. The file does not say");
+        if (scan.along.isEmpty() != scan.across.isEmpty())
+            fault(at, "along and across, the file's names for the two directions: both or neither");
+        if (scan.density.isEmpty() != scan.densityUnit.isEmpty() || (!scan.density.isEmpty() && kilogramsPerCubicMetreIn(scan.densityUnit) == 0))
+            fault(at + ".density", "the file's name for it, with \"density unit\": kg/m^3, g/cm^3 or t/mm^3");
+        if (scan.along.isEmpty() && scan.density.isEmpty())
+            fault(at, "it takes along and across, or density, or all three: the file's names for them");
+        if (!scan.along.isEmpty() && s.directions.count(it.key()))
+            fault(at + ".along", "and \"directions\" for the same group; its grain comes from one of them");
+        s.scans[it.key()] = scan;
     }
 
     for (const char *key : {"supports", "steps"})

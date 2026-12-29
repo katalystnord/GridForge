@@ -300,7 +300,7 @@ std::vector<OutlineItem> studyOutline(const Study &study)
         if (byDirection(m, study.folder, setup.units)) {
             detail << "stiffness by direction";
             for (const auto &[group, given] : setup.assign)
-                if (given == m.name && !setup.directions.count(group))
+                if (given == m.name && !setup.directions.count(group) && !setup.grainFromScan(group))
                     unlaid << QString("%1 lies in %2").arg(m.name, group);
         }
         if (!m.plastic.isEmpty()) {

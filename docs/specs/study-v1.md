@@ -689,6 +689,36 @@ direction; values typed in the study go before a card's of the other kind. Solve
 made of modes. Not checked yet and refused: thermal stress and an impact. Stresses and strains are along the
 part's x, y and z, as for any other material.
 
+**From a scan** (added 2026-12-29): the grain of real wood turns round its knots, and its density changes from ring
+to ring. The set-up's `"scans"` gives a group of solids a file of what is inside it, place by place:
+
+```json
+"materials": {"Spruce": {"values": {"YoungsModulusX": 10700, "...": 0, "Density": 3.9e-10},
+                         "by density": {"power": 2, "most": 8e-10}}},
+"scans": {"Beam": {"file": "inputs/beam.vti", "length": "mm",
+                   "along": "grain", "across": "rings",
+                   "density": "density", "density unit": "kg/m^3"}}
+```
+
+`file` is a VTK file of voxels (`.vti`) or of cells (`.vtu`), and lies where the part does. `length` is what its
+lengths are in (mm, m or um), which such a file does not say. `along` and `across` name its two arrays of directions,
+three numbers each, in the place of the group's `"directions"`; `density` names its density, with its unit (kg/m^3, g/cm^3
+or t/mm^3). Either the two directions, or the density, or all three. An array may be of the cells or of the points.
+
+Each element of the mesh takes the mean of what the file has at points spread evenly through it, more of them the
+finer the file is. The mean of a direction is of the line it lies on, whichever way it points: grain has no front and
+back. A place without a value (NaN, a direction of no length) counts for nothing; an element with no value at all stops the job, by
+its place. The values go into the job on its mesh, as `scan along`, `scan across` and `scan density` (toolkits-v1), and
+come back beside the results.
+
+`"by density"` says how the material's stiffness goes with the density: its values are those at its own `Density`, and
+elsewhere times (density / that) to `power`; below `least` and above `most` (in the study's units, either may be left out) as at
+those. Poisson's ratios stay. A material that is as stiff all ways round takes it too. A scan with a density and a
+material without `"by density"` is refused: a power of 0 says that only the weight changes.
+
+Solved by CalculiX in static, buckling and frequency steps and those made of modes: the directions by
+`*DISTRIBUTION`, one to an element; the density in groups 1 % wide, each a material. Refused elsewhere, by name.
+
 **Foams** (added 2026-11-27, David choosing the shape): a hyperfoam is
 given by its terms, 1 to 3, in the study's units, with no elastic values
 and no plastic block (a density may be given, from the study or a card):

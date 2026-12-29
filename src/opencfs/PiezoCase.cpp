@@ -143,6 +143,8 @@ PiezoCase piezoCase(const gf::core::Setup &setup, const gf::core::ResultsSeries 
                 part.is = *gf::core::poled(*ceramic, step.poling[size_t(k)].along);
                 part.density = ceramic->density;
             } else {
+                if (!setup.scans.empty())
+                    return fail(QString("\"%1\": a scan of a part's inside is not taken here; CalculiX takes it").arg(name));
                 if (core::byDirection(*m))
                     return fail(QString("\"%1\" has a stiffness by direction; beside a ceramic one the same all ways round is taken").arg(name));
                 const auto e = m->values.find("YoungsModulus"), nu = m->values.find("PoissonRatio"), rho = m->values.find("Density");

@@ -130,6 +130,8 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
         const auto it = material->values.find(key);
         return it == material->values.end() ? std::nullopt : std::optional<double>(it->second);
     };
+    if (!setup.scans.empty())
+        return refuse(QString("%1 takes a part the same throughout; the set-up has a scan of its inside, which CalculiX takes").arg(solver));
     if (gf::core::byDirection(*material))
         return refuse(QString("%1 takes a stiffness the same all ways round; \"%2\" has one by direction, which CalculiX takes").arg(solver, material->name));
     const std::optional<double> youngs = value("YoungsModulus"), poisson = value("PoissonRatio");

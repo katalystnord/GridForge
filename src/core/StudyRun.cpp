@@ -303,6 +303,8 @@ QJsonObject fingerprint(const Study &study, const StudyStep &step, const QJsonOb
             for (const QString &f : QStringList{m.card, m.plastic} + m.parents)
                 if (!f.isEmpty())
                     files[f] = hashOf(QDir(study.folder).filePath(f));
+        for (const auto &[group, scan] : study.setup.scans)
+            files[scan.file] = hashOf(QDir(study.folder).filePath(scan.file));
         out["files"] = files;
     }
     if (why)

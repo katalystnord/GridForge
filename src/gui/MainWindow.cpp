@@ -3646,7 +3646,7 @@ QString MainWindow::groupLying(const std::vector<int> &faces) const
         for (const auto &[group, material] : m_study.setup.assign) {
             const core::Group *g = m_study.setup.group(group);
             const core::Material *m = m_study.setup.material(material);
-            if (g && m && !m_hidden.count(v) && std::count(g->solids.begin(), g->solids.end(), v)
+            if (g && m && !m_hidden.count(v) && std::count(g->solids.begin(), g->solids.end(), v) && !m_study.setup.grainFromScan(group)
                 && core::byDirection(*m, m_study.folder, m_study.setup.units))
                 return group;
         }
@@ -3707,6 +3707,16 @@ void MainWindow::showGrain(const QString &material)
     const core::Material *m = m_study.setup.material(material);
     if (!m)
         return;
+    for (const auto &[group, scan] : m_study.setup.scans) {
+        const auto given = m_study.setup.assign.find(group);
+        if (given == m_study.setup.assign.end() || given->second != material)
+            continue;
+        const QString gives = scan.along.isEmpty() ? tr("its density") : scan.density.isEmpty() ? tr("which way its grain runs") : tr("which way its grain runs, and its density");
+        auto *from = new QLabel(tr("%1: %2, place by place").arg(scan.file, gives), m_properties);
+        from->setObjectName("scan:" + group);
+        from->setWordWrap(true);
+        m_propertyForm->addRow(tr("Scan of %1").arg(group), from);
+    }
     if (!core::byDirection(*m, m_study.folder, m_study.setup.units)) {
         const QStringList needs = core::neededValues(m_study.setup);
         if (!m->hyperfoam.empty() || !m->ceramic.isEmpty() || !m->plastic.isEmpty() || m->strike || !needs.contains("YoungsModulus"))
@@ -3727,7 +3737,7 @@ void MainWindow::showGrain(const QString &material)
         return;
     }
     for (const auto &[group, given] : m_study.setup.assign) {
-        if (given != material)
+        if (given != material || m_study.setup.grainFromScan(group))
             continue;
         const auto lies = m_study.setup.directions.find(group);
         const bool said = lies != m_study.setup.directions.end();
