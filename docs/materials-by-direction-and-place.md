@@ -71,13 +71,17 @@ A published set of real beams, measured by CT and solved by its authors with Cal
 was solved by GridForge from their mesh. Their files give averages at the nodes; each element's own values were worked back from
 those, and their stiffness against density was found from their stresses, as the files do not give it.
 
-| GridForge beside the authors' result | off by |
-|---|---|
-| the bent shape, the ends moved as theirs | 0.016 % |
-| the stress, the same (rms) | 1.4 % |
-| the bent shape, held at one end and turned at the other by 1 Nm | 0.65 %, its size 0.01 % |
+Off from the authors' result, with the stiffness by a table of density:
 
-This was run on 2026-12-29 before the stiffness was given by a table; it then went by a power of the density. It checks that
+| | a row every 10 kg/m³ | a row every 50 kg/m³ |
+|---|---|---|
+| the bent shape, the ends moved as theirs | 0.018 % | 0.014 % |
+| the stress, the same (rms) | 1.4 % | 1.4 % |
+| the bent shape, held at one end and turned at the other by 1 Nm | 0.65 % | 0.76 % |
+| how far it bends, the same | 0.04 % less | 0.4 % less |
+
+The stiffness found goes as the square of the density, and a table is straight between its rows, so it lies a little above such a
+curve: with rows far apart the beam is slightly too stiff. Run on 2026-12-30. The comparison checks that
 GridForge gives each element what the file says and solves it as others do, not that the beam behaves so.
 
 ## Not there yet
