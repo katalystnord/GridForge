@@ -3,7 +3,9 @@
 <title>Checked: how close GridForge comes</title><meta name="description" content="Seven examples held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers.">
 <meta property="og:title" content="Checked: how close GridForge comes"><meta property="og:description" content="Seven examples held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers."><meta property="og:type" content="website">
 <meta property="og:url" content="https://katalystnord.github.io/GridForge/checked.html"><meta property="og:image" content="https://katalystnord.github.io/GridForge/assets/card.png">
-<link rel="icon" href="assets/gridforge.svg" type="image/svg+xml"><style>
+<link rel="preload" href="assets/b612.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="assets/gridforge.svg" type="image/svg+xml"><style>
+  @font-face { font-family: B612; src: url(assets/b612.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+  @font-face { font-family: B612; src: url(assets/b612-bold.woff2) format("woff2"); font-weight: 600 900; font-display: swap; }
   :root {
     --bg: #f6f9fd; --surface: #fff; --text: #10203a; --dim: #4d5f7a; --line: #d6e0ee; --accent: #1a5fb4; --soft: #e6effa;
     --good: #14724a; --c-pred: #1a5fb4; --c-meas: #c24a12; --shadow: 0 1px 2px rgba(10,30,70,.07), 0 14px 34px rgba(10,30,70,.13);
@@ -15,7 +17,7 @@
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; font-size: 1.05rem; overflow-x: hidden;
-         font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; }
+         font-family: B612, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
   a { color: var(--accent); } img, video { max-width: 100%; height: auto; display: block; } figure { margin: 0; }
   :focus-visible { outline: 3px solid #ff9a5c; outline-offset: 3px; border-radius: 6px; }
@@ -232,5 +234,5 @@
 <div><b>Project</b><a href="https://github.com/katalystnord/GridForge">Source code</a><a href="https://github.com/katalystnord/GridForge/issues">Report a problem</a><a href="https://github.com/katalystnord/GridForge/blob/main/LICENSE">License</a></div></div>
 <div class="legal"><p>GridForge is made by Katalyst Nord. The solving is done by <a href="https://www.calculix.de/">CalculiX</a> and OpenFOAM, separate programs under their own licenses. The electric, magnetic, piezo and sound pictures are solved by <a href="https://opencfs.org/">openCFS</a>,
     and the meshing builds on <a href="https://ngsolve.org">Netgen</a>. Every library is listed in <a href="https://github.com/katalystnord/GridForge/blob/main/NOTICE">NOTICE</a>.</p><p>The parts in the pictures: the Pozidriv bit is public domain and the engine block is by Werner Mayer
-    (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, its two halves joined; the picture of it is shared under the same license), both from FreeCAD's examples. All the other parts are our own.</p><p>This offering is not approved or endorsed by OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM® and OpenCFD® trade marks.
+    (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, its two halves joined; the picture of it is shared under the same license), both from FreeCAD's examples. All the other parts are our own. The typeface is B612, made for cockpit screens, by Airbus (<a href="assets/b612-license.txt">SIL Open Font License</a>).</p><p>This offering is not approved or endorsed by OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM® and OpenCFD® trade marks.
     OPENFOAM® is a registered trade mark of OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com.</p></div></div></footer></body></html>
