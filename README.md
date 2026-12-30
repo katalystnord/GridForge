@@ -1,14 +1,21 @@
 # GridForge
 
-Meshing and simulation workbench: mesh a part, set it up, solve it and
-hand over the results. Strength, heat and vibration are solved by
-CalculiX, flow by OpenFOAM®. Geometry comes in from FreeCAD as files;
-results go out to ParaView as files.
+**Multiphysics simulation you can inspect, from drawing to result.**
+Mesh a part, set it up, solve it, and lay the answer beside your own test.
+Strength, heat and vibration are solved by CalculiX, flow by OpenFOAM®.
+Geometry comes in from FreeCAD as files; results go out to ParaView as
+files.
+
+[![GridForge's window with a solved bracket, and windows with other results behind it](https://katalystnord.github.io/GridForge/assets/card.png)](https://katalystnord.github.io/GridForge/)
+
+**See what it does at [katalystnord.github.io/GridForge](https://katalystnord.github.io/GridForge/).**
+(The picture shows the development version; 1.0 draws every result in
+blue to red.)
 
 **New here? [Your first study](docs/first-study.md)** goes from a
 part to a stress you can check by hand, in six short steps.
 
-**Version 1.0, for Linux and Windows.** A study is meshed, set up, solved
+**Version 1.0, for Windows, Mac and Linux.** A study is meshed, set up, solved
 and handed to ParaView, from the window or the command line; every step it
 runs is recorded, so it can be traced and run again. What 1.0 holds, and
 what it was checked against, is in
@@ -36,10 +43,14 @@ from the archive):
     sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb \
         ./gridforge-openfoam_1.0.0-1_amd64.deb
 
-There is no macOS download.
+**Mac:** `GridForge-1.0.0-macOS-arm64.dmg`, for Apple silicon and macOS 15
+or later, with ccx 2.23 inside. It is not notarized by Apple, so macOS
+stops it the first time: in System Settings, Privacy & Security, choose
+Open Anyway ([more on that](docs/releases/1.0.0.md#opening-it-on-a-mac)).
 
 Flow needs OpenFOAM, which is installed on its own: on Linux from its
-packages, on Windows from OpenCFD's installer.
+packages, on Windows from OpenCFD's installer. On a Mac GridForge's flow
+has not been tried.
 
 ## Build
 
@@ -129,7 +140,7 @@ CalculiX, Gmsh and OpenFOAM are separate programs under their own
 licenses (GPL); GridForge runs them and reads and writes their files,
 and does not include their code. The AppImage carries a ccx (CalculiX
 2.23, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
-it solves out of the box, as the Windows installer does; its source is
+it solves out of the box, as the Windows installer and the Mac app do; its source is
 offered on each release page beside them. NOTICE lists it, and the libraries it brings
 (SPOOLES, ARPACK, LAPACK, BLAS and the GCC runtime).
 
