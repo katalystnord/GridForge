@@ -43,8 +43,9 @@ from the archive):
     sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb \
         ./gridforge-openfoam_1.0.0-1_amd64.deb
 
-**Mac:** `GridForge-1.0.0-macOS-arm64.dmg`, for Apple silicon and macOS 15
-or later, with ccx 2.23 inside. It is not notarized by Apple, so macOS
+**Mac:** `GridForge-1.0.0-macOS-arm64.dmg` for Apple silicon,
+`GridForge-1.0.0-macOS-x86_64.dmg` for Intel, both for macOS 15 or later,
+with ccx 2.23 inside. It is not notarized by Apple, so macOS
 stops it the first time: in System Settings, Privacy & Security, choose
 Open Anyway ([more on that](docs/releases/1.0.0.md#opening-it-on-a-mac)).
 
