@@ -25,7 +25,7 @@ fi
 
 # ccx's and SPOOLES's tarballs, fetched and checked against their pins.
 "$here/tools/build-ccx.sh"
-# openCFS's source and that of its parts, as its own build fetched and checked them.
+# openCFS's source (without its own tests) and that of its parts, as its own build fetched and checked them.
 "$here/tools/build-opencfs.sh"
 
 rm -rf "$build"
@@ -43,7 +43,7 @@ tar cJf "$build/gridforge_$version.orig-netgen.tar.xz" -C "$build/netgen-tmp" ne
 cp "$here/build-ccx/downloads/ccx_2.24.src.tar.bz2" "$build/gridforge_$version.orig-ccx.tar.bz2"
 cp "$here/build-ccx/downloads/spooles.2.2.tgz" "$build/gridforge_$version.orig-spooles.tar.gz"
 mkdir -p "$build/cfs-tmp/opencfs/src" "$build/cfs-tmp/opencfs/fetched"
-git -C "$here/build-opencfs/src" archive --format=tar HEAD | tar x -C "$build/cfs-tmp/opencfs/src"
+git -C "$here/build-opencfs/src" archive --format=tar HEAD -- . ':(exclude)Testsuite' | tar x -C "$build/cfs-tmp/opencfs/src"  # 1.2 GB of its tests, not built
 cp -R "$here/build-opencfs/obj/cfsdeps/cache/sources" "$build/cfs-tmp/opencfs/fetched/"
 tar cf - -C "$build/cfs-tmp" opencfs | gzip -1 >"$build/gridforge_$version.orig-opencfs.tar.gz"
 

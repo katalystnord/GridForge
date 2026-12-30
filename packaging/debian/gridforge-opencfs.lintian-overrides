@@ -1,0 +1,2 @@
+# openCFS builds zlib-ng in, at the version its commit names, for its HDF5.
+gridforge-opencfs: embedded-library zlib *
