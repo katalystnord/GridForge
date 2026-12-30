@@ -90,7 +90,7 @@ QString sliceWords(const ResultsFrame &frame, gf::core::Units units)
     // middle of a part centred on its axis.
     const double at = std::abs(frame.slicedAt) < 1e-6 * frame.length ? 0 : frame.slicedAt;
     QString words = QString("slice across %1 at %1 = %2 %3").arg(axis).arg(at, 0, 'g', 4).arg(length);
-    if (frame.arrows)
+    if (frame.arrows && frame.longestSpeed > 0)  // a direction's sticks have none
         words += QString("; arrows: the velocity, the longest %1 %2/s").arg(frame.longestSpeed, 0, 'g', 4).arg(length);
     return words;
 }
@@ -258,6 +258,7 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
         m_outline->PickableOff();
         m_slice = vtkSmartPointer<vtkActor>::New();
         m_slice->PickableOff();
+        m_slice->GetProperty()->LightingOff();  // it is flat: shaded, its colors would not be the bar's
         // Near black, one color, so they read over the slice's colors
         // (SimScale's tip for its vectors).
         m_arrows = vtkSmartPointer<vtkActor>::New();
@@ -343,7 +344,7 @@ void ResultsView::addTo(vtkRenderer *r) const
         r->AddActor(m_outline);
     if (m_frame.slice)
         r->AddActor(m_slice);
-    if (m_frame.slice && m_frame.arrows)
+    if (m_frame.arrows)
         r->AddActor(m_arrows);
     r->AddViewProp(m_bar);
     r->AddViewProp(m_title);

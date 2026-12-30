@@ -25,6 +25,7 @@
 #include "core/Refine.h"
 #include "gui/NextStep.h"
 #include "gui/ResultsFile.h"
+#include "gui/MappedLook.h"
 #include "gui/ResultsView.h"
 #include "gui/Film.h"
 #include "gui/StudyProcess.h"
@@ -181,6 +182,7 @@ public:
     // the box) ends 8 pixels inside the view.
     // The mesh as the next run gets it, with the groups' sets.
     const gf::core::ResultsSeries &mesh() const { return m_mesh; }
+    bool valuesShown() const { return !m_lookView.empty(); }  // a part's, place by place, in place of the mesh
 
     // A factor for the deformed shape that makes the largest displacement
     // about a tenth of the model's size, rounded down to 1, 2 or 5 times a
@@ -298,6 +300,13 @@ private:
     void orient(const QString &group, const std::optional<core::Orientation> &turned);  // none: as the model's
     void onMappedRead();
     void useMapped(const core::Mapped &chosen);
+    // A part's values place by place, seen on it before a solve (gui/MappedLook), while it is the item selected.
+    void lookAtValues(const QString &group);
+    void onLooked();
+    void drawLook();
+    void onLookDrawn();
+    void endLook();
+    void showLookChoices();
     void pole(bool into);
     bool isCeramic(int solid) const;
     void showPotentialForm(const QString &key, const QJsonObject &entry);
@@ -444,6 +453,21 @@ private:
     };
     QFutureWatcher<MappedSeen> m_mappedWatch;
     MappedSeen m_mappedSeen;  // offered now; no group: none is
+    struct Looked {
+        int opening = 0;
+        std::shared_ptr<const MappedLook> look;
+    };
+    struct LookDrawn {
+        std::shared_ptr<const MappedLook> look;
+        ResultsFrame frame;
+    };
+    QFutureWatcher<Looked> m_lookWatch;
+    QFutureWatcher<LookDrawn> m_lookDrawWatch;
+    QString m_lookGroup, m_lookKey;  // no group: none is looked at
+    SliceAsk m_lookCut;
+    std::shared_ptr<const MappedLook> m_look;
+    bool m_lookAgain = false;  // asked for otherwise while one was being drawn
+    ResultsView m_lookView;
     bool m_preparing = false, m_prepareStopped = false;
     // The solve run from the window: its record's fingerprint and step.
     QJsonObject m_solveFingerprint;

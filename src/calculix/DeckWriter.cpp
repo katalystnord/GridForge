@@ -745,22 +745,6 @@ QString elasticByDirection(const gf::core::NineValues &v)
     return "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n" + first.join(", ") + "\n" + inpNumber(v.gyz) + "\n";
 }
 
-// A value of the stiffness at a density: its table's, straight between the rows and held
-// beyond; the material's own where it has no table.
-double atDensity(const gf::core::Material &m, const QString &key, double density)
-{
-    const auto table = m.byDensity.find(key);
-    if (table == m.byDensity.end())
-        return m.values.at(key);
-    const auto &rows = table->second;
-    if (density <= rows.front()[0])
-        return rows.front()[1];
-    for (size_t k = 1; k < rows.size(); ++k)
-        if (density <= rows[k][0])
-            return rows[k - 1][1] + (rows[k][1] - rows[k - 1][1]) * (density - rows[k - 1][0]) / (rows[k][0] - rows[k - 1][0]);
-    return rows.back()[1];
-}
-
 // A part whose values a file gives place by place (study spec 4.3). Its directions by
 // *DISTRIBUTION, one to an element. Its density in groups 1 % wide, a material to each, as
 // Bonemat does: on a published beam 1 % and 5 % groups gave stresses 0.4 % and 1.3 % off
@@ -840,7 +824,7 @@ QString mappedSections(const gf::core::Setup &setup, const gf::core::ResultsSeri
         out += QString("*MATERIAL, NAME=%1\n").arg(name);
         gf::core::Material here = m;
         for (const auto &[key, table] : m.byDensity)
-            here.values[key] = atDensity(m, key, rho);
+            here.values[key] = gf::core::valueAtDensity(m, key, rho);
         if (ways) {
             QString why;
             const auto nine = gf::core::nineValues(here, &why);
@@ -858,6 +842,17 @@ QString mappedSections(const gf::core::Setup &setup, const gf::core::ResultsSeri
 QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &meshFile,
               const std::vector<Bolt> &bolts)
 {
+    // Said of a group whose solids take their material by another's name, they would do nothing.
+    auto needsMaterial = [&](const char *what, const QString &group) {
+        if (setup.assign.count(group))
+            return;
+        const QStringList by = gf::core::materialGroupsOf(setup, group);
+        fault(QString("%1.%2: no material is given to %2 itself%3").arg(what, group, by.isEmpty() ? QString() : QString("; its solids take theirs by %1, so say it of that").arg(by.join(" and "))));
+    };
+    for (const auto &[group, from] : setup.mapped)
+        needsMaterial("mapped", group);
+    for (const auto &[group, turned] : setup.orientations)
+        needsMaterial("orientations", group);
     if (mesh.points.empty() || !mesh.points.front().grid)
         fault("no mesh");
     for (const gf::core::AnalysisStep &step : setup.steps)

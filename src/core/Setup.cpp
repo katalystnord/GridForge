@@ -2361,4 +2361,29 @@ bool loadsSet(const Setup &setup)
     return false;
 }
 
+double valueAtDensity(const Material &m, const QString &key, double density)
+{
+    const auto table = m.byDensity.find(key);
+    if (table == m.byDensity.end())
+        return m.values.at(key);
+    const auto &rows = table->second;
+    if (density <= rows.front()[0])
+        return rows.front()[1];
+    for (size_t k = 1; k < rows.size(); ++k)
+        if (density <= rows[k][0])
+            return rows[k - 1][1] + (rows[k][1] - rows[k - 1][1]) * (density - rows[k - 1][0]) / (rows[k][0] - rows[k - 1][0]);
+    return rows.back()[1];
+}
+
+QStringList materialGroupsOf(const Setup &setup, const QString &group)
+{
+    QStringList out;
+    const Group *g = setup.group(group);
+    for (const auto &[name, material] : setup.assign)
+        if (const Group *other = setup.group(name); g && other
+            && std::any_of(g->solids.begin(), g->solids.end(), [&](int v) { return std::count(other->solids.begin(), other->solids.end(), v) > 0; }))
+            out << name;
+    return out;
+}
+
 } // namespace gf::core

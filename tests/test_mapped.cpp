@@ -329,6 +329,17 @@ CASE(what_cannot_be_solved_so_is_refused)
     CHECK(deckSays(with(steps, {"supports"}, QJsonValue()), dir.path()) == "step Air: a flow step with values place by place in Block is not checked yet");
 }
 
+CASE(values_for_a_group_that_has_its_material_by_another_are_refused)
+{
+    QTemporaryDir dir;
+    QJsonObject json = with(pulled(), {"groups", "Same"}, object(R"({"solids": [1]})"));
+    json = with(with(json, {"assign"}, object(R"({"Same": "Foam"})")), {"orientations"}, QJsonValue());
+    CHECK(deckSays(json, dir.filePath("a")).contains("mapped.Block: no material is given to Block itself; its solids take theirs by Same, so say it of that"));
+    json = with(with(json, {"mapped"}, QJsonValue()), {"orientations"}, object(R"({"Block": {"X": {"y": 1}}})"));
+    CHECK(deckSays(json, dir.filePath("b")).contains("orientations.Block: no material is given to Block itself"));
+    CHECK(deckSays(with(json, {"orientations"}, QJsonValue()), dir.filePath("c")).isEmpty());
+}
+
 CASE(an_element_without_a_density_takes_the_materials_own_and_it_is_said)
 {
     vtkUnstructuredGrid *g = box().points.front().grid;

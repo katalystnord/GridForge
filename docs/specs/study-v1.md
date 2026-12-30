@@ -713,6 +713,9 @@ a value (NaN, a direction of no length) counts for nothing; an element with no v
 the group's own axes, and the run says how many did. Elements that lie outside the file stop the job. The values go
 into the job on its mesh, as `mapped X`, `mapped Y` and `mapped density` (toolkits-v1), and come back beside the results.
 
+`"orientations"` and `"mapped"` name the group the material is given to (`"assign"`). For another group of the same solids they would do
+nothing, so the solve is refused and the right group named (2026-12-30).
+
 What a file gives and the material does not go by is said and not refused: directions change nothing for a material
 that is the same in all of them, and a density changes only the weight, unless the material has a table against it.
 

@@ -31,6 +31,11 @@ Any program can make such a file. It needs:
 A few lines of Python with VTK or PyVista will do. Each element takes the mean of the file inside it, so a finer file is averaged
 and not picked from. In a direction, forward and back are the same.
 
+To see what each element takes, choose Show its Values in the part's Properties, before any solve. The part is colored by its density, and
+by each value its material's table gives for that density. A direction is drawn as sticks, colored by how far each lies off the middle
+one. Cut the part across x, y or z to see inside. It is read just as the solve reads it, so a file that lies elsewhere, is turned, or is in
+another unit shows here, or is refused here, and not after the solve.
+
 ## Stiffness against density
 
 A density changes only the weight, unless the material has a table that says how its stiffness goes with it. Where a part takes its
@@ -46,6 +51,8 @@ and where a file turns the directions by more than 10 degrees between the elemen
 
 - **What contradicts itself.** Every pair of directions has two ratios, XY and YX, and data sheets name them both ways round.
   Where the numbers show that one was read the wrong way, GridForge says so instead of solving.
+- **What would do nothing.** Values from a file, or a turn, given to a group that has its material by another group's name: the solve names
+  that group.
 - **Not checked yet:** thermal stress, an impact, a plastic curve beside values by direction; heat with values place by place.
   OpenFOAM's solid solver takes neither, and says so.
 
@@ -87,4 +94,3 @@ GridForge gives each element what the file says and solves it as others do, not 
 ## Not there yet
 
 - A limit to hold the stresses in the material's axes against.
-- Seeing the file's values in the window before the solve.

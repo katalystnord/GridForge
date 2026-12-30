@@ -2270,6 +2270,17 @@ add_dependencies(test_study_process gf_stand_in_sleeper gf-study)
 add_test(NAME gf_study_is_run_and_asked_from_the_window COMMAND test_study_process)
 
 # The results as the view draws them, apart from the window.
+# A part's values place by place, seen before a solve (no display needed).
+add_executable(test_mapped_look test_mapped_look.cpp)
+target_link_libraries(test_mapped_look PRIVATE gf_gui)
+target_compile_definitions(test_mapped_look PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_parts_values_are_seen_before_a_solve COMMAND test_mapped_look)
+# NEGATIVE CHECKS, 2026-12-30, each planted alone and seen red: a side in another element's color; the
+#   table not gone by; a cut at the very end, which met nothing; sticks drawn on a cut alone, and said to be a
+#   velocity; a card's density not read; the part left on the whole mesh's points: here. Its values still shown
+#   with another item selected: the walkthrough (a_part_takes_values_from_a_file_in_the_window). Values and a turn
+#   for a group given no material itself let by: test_mapped.
+
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)
 add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND test_results_view)

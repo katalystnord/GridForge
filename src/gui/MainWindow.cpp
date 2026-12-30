@@ -384,6 +384,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(&m_prepareWatch, &QFutureWatcher<RunReady>::finished, this, &MainWindow::onRunPrepared);
     connect(&m_mappedWatch, &QFutureWatcher<MappedSeen>::finished, this, &MainWindow::onMappedRead);
+    connect(&m_lookWatch, &QFutureWatcher<Looked>::finished, this, &MainWindow::onLooked);
+    connect(&m_lookDrawWatch, &QFutureWatcher<LookDrawn>::finished, this, &MainWindow::onLookDrawn);
     connect(&m_meshWatch, &QFutureWatcher<MeshDone>::finished, this, &MainWindow::onMeshed);
     connect(&m_resultsWatch, &QFutureWatcher<ResultsRead>::finished, this, &MainWindow::onResultsRead);
     connect(&m_compareWatch, &QFutureWatcher<ComparisonsDone>::finished, this, &MainWindow::onCompared);
@@ -435,6 +437,10 @@ MainWindow::~MainWindow()
     m_prepareWatch.waitForFinished();
     m_mappedWatch.disconnect(this);
     m_mappedWatch.waitForFinished();
+    m_lookWatch.disconnect(this);
+    m_lookWatch.waitForFinished();
+    m_lookDrawWatch.disconnect(this);
+    m_lookDrawWatch.waitForFinished();
     m_meshWatch.disconnect(this);
     m_meshWatch.waitForFinished();
     m_resultsWatch.disconnect(this);
@@ -1386,6 +1392,7 @@ bool MainWindow::openStudy(const QString &path)
         m_history.read(study.folder, f.readAll(), sameStudy ? core::changeWords(m_study, study) : QString());
     m_study = study;
     ++m_opening;
+    endLook();
     m_meshProblem.clear();
     m_meshStopped = false;
     if (jobRunning() && m_jobStudy == study.folder) {
@@ -1561,6 +1568,8 @@ bool MainWindow::openStudy(const QString &path)
 void MainWindow::showProperties(QTreeWidgetItem *item)
 {
     endEdgePick();  // the form it was for is going
+    if (!m_lookGroup.isEmpty() && (!item || item->data(0, Qt::UserRole).toString() != "group:" + m_lookGroup))
+        endLook();
     while (m_propertyForm->count() > 0) {
         QLayoutItem *row = m_propertyForm->takeAt(0);
         delete row->widget();
@@ -2009,6 +2018,7 @@ void MainWindow::meshArrived(const MeshDone &done)
         updateActions();
         return;
     }
+    endLook();
     m_mesh = done.mesh;
     m_meshOwnSets = done.ownSets;
     if (!done.surface) {
@@ -3813,6 +3823,10 @@ void MainWindow::onMappedRead()
     }
     m_mappedSeen = {};
     say(tr("%1 takes values place by place from %2").arg(seen.group, seen.chosen.file), Tone::Done);
+    if (const QStringList by = core::materialGroupsOf(m_study.setup, seen.group); !by.contains(seen.group))
+        say(by.isEmpty() ? tr("%1 has no material yet; it needs one of its own before a solve").arg(seen.group)
+                         : tr("%1's solids take their material by %2: give the values to that instead, or they cannot be solved").arg(seen.group, by.join(tr(" and "))),
+            Tone::Warning);
     reopenAt(key);
 }
 
@@ -3877,6 +3891,21 @@ void MainWindow::showPart(const QString &group)
         words->setObjectName("mapped:" + group);
         words->setWordWrap(true);
         m_propertyForm->addRow(tr("Place by place"), words);
+        auto *see = new QPushButton(tr("Show its values"), m_properties);
+        see->setObjectName("showMapped:" + group);
+        see->setToolTip(tr("On the part in the view, before a solve: what each element takes from the file"));
+        see->setCheckable(true);
+        see->setChecked(m_lookGroup == group);
+        m_propertyForm->addRow(QString(), see);
+        connect(see, &QPushButton::toggled, this, [this, group](bool on) {
+            if (on)
+                lookAtValues(group);
+            else
+                endLook();
+            QTimer::singleShot(0, this, [this] { showProperties(m_tree->currentItem()); });  // the button goes with it
+        });
+        if (m_look && m_lookGroup == group)
+            showLookChoices();
         auto *out = new QPushButton(tr("Take it out"), m_properties);
         out->setObjectName("removeMapped:" + group);
         m_propertyForm->addRow(QString(), out);
@@ -3890,6 +3919,114 @@ void MainWindow::showPart(const QString &group)
             reopenAt("group:" + group);
         });
     }
+}
+
+void MainWindow::lookAtValues(const QString &group)
+{
+    if (m_mesh.points.empty()) {
+        say(tr("There is no mesh yet to show the values on"), Tone::Warning);
+        return;
+    }
+    if (m_lookWatch.isRunning()) {
+        say(tr("Values are being read; wait for them"), Tone::Warning);
+        return;
+    }
+    m_lookGroup = group;
+    m_lookKey.clear();
+    m_lookCut = {};
+    say(tr("Reading what each element of %1 takes from %2...").arg(group, m_study.setup.mapped.at(group).file));
+    m_lookWatch.setFuture(QtConcurrent::run([mesh = m_mesh, setup = m_study.setup, group, folder = m_study.folder, opening = m_opening] {
+        return Looked{opening, std::make_shared<const MappedLook>(lookAtPart(mesh, setup, group, folder))};
+    }));
+}
+
+void MainWindow::onLooked()
+{
+    const Looked done = m_lookWatch.result();
+    if (done.opening != m_opening || done.look->group != m_lookGroup)
+        return;  // left meanwhile
+    if (!done.look->error.isEmpty() || done.look->shown.empty()) {
+        say(tr("Cannot show the values: %1").arg(done.look->error), Tone::Problem);
+        endLook();
+    } else {
+        m_look = done.look;
+        m_lookKey = m_look->shown.front().key;
+        say(tr("%1 shown with what each element takes, as a solve will read it").arg(m_lookGroup), Tone::Done);
+        for (const QString &note : m_look->notes)
+            say(note, Tone::Warning);
+        m_layouts->setCurrentIndex(0);
+        drawLook();
+    }
+    showProperties(m_tree->currentItem());
+}
+
+// Cut and colored on a worker, one at a time; the last asked for is the last drawn.
+void MainWindow::drawLook()
+{
+    if (!m_look)
+        return;
+    m_lookAgain = m_lookDrawWatch.isRunning();
+    if (!m_lookAgain)
+        m_lookDrawWatch.setFuture(QtConcurrent::run([look = m_look, key = m_lookKey, cut = m_lookCut] { return LookDrawn{look, mappedFrame(*look, key, cut)}; }));
+}
+
+void MainWindow::onLookDrawn()
+{
+    const LookDrawn done = m_lookDrawWatch.result();
+    if (m_lookAgain)
+        drawLook();
+    if (!m_look || done.look != m_look || !done.frame.surface)
+        return;
+    const MappedWords words = mappedWords(*m_look, m_study.setup, done.frame);
+    m_lookView.draw(done.frame, words.title, legendLabels(done.frame.range.first, done.frame.range.second), words.caption);
+    showLayer(m_layouts->currentIndex());
+}
+
+void MainWindow::endLook()
+{
+    const bool drawn = !m_lookView.empty();
+    m_lookGroup.clear();
+    m_look = nullptr;
+    m_lookAgain = false;
+    m_lookView.clear();
+    if (drawn)
+        showLayer(m_layouts->currentIndex());
+}
+
+// Which of its values, and where the part is cut to see inside.
+void MainWindow::showLookChoices()
+{
+    auto *what = new QComboBox(m_properties);
+    what->setObjectName(QStringLiteral("lookKey"));
+    for (const MappedLook::Shown &s : m_look->shown)
+        what->addItem(s.ways.empty() ? core::valueLabel(s.key) : tr("The material's %1").arg(s.key), s.key);
+    what->setCurrentIndex(what->findData(m_lookKey));
+    m_propertyForm->addRow(tr("Shown"), what);
+    auto *across = new QComboBox(m_properties);
+    across->setObjectName(QStringLiteral("lookCut"));
+    across->addItems({tr("Not cut"), tr("Across x"), tr("Across y"), tr("Across z")});
+    across->setCurrentIndex(m_lookCut.shown ? m_lookCut.axis + 1 : 0);
+    m_propertyForm->addRow(tr("Inside"), across);
+    auto *where = new QSlider(Qt::Horizontal, m_properties);
+    where->setObjectName(QStringLiteral("lookCutAt"));
+    where->setRange(0, 100);
+    where->setValue(int(std::lround(100 * m_lookCut.fraction)));
+    where->setEnabled(m_lookCut.shown);
+    m_propertyForm->addRow(QString(), where);
+    connect(what, &QComboBox::currentIndexChanged, this, [this, what] {
+        m_lookKey = what->currentData().toString();
+        drawLook();
+    });
+    connect(across, &QComboBox::currentIndexChanged, this, [this, where](int at) {
+        m_lookCut.shown = at > 0;
+        m_lookCut.axis = std::max(0, at - 1);
+        where->setEnabled(at > 0);
+        drawLook();
+    });
+    connect(where, &QSlider::valueChanged, this, [this](int at) {
+        m_lookCut.fraction = at / 100.0;
+        drawLook();
+    });
 }
 
 bool MainWindow::isCeramic(int solid) const
@@ -5683,7 +5820,7 @@ MainWindow::viewAcross(const std::array<double, 3> &view, const std::array<doubl
 
 void MainWindow::placeLegend()
 {
-    m_resultsView.place(m_renderer, m_view->renderWindow()->GetDPI());
+    (m_layouts->currentIndex() == 0 ? m_lookView : m_resultsView).place(m_renderer, m_view->renderWindow()->GetDPI());
 }
 
 QString MainWindow::latestResults() const
@@ -6243,6 +6380,8 @@ void MainWindow::showLayer(int layout)
         // No mesh drawn yet to have placed the camera: as it would.
         if (!m_viewPlaced)
             setCamera(-1, -1, -1, 0, 0, 1);
+    } else if (!m_lookView.empty()) {
+        m_lookView.addTo(m_renderer);
     } else if (m_meshActor) {
         m_renderer->AddActor(m_meshActor);
         m_renderer->AddActor(m_edgesActor);
@@ -6425,7 +6564,7 @@ void MainWindow::refreshMarkers()
         actor->PickableOff();  // a click goes through to the face under it
         (over ? m_polingActor : m_markersActor) = actor;
         actor->Register(nullptr);
-        if (m_layouts->currentIndex() == 0)
+        if (m_layouts->currentIndex() == 0 && m_lookView.empty())
             (over ? m_over : m_renderer)->AddActor(actor);
     }
     m_view->renderWindow()->Render();

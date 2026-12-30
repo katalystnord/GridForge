@@ -493,4 +493,11 @@ QString regionProblem(const QString &shape, const std::vector<double> &at, doubl
 // object and *error.
 QJsonObject meshParameters(const QJsonObject &parameters, const Setup &setup, QString *error);
 
+// A value of the stiffness at a density: its table's, straight between the rows and held
+// beyond; the material's own where it has no table.
+double valueAtDensity(const Material &m, const QString &key, double density);
+
+// The groups given a material that hold a solid of this one's.
+QStringList materialGroupsOf(const Setup &setup, const QString &group);
+
 } // namespace gf::core

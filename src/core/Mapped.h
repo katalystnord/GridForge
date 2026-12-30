@@ -54,6 +54,9 @@ struct MappedFile {
 // On a fault, one without arrays and *error.
 MappedFile lookAtMapped(const QString &path, QString *error);
 
+// The line most of some directions lie along, from the sum of each times itself; how much of them it has, 0 to 1.
+std::array<double, 3> mainLine(const double sum[3][3], double *share);
+
 struct MappedValues {
     std::vector<std::array<double, 3>> x, y;  // empty: not asked for; NaN: the file has none there
     std::vector<double> density;              // in the file's unit; the same

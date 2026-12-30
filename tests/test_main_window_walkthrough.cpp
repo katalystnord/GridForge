@@ -1071,6 +1071,31 @@ private slots:
         QTRY_VERIFY(!gf::core::readStudy(study, &error).setup.material("Foam")->byDensity.empty());
         QCOMPARE(gf::core::readStudy(study, &error).setup.material("Foam")->byDensity.at("YoungsModulus"), (std::vector<std::array<double, 2>>{{3e-10, 5000}, {6e-10, 20000}}));
 
+        // Seen on the part before any solve: each element's, and what the table makes of it; cut open; gone with the item.
+        tree->setCurrentItem(findItem(tree, "Part"));
+        QVERIFY(!w.valuesShown() && !props->findChild<QComboBox *>("lookKey"));
+        clickLaidOut(props->findChild<QPushButton *>("showMapped:Part"));
+        QTRY_VERIFY(w.valuesShown() && props->findChild<QComboBox *>("lookKey"));
+        auto *shown = props->findChild<QComboBox *>("lookKey");
+        QCOMPARE(shown->count(), 2);
+        shown->setCurrentIndex(shown->findData("YoungsModulus"));
+        auto *slider = props->findChild<QSlider *>("lookCutAt");
+        QVERIFY(!slider->isEnabled());
+        props->findChild<QComboBox *>("lookCut")->setCurrentIndex(1);
+        QVERIFY(slider->isEnabled());
+        for (int at : {10, 30, 60})
+            slider->setValue(at);
+        QTest::qWait(300);
+        if (!screenshot.isEmpty())
+            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-values.png");
+        QVERIFY(w.valuesShown() && props->findChild<QPushButton *>("showMapped:Part")->isChecked());
+        clickLaidOut(props->findChild<QPushButton *>("showMapped:Part"));
+        QTRY_VERIFY(!w.valuesShown() && !props->findChild<QComboBox *>("lookKey"));
+        clickLaidOut(props->findChild<QPushButton *>("showMapped:Part"));
+        QTRY_VERIFY(w.valuesShown());
+        tree->setCurrentItem(findItem(tree, "Foam"));
+        QVERIFY(!w.valuesShown());
+
         // Taken out; then directions, one of the two alone.
         tree->setCurrentItem(findItem(tree, "Part"));
         clickLaidOut(props->findChild<QPushButton *>("removeMapped:Part"));
@@ -1082,6 +1107,10 @@ private slots:
         clickLaidOut(props->findChild<QPushButton *>("applyMapped"));
         QTRY_VERIFY(props->findChild<QLabel *>("mapped:Part"));
         QCOMPARE(props->findChild<QLabel *>("mapped:Part")->text(), QString("inputs/slant.vti: the material's X"));
+        clickLaidOut(props->findChild<QPushButton *>("showMapped:Part"));
+        QTRY_VERIFY(w.valuesShown());
+        if (!screenshot.isEmpty())
+            QTest::qWait(300), w.grab().save(screenshot.chopped(4) + "-ways.png");
 
         // One that cannot be read says why, and changes nothing.
         w.readMapped("Part", files + "README.md");

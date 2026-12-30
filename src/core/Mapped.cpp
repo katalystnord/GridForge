@@ -63,20 +63,6 @@ std::vector<Vec> spread(int cellType, int fineness)
     return out;
 }
 
-// The line most of the directions lie along, from the sum of each times itself; how much of them it has, 0 to 1.
-Vec mainLine(const double sum[3][3], double *share)
-{
-    double a[3][3], vectors[3][3], values[3];
-    double *rows[3] = {a[0], a[1], a[2]}, *out[3] = {vectors[0], vectors[1], vectors[2]};
-    const double all = sum[0][0] + sum[1][1] + sum[2][2];
-    for (int i : {0, 1, 2})
-        for (int j : {0, 1, 2})
-            a[i][j] = all > 0 ? sum[i][j] / all : 0;
-    vtkMath::Jacobi(rows, values, out);  // the largest first
-    *share = all > 0 ? values[0] : 0;
-    return {vectors[0][0], vectors[1][0], vectors[2][0]};
-}
-
 // The file, asked at a point.
 struct Source {
     vtkSmartPointer<vtkImageData> image;
@@ -171,6 +157,19 @@ struct Source {
 };
 
 } // namespace
+
+std::array<double, 3> mainLine(const double sum[3][3], double *share)
+{
+    double a[3][3], vectors[3][3], values[3];
+    double *rows[3] = {a[0], a[1], a[2]}, *out[3] = {vectors[0], vectors[1], vectors[2]};
+    const double all = sum[0][0] + sum[1][1] + sum[2][2];
+    for (int i : {0, 1, 2})
+        for (int j : {0, 1, 2})
+            a[i][j] = all > 0 ? sum[i][j] / all : 0;
+    vtkMath::Jacobi(rows, values, out);  // the largest first
+    *share = all > 0 ? values[0] : 0;
+    return {vectors[0][0], vectors[1][0], vectors[2][0]};
+}
 
 MappedFile lookAtMapped(const QString &path, QString *error)
 {

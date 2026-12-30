@@ -167,6 +167,7 @@ add_library(gf_gui STATIC
     gui/PotentialForm.cpp
     gui/OrientationForm.cpp
     gui/MappedForm.cpp
+    gui/MappedLook.cpp
     gui/Picture.cpp
     gui/KeptPicture.cpp
     gui/Film.cpp
