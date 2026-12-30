@@ -1082,10 +1082,14 @@ int main(int argc, char *argv[])
         gf::openfoam::dualResults(solve.mesh, dual, d, sigma, 1 / toMetres, toPascals, solid.held, &error);
     if (!error.isEmpty())
         return refuse("the results: " + error, 1);
-    const QStringList notes{
+    QStringList notes{
         "solved by finite volumes on the mesh's polyhedral dual: a node's value is its cell's, carried from the cell's "
         "centre to the node by the cell's least-squares gradient (derived)",
         QString("converged to a displacement residual of %1 in %2 corrections").arg(last, 0, 'g', 3).arg(corrections)};
+    if (const QString left = gf::core::limitsNotLookedAt(setup); !left.isEmpty()) {
+        notes << left;
+        say({{"type", "log"}, {"level", "warning"}, {"text", left}});
+    }
     results.provenance << "solver: " + solver;
     for (const QString &note : notes)
         results.provenance << "note: " + note;

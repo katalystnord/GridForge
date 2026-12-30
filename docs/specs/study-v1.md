@@ -704,7 +704,8 @@ A compression is given without a sign. After a static or thermal stress step, ea
 against its own limit, the maximum stress criterion: the results have the largest share at each point
 (results-v1), and say for each part how near it comes, to which limit and where, and which limits are not given and so
 not looked at. A limit on the compression is never guessed from the tension's. No value is given at points where two
-materials meet, for CalculiX gives one averaged stress for both. Limits change nothing in the solve.
+materials meet, for CalculiX gives one averaged stress for both. Limits change nothing in the solve. Other steps and
+solvers hold nothing against them, and say so.
 
 **Place by place** (added 2026-12-29, reworked the same day): `"mapped"` gives a group of solids a file of values that
 differ through it: a density, directions, or both. Any program may have made it.

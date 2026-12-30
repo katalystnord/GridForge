@@ -501,6 +501,8 @@ QJsonObject meshParameters(const QJsonObject &parameters, const Setup &setup, QS
 
 // Whether a material given to a part has limits.
 bool hasLimits(const Setup &setup);
+// Said by a solve that holds nothing against them; empty where there are none.
+QString limitsNotLookedAt(const Setup &setup);
 
 // A value of the stiffness at a density: its table's, straight between the rows and held
 // beyond; the material's own where it has no table.

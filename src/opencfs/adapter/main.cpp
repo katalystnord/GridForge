@@ -130,10 +130,11 @@ int runCfs(const QDir &work, const QString &doing, const QString &wanted, QStrin
     process.setStandardOutputFile(work.filePath("cfs.log"));
     process.setProcessChannelMode(QProcess::MergedChannels);
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    // Its schemas are beside it, not where it was built.
-    if (const QString schemas = QDir::cleanPath(QFileInfo(cfs).absolutePath() + "/../share/xml");
-        !environment.contains("CFS_SCHEMA_ROOT") && QFileInfo(schemas + "/CFS-Simulation").isDir())
-        environment.insert("CFS_SCHEMA_ROOT", schemas);
+    // Its schemas are beside it, as GridForge's packages have them, or in share, as its own build does.
+    for (const char *place : {"/xml", "/../share/xml"})
+        if (const QString schemas = QDir::cleanPath(QFileInfo(cfs).absolutePath() + place);
+            !environment.contains("CFS_SCHEMA_ROOT") && QFileInfo(schemas + "/CFS-Simulation").isDir())
+            environment.insert("CFS_SCHEMA_ROOT", schemas);
     process.setProcessEnvironment(environment);
     gf::core::endsWithThisProcess(process);
     process.start(cfs, {"-t", QString::number(std::clamp(QThread::idealThreadCount() / 2, 1, 8)), "-p", "job.xml", "job"});
@@ -393,6 +394,8 @@ int solvePiezo(const QDir &job, const gf::core::SolveJob &solve, const gf::core:
         if (const gf::core::Ceramic *c = gf::core::ceramic(m.ceramic); c && !c->note.isEmpty())
             notes << m.ceramic + ": " + c->note;
     QStringList warnings;
+    if (const QString left = gf::core::limitsNotLookedAt(setup); !left.isEmpty())
+        warnings << left;
     QJsonArray times, names;
     if (made.resonances) {
         notes << "a shape has no size of its own: its furthest movement is made 1, and its potential goes with it";

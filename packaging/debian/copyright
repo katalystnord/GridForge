@@ -83,6 +83,15 @@ License: public-domain
  is totally within the public domain".
 Comment: spooles.2.2.tgz from https://www.netlib.org/linalg/spooles/, unchanged.
 
+Files: opencfs/*
+Copyright: 2020 Verein zur Förderung der Software openCFS
+License: Expat
+Comment: openCFS, https://gitlab.com/openCFS/cfs, at the commit in
+ tools/build-opencfs.sh, shipped as a separate program in gridforge-opencfs.
+ In opencfs/fetched, unchanged, the sources of what is built into it: Boost,
+ HDF5, Xerces-C, OpenBLAS, ARPACK, METIS, SuperLU, muParser, nanoflann and
+ zlib-ng. Each one's license is in its archive, and in the package's doc/parts.
+
 Files: debian/*
 Copyright: 2026 Katalyst Nord
 License: LGPL-2.1+

@@ -1,2 +1,5 @@
 usr/lib/gridforge/toolkits/opencfs/toolkit.json
 usr/lib/gridforge/toolkits/opencfs/gf-opencfs
+usr/lib/gridforge/toolkits/opencfs/cfs
+usr/lib/gridforge/toolkits/opencfs/xml
+usr/share/doc/opencfs/* usr/share/doc/gridforge-opencfs

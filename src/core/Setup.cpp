@@ -2410,6 +2410,13 @@ bool hasLimits(const Setup &setup)
     });
 }
 
+QString limitsNotLookedAt(const Setup &setup)
+{
+    return hasLimits(setup) ? QString("how near the parts come to their materials' limits is not looked at here: that is done after a static or a "
+                                      "thermal stress step solved by CalculiX")
+                            : QString();
+}
+
 double valueAtDensity(const Material &m, const QString &key, double density)
 {
     const auto table = m.byDensity.find(key);

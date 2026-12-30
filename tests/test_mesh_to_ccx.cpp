@@ -588,7 +588,7 @@ CASE(the_stress_is_told_in_the_materials_axes)
         // A mode's stress has no size of its own.
         s.points.back().name = "20 Hz";
         pd->RemoveArray(gf::calculix::kLimitShareName);
-        CHECK(gf::calculix::addLimitShares(s, held).isEmpty() && !pd->GetArray(gf::calculix::kLimitShareName));
+        CHECK(gf::calculix::addLimitShares(s, held).join(" ").contains("limits is not looked at here") && !pd->GetArray(gf::calculix::kLimitShareName));
         s.points.back().name.clear();
 
         // Another material in some of it, turned the same: no share where the two meet, for the stress there is both's.

@@ -25,6 +25,8 @@ fi
 
 # ccx's and SPOOLES's tarballs, fetched and checked against their pins.
 "$here/tools/build-ccx.sh"
+# openCFS's source and that of its parts, as its own build fetched and checked them.
+"$here/tools/build-opencfs.sh"
 
 rm -rf "$build"
 mkdir -p "$build/netgen-tmp"
@@ -40,15 +42,20 @@ printf '%s\n' "$commit" >"$build/netgen-tmp/netgen/COMMIT"
 tar cJf "$build/gridforge_$version.orig-netgen.tar.xz" -C "$build/netgen-tmp" netgen
 cp "$here/build-ccx/downloads/ccx_2.24.src.tar.bz2" "$build/gridforge_$version.orig-ccx.tar.bz2"
 cp "$here/build-ccx/downloads/spooles.2.2.tgz" "$build/gridforge_$version.orig-spooles.tar.gz"
+mkdir -p "$build/cfs-tmp/opencfs/src" "$build/cfs-tmp/opencfs/fetched"
+git -C "$here/build-opencfs/src" archive --format=tar HEAD | tar x -C "$build/cfs-tmp/opencfs/src"
+cp -R "$here/build-opencfs/obj/cfsdeps/cache/sources" "$build/cfs-tmp/opencfs/fetched/"
+tar cf - -C "$build/cfs-tmp" opencfs | gzip -1 >"$build/gridforge_$version.orig-opencfs.tar.gz"
 
 # The tree dpkg-buildpackage builds: GridForge, each component in the folder
 # named for it (as dpkg-source unpacks them), and debian/.
 tar xJf "$build/gridforge_$version.orig.tar.xz" -C "$build"
-mkdir -p "$src/netgen" "$src/ccx" "$src/spooles"
+mkdir -p "$src/netgen" "$src/ccx" "$src/spooles" "$src/opencfs"
 tar xJf "$build/gridforge_$version.orig-netgen.tar.xz" -C "$src/netgen" --strip-components=1
 # Its paths start ./CalculiX/: dpkg-source takes that as the one top folder.
 tar xjf "$build/gridforge_$version.orig-ccx.tar.bz2" -C "$src/ccx" --strip-components=2
 tar xzf "$build/gridforge_$version.orig-spooles.tar.gz" -C "$src/spooles"
+tar xzf "$build/gridforge_$version.orig-opencfs.tar.gz" -C "$src/opencfs" --strip-components=1
 cp -a "$here/packaging/debian" "$src/debian"
 
 (cd "$src" && dpkg-buildpackage --no-sign >"$build/build.log" 2>&1) || {

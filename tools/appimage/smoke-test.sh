@@ -45,3 +45,13 @@ env -u GF_CCX PATH=/usr/bin:/bin "$root/usr/bin/gf-study" solve \
 grep -q "ccx started: $kit/ccx" "$work/solve.log" || { cat "$work/solve.log"; fail "not solved by the ccx it carries"; }
 grep -q "solved by CalculiX Version 2.24" "$work/solve.log" || { cat "$work/solve.log"; fail "not CalculiX 2.24"; }
 echo "ok: the box solved by the ccx it carries (CalculiX 2.24)"
+
+cfs="$root/usr/lib/gridforge/toolkits/opencfs/cfs"
+[ -x "$cfs" ] || fail "no openCFS beside its adapter"
+[ -f "$root/usr/share/doc/opencfs/parts/openblas/LICENSE" ] || fail "the licenses of openCFS's parts are not carried"
+cp -R "$here/examples/copper-busbar" "$work/busbar"
+rm -rf "$work"/busbar/job* "$work"/busbar/steps
+env -u GF_CFS -u CFS_SCHEMA_ROOT PATH=/usr/bin:/bin "$root/usr/bin/gf-study" run "$work/busbar" >"$work/busbar.log" 2>&1 \
+    || { cat "$work/busbar.log"; fail "the busbar was not solved"; }
+grep -q "openCFS started: $cfs" "$work/busbar.log" || { cat "$work/busbar.log"; fail "not solved by the openCFS it carries"; }
+echo "ok: the busbar solved by the openCFS it carries"

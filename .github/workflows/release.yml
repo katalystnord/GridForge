@@ -43,6 +43,7 @@ jobs:
             libocct-ocaf-dev libocct-visualization-dev
             libarpack2-dev liblapack-dev libblas-dev
             build-essential debhelper devscripts lintian
+            m4 perl patch curl unzip
 
       # ccx's and SPOOLES's source, kept between runs: a release does not
       # wait on their hosts (netlib was out of GitHub's reach, 2026-12-11).
@@ -52,6 +53,15 @@ jobs:
         with:
           path: build-ccx/downloads
           key: ccx-sources-${{ hashFiles('tools/build-ccx.sh') }}
+
+      - name: openCFS as it was built, kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-opencfs/install
+            build-opencfs/src
+            build-opencfs/obj/cfsdeps/cache/sources
+          key: opencfs-26.04-${{ hashFiles('tools/build-opencfs.sh') }}
 
       - name: The tag is the version
         if: github.ref_type == 'tag'
@@ -82,7 +92,7 @@ jobs:
       # As a user installs them; and what they install starts.
       - name: The .deb packages install, solve and go
         run: |
-          sudo apt-get install -y ./dist/deb/gridforge_*.deb ./dist/deb/gridforge-calculix_*.deb ./dist/deb/gridforge-gmsh_*.deb ./dist/deb/gridforge-openfoam_*.deb
+          sudo apt-get install -y ./dist/deb/gridforge_*.deb ./dist/deb/gridforge-calculix_*.deb ./dist/deb/gridforge-gmsh_*.deb ./dist/deb/gridforge-openfoam_*.deb ./dist/deb/gridforge-opencfs_*.deb
           /usr/bin/GridForge --version
           /usr/bin/gf-study solve tests/fixtures/calculix/box-setup/tension.json tests/fixtures/step/box.step --size 5 --order 2 -o "$RUNNER_TEMP/job"
           sudo apt-get remove -y gridforge

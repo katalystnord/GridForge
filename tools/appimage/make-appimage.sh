@@ -51,9 +51,11 @@ fetch linuxdeploy/linuxdeploy-plugin-qt "$QT_TAG" linuxdeploy-plugin-qt-x86_64.A
 
 "$here/tools/build-netgen.sh"
 "$here/tools/build-ccx.sh"
+"$here/tools/build-opencfs.sh"
 
 cmake -S "$here" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/usr -DGF_BUNDLE_CCX="$here/build-ccx/install" >/dev/null
+      -DCMAKE_INSTALL_PREFIX=/usr -DGF_BUNDLE_CCX="$here/build-ccx/install" \
+      -DGF_BUNDLE_OPENCFS="$here/build-opencfs/install" >/dev/null
 cmake --build "$build"
 rm -rf "$build/AppDir"
 DESTDIR="$build/AppDir" cmake --install "$build" >/dev/null
@@ -89,6 +91,7 @@ cd "$out"
     --deploy-deps-only "$kit/ccx" \
     --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/openfoam/gf-openfoam" \
     --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/opencfs/gf-opencfs" \
+    --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/opencfs/cfs" \
     --deploy-deps-only "$build/AppDir/usr/lib/gridforge/toolkits/gmsh/gf-gmsh" \
     --desktop-file "$build/AppDir/usr/share/applications/gridforge.desktop" \
     --icon-file "$build/AppDir/usr/share/icons/hicolor/scalable/apps/gridforge.svg" \

@@ -102,7 +102,7 @@ QStringList addLimitShares(gf::core::ResultsSeries &results, const gf::core::Set
         pd->AddArray(out);
     }
     if (!states)
-        return {};
+        return {gf::core::limitsNotLookedAt(setup)};
     results.provenance << QString("derived by GridForge: %1, each stress in the material's axes over the study's limit for it (maximum stress criterion)").arg(kLimitShareName);
     QStringList said;
     for (const auto &[group, n] : nearest) {

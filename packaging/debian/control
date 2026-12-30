@@ -19,7 +19,12 @@ Build-Depends: debhelper-compat (= 13),
                zlib1g-dev,
                libarpack2-dev,
                liblapack-dev,
-               libblas-dev
+               libblas-dev,
+               m4,
+               perl,
+               patch,
+               curl,
+               unzip
 Standards-Version: 4.7.0
 Homepage: https://github.com/katalystnord/GridForge
 Vcs-Git: https://github.com/katalystnord/GridForge.git
@@ -97,6 +102,5 @@ Description: openCFS toolkit for the GridForge workbench
  Lets GridForge solve the electric field between conductors and the current
  through them, the magnetic field a current makes, what the air in a space
  rings at, and parts of piezoelectric ceramic, with openCFS: the toolkit's
- manifest and its adapter. openCFS itself is not in this package: install it
- from opencfs.org, or build it with GridForge's tools/build-opencfs.sh; it is
- run as a separate program.
+ manifest, its adapter, and openCFS 26.12, built from its source and run as
+ a separate program.

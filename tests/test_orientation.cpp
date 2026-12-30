@@ -396,7 +396,7 @@ CASE(what_a_material_takes_is_said_in_the_study_and_nobody_asks_for_it)
     };
     QString error;
     const Setup bare = readSetup(setupJson(), &error), held = readSetup(limited(R"({"X": {"tension": 80, "compression": 40}, "Y": {"tension": 3}, "XY": 6})"), &error);
-    CHECK(error.isEmpty() && !hasLimits(bare) && hasLimits(held));
+    CHECK(error.isEmpty() && !hasLimits(bare) && hasLimits(held) && limitsNotLookedAt(bare).isEmpty() && !limitsNotLookedAt(held).isEmpty());
     CHECK(held.materials.at(0).limits == (std::map<QString, double>{{"X tension", 80}, {"X compression", 40}, {"Y tension", 3}, {"XY", 6}}));
     CHECK(readingSays(limited(R"({"X": {"compression": -40}})")).contains("without a sign"));
     CHECK(readingSays(limited(R"({"X": 40})")).contains("limits.X"));

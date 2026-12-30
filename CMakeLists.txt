@@ -91,6 +91,7 @@ find_package(yaml-cpp REQUIRED)
 # the CalculiX adapter when GF_BUNDLE_CCX names the folder tools/build-ccx.sh
 # installed it into (David, 2026-11-18: the AppImage bundles ccx).
 set(GF_BUNDLE_CCX "" CACHE PATH "A ccx to ship with the CalculiX toolkit (tools/build-ccx.sh's build-ccx/install)")
+set(GF_BUNDLE_OPENCFS "" CACHE PATH "An openCFS to ship with its toolkit (tools/build-opencfs.sh's build-opencfs/install)")
 install(FILES LICENSE NOTICE README.md DESTINATION share/doc/gridforge)
 # The third-party parts' license texts, each kept once (NOTICE lists the
 # parts, their copyright lines and which text is theirs), on every platform.
@@ -112,6 +113,11 @@ install(DIRECTORY resources/materials/freecad DESTINATION share/gridforge/materi
 install(DIRECTORY examples/ DESTINATION share/gridforge/examples
         PATTERN "crm661-tension" EXCLUDE PATTERN "steps" EXCLUDE PATTERN "job" EXCLUDE PATTERN "job-*" EXCLUDE
         PATTERN "__pycache__" EXCLUDE PATTERN ".gitignore" EXCLUDE)
+if(GF_BUNDLE_OPENCFS)
+    install(PROGRAMS ${GF_BUNDLE_OPENCFS}/bin/cfs DESTINATION lib/gridforge/toolkits/opencfs)
+    install(DIRECTORY ${GF_BUNDLE_OPENCFS}/share/xml DESTINATION lib/gridforge/toolkits/opencfs PATTERN "CMakeLists.txt" EXCLUDE)
+    install(DIRECTORY ${GF_BUNDLE_OPENCFS}/share/doc/opencfs DESTINATION share/doc)
+endif()
 if(GF_BUNDLE_CCX)
     install(PROGRAMS ${GF_BUNDLE_CCX}/bin/ccx${CMAKE_EXECUTABLE_SUFFIX} DESTINATION lib/gridforge/toolkits/calculix)
     install(DIRECTORY ${GF_BUNDLE_CCX}/share/doc/ccx DESTINATION share/doc)
