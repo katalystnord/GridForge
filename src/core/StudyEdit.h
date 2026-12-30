@@ -131,6 +131,8 @@ bool giveMapped(const QString &folder, const QString &group, const Mapped &from,
 bool removeMapped(const QString &folder, const QString &group, QString *error);
 // A value of a material's stiffness by a table against density, in the study's units; no rows: its own value again.
 bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error);
+// How much a material takes, by core::limitKey, in the study's units (study spec 4.3, "Limits"); none: no limits.
+bool setLimits(const QString &folder, const QString &material, const std::map<QString, double> &limits, QString *error);
 // One more result asked of a step, or no longer.
 bool setStepOutput(const QString &folder, int step, const QString &output, bool asked, QString *error);
 // A material given the nine values by direction that are the same as its Young's modulus and Poisson's ratio, the

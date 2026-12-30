@@ -779,6 +779,19 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --pulled $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-bars)
     add_test(NAME ccx_presses_a_foam_past_its_test_and_it_is_told
         COMMAND test_foam_fit --pressed $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures ${CMAKE_CURRENT_BINARY_DIR}/pressed-foam)
+    # 10 MPa along x, the material's X 30 degrees off: 7.5 along its X, 2.5 along its Y, 4.33 of shear
+    # by hand, held against 80, 2 and 6 (fixtures/limits, box-by-direction-turned's set-up).
+    # NEGATIVE CHECKS, 2026-12-30, each planted alone and seen red: a pull held against the compression's limit
+    #   (here and test_mesh_to_ccx); shear left out, a mode's stress taken, two materials' one stress given to
+    #   either (test_mesh_to_ccx); ccx not asked for the stress (test_orientation); the limits left out of the
+    #   job (test_job, here); a limit passed told as no warning, and the stress not turned for them (here); the
+    #   form shown to who did not ask (the walkthrough).
+    add_test(NAME ccx_pulls_a_box_over_a_limit_and_it_is_a_warning
+        COMMAND gf-study solve ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/limits/pull.json ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/step/box.step
+                --size 10 --order 2 -o ${CMAKE_CURRENT_BINARY_DIR}/limits-out)
+    set_tests_properties(ccx_pulls_a_box_over_a_limit_and_it_is_a_warning PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "warning: Block is over a limit of Wood, at 1\\.25 times it: tension along Y, 2\\.5 of 2, at")
     add_test(NAME ccx_shoots_through_a_plate_that_tears
         COMMAND test_impact --shot $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/shot-plate)
     set_tests_properties(ccx_shoots_through_a_plate_that_tears PROPERTIES

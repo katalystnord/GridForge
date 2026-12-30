@@ -806,7 +806,7 @@ private slots:
             emit tree->customContextMenuRequested(tree->visualItemRect(findItem(tree, item)).center());
             return names;
         };
-        QCOMPARE(menuOf("Steel"), (QStringList{"giveDirections", "saveCard", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Steel"), (QStringList{"giveDirections", "giveLimits", "saveCard", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Materials"), QStringList{"addMaterial"});
         QCOMPARE(menuOf("Step 1"), (QStringList{"addStep", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Geometry"), QStringList{"replaceGeometry"});
@@ -1156,6 +1156,34 @@ private slots:
         w.findChild<QAction *>("giveDirections")->trigger();
         QTRY_COMPARE(findItem(tree, "Laminate")->text(1), QString("values in the study, values by direction"));
         QVERIFY(!w.findChild<QAction *>("giveDirections")->isEnabled());
+        // Limits: none shown until asked for; one typed is kept, nonsense is not, and none again.
+        QVERIFY(!props->findChild<QWidget *>("limitsForm"));
+        w.findChild<QAction *>("giveLimits")->trigger();
+        auto typed = [&](const char *text) {
+            auto *e = props->findChild<QLineEdit *>("limit:Y tension");
+            QVERIFY(e);
+            e->setText(text);
+            props->findChild<QPushButton *>("applyLimits")->click();
+        };
+        auto limits = [&] { return gf::core::readStudy(study, &error).setup.materials.front().limits; };
+        typed("-3");
+        QVERIFY(w.findChild<QPlainTextEdit *>("messages")->toPlainText().contains("Cannot take -3 as a limit"));
+        QVERIFY(limits().empty());
+        typed("3.5");
+        QTRY_COMPARE(limits(), (std::map<QString, double>{{"Y tension", 3.5}}));
+        QTRY_COMPARE(props->findChild<QLineEdit *>("limit:Y tension")->text(), QString("3.5"));
+        QVERIFY(!w.findChild<QAction *>("giveLimits")->isEnabled());
+        QCOMPARE(hint->text(), next);
+        if (const QString to = qEnvironmentVariable("GF_LIMITS_PNG"); !to.isEmpty()) {
+            QTest::qWait(500);
+            for (QWidget *up = props; up; up = up->parentWidget())
+                if (auto *area = qobject_cast<QScrollArea *>(up))
+                    area->ensureWidgetVisible(props->findChild<QWidget *>("applyLimits"));
+            QTest::qWait(300);
+            w.grab().save(to);
+        }
+        typed("");
+        QTRY_VERIFY(limits().empty());
         // Only now is the stress in its axes offered, for a step that gives a stress; and given once asked for.
         tree->setCurrentItem(findItem(tree, "Step 1"));
         auto *ask = w.findChild<QAction *>("askMaterialAxes");

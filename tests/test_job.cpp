@@ -131,6 +131,16 @@ CASE(job_json_holds_the_set_up_resolved)
           && s.material("Measured steel")->source.at("YoungsModulus") == "199.9 GPa in tensense-ro.FCMat");
 }
 
+CASE(what_a_material_takes_goes_with_the_job)
+{
+    QTemporaryDir dir;
+    QString error;
+    Setup setup = written().setup;
+    setup.materials.front().limits = {{"X tension", 80}, {"X compression", 40}, {"YZ", 6}};
+    CHECK(writeSolveJob(dir.path(), "structural.static", setup, QJsonDocument::fromJson(setupText).object(), GF_FIXTURES, written().mesh, &error));
+    CHECK(readSetup(readSolveJob(dir.path(), &error).setup, &error).materials.front().limits == setup.materials.front().limits && error.isEmpty());
+}
+
 CASE(the_mesh_comes_back_with_its_ids_and_sets)
 {
     Written &w = written();

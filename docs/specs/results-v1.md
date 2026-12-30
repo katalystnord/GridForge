@@ -63,6 +63,7 @@ them apart.
 | openCFS | `sound pressure` | an acoustic resonance (4.18): its shape, the largest made 1 by GridForge |
 | GridForge | `current density`, `heat made` | the same way, A per the study's length squared and mW/mm3 or W/m3 |
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
+| GridForge | `share of the limit (derived)` | the largest share of a limit reached there, 1 at the limit, where a material has some (study spec 4.3, Limits). NaN where materials meet or are turned differently |
 | GridForge | `STRESS in the material's axes (derived)` | XX, YY, ZZ, XY, YZ, XZ along the material's own X, Y and Z, where a step asks for it (`stress in material axes`, study spec 4.3). NaN at a node shared by parts whose materials are turned differently, where ccx has averaged the two, and where a file turns the axes of one of a node's elements more than 10 degrees off their middle |
 | ccx | `DUCT` | how much of what the tearing law lets a metal stretch is used up: 1 and it tears (study spec 4.3) |
 | GridForge | `mapped X`, `mapped Y`, `mapped density`, on elements | the values a part took place by place (study spec 4.3), as it was solved: two directions of length 1, and the density in the study's units; NaN where there is none |

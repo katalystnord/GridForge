@@ -819,7 +819,7 @@ Setup read(const QJsonObject &o)
         nameable(it.key(), "materials");
         const QJsonObject m =
             only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
-                                     "tearing", "parents", "library", "ceramic", "by density"});
+                                     "tearing", "parents", "library", "ceramic", "by density", "limits"});
         for (const char *key : {"card", "plastic"})
             if (m.contains(key) && !m[key].isString())
                 fault(where + "." + key, "the name of a file in the study");
@@ -1002,6 +1002,26 @@ Setup read(const QJsonObject &o)
             for (const char *key : {"plastic", "hyperfoam", "johnson cook", "tearing", "ceramic"})
                 if (m.contains(key))
                     fault(at, QString("beside \"%1\"; only a linear stiffness goes by density").arg(key));
+        }
+        // What it takes along its own axes (spec 4.3, "Limits").
+        if (m.contains("limits")) {
+            const QString at = where + ".limits";
+            const QJsonObject limits = only(m["limits"], at, {"X", "Y", "Z", "XY", "XZ", "YZ"});
+            auto take = [&](const QString &here, const QString &key, const QJsonValue &v) {
+                if (!v.isDouble() || !(v.toDouble() > 0))
+                    fault(here, "a stress above 0, in the study's units; a compression too is given without a sign");
+                material.limits[key] = v.toDouble();
+            };
+            for (auto l = limits.begin(); l != limits.end(); ++l) {
+                const QString here = at + "." + l.key();
+                if (l.key().size() == 2) {
+                    take(here, limitKey(l.key(), false), l.value());
+                    continue;
+                }
+                const QJsonObject both = only(l.value(), here, {"tension", "compression"});
+                for (auto b = both.begin(); b != both.end(); ++b)
+                    take(here + "." + b.key(), limitKey(l.key(), b.key() == "compression"), b.value());
+            }
         }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
@@ -2359,6 +2379,35 @@ bool loadsSet(const Setup &setup)
         if (!step.loads.empty() || !step.potentials.empty() || step.kind == "frequency")
             return true;
     return false;
+}
+
+QString limitKey(const QString &way, bool pressed)
+{
+    return way.size() > 1 ? way : way + (pressed ? " compression" : " tension");
+}
+
+QJsonObject limitsJson(const std::map<QString, double> &limits)
+{
+    QJsonObject out;
+    for (const auto &[key, value] : limits) {
+        const QStringList way = key.split(' ');
+        if (way.size() == 1) {
+            out[key] = value;
+            continue;
+        }
+        QJsonObject both = out[way[0]].toObject();
+        both[way[1]] = value;
+        out[way[0]] = both;
+    }
+    return out;
+}
+
+bool hasLimits(const Setup &setup)
+{
+    return std::any_of(setup.assign.begin(), setup.assign.end(), [&](const auto &given) {
+        const Material *m = setup.material(given.second);
+        return m && !m->limits.empty();
+    });
 }
 
 double valueAtDensity(const Material &m, const QString &key, double density)

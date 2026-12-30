@@ -103,7 +103,13 @@ struct Material {
     // Those of its stiffness given against density (study spec 4.3), in the study's units:
     // straight between the rows and held beyond, for a part whose density a file gives.
     std::map<QString, std::vector<std::array<double, 2>>> byDensity;
+    // What it takes along its own X, Y and Z (study spec 4.3, "Limits"), by limitKey; those the study gives, none asked for.
+    std::map<QString, double> limits;
 };
+
+// "X tension" and "X compression" for a pull and a push along X, Y or Z; "XY" for a shear.
+QString limitKey(const QString &way, bool pressed);
+QJsonObject limitsJson(const std::map<QString, double> &limits);  // as the study has them
 
 // A given movement of some directions (the others free), or none.
 struct Movement {
@@ -492,6 +498,9 @@ QString regionProblem(const QString &shape, const std::vector<double> &at, doubl
 // which needs the touching solids meshed apart. On a fault, an empty
 // object and *error.
 QJsonObject meshParameters(const QJsonObject &parameters, const Setup &setup, QString *error);
+
+// Whether a material given to a part has limits.
+bool hasLimits(const Setup &setup);
 
 // A value of the stiffness at a density: its table's, straight between the rows and held
 // beyond; the material's own where it has no table.

@@ -53,7 +53,7 @@ QString addMaterialStress(gf::core::ResultsSeries &results, const gf::core::Setu
 {
     using Vec = std::array<double, 3>;
     const bool asked = std::any_of(setup.steps.begin(), setup.steps.end(), [](const gf::core::AnalysisStep &s) { return s.output.contains(gf::core::kStressInMaterialAxes); });
-    if (!asked || results.points.empty())
+    if ((!asked && !gf::core::hasLimits(setup)) || results.points.empty())
         return {};
     vtkUnstructuredGrid *mesh = results.points.front().grid;
     vtkDataArray *mappedX = mesh->GetCellData()->GetArray(gf::core::kMappedX), *mappedY = mesh->GetCellData()->GetArray(gf::core::kMappedY);

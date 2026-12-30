@@ -98,6 +98,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
             }
             out["by density"] = tables;
         }
+        if (!m.limits.empty())
+            out["limits"] = limitsJson(m.limits);
         if (!m.hyperfoam.empty()) {
             QJsonArray terms;
             for (const FoamTerm &t : m.hyperfoam)

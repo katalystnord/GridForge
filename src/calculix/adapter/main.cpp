@@ -25,6 +25,7 @@
 #include "core/Toolkit.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
+#include "calculix/Limits.h"
 #include "calculix/MaterialAxes.h"
 #include "calculix/FrequencyResponse.h"
 #include "calculix/Impact.h"
@@ -347,6 +348,8 @@ int main(int argc, char *argv[])
         gf::calculix::addSets(results, sets, "mesh.inp");
     gf::calculix::addMappedValues(results, solve.mesh);
     const QString ofTheAxes = gf::calculix::addMaterialStress(results, setup);
+    QStringList overLimits;
+    const QStringList ofTheLimits = gf::calculix::addLimitShares(results, setup, &overLimits);
     // Natural frequencies: those in the range asked for, each by the number it has
     // from the lowest up. ccx could leave the others out itself, but then says
     // neither how far it looked nor, with none left, anything at all.
@@ -435,10 +438,14 @@ int main(int argc, char *argv[])
     if (!untold.isEmpty())
         notes << "what the elastic supports carry is not told: " + untold;
     notes << gf::calculix::elasticNotes(resting, setup.units);
+    notes << overLimits;
     const QStringList beware = notes;  // the rest only says how to read what is there
     notes << gf::calculix::readingNotes(results, setup);
     if (!ofTheAxes.isEmpty())
         notes << ofTheAxes;
+    for (const QString &line : ofTheLimits)
+        if (!overLimits.contains(line))
+            notes << line;
     // What nobody said and the solve took all the same.
     for (const auto &[group, material] : setup.assign)
         if (const gf::core::Material *m = setup.material(material); m && gf::core::byDirection(*m) && !setup.orientations.count(group) && setup.steps.front().kind != "heat")

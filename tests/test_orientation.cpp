@@ -385,6 +385,49 @@ CASE(a_step_is_asked_for_the_stress_in_the_materials_axes)
     CHECK(!setStepOutput(dir.path(), 4, kStressInMaterialAxes, true, &error) && error == "there is no step 5");
 }
 
+CASE(what_a_material_takes_is_said_in_the_study_and_nobody_asks_for_it)
+{
+    auto limited = [](const char *how) {
+        QJsonObject s = setupJson(), materials = s["materials"].toObject(), m = materials["Wood"].toObject();
+        m["limits"] = QJsonDocument::fromJson(how).object();
+        materials["Wood"] = m;
+        s["materials"] = materials;
+        return s;
+    };
+    QString error;
+    const Setup bare = readSetup(setupJson(), &error), held = readSetup(limited(R"({"X": {"tension": 80, "compression": 40}, "Y": {"tension": 3}, "XY": 6})"), &error);
+    CHECK(error.isEmpty() && !hasLimits(bare) && hasLimits(held));
+    CHECK(held.materials.at(0).limits == (std::map<QString, double>{{"X tension", 80}, {"X compression", 40}, {"Y tension", 3}, {"XY", 6}}));
+    CHECK(readingSays(limited(R"({"X": {"compression": -40}})")).contains("without a sign"));
+    CHECK(readingSays(limited(R"({"X": 40})")).contains("limits.X"));
+    CHECK(readingSays(limited(R"({"X": {"pull": 40}})")).contains("pull"));
+    CHECK(readingSays(limited(R"({"YX": 6})")).contains("YX"));
+
+    // The stress is asked of ccx where there are limits to hold it against, and only there.
+    auto told = [](QJsonObject s) {
+        QJsonArray steps = s["steps"].toArray();
+        QJsonObject step = steps[0].toObject();
+        step["output"] = QJsonArray{"displacement"};
+        steps[0] = step;
+        s["steps"] = steps;
+        QString deck;
+        const QString says = deckSays(s, &deck);
+        return says.isEmpty() ? deck : says;
+    };
+    CHECK(told(limited(R"({"XY": 6})")).contains("*EL FILE\nS\n") && !told(setupJson()).contains("*EL FILE"));
+
+    // Edited, and all taken out again.
+    QTemporaryDir dir;
+    QFile study(dir.filePath("study.json"));
+    CHECK(study.open(QIODevice::WriteOnly));
+    study.write(QJsonDocument(QJsonObject{{"format", "gridforge-study"}, {"version", "1.0"}, {"steps", QJsonArray{}}, {"setup", setupJson()}}).toJson());
+    study.close();
+    const auto before = readStudy(dir.path(), &error).setupJson;
+    CHECK(setLimits(dir.path(), "Wood", held.materials.at(0).limits, &error) && readStudy(dir.path(), &error).setup.materials.at(0).limits == held.materials.at(0).limits);
+    CHECK(setLimits(dir.path(), "Wood", {}, &error) && readStudy(dir.path(), &error).setupJson == before);
+    CHECK(!setLimits(dir.path(), "Oak", {}, &error) && error == "there is no material named Oak");
+}
+
 int main()
 {
     for (const auto &[name, run] : cases()) {

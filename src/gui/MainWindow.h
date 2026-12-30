@@ -670,6 +670,8 @@ private:
     SliceAsk sliceAsk() const;
     QAction *m_addFreecadGroups = nullptr;
     QAction *m_addMaterial = nullptr, *m_saveCard = nullptr;
+    QString m_limitsFor;  // the material whose limits were asked for, until it has some
+    QAction *m_giveLimits = nullptr;
     QAction *m_giveDirections = nullptr, *m_giveMapped = nullptr, *m_askMaterialAxes = nullptr;
     // The material window's Favorites and Recent (core::cardKey's), kept
     // in the settings with the layout.

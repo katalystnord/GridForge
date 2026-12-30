@@ -2399,6 +2399,9 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (QStringList &list = it->second.first ? node : element; !list.contains(it->second.second))
                 list << it->second.second;
         }
+        // Limits are held against the stress.
+        if ((step.kind == "static" || step.kind == "thermal stress") && gf::core::hasLimits(setup) && !element.contains("S"))
+            element << "S";
         // What GridForge tells of an impact needs how fast its nodes go.
         if (impact && !node.contains("V"))
             node << "V";

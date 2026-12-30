@@ -2038,6 +2038,29 @@ bool removeOrientation(const QString &folder, const QString &group, QString *err
         error);
 }
 
+bool setLimits(const QString &folder, const QString &material, const std::map<QString, double> &limits, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), materials = setup.value("materials").toObject();
+            if (!materials.contains(material)) {
+                if (e)
+                    *e = QString("there is no material named %1").arg(material);
+                return QJsonObject();
+            }
+            QJsonObject one = materials.value(material).toObject();
+            one["limits"] = limitsJson(limits);
+            if (limits.empty())
+                one.remove("limits");
+            materials[material] = one;
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
 bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error)
 {
     return rewriteStudy(

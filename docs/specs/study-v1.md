@@ -692,6 +692,20 @@ and those made of modes. Not checked yet and refused: thermal stress and an impa
 model's x, y and z, as for any other material; a step whose `output` has `stress in material axes` also gives the stress
 along the material's own (results-v1).
 
+**Limits** (added 2026-12-30): how much a material takes, in the study's units of stress, each if you like. Without them
+nothing in this section concerns a study.
+
+```json
+"Laminate": {"values": {}, "limits": {"X": {"tension": 80, "compression": 40}, "Y": {"tension": 3}, "XY": 6}}
+```
+
+X, Y and Z are the material's own (`"orientations"`, above, turns them); XY, XZ and YZ are shear, the same either way.
+A compression is given without a sign. After a static or thermal stress step, each stress in the material's axes is held
+against its own limit, the maximum stress criterion: the results have the largest share at each point
+(results-v1), and say for each part how near it comes, to which limit and where, and which limits are not given and so
+not looked at. A limit on the compression is never guessed from the tension's. No value is given at points where two
+materials meet, for CalculiX gives one averaged stress for both. Limits change nothing in the solve.
+
 **Place by place** (added 2026-12-29, reworked the same day): `"mapped"` gives a group of solids a file of values that
 differ through it: a density, directions, or both. Any program may have made it.
 

@@ -84,6 +84,7 @@ endforeach()
 add_library(gf_calculix STATIC
     calculix/FrdReader.cpp
     calculix/FrdToVtk.cpp
+    calculix/Limits.cpp calculix/Limits.h
     calculix/MaterialAxes.cpp
     calculix/BoltCut.cpp
     calculix/FrequencyResponse.cpp
@@ -166,6 +167,7 @@ add_library(gf_gui STATIC
     gui/FlowForm.cpp
     gui/PotentialForm.cpp
     gui/OrientationForm.cpp
+    gui/LimitsForm.cpp
     gui/MappedForm.cpp
     gui/MappedLook.cpp
     gui/Picture.cpp

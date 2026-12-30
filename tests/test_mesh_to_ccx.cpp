@@ -33,6 +33,7 @@
 // (box-gfmesh/tension.inp says how), and all must give it.
 
 #include "CellChecks.h"
+#include "calculix/Limits.h"
 #include "calculix/MaterialAxes.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/HeatFlow.h"
@@ -559,6 +560,67 @@ CASE(the_stress_is_told_in_the_materials_axes)
     }
     CHECK(worst < 1e-3);
     CHECK(!ring || (most > 1.55 && most < 1.6 && least > 0 && out > -1.05 && out < -0.95));
+
+    // Held against limits by hand: 7.5 along X, 2.5 along Y, 4.330 of shear. None given, none told.
+    if (slant) {
+        CHECK(gf::calculix::addLimitShares(s, setup).isEmpty() && !pd->GetArray(gf::calculix::kLimitShareName));
+        gf::core::Setup held = setup;
+        gf::core::Material *wood = nullptr;
+        for (gf::core::Material &m : held.materials)
+            if (m.name == held.assign.begin()->second)
+                wood = &m;
+        auto shareWith = [&](const std::map<QString, double> &limits, QString *said) {
+            wood->limits = limits;
+            *said = gf::calculix::addLimitShares(s, held).join("\n");
+            double low = 1e9, high = -1e9;
+            vtkDataArray *a = pd->GetArray(gf::calculix::kLimitShareName);
+            for (vtkIdType p = 0; a && p < a->GetNumberOfTuples(); ++p)
+                low = std::min(low, a->GetTuple1(p)), high = std::max(high, a->GetTuple1(p));
+            return high - low < 1e-3 ? high : -1;
+        };
+        QString said;
+        CHECK(std::abs(shareWith({{"X tension", 80}, {"Y tension", 5}, {"XY", 6}}, &said) - 4.3301 / 6) < 1e-3);
+        CHECK(said.contains("Block comes to 0.722 of a limit of Wood: shear in XY, 4.33 of 6") && !said.contains("over") && said.contains("no limit is given: compression along X, compression along Y, tension along Z"));
+        CHECK(std::abs(shareWith({{"X tension", 80}, {"Y tension", 2}, {"XY", 6}}, &said) - 1.25) < 1e-3);
+        CHECK(said.contains("Block is over a limit of Wood, at 1.25 times it: tension along Y, 2.5 of 2"));
+        // Pulled, so a compression's limit says nothing of it; one that is not reached at all.
+        CHECK(std::abs(shareWith({{"X compression", 1}, {"X tension", 80}}, &said) - 7.5 / 80) < 1e-4);
+        // A mode's stress has no size of its own.
+        s.points.back().name = "20 Hz";
+        pd->RemoveArray(gf::calculix::kLimitShareName);
+        CHECK(gf::calculix::addLimitShares(s, held).isEmpty() && !pd->GetArray(gf::calculix::kLimitShareName));
+        s.points.back().name.clear();
+
+        // Another material in some of it, turned the same: no share where the two meet, for the stress there is both's.
+        gf::core::Material other = *wood;
+        other.name = "Other", other.limits = {{"X tension", 10}};
+        held.materials.push_back(other);
+        held.orientations["Some"] = held.orientationOf(held.assign.begin()->first);
+        held.assign = {{"Some", "Other"}, {"Rest", held.assign.begin()->second}};
+        held.orientations["Rest"] = held.orientations["Some"];
+        vtkUnstructuredGrid *g = s.points.back().grid;
+        gf::core::NamedSet some{"Some", false, {}}, rest{"Rest", false, {}};
+        std::vector<int> in(size_t(g->GetNumberOfPoints()), 0);
+        for (vtkIdType c = 0; c < g->GetNumberOfCells(); ++c) {
+            (c % 2 ? some : rest).members.push_back(c);
+            vtkNew<vtkIdList> ids;
+            g->GetCellPoints(c, ids);
+            for (vtkIdType k = 0; k < ids->GetNumberOfIds(); ++k)
+                in[size_t(ids->GetId(k))] |= c % 2 ? 1 : 2;
+        }
+        const auto sets = s.sets;
+        s.sets = {some, rest};
+        gf::calculix::addMaterialStress(s, held);
+        gf::calculix::addLimitShares(s, held);
+        vtkDataArray *a = pd->GetArray(gf::calculix::kLimitShareName);
+        bool each = a != nullptr;
+        for (size_t p = 0; a && p < in.size(); ++p) {
+            const double v = a->GetTuple1(vtkIdType(p));
+            each = each && (in[p] == 3 ? std::isnan(v) : std::abs(v - (in[p] == 1 ? 0.75 : 7.5 / 80)) < 1e-3);
+        }
+        CHECK(each && std::count(in.begin(), in.end(), 3) > 0 && std::count(in.begin(), in.end(), 1) > 0 && std::count(in.begin(), in.end(), 2) > 0);
+        s.sets = sets;
+    }
 
     // Half of it another way: left out where the halves meet, and told.
     if (slant) {

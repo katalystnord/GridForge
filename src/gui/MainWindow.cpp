@@ -20,6 +20,7 @@
 #include "gui/FlowForm.h"
 #include "gui/PotentialForm.h"
 #include "gui/OrientationForm.h"
+#include "gui/LimitsForm.h"
 #include "gui/MappedForm.h"
 #include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
@@ -761,6 +762,15 @@ void MainWindow::buildActions()
         }
         say(tr("%1 now has a stiffness for each direction, all alike until you change them").arg(material), Tone::Done);
         reopenAt("material:" + material);
+    });
+    m_giveLimits = studyMenu->addAction(tr("Strength Limits..."));
+    m_giveLimits->setObjectName(QStringLiteral("giveLimits"));
+    m_giveLimits->setToolTip(tr("How much the material chosen in the Study tree takes, pulled, pressed and sheared, along its own X, Y and Z; a solve then says how near each part comes"));
+    connect(m_giveLimits, &QAction::triggered, this, [this] {
+        m_limitsFor = selectedKey().section(':', 1);
+        showProperties(m_tree->currentItem());
+        if (auto *first = m_properties->findChild<QLineEdit *>("limit:" + core::limitKey("X", false)))
+            first->setFocus();
     });
     m_giveMapped = studyMenu->addAction(tr("Values from a File..."));
     m_giveMapped->setObjectName(QStringLiteral("giveMapped"));
@@ -2378,6 +2388,7 @@ void MainWindow::updateActions()
     m_saveCard->setEnabled(shown && core::canBeCard(*shown));
     m_giveDirections->setEnabled(shown && shown->hyperfoam.empty() && shown->ceramic.isEmpty() && shown->plastic.isEmpty() && !shown->strike
                                  && core::neededValues(m_study.setup).contains("YoungsModulus") && !core::byDirection(*shown, m_study.folder, m_study.setup.units));
+    m_giveLimits->setEnabled(shown && shown->limits.empty() && shown->ceramic.isEmpty() && core::neededValues(m_study.setup).contains("YoungsModulus"));
     const core::Group *part = sort == "group" ? m_study.setup.group(chosen.section(':', 1)) : nullptr;
     m_giveMapped->setEnabled(part && !part->solids.empty());
     const size_t at = sort == "step" ? size_t(chosen.section(':', 1).toInt()) : m_study.setup.steps.size();
@@ -4129,7 +4140,7 @@ void MainWindow::treeMenu(const QPoint &at)
     // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
     const std::map<QString, std::vector<QAction *>> own{
         {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
-        {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_saveCard}},
+        {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_giveLimits, m_saveCard}},
         {"groups", {m_addFreecadGroups}},    {"group", {m_giveMapped}},    {"contacts", {m_addContact}},
         {"steps", {m_addStep}},              {"step", {m_askMaterialAxes, m_addStep}},
         {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
@@ -5194,6 +5205,12 @@ void MainWindow::showMaterialEditing(const QString &material)
             Tone::Done);
         reopenAt("material:" + material);
     });
+    // Its limits, where it has some or they were just asked for.
+    if (!m->limits.empty() || m_limitsFor == material) {
+        auto *form = new LimitsForm(m_study.folder, *m, m_study.setup.units, m_properties);
+        m_propertyForm->addRow(form);
+        connectEdits(form);
+    }
     // Against density, where a file gives a part made of it one, or a table is there already.
     const bool dense = std::any_of(m_study.setup.mapped.begin(), m_study.setup.mapped.end(), [&](const auto &p) {
         const auto given = m_study.setup.assign.find(p.first);
