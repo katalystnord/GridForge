@@ -538,7 +538,9 @@ std::optional<RoundAxis> roundAxis(vtkPolyData *surface, const std::vector<int> 
     out.along = unit(out.along);
     for (double &x : out.along)
         x = sign < 0 && x != 0 ? -x : x;
-    double worst = 0;
+    double worst = 0, reach = 0;
+    for (const Vec &p : points)
+        reach = std::max(reach, std::hypot(p[0], p[1]));
     for (vtkIdType id : on) {
         double x[3];
         surface->GetPoint(id, x);
@@ -546,7 +548,8 @@ std::optional<RoundAxis> roundAxis(vtkPolyData *surface, const std::vector<int> 
         const double by = dot(from, out.along);
         worst = std::max(worst, std::abs(std::sqrt(std::max(0.0, dot(from, from) - by * by)) - radius));
     }
-    if (!std::isfinite(radius) || !(radius > 0) || !(worst < 1e-3 * radius))
+    // Beside the faces' own size too: any face is near an enormous enough cylinder, by that one's.
+    if (!std::isfinite(radius) || !(radius > 0) || !(worst < 1e-3 * std::min(radius, reach)))
         return fail(which + " not a cylinder's: it has no one axis");
     const double by = dot(at, out.along);
     for (size_t k = 0; k < 3; ++k) {

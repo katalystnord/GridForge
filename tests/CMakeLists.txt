@@ -1537,6 +1537,10 @@ target_link_libraries(test_outer_surface PRIVATE gf_mesh gf_gmsh VTK::FiltersGen
 target_compile_definitions(test_outer_surface PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME the_outer_surface_knows_its_geometry_faces COMMAND test_outer_surface)
+# NEGATIVE CHECK, 2026-12-30: a_round_face_gives_its_axis_however_it_lies red with
+# the torus's search started from other sides, before a cylinder was held against
+# the face's own size: one of radius 41740 taken for it, 1.2 mm off (first seen in
+# the Windows ports run).
 # NEGATIVE CHECK, 2026-12-08: each_triangle_is_on_the_face_the_mesh_says
 # red before Surface and Boundary took the mesh's side faces (every side
 # of the hand-made tetrahedron drawn as face 1; Boundary refused it, its

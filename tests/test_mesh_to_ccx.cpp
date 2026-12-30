@@ -238,11 +238,12 @@ CASE(ccx_took_the_mesh_as_written)
     // The .frd keeps six digits (30 as 3.00000E+01, 197.5 as 1.97500E+02),
     // of the coordinate made a float first (frd.c), so 4.2452250637 is
     // written 4.24522: each coordinate to a unit in its own sixth digit.
+    // One that is 0 but for rounding is as 0.
     double worst = 0;
     for (vtkIdType p = 0; ids && p < g->GetNumberOfPoints(); ++p) {
         const auto a = gf::test::point(g, p), b = gf::test::point(m, static_cast<vtkIdType>(ids->GetTuple1(p)) - 1);
         for (int d = 0; d < 3; ++d) {
-            const double unit = b[d] == 0 ? 1e-6 : std::pow(10.0, std::floor(std::log10(std::abs(b[d]))) - 5);
+            const double unit = std::abs(b[d]) < 1e-12 * now->length ? 1e-6 : std::pow(10.0, std::floor(std::log10(std::abs(b[d]))) - 5);
             worst = std::max(worst, std::abs(a[d] - b[d]) / unit);
         }
     }
@@ -1289,6 +1290,18 @@ CASE(the_reaction_on_the_held_face_is_the_hand_answer)
         std::printf("  (%s: reaction %.9g, expected %.9g)\n", dir, fx, now->reaction);
 }
 
+// Where two files part beyond a number's last digits, and how often, so that a
+// machine that meshes differently says how.
+void sayWhereTheyPart(const char *what, const QStringList &today, const QStringList &kept)
+{
+    qsizetype lines = 0;
+    for (qsizetype i = 1; i < std::min(today.size(), kept.size()); ++i)
+        if (!gf::test::sameFileBody({"", today[i]}, {"", kept[i]}) && ++lines <= 3)
+            std::printf("  the %s's line %lld differs:\n    today: %s\n    kept:  %s\n", what, static_cast<long long>(i + 1), qPrintable(today[i]), qPrintable(kept[i]));
+    if (lines || today.size() != kept.size())
+        std::printf("  %s, the %s: %lld lines differ of %lld, kept %lld\n", dir, what, static_cast<long long>(lines), static_cast<long long>(today.size()), static_cast<long long>(kept.size()));
+}
+
 CASE(the_committed_mesh_is_what_gridforge_writes_today)
 {
     // mesh.inp is GridForge's own output, kept because ccx solved it. The
@@ -1308,6 +1321,7 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
         const QStringList deck = analysisInp(setup, mesh, "mesh.inp", &error).split('\n'),
                           keptDeck = fileLines(job(".inp"));
         CHECK(gf::test::sameFileBody(deck, keptDeck));
+        sayWhereTheyPart("deck", deck, keptDeck);
     }
     QStringList today = meshInp(mesh, &error).split('\n'), kept = fileLines(fixture("mesh.inp"));
     // The Netgen that meshed it is named; a newer pin that gives the same
@@ -1323,13 +1337,7 @@ CASE(the_committed_mesh_is_what_gridforge_writes_today)
             }
     CHECK(today.size() == kept.size());
     CHECK(gf::test::sameFileBody(today, kept));
-    // Where they part, so a machine that meshes differently says how.
-    for (qsizetype i = 1; i < std::min(today.size(), kept.size()); ++i)
-        if (today[i] != kept[i]) {
-            std::printf("  line %lld differs:\n    today: %s\n    kept:  %s\n", static_cast<long long>(i + 1),
-                        qPrintable(today[i]), qPrintable(kept[i]));
-            break;
-        }
+    sayWhereTheyPart("mesh", today, kept);
 }
 
 int main()

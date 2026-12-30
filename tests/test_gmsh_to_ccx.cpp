@@ -138,6 +138,11 @@ CASE(a_file_off_linux_may_differ_only_in_a_numbers_last_digits)
     CHECK(!gf::test::sameFileBody(digits, kept, true));
     CHECK(!gf::test::sameFileBody(number, kept, false) && !gf::test::sameFileBody(text, kept, false));
     CHECK(!gf::test::sameFileBody(QStringList(kept) << "", kept, false));
+    // What is 0 but for rounding, beside a 20; not beside nothing, nor a small number that is one.
+    const QStringList zero{"", "2, 2.22e-15, 20, 4"}, also{"", "2, 0, 20, 4"}, small{"", "2, 2.22e-12, 20, 4"}, alone{"", "2, 2.22e-15"}, none{"", "2, 0"};
+    CHECK(gf::test::sameFileBody(zero, also, false) && !gf::test::sameFileBody(zero, also, true));
+    CHECK(!gf::test::sameFileBody(small, also, false) && !gf::test::sameFileBody(alone, none, false));
+    CHECK(!gf::test::sameFileBody({"", "3, 0, 20, 4"}, also, false));
 }
 
 CASE(the_committed_mesh_is_what_gridforge_writes_today)

@@ -327,8 +327,28 @@ CASE(a_round_face_gives_its_axis_however_it_lies)
     }
     CHECK(!roundAxis(s, {4}, &problem) && problem == "face 4 is flat, not round");
     CHECK(!roundAxis(s, {99}, &problem));
-    CHECK(!roundAxis(outerSurface(mesh("torus.step", 2)), {1}, &problem) && problem.startsWith("face 1 is not"));
-    CHECK(!roundAxis(outerSurface(mesh("ball.step", 2)), {1}, &problem) && problem.startsWith("face 1 is not"));
+    // From wherever it starts: from some the search runs off to an enormous cylinder, which
+    // is near everything by its own size (the Windows ports run, 2026-12-30).
+    for (const char *part : {"torus.step", "ball.step"}) {
+        const auto whole = outerSurface(mesh(part, 2));
+        int taken = 0;
+        for (int k = 0; k < 60; ++k) {
+            vtkNew<vtkTransform> so;
+            // A hair longer along another line each time: where the search starts turns with it.
+            so->RotateWXYZ(6.1 * k, 1, 0.37 * k, 5 - 0.21 * k);
+            so->Scale(1.002, 1, 1);
+            so->RotateWXYZ(-6.1 * k, 1, 0.37 * k, 5 - 0.21 * k);
+            vtkNew<vtkTransformPolyDataFilter> lying;
+            lying->SetInputData(whole);
+            lying->SetTransform(so);
+            lying->Update();
+            const auto axis = roundAxis(lying->GetOutput(), {1}, &problem);
+            if (axis && !taken++)
+                std::printf("  (%s, turn %d: taken for a cylinder of radius %.4g)\n", part, k, axis->radius);
+            CHECK(axis || problem.startsWith("face 1 is not"));
+        }
+        CHECK(taken == 0);
+    }
 }
 
 CASE(a_curved_face_has_no_one_normal)

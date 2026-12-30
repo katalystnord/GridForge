@@ -220,7 +220,9 @@ inline int sidesUnsaid(const gf::core::ResultsSeries &mesh, int *sides = nullptr
 // within 1e-12 of the kept one's size: another processor's arithmetic
 // (fused multiply-add on ARM) moves the last digits, nothing else (macOS
 // ports run, 2026-12-13: a force share -437.50000000000097 against
-// -437.50000000000153). Every other difference fails as before.
+// -437.50000000000153). A number that is 0 but for rounding (2.2e-15 beside
+// 20) has no size of its own to go by, and may differ by 1e-14 of the largest
+// on its line (Windows ports run, 2026-12-30). Every other difference fails as before.
 inline bool sameFileBody(const QStringList &today, const QStringList &kept, bool exact =
 #ifdef __linux__
                                                                                      true
@@ -239,12 +241,15 @@ inline bool sameFileBody(const QStringList &today, const QStringList &kept, bool
         const QStringList a = today[i].split(','), b = kept[i].split(',');
         if (a.size() != b.size())
             return false;
+        double most = 0;  // the first is an id
+        for (qsizetype k = 1; k < b.size(); ++k)
+            most = std::max(most, std::abs(b[k].trimmed().toDouble()));
         for (qsizetype k = 0; k < a.size(); ++k) {
             if (a[k] == b[k])
                 continue;
             bool okA = false, okB = false;
             const double x = a[k].trimmed().toDouble(&okA), y = b[k].trimmed().toDouble(&okB);
-            if (!okA || !okB || !(std::abs(x - y) <= 1e-12 * std::max(std::abs(x), std::abs(y))))
+            if (!okA || !okB || !(std::abs(x - y) <= std::max(1e-12 * std::max(std::abs(x), std::abs(y)), k > 0 ? 1e-14 * most : 0)))
                 return false;
         }
     }
