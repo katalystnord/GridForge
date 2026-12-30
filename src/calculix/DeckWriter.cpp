@@ -745,6 +745,14 @@ QString elasticByDirection(const gf::core::NineValues &v)
     return "*ELASTIC, TYPE=ENGINEERING CONSTANTS\n" + first.join(", ") + "\n" + inpNumber(v.gyz) + "\n";
 }
 
+// Whether a part's mass is known: by its material's density, or by a file's, whose elements without
+// one are asked of the material in mappedSections.
+bool weighed(const gf::core::Setup &setup, const QString &group, const gf::core::Material &m)
+{
+    const auto from = setup.mapped.find(group);
+    return m.values.count("Density") || (from != setup.mapped.end() && !from->second.density.isEmpty());
+}
+
 // A part whose values a file gives place by place (study spec 4.3). Its directions by
 // *DISTRIBUTION, one to an element. Its density in groups 1 % wide, a material to each, as
 // Bonemat does: on a published beam 1 % and 5 % groups gave stresses 0.4 % and 1.3 % off
@@ -1549,7 +1557,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     for (int solid : setup.group(on)->solids)
                         acted = acted || std::count(g->solids.begin(), g->solids.end(), solid);
                 const gf::core::Material *m = setup.material(material);
-                if (acted && m && !m->values.count("Density"))
+                if (acted && m && !weighed(setup, group, *m))
                     fault(QString("step %1: %2, but material %3 has no Density").arg(step.name, what, m->name));
             }
         };
@@ -1606,7 +1614,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             // Every solid's mass counts; ccx stops without it.
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
-                if (m && !m->values.count("Density"))
+                if (m && !weighed(setup, group, *m))
                     fault(QString("step %1: natural frequencies need the mass, but material %2 has no Density")
                               .arg(step.name, m->name));
             }
@@ -1625,7 +1633,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                           .arg(step.name, what));
             for (const auto &[group, material] : setup.assign) {
                 const gf::core::Material *m = setup.material(material);
-                if (m && !m->values.count("Density"))
+                if (m && !weighed(setup, group, *m))
                     fault(QString("step %1: %3 needs the mass, but material %2 has no Density")
                               .arg(step.name, m->name, what));
             }
@@ -2588,16 +2596,24 @@ std::vector<Springs> springsUnder(const gf::core::Setup &setup, const gf::core::
     return out;
 }
 
-// Each node's part of the mass, by the elements' own shapes: what moves, moves with it.
+// Each node's part of the mass, by the elements' own shapes: what moves, moves with it. Each element's
+// density is its own where a file gives it.
 std::map<vtkIdType, double> massAtNodes(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
 {
     std::map<vtkIdType, double> out;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
     for (const auto &[group, material] : setup.assign)
-        if (const gf::core::Material *m = setup.material(material); m && m->values.count("Density"))
-            for (vtkIdType c : cellsOf(mesh, group))
-                for (const GaussPoint &p : pointsOf(mesh.points.front().grid, c))
+        if (const gf::core::Material *m = setup.material(material)) {
+            const auto from = setup.mapped.find(group);
+            vtkDataArray *own = from != setup.mapped.end() && !from->second.density.isEmpty() ? grid->GetCellData()->GetArray(gf::core::kMappedDensity) : nullptr;
+            const double usual = m->values.count("Density") ? m->values.at("Density") : 0;
+            for (vtkIdType c : cellsOf(mesh, group)) {
+                const double there = own ? own->GetTuple1(c) : NAN, rho = std::isfinite(there) ? there : usual;
+                for (const GaussPoint &p : pointsOf(grid, c))
                     for (const auto &[node, share] : p.shape)
-                        out[node] += p.size * m->values.at("Density") * share;
+                        out[node] += p.size * rho * share;
+            }
+        }
     return out;
 }
 

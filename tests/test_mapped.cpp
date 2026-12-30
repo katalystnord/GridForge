@@ -329,6 +329,24 @@ CASE(what_cannot_be_solved_so_is_refused)
     CHECK(deckSays(with(steps, {"supports"}, QJsonValue()), dir.path()) == "step Air: a flow step with values place by place in Block is not checked yet");
 }
 
+CASE(a_files_density_is_enough_where_the_material_has_none)
+{
+    // Weight, and what rings: the mass is the file's.
+    QTemporaryDir dir;
+    QJsonObject json = with(pulled(), {"materials", "Foam", "values"}, object(R"({"YoungsModulus": 10000, "PoissonRatio": 0.3})"));
+    json["steps"] = QJsonDocument::fromJson(R"([{"name": "Ring", "kind": "frequency", "modes": 3, "output": ["displacement"]}])").array();
+    QString deck, says = deckSays(json, dir.filePath("ring"), &deck);
+    CHECK(says.isEmpty() && deck.count("*DENSITY") > 10);
+    if (!says.isEmpty())
+        std::printf("  (%s)\n", qPrintable(says));
+    json["steps"] = QJsonDocument::fromJson(R"([{"name": "Hang", "kind": "static", "loads": [{"gravity": {"z": -9810}}], "output": ["displacement"]}])").array();
+    says = deckSays(json, dir.filePath("hang"), &deck);
+    CHECK(says.isEmpty() && deck.contains(", GRAV, "));
+    if (!says.isEmpty())
+        std::printf("  (%s)\n", qPrintable(says));
+    CHECK(deckSays(with(json, {"mapped"}, QJsonValue()), dir.filePath("bare")).contains("material Foam has no Density"));
+}
+
 CASE(values_for_a_group_that_has_its_material_by_another_are_refused)
 {
     QTemporaryDir dir;

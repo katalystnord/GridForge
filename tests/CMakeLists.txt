@@ -2280,6 +2280,8 @@ add_test(NAME a_parts_values_are_seen_before_a_solve COMMAND test_mapped_look)
 #   velocity; a card's density not read; the part left on the whole mesh's points: here. Its values still shown
 #   with another item selected: the walkthrough (a_part_takes_values_from_a_file_in_the_window). Values and a turn
 #   for a group given no material itself let by: test_mapped.
+# And the same day, red before a file's density was counted: what goes through springs with the damping's share
+#   (test_frequency_response), and a study refused for a density its file gives (test_mapped).
 
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)

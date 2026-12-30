@@ -4,6 +4,7 @@
 // "--beam GF_STUDY EXAMPLES OUT" examples/shaken-beam solved by the real ccx, held
 // to beam theory: its modes summed, their shapes and stresses by hand.
 
+#include "core/Mapped.h"
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/FrequencyResponse.h"
@@ -26,6 +27,9 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <vtkIdList.h>
+#include <vtkTetra.h>
+#include <vtkCellData.h>
 #include <vtkCallbackCommand.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
@@ -568,6 +572,28 @@ CASE(what_goes_through_springs_is_told_with_the_dampings_share)
     const double thrown = 7.85e-9 * 32000 * std::pow(2 * std::numbers::pi * 100, 2);
     CHECK(std::abs(table.columns[1][0] / most(160 * 0.1 * 0.003, 160 * 0.05 * 0.001, 160 * 0.05 * 0.002) - 1) < 1e-6);
     CHECK(std::abs(table.columns[2][0] / most(thrown * 0.003, 10 + thrown * 0.001, thrown * 0.002) - 1) < 1e-4);
+
+    // Its density by a file, three times the material's but for the half of the beam that has none there.
+    const QString part = setup.assign.begin()->first;
+    setup.mapped[part].density = "rho";
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    vtkNew<vtkDoubleArray> rho;
+    rho->SetName(gf::core::kMappedDensity);
+    double volumes[2] = {0, 0};
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c) {
+        rho->InsertNextValue(c % 2 ? 3 * 7.85e-9 : NAN);
+        double x[4][3];
+        vtkNew<vtkIdList> ids;
+        grid->GetCellPoints(c, ids);
+        for (int k = 0; k < 4; ++k)
+            grid->GetPoint(ids->GetId(k), x[k]);
+        volumes[c % 2] += std::abs(vtkTetra::ComputeVolume(x[0], x[1], x[2], x[3]));
+    }
+    CHECK(std::abs(volumes[0] + volumes[1] - 32000) < 1);
+    grid->GetCellData()->AddArray(rho);
+    const gf::core::TimeTable heavier = supportForces(setup, mesh, out, &note);
+    const double more = thrown * (volumes[0] + 3 * volumes[1]) / 32000;
+    CHECK(heavier.rows() == 1 && std::abs(heavier.columns[2][0] / most(more * 0.003, 10 + more * 0.001, more * 0.002) - 1) < 1e-4);
 }
 
 CASE(what_a_shaken_part_feels_counts_its_floors_own_acceleration)
