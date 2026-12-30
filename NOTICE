@@ -270,6 +270,10 @@ CMake's NSIS template for CPack, as cmake/nsis/NSIS.template.in carries
   it with GridForge's changes: Copyright 2000-2026 Kitware, Inc. and
   Contributors; BSD-3-Clause (licenses/BSD-3-Clause.txt).
 
+Viridis, a color map by Stefan van der Walt, Nathaniel Smith and Eric
+Firing (https://github.com/BIDS/colormap), values from it in
+src/gui/ColorMap.cpp: CC0 1.0, public domain dedication.
+
 Icons from ParaView (https://gitlab.kitware.com/paraview/paraview,
 Qt/Components/Resources/Icons and Qt/Widgets/Resources/Icons, commit
 134c57f96c8bc6da32becbbb217001e3df7e8c61), in resources/icons/paraview:

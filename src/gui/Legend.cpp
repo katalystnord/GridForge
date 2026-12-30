@@ -1,6 +1,7 @@
 #include "gui/Legend.h"
 
 #include "core/Stress.h"
+#include "gui/ColorMap.h"
 #include "gui/CurvePlot.h"
 
 #include <QRegularExpression>
@@ -19,9 +20,7 @@ struct Known {
     Kind kind;
 };
 
-} // namespace
-
-LegendTitle legendTitle(const QString &field, gf::core::Units units)
+const std::map<QString, Known> &knownFields()
 {
     // CalculiX's (FrdToVtk), the OpenFOAM toolkit's (DualResults) and
     // GridForge's own (core/Stress), as ResultsFile offers them.
@@ -65,8 +64,15 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
         // A resonance's (opencfs/AcousticCase): a shape has no size of its own.
         {"sound pressure", {"Sound pressure, its largest 1", Kind::None}},
     };
-    const auto it = known.find(field);
-    if (it == known.end())
+    return known;
+}
+
+} // namespace
+
+LegendTitle legendTitle(const QString &field, gf::core::Units units)
+{
+    const auto it = knownFields().find(field);
+    if (it == knownFields().end())
         return {field, {}};
     const bool metres = units == gf::core::Units::MetreNewtonSecond;
     QString unit;
@@ -86,6 +92,26 @@ LegendTitle legendTitle(const QString &field, gf::core::Units units)
     case Kind::None: break;
     }
     return {it->second.name, unit};
+}
+
+QString usualColorMap(const QString &field)
+{
+    const auto it = knownFields().find(field);
+    switch (it == knownFields().end() ? Kind::None : it->second.kind) {
+    case Kind::Temperature:
+    case Kind::HeatFlux:
+    case Kind::HeatMade: return QStringLiteral("heat");
+    case Kind::Speed: return QStringLiteral("viridis");
+    case Kind::Field:
+    case Kind::Current: return QStringLiteral("violet");
+    case Kind::Tesla: return QStringLiteral("teal");
+    default: return QString::fromLatin1(colorMaps().front().key);
+    }
+}
+
+bool signedField(const QString &field)
+{
+    return field == "pressure" || field == "sound pressure" || field == "RFL";
 }
 
 std::vector<double> legendLabels(double lo, double hi)

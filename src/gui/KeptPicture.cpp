@@ -36,7 +36,8 @@ QJsonObject toJson(const KeptPicture &p)
         eye["parallelScale"] = *p.parallel;
     QJsonObject colors{{"over", p.over == KeptPicture::Set ? QJsonValue(QJsonArray{p.from, p.to})
                                                            : QJsonValue(p.over == KeptPicture::ThisTime ? "this time point" : "all time points")},
-                       {"bands", p.bands}};
+                       {"bands", p.bands},
+                       {"map", p.map.isEmpty() ? usualColorMap(p.field) : p.map}};
     QJsonObject out{{"name", p.name},
                     {"results", p.results},
                     {"field", p.field},
@@ -127,6 +128,10 @@ KeptPicture fromJson(const QJsonObject &o)
         p.over = colors.words("over") == "this time point" ? KeptPicture::ThisTime : KeptPicture::AllTimes;
     }
     p.bands = colors.o["bands"].toBool();
+    // Kept before there was a choice: the one there was.
+    p.map = colors.o["map"].toString(QString::fromLatin1(colorMaps().front().key));
+    if (!colorMap(p.map))
+        colors.wrong(QString("no color map is called \"%1\"").arg(p.map));
     for (const auto &[key, to] : {std::pair{"position", &p.position}, std::pair{"focus", &p.focus}, std::pair{"up", &p.up}}) {
         const std::vector<double> v = eye.list(key, 3);
         std::copy(v.begin(), v.end(), to->begin());
@@ -245,14 +250,15 @@ bool keepPicture(const QString &studyFolder, const KeptPicture &picture, QString
                              QJsonDocument(QJsonObject{{"format", "gridforge-pictures"}, {"version", "1.0"}, {"pictures", list}}).toJson(), error);
 }
 
-ColorScale colorsOver(const ResultsFrame &frame, KeptPicture::Over over, double from, double to, bool bands)
+ColorScale colorsOver(const ResultsFrame &frame, KeptPicture::Over over, double from, double to, bool bands, const QString &map)
 {
     std::pair<double, double> r = over == KeptPicture::Set        ? std::pair{from, to}
                                   : over == KeptPicture::ThisTime ? frame.range
                                                                   : frame.overall;
     if (r.second <= r.first)
         r.second = r.first + 1e-12;
-    return {r.first, r.second, bands ? 10 : 0};
+    const ColorMap *colors = colorMap(map.isEmpty() ? usualColorMap(frame.field) : map);
+    return {r.first, r.second, bands ? 10 : 0, colors, colors && colors->diverging && signedField(frame.field)};
 }
 
 FrameWords frameWords(const ResultsFile &results, const ResultsFrame &frame, const ColorScale &scale, core::Units units, QString *timePoint)
@@ -347,7 +353,7 @@ std::vector<Drawn> drawKept(const QString &studyFolder, const QString &folder, Q
             d.error = QString("it shows time point %1, and there are %2 now").arg(p.k + 1).arg(results->timeCount());
         if (d.error.isEmpty()) {
             const ResultsFrame frame = results->frame(p.k < 0 ? results->timeCount() - 1 : p.k, p.field, p.deform, p.slice);
-            const FrameWords words = frameWords(*results, frame, colorsOver(frame, p.over, p.from, p.to, p.bands), study.setup.units);
+            const FrameWords words = frameWords(*results, frame, colorsOver(frame, p.over, p.from, p.to, p.bands, p.map), study.setup.units);
             vtkNew<vtkCamera> eye;
             placeEye(eye, p);
             const QString to = QDir(folder).filePath(p.name + ".png");

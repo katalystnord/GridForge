@@ -7,6 +7,7 @@
 // 2026-12-15): the window says what to show, this draws it.
 
 #include "core/Setup.h"
+#include "gui/ColorMap.h"
 #include "gui/ResultsFile.h"
 
 #include <QString>
@@ -61,11 +62,14 @@ QString sliceWords(const ResultsFrame &frame, gf::core::Units units);
 // it beside the legend.
 QString captionNarrow(const QString &caption);
 
-// What the colors are spread over, and in how many bands (0: smoothly).
+// What the colors are spread over, in how many bands (0: smoothly), and which
+// they are (gui/ColorMap; null: the default).
 // Values beyond it have colors of their own, no color of the bar's.
 struct ColorScale {
     double lo = 0, hi = 1;
     int bands = 0;
+    const ColorMap *map = nullptr;
+    bool zeroNeutral = false;  // the map's middle at zero (fillColors)
 };
 
 // Whether anything in `range` lies above the scale, or below it: by more than
@@ -91,8 +95,8 @@ public:
     // Nothing drawn yet, or cleared.
     bool empty() const { return !m_results; }
 
-    // The frame coloured by its field ("shown", Cool to Warm over `scale`,
-    // or its own range), the legend titled `title` with `labels` on it, and `caption`
+    // The frame coloured by its field ("shown", over `scale` in its colors,
+    // or over its own range in the default ones), the legend titled `title` with `labels` on it, and `caption`
     // top left; `warns`: in amber (a prediction, never taken for a solve).
     void draw(const ResultsFrame &frame, const QString &title, const std::vector<double> &labels,
               const QString &caption, bool warns = false, const std::optional<ColorScale> &scale = {});

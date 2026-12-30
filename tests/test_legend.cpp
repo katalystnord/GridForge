@@ -1,6 +1,7 @@
 // The colour legend's words and numbers (gui/Legend), for each field the
 // window offers, in both of the study's unit systems.
 
+#include "gui/ColorMap.h"
 #include "gui/Legend.h"
 
 #include <cmath>
@@ -118,6 +119,15 @@ int main()
     // A derive step solved nothing: seen in the window, 2026-12-24.
     same(resultsSource("/s/box/steps/safety/runs/1/results/results.vtkhdf", "Safety factor 1.0.0", "derived"),
          "safety, run 1, derived by Safety factor 1.0.0", "caption, a derive step");
+
+    // The colors a property starts with, by what it measures; a field not
+    // known gets the default, whatever its name says.
+    for (const auto &[field, map] : {std::pair{"NDTEMP", "heat"}, {"FLUX (magnitude)", "heat"}, {"speed", "viridis"},
+                                     {"velocity (magnitude)", "viridis"}, {"current density (magnitude)", "violet"},
+                                     {"flux density", "teal"}, {"von Mises stress (derived)", "cool to warm"},
+                                     {"DISP (magnitude)", "cool to warm"}, {"pressure", "cool to warm"}, {"my temperature", "cool to warm"}})
+        same(usualColorMap(field), map, field);
+    same(signedField("pressure") && signedField("sound pressure") && !signedField("NDTEMP") && !signedField("CPRESS") ? "yes" : "no", "yes", "signed");
 
     if (failures == 0)
         std::printf("all legend cases pass\n");

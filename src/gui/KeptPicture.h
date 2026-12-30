@@ -35,6 +35,7 @@ struct KeptPicture {
     enum Over { AllTimes, ThisTime, Set } over = AllTimes;  // what the colors are spread over
     double from = 0, to = 0;                                // when Set, in the study's units
     bool bands = false;
+    QString map;  // the color map's key (gui/ColorMap); empty: the field's usual one
     std::array<double, 3> position{0, 0, 1}, focus{0, 0, 0}, up{0, 1, 0};
     double angle = 30;
     std::optional<double> parallel;  // the scale of a parallel view
@@ -56,8 +57,8 @@ std::vector<KeptPicture> keptPictures(const QString &studyFolder, QString *error
 // read is not written over.
 bool keepPicture(const QString &studyFolder, const KeptPicture &picture, QString *error);
 
-// What the colors are spread over in one frame.
-ColorScale colorsOver(const ResultsFrame &frame, KeptPicture::Over over, double from, double to, bool bands);
+// What the colors are spread over in one frame, and which they are (`map`, as KeptPicture's).
+ColorScale colorsOver(const ResultsFrame &frame, KeptPicture::Over over, double from, double to, bool bands, const QString &map = {});
 // The words beside a frame; the time point's own in *timePoint.
 FrameWords frameWords(const ResultsFile &results, const ResultsFrame &frame, const ColorScale &scale, core::Units units,
                       QString *timePoint = nullptr);

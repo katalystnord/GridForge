@@ -122,11 +122,12 @@ QString beyondWords(const std::pair<double, double> &range, const ColorScale &sc
 {
     auto tr = [](const char *s) { return QCoreApplication::translate("gf::gui::MainWindow", s); };
     const QString in = unit.isEmpty() ? QString() : ' ' + unit;
+    const ColorMap &map = scale.map ? *scale.map : colorMaps().front();
     QStringList words;
     if (above(range, scale))
-        words << tr("yellow: above %1, up to %2%3").arg(scale.hi, 0, 'g', 4).arg(range.second, 0, 'g', 4).arg(in);
+        words << tr("%4: above %1, up to %2%3").arg(scale.hi, 0, 'g', 4).arg(range.second, 0, 'g', 4).arg(in, tr(map.aboveName));
     if (below(range, scale))
-        words << tr("green: below %1, down to %2%3").arg(scale.lo, 0, 'g', 4).arg(range.first, 0, 'g', 4).arg(in);
+        words << tr("%4: below %1, down to %2%3").arg(scale.lo, 0, 'g', 4).arg(range.first, 0, 'g', 4).arg(in, tr(map.belowName));
     return words.join("; ");
 }
 
@@ -186,7 +187,7 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     if (range[1] <= range[0])
         range[1] = range[0] + 1e-12;
 
-    // ParaView's default colours, "Cool to Warm".
+    const ColorMap &map = scale && scale->map ? *scale->map : colorMaps().front();
     vtkNew<vtkDiscretizableColorTransferFunction> colours;
     if (scale && scale->bands > 0) {
         colours->SetNumberOfValues(scale->bands);
@@ -194,13 +195,10 @@ void ResultsView::draw(const ResultsFrame &frame, const QString &title, const st
     }
     const bool over = scale && above(frame.range, *scale), under = scale && below(frame.range, *scale);
     colours->SetUseAboveRangeColor(over);
-    colours->SetAboveRangeColor(0.98, 0.84, 0.16);
+    colours->SetAboveRangeColor(map.above[0], map.above[1], map.above[2]);
     colours->SetUseBelowRangeColor(under);
-    colours->SetBelowRangeColor(0.15, 0.6, 0.35);
-    colours->SetColorSpaceToDiverging();
-    colours->AddRGBPoint(range[0], 0.231373, 0.298039, 0.752941);
-    colours->AddRGBPoint((range[0] + range[1]) / 2, 0.865003, 0.865003, 0.865003);
-    colours->AddRGBPoint(range[1], 0.705882, 0.0156863, 0.14902);
+    colours->SetBelowRangeColor(map.below[0], map.below[1], map.below[2]);
+    fillColors(colours, map, range[0], range[1], scale && scale->zeroNeutral);
     colours->SetNanColor(0.72, 0.73, 0.75);  // no value there: gray, no color of the bar's
     colours->Build();
     // The colors by the values between the nodes, not mixed from the nodes'

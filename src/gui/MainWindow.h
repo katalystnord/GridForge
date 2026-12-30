@@ -57,6 +57,7 @@
 #include <vector>
 
 class QSettings;
+class QToolButton;
 class QComboBox;
 class QHBoxLayout;
 class QToolBar;
@@ -692,6 +693,12 @@ private:
     QAction *m_overAll = nullptr, *m_overThis = nullptr, *m_overSet = nullptr, *m_bands = nullptr;
     std::map<QString, std::pair<double, double>> m_rangeSet;  // by field
     ColorScale colorScale(const ResultsFrame &frame) const;
+    // The color map of each property: its usual one, or the one chosen for it,
+    // by the property's name (a flow's "speed" and "velocity" are one).
+    QToolButton *m_colorMap = nullptr;
+    std::map<QString, QString> m_colorMapOf;
+    QString colorMapFor(const QString &field) const;
+    void showColorMap();
     void askRange();
     // The words beside a frame, and what the toolbar says of the time point.
     FrameWords wordsOf(const ResultsFrame &frame, QString *timePoint = nullptr) const;

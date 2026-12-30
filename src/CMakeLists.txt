@@ -184,6 +184,7 @@ add_library(gf_gui STATIC
     gui/ShareView.cpp
     gui/ValueTableForm.cpp
     gui/MetricPlot.cpp
+    gui/ColorMap.cpp
     gui/Legend.cpp
     gui/ResultsView.cpp
     gui/GroupForm.cpp

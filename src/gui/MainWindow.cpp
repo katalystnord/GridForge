@@ -1047,12 +1047,37 @@ void MainWindow::buildActions()
     results->addWidget(new QLabel(tr(" Color by: "), this));
     m_colourBy = new QComboBox(this);
     m_colourBy->setObjectName(QStringLiteral("colourBy"));
-    m_colourBy->setMinimumContentsLength(22);
+    m_colourBy->setMinimumContentsLength(16);
     // Its width set, not grown to the longest field's name (shown whole in
     // its list), so the row over the view is not squeezed.
     m_colourBy->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     connect(m_colourBy, &QComboBox::currentTextChanged, this, [this] { showIncrement(m_increment); });
     results->addWidget(m_colourBy);
+    // Its colors: a strip of them on the button, the others in its menu.
+    m_colorMap = new QToolButton(this);
+    m_colorMap->setObjectName(QStringLiteral("colorMap"));
+    m_colorMap->setPopupMode(QToolButton::InstantPopup);
+    m_colorMap->setIconSize({28, 12});
+    auto *maps = new QMenu(m_colorMap);
+    auto *oneMap = new QActionGroup(maps);
+    for (const ColorMap &m : colorMaps()) {
+        QAction *a = maps->addAction(QIcon(colorStrip(m, {28, 12})), tr(m.name));
+        a->setObjectName(QStringLiteral("colorMap:") + m.key);
+        a->setData(QString::fromLatin1(m.key));
+        a->setCheckable(true);
+        oneMap->addAction(a);
+        connect(a, &QAction::triggered, this, [this, a] {
+            const QString property = legendTitle(m_frame.field, m_study.setup.units).name;
+            // The usual one again is no choice kept.
+            if (a->data().toString() == usualColorMap(m_frame.field))
+                m_colorMapOf.erase(property);
+            else
+                m_colorMapOf[property] = a->data().toString();
+            redraw();
+        });
+    }
+    m_colorMap->setMenu(maps);
+    results->addWidget(m_colorMap);
     m_rescale = results->addAction(icon("pqResetRange"), tr("Rescale to data range"));
     m_rescale->setObjectName(QStringLiteral("rescale"));
     m_rescale->setToolTip(tr("The colors over the data's own range again; the arrow beside it: over what"));
@@ -2432,6 +2457,7 @@ void MainWindow::updateActions()
     for (QAction *a : m_vcr)
         a->setEnabled(results);
     m_colourBy->setEnabled(results);
+    m_colorMap->setEnabled(results && m_frame.surface);
     m_rescale->setEnabled(results);
     m_play->setEnabled(m_results->timeCount() > 1);
     m_savePicture->setEnabled(results && m_frame.surface);
@@ -3288,12 +3314,20 @@ void MainWindow::saveLayout(QSettings &settings) const
     settings.setValue(QStringLiteral("window/state"), saveState(layoutVersion));
     settings.setValue(QStringLiteral("materials/favorites"), m_materialFavorites);
     settings.setValue(QStringLiteral("materials/recent"), m_materialRecent);
+    QVariantMap maps;
+    for (const auto &[property, map] : m_colorMapOf)
+        maps[property] = map;
+    settings.setValue(QStringLiteral("results/colorMaps"), maps);
 }
 
 bool MainWindow::restoreLayout(const QSettings &settings)
 {
     m_materialFavorites = settings.value(QStringLiteral("materials/favorites")).toStringList();
     m_materialRecent = settings.value(QStringLiteral("materials/recent")).toStringList();
+    m_colorMapOf.clear();
+    const QVariantMap maps = settings.value(QStringLiteral("results/colorMaps")).toMap();
+    for (auto it = maps.begin(); it != maps.end(); ++it)
+        m_colorMapOf[it.key()] = it.value().toString();
     const QByteArray geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
     const QByteArray state = settings.value(QStringLiteral("window/state")).toByteArray();
     if (geometry.isEmpty() || state.isEmpty())
@@ -6144,8 +6178,30 @@ ColorScale MainWindow::colorScale(const ResultsFrame &frame) const
 {
     const auto set = m_rangeSet.find(frame.field);
     const bool bands = m_bands && m_bands->isChecked();
-    return set != m_rangeSet.end() ? colorsOver(frame, KeptPicture::Set, set->second.first, set->second.second, bands)
-                                   : colorsOver(frame, m_overThis && m_overThis->isChecked() ? KeptPicture::ThisTime : KeptPicture::AllTimes, 0, 0, bands);
+    const QString map = colorMapFor(frame.field);
+    return set != m_rangeSet.end() ? colorsOver(frame, KeptPicture::Set, set->second.first, set->second.second, bands, map)
+                                   : colorsOver(frame, m_overThis && m_overThis->isChecked() ? KeptPicture::ThisTime : KeptPicture::AllTimes, 0, 0, bands, map);
+}
+
+QString MainWindow::colorMapFor(const QString &field) const
+{
+    const auto chosen = m_colorMapOf.find(legendTitle(field, m_study.setup.units).name);
+    return chosen != m_colorMapOf.end() && colorMap(chosen->second) ? chosen->second : usualColorMap(field);
+}
+
+// The strip on the button and the tick in its menu, for the field shown.
+void MainWindow::showColorMap()
+{
+    const QString now = colorMapFor(m_frame.field), usual = usualColorMap(m_frame.field);
+    const QString property = legendTitle(m_frame.field, m_study.setup.units).name;
+    for (QAction *a : m_colorMap->menu()->actions()) {
+        const ColorMap *m = colorMap(a->data().toString());
+        a->setText(a->data().toString() == usual ? tr("%1, usual for this").arg(tr(m->name)) : tr(m->name));
+        a->setChecked(a->data().toString() == now);
+        if (a->isChecked())
+            m_colorMap->setIcon(a->icon());
+    }
+    m_colorMap->setToolTip(tr("The colors for %1; kept for it in every study").arg(property));
 }
 
 void MainWindow::redraw()
@@ -6235,6 +6291,7 @@ void MainWindow::drawFrame(const ResultsFrame &frame)
     const FrameWords words = wordsOf(frame, &timePoint);
     m_increments->setText(' ' + timePoint + ' ');
     m_timePlot->setShown(frame.k);
+    showColorMap();
     m_resultsView.draw(frame, words.title, words.labels, words.caption, words.warns, words.scale);
     showLayer(m_layouts->currentIndex());
     updateActions();
@@ -6309,6 +6366,7 @@ void MainWindow::keepPicture(const PictureAsk &ask, const QString &name)
     p.deform = m_frame.deform;
     p.slice = sliceAsk();
     p.bands = m_bands->isChecked();
+    p.map = colorMapFor(m_frame.field);
     if (const auto set = m_rangeSet.find(m_frame.field); set != m_rangeSet.end())
         p.over = KeptPicture::Set, p.from = set->second.first, p.to = set->second.second;
     else if (m_overThis->isChecked())

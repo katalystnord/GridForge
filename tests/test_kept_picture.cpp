@@ -28,6 +28,7 @@ KeptPicture one()
     p.slice = {true, 2, 0.25, false};
     p.over = KeptPicture::Set, p.from = -1.5, p.to = 262.875;
     p.bands = true;
+    p.map = "viridis";
     p.position = {1, 2, 3}, p.focus = {0.1, 0.2, 0.3}, p.up = {0, 0, 1};
     p.angle = 25, p.parallel = 7.5;
     p.ask.size = {900, 500}, p.ask.textScale = 1.25, p.ask.dpi = 96, p.ask.seenAspect = 1.8;
@@ -72,7 +73,7 @@ private slots:
         QCOMPARE(q.k, 3);
         QCOMPARE(q.deform, 12.5);
         QVERIFY(q.slice.shown && q.slice.axis == 2 && q.slice.fraction == 0.25 && !q.slice.arrows);
-        QVERIFY(q.over == KeptPicture::Set && q.from == -1.5 && q.to == 262.875 && q.bands);
+        QVERIFY(q.over == KeptPicture::Set && q.from == -1.5 && q.to == 262.875 && q.bands && q.map == "viridis");
         QVERIFY(q.position == p.position && q.focus == p.focus && q.up == p.up && q.angle == 25 && q.parallel == 7.5);
         QCOMPARE(q.ask.size, QSize(900, 500));
         QVERIFY(q.ask.textScale == 1.25 && q.ask.dpi == 96 && q.ask.seenAspect == 1.8);
@@ -92,6 +93,24 @@ private slots:
         QCOMPARE(all.size(), size_t(2));
         QVERIFY(all[0].name == a.name && all[0].deform == 1);
         QVERIFY(all[1].k == -1 && !all[1].slice.shown && all[1].over == KeptPicture::ThisTime && !all[1].parallel);
+    }
+
+    // Kept before the colors could be chosen: drawn in those it was kept in,
+    // whatever its field would get now. One not known is refused by name.
+    void one_kept_without_its_color_map_keeps_the_old_colors()
+    {
+        QTemporaryDir dir;
+        QString error;
+        KeptPicture p = one();
+        p.field = "NDTEMP", p.map.clear();
+        QVERIFY(keepPicture(dir.path(), p, &error));
+        QCOMPARE(keptPictures(dir.path(), &error)[0].map, QString("heat"));  // written down, not left to be guessed
+        const QByteArray now = bytesOf(dir.filePath("pictures.json"));
+        QVERIFY(now.contains("\"map\": \"heat\""));
+        put(dir.filePath("pictures.json"), QByteArray(now).replace("\"map\": \"heat\"", "\"other\": 1"));
+        QCOMPARE(keptPictures(dir.path(), &error)[0].map, QString("cool to warm"));
+        put(dir.filePath("pictures.json"), QByteArray(now).replace("\"heat\"", "\"rainbow\""));
+        QVERIFY(keptPictures(dir.path(), &error).empty() && error.contains("no color map is called \"rainbow\""));
     }
 
     void a_file_not_understood_is_said_and_left()

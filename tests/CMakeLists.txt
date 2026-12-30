@@ -2296,6 +2296,10 @@ add_test(NAME a_parts_values_are_seen_before_a_solve COMMAND test_mapped_look)
 # And the same day, red before a file's density was counted: what goes through springs with the damping's share
 #   (test_frequency_response), and a study refused for a density its file gives (test_mapped).
 
+# NEGATIVE CHECKS, 2026-12-30, color maps, planted together, each seen red in a test of its own: a signed
+#   field's middle not at zero (test_results_view); a speed given the default map (test_legend); a picture kept
+#   without a map given its field's usual one (test_kept_picture); the choice not read back with the window's
+#   layout (the walkthrough of heat along a column).
 add_executable(test_results_view test_results_view.cpp)
 target_link_libraries(test_results_view PRIVATE gf_gui)
 add_test(NAME the_results_view_draws_the_model_its_legend_and_caption COMMAND test_results_view)

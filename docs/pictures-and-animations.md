@@ -86,3 +86,27 @@ A bearing bracket solved by CalculiX, drawn by a small VTK program, not by GridF
    - What it does not keep: the pictures' pixels. Those in `pictures/` are written over.
 
 The first is a mending as much as a feature, and everything after it depends on it.
+
+## Color maps
+
+Asked for by David, 2026-12-30: each physical property in colors of its own, so that a temperature is
+told from a stress at a glance. [COMSOL](https://doc.comsol.com/6.3/doc/com.comsol.help.comsol/comsol_ref_results.37.016.html)
+gives heat a thermal camera's scale and
+[structural mechanics](https://doc.comsol.com/6.0/doc/com.comsol.help.comsol/comsol_ref_results.33.015.html) another;
+ParaView [keeps a map for each result's name](https://discourse.paraview.org/t/different-colormaps-for-different-components/1562).
+
+| Property | Starts in | Above, below its range |
+|---|---|---|
+| Stress, strain, displacement, force, potential, and any field not known | blue to red | yellow, green |
+| Temperature, heat flux, heat made | dark red to pale yellow | light blue, dark blue |
+| Speed | viridis | red, pink |
+| Current density, electric field | pale to violet | yellow, green |
+| Magnetic flux density | pale to teal | yellow, red |
+| Pressure, sound pressure, heat into the part | blue to red, neutral at zero | yellow, green |
+
+- The button beside Color by shows the map as a strip; its menu has them all, the usual one named.
+  The choice is the property's, kept for it in every study. Choosing the usual one again keeps nothing.
+- Neutral at zero: the legend's ends stay the data's own, and both sides are spread alike, so that a
+  color as strong is a value as large. Only where the range holds zero and the map has a middle.
+- No map starts near black (point 4 above): viridis begins a fifth of the way up.
+- A kept picture says its map. One kept before there was a choice is drawn blue to red, as it was.

@@ -5,6 +5,7 @@
 #include "gui/ResultsView.h"
 #include "gui/Film.h"
 
+#include <vtkDiscretizableColorTransferFunction.h>
 #include <vtkActor.h>
 #include <vtkActor2DCollection.h>
 #include <vtkActorCollection.h>
@@ -216,6 +217,48 @@ CASE(the_colors_are_spread_over_the_range_asked_for_and_what_is_beyond_it_is_mar
     view.draw(triangle(1), "x", {0, 2}, "x");
     view.addTo(r);
     CHECK(color(1.0)[1] > 0.86 && color(1.0)[1] < 0.87);     // none asked for: the frame's own
+}
+
+// A map of its own over the range: its ends, its own colors beyond it and
+// their names; a signed field's neutral color at zero, both sides alike.
+CASE(each_color_map_has_its_ends_its_colors_beyond_and_a_middle_at_zero)
+{
+    using namespace gf::gui;
+    CHECK(QString(colorMaps().front().key) == "cool to warm" && !colorMap("rainbow"));
+    CHECK(beyondWords({0, 900}, {0, 300, 0, colorMap("heat")}, "C") == "light blue: above 300, up to 900 C");
+    CHECK(beyondWords({-2, 1}, {0, 1, 0, colorMap("viridis")}, "") == "pink: below 0, down to -2");
+    const auto apart = [](const Rgb &a, const Rgb &b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+    // Within a quarter of a step of a screen's color: VTK goes by Lab and back.
+    for (const ColorMap &m : colorMaps()) {
+        vtkNew<vtkDiscretizableColorTransferFunction> f;
+        fillColors(f, m, 10, 30, false);
+        const auto at = [&](double v) { Rgb c; f->GetColor(v, c.data()); return c; };
+        CHECK(apart(at(10), m.colors.front()) < 1e-6 && apart(at(30), m.colors.back()) < 1e-3);
+        // Told from every color of the map, and from each other; nowhere near black.
+        CHECK(apart(m.above, m.below) > 0.4);
+        for (int i = 0; i <= 40; ++i) {
+            const Rgb c = at(10 + 0.5 * i);
+            CHECK(apart(c, m.above) > 0.2 && apart(c, m.below) > 0.2);
+            CHECK(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.13);
+        }
+    }
+    // -1 to 3: zero is neutral, and -1 is as pale as 1, not the full blue.
+    const ColorMap &warm = colorMaps().front();
+    vtkNew<vtkDiscretizableColorTransferFunction> f, whole;
+    fillColors(f, warm, -1, 3, true);
+    fillColors(whole, warm, -3, 3, false);
+    Rgb a, b;
+    f->GetColor(0, a.data());
+    CHECK(apart(a, warm.colors[1]) < 1e-3);
+    for (double v : {-1.0, -0.4, 1.0, 2.2, 3.0}) {
+        f->GetColor(v, a.data()), whole->GetColor(v, b.data());
+        CHECK(apart(a, b) < 0.01);
+    }
+    CHECK(f->GetRange()[0] == -1 && f->GetRange()[1] == 3);
+    // No zero in the range: spread as any other.
+    fillColors(f, warm, 5, 7, true);
+    f->GetColor(5, a.data());
+    CHECK(apart(a, warm.colors[0]) < 1e-3);
 }
 
 // A shape swung to and fro starts and passes at its furthest, and its last

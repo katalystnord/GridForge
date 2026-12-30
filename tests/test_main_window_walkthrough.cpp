@@ -2918,6 +2918,34 @@ private slots:
             view->renderWindow()->Render();
             w.grab().save(screenshot.chopped(4) + "-heat-result.png");
         }
+        // Its colors: heat's own; another chosen for it, kept for it alone and
+        // in the next window; the usual one again.
+        auto ends = [&](MainWindow &of) {
+            auto *v = of.findChild<QVTKOpenGLNativeWidget *>("view")->renderWindow()->GetRenderers()->GetFirstRenderer();
+            auto *lut = vtkScalarBarActor::SafeDownCast(v->GetActors2D()->GetItemAsObject(0))->GetLookupTable();
+            double c[3];
+            lut->GetColor(lut->GetRange()[1], c);
+            return QColor::fromRgbF(float(c[0]), float(c[1]), float(c[2]));
+        };
+        const QColor pale = QColor::fromRgbF(1, 0.97f, 0.8f), red = QColor::fromRgbF(0.705882f, 0.0156863f, 0.14902f);
+        QCOMPARE(ends(w).rgb(), pale.rgb());
+        QVERIFY(w.findChild<QAction *>("colorMap:heat")->isChecked() && w.findChild<QAction *>("colorMap:heat")->text().endsWith("usual for this"));
+        w.findChild<QAction *>("colorMap:cool to warm")->trigger();
+        QCOMPARE(ends(w).rgb(), red.rgb());
+        QTemporaryDir kept;
+        QSettings settings(kept.filePath("s.ini"), QSettings::IniFormat);
+        w.saveLayout(settings);
+        w.findChild<QComboBox *>("colourBy")->setCurrentText("FLUX (magnitude)");
+        QTRY_VERIFY(!w.readingResults());
+        QCOMPARE(ends(w).rgb(), pale.rgb());  // the heat flux keeps its own
+        w.findChild<QComboBox *>("colourBy")->setCurrentText("NDTEMP");
+        QTRY_VERIFY(!w.readingResults());
+        QCOMPARE(ends(w).rgb(), red.rgb());
+        w.findChild<QAction *>("colorMap:heat")->trigger();
+        QCOMPARE(ends(w).rgb(), pale.rgb());
+        w.restoreLayout(settings);
+        w.findChild<QAction *>("colorBands")->trigger();  // drawn again
+        QCOMPARE(ends(w).rgb(), red.rgb());
     }
 
     // The same column, over time: set so in its step's Properties, solved, and
