@@ -197,6 +197,16 @@
   @media (max-width: 900px) { .open > img { position: static; width: 100%; height: auto; -webkit-mask-image: none; mask-image: none; } .ot { width: auto; padding: 24px 0 40px; } .dgrid { grid-template-columns: 1fr; } .pick { grid-template-columns: 1fr; } .names { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid var(--r); } .names label { padding: 10px 14px; font-size: .92rem; } .pane img { height: 230px; } .pane { min-height: 400px; } .shelf { grid-template-columns: 1fr 1fr; } .wipe span { font-size: .78rem; padding: 6px 8px; bottom: 8px; } .cut { min-width: 560px; } .dark .wrap { overflow-x: auto; } }
   #ask .head { text-align: center; } #ask .head p { margin: 0 auto; } .big details summary { font-size: .95rem; }
   #ask .head h2 { margin-bottom: 8px; } .mcard svg { height: 58px; }
+  /* the top row stays while the page scrolls (David, 2026-12-31, as on TenSense's page); a phone has no menu, so there it scrolls away */
+  @media (min-width: 761px) {
+    html { scroll-padding-top: 54px; }
+    .top, .top.plain { padding-top: 74px; }
+    .top header.wrap, .top:not(.plain) header.wrap { position: fixed; top: 0; left: 0; right: 0; width: auto; max-width: none; margin: 0; padding: 20px max(26px, calc((100% - 1560px) / 2)); transition: padding .2s, background-color .2s; }
+    .top.plain header.wrap { padding-left: max(24px, calc((100% - 1152px) / 2)); padding-right: max(24px, calc((100% - 1152px) / 2)); }
+    .top header.wrap.stuck { background: #0f3a78; padding-top: 10px; padding-bottom: 10px; box-shadow: 0 1px 0 rgba(169,208,255,.35), 0 6px 18px rgba(4,12,28,.24); }
+  }
+  @media print { .top header.wrap { position: absolute !important; } }
+  @media (prefers-reduced-motion: reduce) { .top header.wrap { transition: none; } }
 </style></head><body>
 <div class="top plain"><header class="wrap"><a class="brand" href="index.html"><img src="assets/gridforge.svg" width="34" height="34" alt="">GridForge</a>
 <nav><a href="index.html#mesh">Mesh</a><a href="index.html#physics">Physics</a><a href="index.html#material">Material</a><a href="checked.html">Checked</a><a href="index.html#learn">Learn</a><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge">GitHub</a></nav></header></div>
@@ -210,6 +220,9 @@
 <p class="say">Strength, vibration and flow are solved too, each by itself. Not connected yet: the heat a current makes, the stress a flow causes, and the heat a flow carries away.</p>
 <p class="fine">For the mathematics, <a href="https://en.wikipedia.org/wiki/Multiphysics_simulation">Wikipedia's article</a> is a good start.</p>
 <p><a class="btn" href="index.html">See what GridForge does</a></p></main>
+<script>
+(() => { const h=document.querySelector("header.wrap"), f=()=>h.classList.toggle("stuck", scrollY>12); addEventListener("scroll", f, {passive:true}); f(); })();
+</script>
 <footer><div class="wrap"><div class="cols">
 <div><b>GridForge</b><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.0.0.md">What is in 1.0</a><a href="checked.html">Checked</a></div>
 <div><b>Learn</b><a href="https://github.com/katalystnord/GridForge/blob/main/docs/first-study.md">Your first study</a><a href="https://github.com/katalystnord/GridForge/tree/main/examples">Examples</a><a href="multiphysics.html">What is multiphysics?</a></div>
