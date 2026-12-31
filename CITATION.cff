@@ -1,0 +1,33 @@
+# Machine-readable citation metadata: GitHub's "Cite this repository" button,
+# reference managers and Zenodo all read it. The version is the latest one
+# released, so between releases it is behind CMakeLists.txt; the release
+# workflow refuses a tag that this file does not name.
+cff-version: 1.2.0
+message: "If you use GridForge in work you publish, please cite it as below, with the version you used, and the solver that did the solving."
+title: "GridForge"
+abstract: >-
+  A free, open-source, cross-platform program for multiphysics simulation,
+  from a part's geometry to a result that can be traced. It meshes a part,
+  sets up its materials, supports and loads, has it solved by separate
+  programs (CalculiX for strength, heat and vibration, OpenFOAM for flow),
+  shows the result, and lays it beside a measurement. Every step is recorded,
+  so a study can be checked and run again.
+type: software
+authors:
+  - family-names: "Sandquist"
+    given-names: "David"
+    affiliation: "Katalyst Nord AB"
+version: "1.0.0"
+date-released: "2026-12-26"
+license: "LGPL-2.1-or-later"
+repository-code: "https://github.com/katalystnord/GridForge"
+url: "https://katalystnord.github.io/GridForge/"
+keywords:
+  - finite element analysis
+  - multiphysics
+  - simulation
+  - meshing
+  - structural mechanics
+  - computational fluid dynamics
+  - CalculiX
+  - OpenFOAM
