@@ -53,7 +53,7 @@
   h1 { font-size: clamp(2rem, 4.2vw, 3.5rem); line-height: 1.06; letter-spacing: -.03em; margin: 0; }
   .block h1 { grid-column: 1 / -1; font-size: clamp(1.75rem, 2.8vw, 2.95rem); text-align: center; text-wrap: balance; padding: 20px 22px 24px; }
   .block .lead { font-size: 1.02rem; line-height: 1.5; color: #d5e4f8; border-right: 1px solid var(--rule); border-bottom: 0; } .lead a { color: #fff; } .lead .dev { display: block; margin-top: 6px; font-size: .9rem; color: #a9c3e6; }
-  .facts { border-right: 1px solid var(--rule); border-bottom: 0 !important; padding: 0 !important; display: grid; font-size: .9rem; } .facts div { display: grid; grid-template-columns: 74px 1fr; align-items: center; padding: 5px 16px; } .facts div + div { border-top: 1px solid var(--rule); } .facts dt { font-weight: 400; color: #a9c6ea; } .facts dd { color: #fff; text-align: left; }
+  .facts { border-right: 1px solid var(--rule); border-bottom: 0 !important; padding: 0 !important; display: grid; font-size: .9rem; } .facts div { display: grid; grid-template-columns: 74px 1fr; align-items: center; padding: 5px 16px; } .facts div + div { border-top: 1px solid var(--rule); } .facts dt { font-weight: 400; color: #a9c6ea; } .facts dd { color: #fff; text-align: left; } .facts dd a { color: #fff; }
   .get { background: #fff; color: #0f3a78; text-decoration: none; border: 0 !important; display: grid; align-content: center; line-height: 1.3; } .get b { font-size: 1.3rem; } .get:hover { background: #e25c1d; color: #fff; }
   @media (max-width: 900px) { .sheet { width: calc(100% - 24px); } .field { display: block; height: 66vw; } .blue { display: none; } .win { height: auto; width: 74%; left: 2%; bottom: 7%; } .win { transform: translate3d(calc(var(--i) * 7%), calc(var(--i) * -7%), calc(var(--i) * -70px)) rotateY(-15deg) rotateX(4deg); }
     .block { grid-template-columns: 1fr; } .block > * { grid-column: 1 !important; border-right: 0 !important; padding-left: 16px; padding-right: 16px; } .block h1 { order: -1; } .block .picks { grid-template-columns: repeat(6, 1fr); padding: 0; } .chip { grid-column: span 2; } .chip:nth-child(n+4) { grid-column: span 3; } .block h1 { text-wrap: balance; } .chip { border-bottom: 1px solid var(--rule); } .lead, .facts { border-bottom: 1px solid var(--rule) !important; } .get { padding: 18px 16px; } }
@@ -197,7 +197,7 @@
   @media (max-width: 900px) { .open > img { position: static; width: 100%; height: auto; -webkit-mask-image: none; mask-image: none; } .ot { width: auto; padding: 24px 0 40px; } .dgrid { grid-template-columns: 1fr; } .pick { grid-template-columns: 1fr; } .names { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid var(--r); } .names label { padding: 10px 14px; font-size: .92rem; } .pane img { height: 230px; } .pane { min-height: 400px; } .shelf { grid-template-columns: 1fr 1fr; } .wipe span { font-size: .78rem; padding: 6px 8px; bottom: 8px; } .cut { min-width: 560px; } .dark .wrap { overflow-x: auto; } }
   #ask .head { text-align: center; } #ask .head p { margin: 0 auto; } .big details summary { font-size: .95rem; }
   #ask .head h2 { margin-bottom: 8px; } .mcard svg { height: 58px; }
-  /* the top row stays while the page scrolls (David, 2026-12-31, as on TenSense's page); a phone has no menu, so there it scrolls away */
+  /* the top row stays while the page scrolls (David, 2026-12-31, as on MatterSense's page); a phone has no menu, so there it scrolls away */
   @media (min-width: 761px) {
     html { scroll-padding-top: 54px; }
     .top, .top.plain { padding-top: 74px; }
@@ -226,7 +226,7 @@
 <footer><div class="wrap"><div class="cols">
 <div><b>GridForge</b><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.0.0.md">What is in 1.0</a><a href="checked.html">Checked</a></div>
 <div><b>Learn</b><a href="https://github.com/katalystnord/GridForge/blob/main/docs/first-study.md">Your first study</a><a href="https://github.com/katalystnord/GridForge/tree/main/examples">Examples</a><a href="multiphysics.html">What is multiphysics?</a></div>
-<div><b>Our other tools</b><a href="https://katalystnord.github.io/TenSense/">TenSense</a><a href="https://katalystnord.github.io/SurView/">SurView DIC</a></div>
+<div><b>Our other tools</b><a href="https://katalystnord.github.io/MatterSense/">MatterSense</a><a href="https://katalystnord.github.io/SurView/">SurView DIC</a></div>
 <div><b>Project</b><a href="https://github.com/katalystnord/GridForge">Source code</a><a href="https://github.com/katalystnord/GridForge/issues">Report a problem</a><a href="https://github.com/katalystnord/GridForge/blob/main/LICENSE">License</a></div></div>
 <div class="legal"><p>GridForge is made by Katalyst Nord. The solving is done by <a href="https://www.calculix.de/">CalculiX</a> and OpenFOAM®, separate programs under their own licenses. The electric, magnetic, piezo and sound pictures are solved by <a href="https://opencfs.org/">openCFS</a>,
     and the meshing builds on <a href="https://ngsolve.org">Netgen</a>. Every library is listed in <a href="https://github.com/katalystnord/GridForge/blob/main/NOTICE">NOTICE</a>.</p><p>The parts in the pictures: the Pozidriv bit is public domain and the engine block is by Werner Mayer
