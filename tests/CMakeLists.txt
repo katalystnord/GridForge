@@ -3469,3 +3469,7 @@ endif()
 # red on the code before its fix: a step's kind that is no word, test_setup;
 # an impact's first time without a force, test_impact; a strain where the
 # test measured no force, test_test_curve.
+# NEGATIVE CHECKS, 2026-12-31, the review before 1.1 (docs/review/2026-12-31.md),
+# each test red on the code before its fix: another scan under the same name,
+# test_convergence; "%1" and "%2" in a part's and a material's names,
+# test_orientation (the deck) and test_mesh_to_ccx (what is said of a limit).

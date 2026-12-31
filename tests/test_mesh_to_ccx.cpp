@@ -583,6 +583,10 @@ CASE(the_stress_is_told_in_the_materials_axes)
         CHECK(said.contains("Block comes to 0.722 of a limit of Wood: shear in XY, 4.33 of 6") && !said.contains("over") && said.contains("no limit is given: compression along X, compression along Y, tension along Z"));
         CHECK(std::abs(shareWith({{"X tension", 80}, {"Y tension", 2}, {"XY", 6}}, &said) - 1.25) < 1e-3);
         CHECK(said.contains("Block is over a limit of Wood, at 1.25 times it: tension along Y, 2.5 of 2"));
+        wood->name = held.assign.begin()->second = "Mix 5%1";
+        shareWith({{"Y tension", 2}}, &said);
+        CHECK(said.contains("Block is over a limit of Mix 5%1, at 1.25 times it: tension along Y, 2.5 of 2, at ("));
+        wood->name = held.assign.begin()->second = "Wood";
         // Pulled, so a compression's limit says nothing of it; one that is not reached at all.
         CHECK(std::abs(shareWith({{"X compression", 1}, {"X tension", 80}}, &said) - 7.5 / 80) < 1e-4);
         // A mode's stress has no size of its own.

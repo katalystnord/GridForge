@@ -232,6 +232,18 @@ CASE(one_material_is_turned_two_ways_in_one_deck)
     CHECK(deck.count("*MATERIAL, NAME=") == 1 && deck.contains("*MATERIAL, NAME=ROUND1_Wood\n") && deck.count("*DENSITY") == 1);
 }
 
+// Filled in two goes, the second wrote into the name, and the orientation was named "%4".
+CASE(a_name_with_a_percent_sign_leaves_the_deck_whole)
+{
+    const QByteArray plain = QJsonDocument(setupJson()).toJson();
+    QString deck, usual;
+    CHECK(deckSays(setupJson(), &usual).isEmpty());
+    const QJsonObject named = QJsonDocument::fromJson(QByteArray(plain).replace("Block", "Fill 20%1").replace("Wood", "Mix 5%2")).object();
+    CHECK(named != setupJson() && deckSays(named, &deck).isEmpty());
+    CHECK(deck.contains("** Mix 5%2 in Fill 20%1: "));
+    CHECK(deck.replace("Fill_20%1", "Block").replace("Mix_5%2", "Wood").replace("Fill 20%1", "Block").replace("Mix 5%2", "Wood") == usual);
+}
+
 CASE(what_is_not_checked_with_it_is_refused)
 {
     QJsonObject s = with(with(setupJson(), "ThermalConductivity", 0.1), "ThermalExpansionCoefficient", 4e-6);

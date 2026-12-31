@@ -837,7 +837,7 @@ QString mappedSections(const gf::core::Setup &setup, const gf::core::ResultsSeri
             QString why;
             const auto nine = gf::core::nineValues(here, &why);
             if (!nine)
-                fault(QString("material %1, at a density of %2: %3").arg(m.name).arg(rho).arg(why));
+                fault(QString("material %1, at a density of %2: %3").arg(m.name, QString::number(rho), why));
             out += elasticByDirection(*nine);
         } else {
             out += QString("*ELASTIC\n%1, %2\n").arg(inpNumber(here.values.at("YoungsModulus")), inpNumber(here.values.at("PoissonRatio")));
@@ -1164,9 +1164,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         for (double p : points)
             numbers << inpNumber(p);
         deck += QString("** %1 in %2: %3%9\n*ORIENTATION, NAME=LIES%4, SYSTEM=%5\n%6\n*SOLID SECTION, ELSET=%7, MATERIAL=%8, ORIENTATION=LIES%4\n")
-                    .arg(gf::core::oneLine(material), gf::core::oneLine(group), gf::core::orientationWords(g))
-                    .arg(++lying)
-                    .arg(g.center ? QString("CYLINDRICAL") : QString("RECTANGULAR"), numbers.join(", "), inpName(group),
+                    .arg(gf::core::oneLine(material), gf::core::oneLine(group), gf::core::orientationWords(g), QString::number(++lying),  // all at once: a name may hold a "%4"
+                         g.center ? QString("CYLINDRICAL") : QString("RECTANGULAR"), numbers.join(", "), inpName(group),
                          g.center ? roundName(material) : materialName(material),
                          setup.orientations.count(group) ? QString() : QString(" (the study does not say, so as the model's)"));
     }
@@ -1719,14 +1718,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             goesOn = QString("*STEP, NLGEOM, INC=1000000000\n*DYNAMIC, EXPLICIT\n%1, %1\n").arg(each);
             more = kept - 1;
             deck += QString("** step %1: an impact followed for %2 s, in %3 steps so that %3 times are kept; ccx finds the steps in time\n")
-                        .arg(step.name, inpNumber(step.overTime->duration)).arg(kept)
+                        .arg(step.name, inpNumber(step.overTime->duration), QString::number(kept))
                     + goesOn;
         } else if (gf::core::ofModes(step)) {
             // The modes first, with what holds the part; how it swings at each
             // frequency, or over time, after, as a sum of them.
             deck += QString("** step %1: the %2 lowest modes%3, for what follows to be made of\n*STEP%4\n*FREQUENCY, STORAGE=YES\n%2\n")
-                        .arg(step.name).arg(step.modes)
-                        .arg(step.preload ? " with the stress the loads before it leave" : "", step.preload ? ", PERTURBATION" : "");
+                        .arg(step.name, QString::number(step.modes), step.preload ? " with the stress the loads before it leave" : "", step.preload ? ", PERTURBATION" : "");
         } else if (gf::core::isHeat(step)) {
             // Uncoupled: the temperatures first, then the stress they
             // cause. The same answers as coupled where the deformation does
@@ -1800,8 +1798,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 own += QString("%1, %1, %2\n").arg(mode).arg(inpNumber(z));
             deck += QString("** step %1: the loads come and go %5, from %2 to %3 Hz; %6\n"
                             "*STEP%7\n*STEADY STATE DYNAMICS\n%2, %3, %4, 3.\n%8")
-                        .arg(step.name, inpNumber(r.from), inpNumber(r.to)).arg(r.points)
-                        .arg(together ? "together" : "each by its own lag", step.dampingLaw ? byLaw : QString("damping %1 of critical").arg(inpNumber(r.damping)),
+                        .arg(step.name, inpNumber(r.from), inpNumber(r.to), QString::number(r.points), together ? "together" : "each by its own lag", step.dampingLaw ? byLaw : QString("damping %1 of critical").arg(inpNumber(r.damping)),
                              step.preload ? ", PERTURBATION" : "",
                              step.dampingLaw ? lawCard : QString("*MODAL DAMPING\n1, %1, %2\n").arg(step.modes).arg(inpNumber(r.damping)))
                     + own;
@@ -1868,8 +1865,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 d /= long_;
             const Vec two = cross(axis, one);
             deck += QString("** step %1: an unbalance of %2 g mm on %3 goes round (%4, %5, %6) by the right hand, from (%7, %8, %9)%10\n")
-                        .arg(step.name, inpNumber(size), l.group, inpNumber(axis[0]), inpNumber(axis[1]), inpNumber(axis[2]))
-                        .arg(inpNumber(one[0]), inpNumber(one[1]), inpNumber(one[2]), l.lag == 0 ? QString() : QString(", %1 degrees behind").arg(inpNumber(l.lag)));
+                        .arg(step.name, inpNumber(size), l.group, inpNumber(axis[0]), inpNumber(axis[1]), inpNumber(axis[2]),
+                             inpNumber(one[0]), inpNumber(one[1]), inpNumber(one[2]), l.lag == 0 ? QString() : QString(", %1 degrees behind").arg(inpNumber(l.lag)));
             asked.back().vector = {size * one[0], size * one[1], size * one[2]};
             asked.push_back(asked.back());
             asked.back().vector = {size * two[0], size * two[1], size * two[2]};
@@ -1982,8 +1979,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 // nothing past the others: the temperature there means nothing.
                 const int cavity = int(cavityNames.indexOf(l.cavity)) + 1;
                 deck += QString("** step %1: %2 radiates, emissivity %3, in cavity %4 (%5), %6\n")
-                            .arg(step.name, l.group, inpNumber(l.heat)).arg(cavity)
-                            .arg(l.cavity, l.closed ? QString("closed") : QString("open to %1").arg(inpNumber(l.temperature)));
+                            .arg(step.name, l.group, inpNumber(l.heat), QString::number(cavity),
+                                 l.cavity, l.closed ? QString("closed") : QString("open to %1").arg(inpNumber(l.temperature)));
                 cavityCards += QString("*RADIATE, CAVITY=%1\n").arg(cavity);
                 for (const OuterFace &f : outerFaces(mesh, setup, sides, l.group, &byNodes))
                     cavityCards += QString("%1, R%2CR, %3, %4\n")
@@ -2299,8 +2296,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!again.empty())
                 deck += QString("** step %1: at %2 of its nodes' directions the force of an earlier step is written "
                                 "again, which ccx would drop\n")
-                            .arg(step.name)
-                            .arg(again.size());
+                            .arg(step.name, QString::number(again.size()));
             for (const auto &[group, forces] : set)
                 for (const auto &[at, share] : forces)
                     acting[group][at] = share;
@@ -2324,8 +2320,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (!again.empty())
                 deck += QString("** step %1: on %2 of its element sides the pressure of an earlier step is written "
                                 "again, which ccx would drop\n")
-                            .arg(step.name)
-                            .arg(again.size());
+                            .arg(step.name, QString::number(again.size()));
             for (const auto &[group, sides] : pressed)
                 pressing[group] = sides;
             for (const auto &[group, along] : pulled)

@@ -111,10 +111,10 @@ QStringList addLimitShares(gf::core::ResultsSeries &results, const gf::core::Set
             said << QString("%1: no stress of its own to hold against %2's limits").arg(group, m->name);
             continue;
         }
-        QString line = QString(n.share > 1 ? "%1 is over a limit of %3, at %2 times it: %4, %5 of %6, at (%7" : "%1 comes to %2 of a limit of %3: %4, %5 of %6, at (%7")
-                           .arg(group, QString::number(n.share, 'g', 3), m->name, wayWords(n.way, n.stress), QString::number(std::abs(n.stress), 'g', 4), QString::number(n.limit, 'g', 4))
-                           .arg(n.at[0], 0, 'g', 4);
-        line += QString(", %1, %2)").arg(n.at[1], 0, 'g', 4).arg(n.at[2], 0, 'g', 4);
+        auto four = [](double x) { return QString::number(x, 'g', 4); };
+        // All at once: a name may hold a "%7".
+        QString line = QString(n.share > 1 ? "%1 is over a limit of %3, at %2 times it: %4, %5 of %6, at (%7, %8, %9)" : "%1 comes to %2 of a limit of %3: %4, %5 of %6, at (%7, %8, %9)")
+                           .arg(group, QString::number(n.share, 'g', 3), m->name, wayWords(n.way, n.stress), four(std::abs(n.stress)), four(n.limit), four(n.at[0]), four(n.at[1]), four(n.at[2]));
         if (states > 1)
             line += QString(", at time %1").arg(n.time, 0, 'g', 6);
         QStringList none;

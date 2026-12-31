@@ -322,6 +322,9 @@ QString studyFingerprint(const QString &folder, const QJsonObject &study)
         for (const QJsonValue &parent : materials.value(name).toObject().value("parents").toArray())
             files << parent.toString();
     }
+    const QJsonObject mapped = study.value("setup").toObject().value("mapped").toObject();
+    for (const QString &group : mapped.keys())
+        files << mapped.value(group).toObject().value("file").toString();
     for (const QString &name : files) {
         QFile f(QDir(folder).filePath(name));
         if (name.isEmpty() || !f.open(QIODevice::ReadOnly))

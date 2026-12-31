@@ -300,6 +300,12 @@ int main()
         CHECK(write(study + "/S.FCMat", "steel") && readMeshCheck(study).current);
         CHECK(write(study + "/study.json", R"({"setup": {}, "steps": [{"file": "part.step"}]})"));
         CHECK(!readMeshCheck(study).current);
+        // A file of values place by place is of the study too: another scan under the same name is another study.
+        const QJsonObject mapped = QJsonDocument::fromJson(R"({"setup": {"mapped": {"Block": {"file": "scan.vti"}}}})").object();
+        CHECK(write(study + "/scan.vti", "one"));
+        const QString first = studyFingerprint(study, mapped);
+        CHECK(write(study + "/scan.vti", "two") && studyFingerprint(study, mapped) != first);
+        CHECK(write(study + "/scan.vti", "one") && studyFingerprint(study, mapped) == first);
     }
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
