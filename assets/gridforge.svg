@@ -1,16 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- GridForge's logo: a tetrahedral mesh in ember (226, 92, 29) on the
-       view's graphite. Every icon is made from it (tools/make-icons.py). -->
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#666a6e"/>
-      <stop offset="1" stop-color="#2e3033"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="240" height="240" rx="40" fill="url(#g)"/>
-  <g fill="none" stroke="#e25c1d" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M128 40 L216 196 L40 196 Z"/>
-    <path d="M128 40 L128 150 M40 196 L128 150 L216 196"/>
-    <path d="M84 118 L172 118 M84 118 L128 150 L172 118" stroke-width="6" opacity="0.7"/>
-  </g>
+  <!-- GridForge's logo (David, 2027-01-01): the faces of a ball of tetrahedra,
+       an icosahedron seen straight onto one of them, colored from cold to hot
+       as a result is. Flat, on nothing, with gaps of one width, so that it sits
+       with ParaView's and tomviz's. Every icon is made from it
+       (tools/make-icons.py). -->
+  <path fill="#c94149" d="M167.6 26.5 L74.3 26.5 L92.1 57.4 Z"/>
+  <path fill="#d4642a" d="M196.1 43.0 L207.1 123.8 L242.7 123.8 Z"/>
+  <path fill="#e46b3f" d="M185.6 28.3 L198.1 120.1 L99.8 63.3 Z"/>
+  <path fill="#09447b" d="M167.6 229.5 L74.3 229.5 L92.1 198.6 Z"/>
+  <path fill="#6aa33a" d="M196.1 213.0 L207.1 132.2 L242.7 132.2 Z"/>
+  <path fill="#188178" d="M185.6 227.7 L198.1 135.9 L99.8 192.7 Z"/>
+  <path fill="#f9b748" d="M67.0 30.7 L20.3 111.6 L84.8 61.6 Z"/>
+  <path fill="#0e5f8f" d="M67.0 225.3 L20.3 144.4 L84.8 194.4 Z"/>
+  <path fill="#9fc63d" d="M195.0 128.0 L94.5 70.0 L94.5 186.0 Z"/>
+  <path fill="#5fb55c" d="M12.9 128.0 L86.1 71.3 L86.1 184.7 Z"/>
 </svg>
