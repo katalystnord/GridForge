@@ -298,6 +298,9 @@ MainWindow::MainWindow(QWidget *parent)
     // GridForge's mark (packaging/gridforge.svg) as the application's icon,
     // so the window, its taskbar button and every dialog carry it.
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/gridforge.svg")));
+    // On Wayland the dock and the task switcher look it up by this name instead:
+    // packaging/gridforge.desktop, without its ending.
+    QGuiApplication::setDesktopFileName(QStringLiteral("gridforge"));
     QPalette accent = palette();
     accent.setColor(QPalette::Highlight, emberTint);
     accent.setColor(QPalette::HighlightedText, accent.color(QPalette::WindowText));

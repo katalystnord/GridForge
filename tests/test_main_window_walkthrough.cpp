@@ -2053,6 +2053,9 @@ private slots:
         QVERIFY(!mark.isNull());
         QCOMPARE(w.windowIcon().pixmap(64, 64).toImage(), mark);
         QCOMPARE(QApplication::windowIcon().pixmap(64, 64).toImage(), mark);
+        // On Wayland the dock takes the icon from the launcher the window names
+        // itself after: packaging/gridforge.desktop.
+        QCOMPARE(QGuiApplication::desktopFileName(), QString("gridforge"));
     }
 
     void opening_the_dogbone_fills_the_tree_and_the_units()
