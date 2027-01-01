@@ -811,6 +811,15 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   between two.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
+- OpenCourant (David, 2027-01-01) for crashes, drops and parts that crush or tear: the
+  community's continuation of OpenRadioss, which Siemens took down on 2026-10-01. AGPL-3.0,
+  so a separate program, run and never linked. Our copies, to be worked on where it needs it:
+  [the solver](https://github.com/katalystnord/OpenCourant) and
+  [its converters](https://github.com/katalystnord/OpenCourant-Tools). Its usual build takes
+  in two closed Altair libraries, for reading input and for H3D results, licensed "solely in
+  connection with OpenRadioss software": GridForge's build is to do without both, with
+  the open reader in its source. First the two bars of [docs/impact.md](docs/impact.md),
+  held to the answer by hand and to ccx, which keeps the short, small hits.
 
 AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.
