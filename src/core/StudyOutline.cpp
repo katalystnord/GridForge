@@ -254,6 +254,10 @@ std::vector<OutlineItem> studyOutline(const Study &study)
                               m->parameters["order"].toInt() == 2 ? "quadratic" : "linear");
             if (m->parameters["elements"].toString() == "hexahedra")
                 detail += ", hexahedra";
+            if (m->parameters.contains("film")) {
+                const qsizetype layers = m->parameters["film"].toObject().value("layers").toArray().size();
+                detail += layers > 1 ? QString(", a thin film of %1 layers").arg(layers) : QString(", a thin film");
+            }
             const QJsonObject refine = m->parameters["refine"].toObject();
             if (!refine.isEmpty())
                 detail += ", finer on " + refine.keys().join(", ");

@@ -879,6 +879,7 @@ Recipe recipeFrom(const QJsonObject &parameters)
         r.film->from = film["from"].toInt();
         r.film->thickness = film["thickness"].toDouble();
         r.film->surface = film["surface"].toString(r.film->surface);
+        r.film->uneven = film["uneven"].toDouble();
         for (const QJsonValue &v : film["layers"].toArray())
             r.film->layers.push_back({v.toObject()["thickness"].toDouble(), v.toObject()["elements"].toInt(1)});
         r.order = 2;  // a film's, unless said otherwise
@@ -1008,6 +1009,8 @@ QJsonObject recipeJson(const Recipe &recipe)
             film["thickness"] = recipe.film->thickness;
             film["surface"] = recipe.film->surface;
         }
+        if (recipe.film->uneven > 0)
+            film["uneven"] = recipe.film->uneven;
         o["film"] = film;
     }
     if (!recipe.around.empty()) {
@@ -2109,7 +2112,7 @@ static gf::core::ResultsSeries meshFilmOf(const QString &stepPath, const Recipe 
                                             grading = parameters.grading](const netgen::Point<3> &p) {
                 return sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
             };
-        why = meshFilm(prepared.joined.shape, *prepared.geometry, film, levels, sizes, parameters, made);
+        why = meshFilm(prepared.joined.shape, *prepared.geometry, film, levels, recipe.film->uneven, sizes, parameters, made);
         if (!why.isEmpty())
             return fail(QString("%1: %2").arg(file, why));
     } catch (const std::exception &e) {

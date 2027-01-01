@@ -26,6 +26,7 @@
 #include "calculix/DeckWriter.h"
 #include "calculix/FrdToVtk.h"
 #include "calculix/Limits.h"
+#include "calculix/LayerStress.h"
 #include "calculix/MaterialAxes.h"
 #include "calculix/FrequencyResponse.h"
 #include "calculix/Impact.h"
@@ -348,6 +349,9 @@ int main(int argc, char *argv[])
         gf::calculix::addSets(results, sets, "mesh.inp");
     gf::calculix::addMappedValues(results, solve.mesh);
     const QString ofTheAxes = gf::calculix::addMaterialStress(results, setup);
+    QJsonObject layered;
+    QString layersUntold;
+    const QStringList ofTheLayers = gf::calculix::addLayerStress(results, setup, readAll(work.filePath("job.dat")), readAll(work.filePath("job.inp")), &layered, &layersUntold);
     QStringList overLimits;
     const QStringList ofTheLimits = gf::calculix::addLimitShares(results, setup, &overLimits);
     // Natural frequencies: those in the range asked for, each by the number it has
@@ -439,10 +443,13 @@ int main(int argc, char *argv[])
         notes << "what the elastic supports carry is not told: " + untold;
     notes << gf::calculix::elasticNotes(resting, setup.units);
     notes << overLimits;
+    if (!layersUntold.isEmpty())
+        notes << "the stress by layer is not told: " + layersUntold;
     const QStringList beware = notes;  // the rest only says how to read what is there
     notes << gf::calculix::readingNotes(results, setup);
     if (!ofTheAxes.isEmpty())
         notes << ofTheAxes;
+    notes << ofTheLayers;
     for (const QString &line : ofTheLimits)
         if (!overLimits.contains(line))
             notes << line;
@@ -500,6 +507,8 @@ int main(int argc, char *argv[])
         report["time point names"] = names;
     if (!setup.quickLook.isEmpty())
         report["quick look"] = setup.quickLook;
+    if (!layered.isEmpty())
+        report["film"] = layered;
     if (!bolted.isEmpty()) {
         report["bolts"] = bolted;
         for (const QString &line : gf::calculix::boltWords(bolted, setup.units))

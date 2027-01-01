@@ -21,6 +21,7 @@
 #include "gui/PotentialForm.h"
 #include "gui/OrientationForm.h"
 #include "gui/LimitsForm.h"
+#include "gui/FilmForm.h"
 #include "gui/SwellingForm.h"
 #include "gui/MappedForm.h"
 #include "gui/PictureForm.h"
@@ -788,6 +789,19 @@ void MainWindow::buildActions()
         if (auto *first = m_properties->findChild<QLineEdit *>("swelling:charge"))
             first->setFocus();
     });
+    m_giveFilm = studyMenu->addAction(tr("Mesh as a Thin Film..."));
+    m_giveFilm->setObjectName(QStringLiteral("giveFilm"));
+    m_giveFilm->setToolTip(tr("A tape, a foil, a coating or a board: meshed by prisms straight through it, layer by layer, where tetrahedra would need millions"));
+    connect(m_giveFilm, &QAction::triggered, this, [this] {
+        m_filmFor = selectedKey().section(':', 1);
+        showProperties(m_tree->currentItem());
+        if (auto *form = m_properties->findChild<QWidget *>("filmForm"))
+            QTimer::singleShot(0, form, [form] {
+                for (QWidget *up = form->parentWidget(); up; up = up->parentWidget())
+                    if (auto *area = qobject_cast<QScrollArea *>(up))
+                        area->ensureWidgetVisible(form);
+            });
+    });
     m_giveMapped = studyMenu->addAction(tr("Values from a File..."));
     m_giveMapped->setObjectName(QStringLiteral("giveMapped"));
     m_giveMapped->setToolTip(tr("The group of solids chosen in the Study tree takes its density or its material's directions place by place, from a file of voxels (.vti) or cells (.vtu)"));
@@ -809,6 +823,20 @@ void MainWindow::buildActions()
             return;
         }
         say(on ? tr("The step also gives the stress in the material's axes") : tr("The step no longer gives the stress in the material's axes"), Tone::Done);
+        reopenAt(key);
+    });
+    m_askLayers = studyMenu->addAction(tr("Stress by Layer"));
+    m_askLayers->setObjectName(QStringLiteral("askLayers"));
+    m_askLayers->setCheckable(true);
+    m_askLayers->setToolTip(tr("The step chosen in the Study tree also gives a film's stress at both sides of each layer, with what pulls and shears the layers apart"));
+    connect(m_askLayers, &QAction::triggered, this, [this](bool on) {
+        const QString key = selectedKey();
+        QString error;
+        if (!core::setStepOutput(m_study.folder, key.section(':', 1).toInt(), core::kStressByLayer, on, &error)) {
+            say(tr("Cannot: %1").arg(error), Tone::Problem);
+            return;
+        }
+        say(on ? tr("The step also gives the stress layer by layer") : tr("The step no longer gives the stress layer by layer"), Tone::Done);
         reopenAt(key);
     });
     m_addStep = studyMenu->addAction(tr("Add Step..."));
@@ -1793,6 +1821,16 @@ void MainWindow::showProperties(QTreeWidgetItem *item)
             m_propertyForm->addRow(part);
             connect(part, &QPushButton::clicked, this, [this] { meshFluidInside({}); });
         }
+        if (mesh && mesh->by == "gridforge" && (mesh->parameters.contains("film") || m_filmFor == mesh->id)) {
+            QStringList sides;
+            for (const core::Group &g : m_study.setup.groups)
+                if (!g.faces.empty())
+                    sides << g.name;
+            auto *form = new FilmForm(m_study.folder, mesh->id, mesh->parameters.value("film").toObject(), mesh->parameters.contains("film"), sides,
+                                      m_study.setup.units == core::Units::MetreNewtonSecond ? "m" : "mm", m_properties);
+            m_propertyForm->addRow(form);
+            connectEdits(form);
+        }
     }
     if (m_editKey.startsWith("contact:")) {
         const int index = m_editKey.mid(8).toInt();
@@ -2443,6 +2481,13 @@ void MainWindow::updateActions()
                                               [&](const core::Material &m) { return core::byDirection(m, m_study.folder, m_study.setup.units); }));
     m_askMaterialAxes->setEnabled(stepShown);
     m_askMaterialAxes->setChecked(stepShown && m_study.setup.steps[at].output.contains(core::kStressInMaterialAxes));
+    const std::vector<const core::StudyStep *> meshSteps = m_study.stepsOf("mesh");
+    const core::StudyStep *meshShown = sort == "mesh" ? m_study.step(chosen.section(':', 1)) : nullptr;
+    m_giveFilm->setEnabled(meshShown && meshShown->by == "gridforge" && !meshShown->parameters.contains("film"));
+    // Offered where there is a film.
+    m_askLayers->setVisible(std::any_of(meshSteps.begin(), meshSteps.end(), [](const core::StudyStep *m) { return m->parameters.contains("film"); }));
+    m_askLayers->setEnabled(stepShown);
+    m_askLayers->setChecked(stepShown && m_study.setup.steps[at].output.contains(core::kStressByLayer));
     m_renameItem->setEnabled(QStringList{"group", "material", "step"}.contains(sort) && chosen.contains(':'));
     m_deleteItem->setEnabled(m_renameItem->isEnabled() || (chosen.contains(':') && QStringList{"contact", "compare", "support", "load", "inlet", "outlet", "symmetry", "potential", "opening", "poling"}.contains(sort)));
     const bool meshed = !m_mesh.points.empty();
@@ -4222,10 +4267,10 @@ void MainWindow::treeMenu(const QPoint &at)
     menu.setObjectName(QStringLiteral("treeMenu"));
     // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
     const std::map<QString, std::vector<QAction *>> own{
-        {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
+        {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine, m_giveFilm}},
         {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_giveLimits, m_giveSwelling, m_saveCard}},
         {"groups", {m_addFreecadGroups}},    {"group", {m_giveMapped}},    {"contacts", {m_addContact}},
-        {"steps", {m_addStep}},              {"step", {m_askMaterialAxes, m_addStep}},
+        {"steps", {m_addStep}},              {"step", {m_askMaterialAxes, m_askLayers, m_addStep}},
         {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
         {"run", {m_runAgain}},               {"results", {m_savePicture, m_saveFilm, m_openParaView, m_compareTest}}};
     if (const auto of = own.find(kind); of != own.end())

@@ -2323,8 +2323,10 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
         };
         const QJsonObject film = given.value("film").toObject();
         for (const QString &key : film.keys())
-            if (!QStringList{"layers", "from", "thickness", "surface"}.contains(key))
-                return fail(QString("unknown %1; it takes layers, from, thickness and surface").arg(key));
+            if (!QStringList{"layers", "from", "thickness", "surface", "uneven"}.contains(key))
+                return fail(QString("unknown %1; it takes layers, from, thickness, surface and uneven").arg(key));
+        if (film.contains("uneven") && !(film.value("uneven").toDouble(-1) >= 0 && film.value("uneven").toDouble() <= 1))
+            return fail("uneven is the share of its thickness the film is off flat by, from 0 to 1: 0.02 lets it wrinkle");
         if (film.contains("thickness") && !(film.value("thickness").toDouble(-1) > 0))
             return fail("thickness, of a geometry that is a surface alone, is a number above 0");
         if (film.contains("surface") && (!film.contains("thickness") || !QStringList{"middle", "front", "back"}.contains(film.value("surface").toString())))

@@ -65,6 +65,7 @@ them apart.
 | GridForge | `von Mises stress (derived)`, `principal stresses (derived)` | from the stress at the node |
 | GridForge | `share of the limit (derived)` | the largest share of a limit reached there, 1 at the limit, where a material has some (study spec 4.3, Limits). NaN where materials meet or are turned differently |
 | GridForge | `STRESS in the material's axes (derived)` | XX, YY, ZZ, XY, YZ, XZ along the material's own X, Y and Z, where a step asks for it (`stress in material axes`, study spec 4.3). NaN at a node shared by parts whose materials are turned differently, where ccx has averaged the two, and where a file turns the axes of one of a node's elements more than 10 degrees off their middle |
+| GridForge | `STRESS in the film, first side (derived)` and `..., far side (derived)`, on elements | X, Y, THROUGH, XY, Y-THROUGH, X-THROUGH in the film's own axes, at the side its layers begin at and at the other, where a step asks for it (`stress by layer`, study spec 4.5); above 0 THROUGH pulls the layers apart; NaN through the film where neither of its sides is free |
 | ccx | `DUCT` | how much of what the tearing law lets a metal stretch is used up: 1 and it tears (study spec 4.3) |
 | GridForge | `mapped X`, `mapped Y`, `mapped density`, on elements | the values a part took place by place (study spec 4.3), as it was solved: two directions of length 1, and the density in the study's units; NaN where there is none |
 | GridForge | `torn (derived)`, on elements | 1 where the element has torn away by then, else 0 (study spec 4.15); the window leaves those out, in ParaView a Threshold at 0 does. An element gone before the first time kept is not in the file |
@@ -108,7 +109,7 @@ read; a program reads results.json.
 | `quick look` | there only for a quick look (added 2026-12-28; [quick-look.md](../quick-look.md)): how the study was made coarse. `trust` is `"solved"` all the same, and the first line of the provenance says QUICK LOOK |
 
 By the kind of step also `"heat"` (study spec 4.11), `"flow"` (4.10), `"electric"` (4.16), `"current"` (4.17), `"magnetic"` (4.19), `"piezoelectric"` (4.20), `"response"` (4.12,
-4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1; an acoustic resonance's, 4.18, and a piezoelectric one's, 4.20, have no share of mass), `"bolts"` (4.14), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
+4.13), `"modes"` (4.5: each `mode`, its `frequency` in Hz and its `share of mass` by `x`, `y`, `z`, 0 to 1; an acoustic resonance's, 4.18, and a piezoelectric one's, 4.20, have no share of mass), `"bolts"` (4.14), `"film"` (4.5, stress by layer: for each of its `layers` the least and the most along X and Y at its two sides, and for each of its `borders` how hard the layers are pulled apart and sheared), `"elastic supports"` (4.6), and of a trained model `"prediction"`: what it was asked, whether that lies inside
 what it was trained over, and the error measured on cases kept from it.
 
 ## 5. Read with

@@ -15,8 +15,11 @@
 #include <QProcess>
 #include <QTextStream>
 
+#include <vtkCellData.h>
 #include <vtkDoubleArray.h>
 #include <vtkFieldData.h>
+#include <vtkHDFReader.h>
+#include <vtkPartitionedDataSetCollection.h>
 
 #include <cmath>
 #include <cstdio>
@@ -360,7 +363,7 @@ CASE(a_film_goes_to_a_recipe_and_back)
     Recipe r;
     r.maxSize = 1;
     r.order = 2;
-    r.film = FilmRecipe{{{0.01, 1}, {0, 2}}, 6, 0.05, "back"};
+    r.film = FilmRecipe{{{0.01, 1}, {0, 2}}, 6, 0.05, "back", 0.02};
     const Recipe back = recipeFrom(recipeJson(r));
     CHECK(back.film == r.film && back.order == 2);
     CHECK(!recipeFrom(QJsonObject{{"maxSize", 1}}).film);
@@ -370,6 +373,27 @@ CASE(a_film_goes_to_a_recipe_and_back)
     r.order = 1;
     meshStep(QString(GF_FIXTURES) + "/step/film.step", r, &error);
     CHECK(error.contains("order"));
+}
+
+// As high as asked at its highest, as thick as before everywhere, and its edges where they were.
+CASE(an_uneven_film_is_as_thick_as_it_was)
+{
+    FilmRecipe r;
+    r.uneven = 0.1;
+    const ResultsSeries flat = film("film.step", 2), a = film("film.step", 2, r), b = film("film.step", 2, r);
+    if (!grid(flat) || !grid(a) || !grid(b) || grid(a)->GetNumberOfPoints() != grid(flat)->GetNumberOfPoints())
+        { CHECK(!"no such mesh"); return; }
+    double most = 0, aside = 0, again = 0, thick = 0;
+    for (vtkIdType p = 0; p < grid(a)->GetNumberOfPoints(); ++p) {
+        const auto x = point(grid(flat), p), y = point(grid(a), p), z = point(grid(b), p);
+        most = std::max(most, std::abs(y[2] - x[2]));
+        aside = std::max({aside, std::abs(y[0] - x[0]), std::abs(y[1] - x[1])});
+        again = std::max(again, std::abs(y[2] - z[2]));
+    }
+    for (vtkIdType c = 0; c < grid(a)->GetNumberOfCells(); ++c)
+        for (int k = 0; k < 3; ++k)
+            thick = std::max(thick, std::abs(point(grid(a), grid(a)->GetCell(c)->GetPointId(k + 3))[2] - point(grid(a), grid(a)->GetCell(c)->GetPointId(k))[2] - 0.05));
+    CHECK(std::abs(most - 0.005) < 1e-12 && aside < 1e-12 && again == 0 && thick < 1e-12);
 }
 
 CASE(the_same_film_gives_the_same_mesh)
@@ -389,7 +413,7 @@ struct Moved {
 };
 Moved solved(const QString &gfStudy, const QString &folder, double size, const QJsonObject &film, const QJsonObject &materials,
              const QJsonObject &assign, const QJsonArray &supports, const QJsonObject &step, const QJsonObject &orientations = {},
-             const char *part = "film.step")
+             const char *part = "film.step", const QJsonObject &named = {})
 {
     QDir(folder).removeRecursively();
     QDir().mkpath(folder);
@@ -404,7 +428,9 @@ Moved solved(const QString &gfStudy, const QString &folder, double size, const Q
                                              {"Bottom", QJsonObject{{"faces", QJsonArray{5}}}},
                                              {"Top", QJsonObject{{"faces", QJsonArray{6}}}}}},
                       {"materials", materials}, {"assign", assign}, {"supports", supports}, {"steps", QJsonArray{step}}};
-    if (QString(part) != "film.step")
+    if (!named.isEmpty())
+        setup["groups"] = named;
+    else if (QString(part) != "film.step")
         setup["groups"] = QJsonObject{{"First", QJsonObject{{"solids", QJsonArray{1}}}}};
     else if (film["layers"].toArray().size() < 2) {
         QJsonObject groups = setup["groups"].toObject();
@@ -480,6 +506,97 @@ std::array<double, 3> curvature(const Moved &m)
     return {a[0][6] / a[0][0], a[1][6] / a[1][1], a[2][6] / a[2][2]};
 }
 
+// What the results hold for the film's two sides, one prism after another: its middle as it was made, its stress at
+// its first side and at its far one (X, Y, through, XY, Y-through, X-through).
+struct OfPrism {
+    double x = 0, y = 0, z = 0;
+    double first[6] = {}, far[6] = {};
+};
+std::vector<OfPrism> layered(const QString &folder)
+{
+    std::vector<OfPrism> out;
+    vtkNew<vtkHDFReader> reader;
+    reader->SetFileName((folder + "/steps/solve/runs/1/results/results.vtkhdf").toLocal8Bit().constData());
+    reader->UpdateInformation();
+    reader->SetStep(reader->GetNumberOfSteps() - 1);
+    reader->Update();
+    vtkUnstructuredGrid *grid = gf::core::modelBlock(vtkPartitionedDataSetCollection::SafeDownCast(reader->GetOutputDataObject(0)));
+    vtkDataArray *first = grid ? grid->GetCellData()->GetArray("STRESS in the film, first side (derived)") : nullptr;
+    vtkDataArray *far = grid ? grid->GetCellData()->GetArray("STRESS in the film, far side (derived)") : nullptr;
+    CHECK(first && far);
+    for (vtkIdType c = 0; first && far && c < grid->GetNumberOfCells(); ++c) {
+        OfPrism p;
+        for (int k = 0; k < 6; ++k) {
+            const double *at = grid->GetPoint(grid->GetCell(c)->GetPointId(k));
+            p.x += at[0] / 6, p.y += at[1] / 6, p.z += at[2] / 6;
+        }
+        first->GetTuple(c, p.first), far->GetTuple(c, p.far);
+        out.push_back(p);
+    }
+    return out;
+}
+
+// Laminate theory, the two layers alike in stiffness: at a height z from the middle the film shrinks by
+// e (t / h - z 6 t (h - t) / h^3), and the skin is stressed by what it wanted more.
+void layersCurled(const QString &folder, double t, double h)
+{
+    double off = 0;
+    const double most = 4000 / 0.91 * (1e-5 + 0.3 * 4e-6);
+    for (const OfPrism &p : layered(folder)) {
+        if (p.x < 2 || p.y < 2 || p.x > 18 || p.y > 18)
+            continue;
+        const bool skin = p.z < t;
+        for (bool far : {false, true}) {
+            const double z = (skin ? (far ? t : 0) : (far ? h : t)) - h / 2, share = (skin ? 1 : 0) - t / h + z * 6 * t * (h - t) / (h * h * h);
+            const double *s = far ? p.far : p.first;
+            off = std::max({off, std::abs(s[0] - 4000 / 0.91 * share * (1e-5 + 0.3 * 4e-6)), std::abs(s[1] - 4000 / 0.91 * share * (4e-6 + 0.3 * 1e-5)),
+                            std::abs(s[2]), std::abs(s[3]), std::abs(s[4]), std::abs(s[5])});
+        }
+    }
+    std::printf("  curled, by layer: within %.4f of the most the skin could hold\n", off / most);
+    CHECK(off < 0.01 * most);
+}
+
+void layersSheared(const QString &folder, double q, double h)
+{
+    double off = 0, through = 0, mean = 0, n = 0;
+    for (const OfPrism &p : layered(folder)) {
+        if (p.x < 2 || p.y < 2 || p.x > 16 || p.y > 18)
+            continue;
+        const double *s = p.z < h / 2 ? p.far : p.first;  // at the border
+        off = std::max({off, std::abs(std::abs(s[5]) / (1.5 * q * (20 - p.x) / h) - 1),
+                        std::abs((p.z < h / 2 ? p.first : p.far)[5]) / (1.5 * q * (20 - p.x) / h)});
+        through = std::max(through, std::abs(s[2] + q / 2)), mean += s[2], ++n;
+    }
+    std::printf("  sheared between its layers: within %.3f of a beam's; pressed there by %.4f of the pressure on average (a half by hand), within %.3f\n", off, -mean / n / q, through / q);
+    CHECK(off < 0.05 && near(-mean / n, q / 2, 0.01) && through < 0.5 * q);
+}
+
+// Rolled by most of a radian, the stress through the film is still none: its axes went with it.
+// Through the border the skin's pull, by the film's curve, as the skin of a balloon presses: N / R.
+void layersRolled(const QString &folder, double t, double radius)
+{
+    double pull = 0, by = 0, off = 0;
+    const std::vector<OfPrism> all = layered(folder);
+    auto inside = [](const OfPrism &p) { return p.x > 3 && p.y > 3 && p.x < 17 && p.y < 17; };
+    for (const OfPrism &p : all)
+        if (inside(p) && p.z < t)
+            by += (p.first[0] + p.far[0]) / 2 * t / radius, pull += 1;
+    by /= pull;
+    for (const OfPrism &p : all)
+        if (inside(p))
+            off = std::max(off, std::abs((p.z < t ? p.far : p.first)[2] / by - 1));
+    std::printf("  rolled, between its layers: pulled apart by %.5f MPa by hand, within %.3f of it\n", by, off);
+    CHECK(off < 0.05);
+    double most = 0, through = 0;
+    for (const OfPrism &p : layered(folder))
+        if (p.x > 2 && p.y > 2 && p.x < 18 && p.y < 18)
+            for (const double *s : {p.first, p.far})
+                most = std::max(most, std::abs(s[0])), through = std::max({through, std::abs(s[2]), std::abs(s[5])});
+    std::printf("  rolled, by layer: %.3f MPa along it, %.3f of that through it\n", most, through / most);
+    CHECK(most > 1 && through < 0.02 * most);
+}
+
 int films(const QString &gfStudy, const QString &out)
 {
     const QJsonObject plain{{"values", QJsonObject{{"YoungsModulus", 4000}, {"PoissonRatio", 0.3}}}};
@@ -488,7 +605,7 @@ int films(const QString &gfStudy, const QString &out)
         m["shrinkage"] = QJsonObject{{"X", x}, {"Y", y}};
         return m;
     };
-    const QJsonArray output{"displacement"};
+    const QJsonArray output{"displacement"}, byLayer{"displacement", "stress by layer"};
     // All but floating: quarter of a film, cut on two planes of symmetry,
     // on springs too soft to matter (the film's own D / L^4 is 3e-7).
     const QJsonArray floating{QJsonObject{{"group", "Low X"}, {"symmetry", true}}, QJsonObject{{"group", "Low Y"}, {"symmetry", true}},
@@ -514,12 +631,24 @@ int films(const QString &gfStudy, const QString &out)
     const double k = 6 * t * (h - t) / (h * h * h);
     const Moved curled = solved(gfStudy, out + "/curled", 1, skin, {{"Skin", shrinking(1e-5, 4e-6)}, {"Core", plain}},
                                 {{"First", "Skin"}, {"Second", "Core"}}, floating,
-                                {{"name", "Curl"}, {"kind", "static"}, {"nonlinear geometry", false}, {"output", output}});
+                                {{"name", "Curl"}, {"kind", "static"}, {"nonlinear geometry", false}, {"output", byLayer}});
     const auto c = curvature(curled);
     std::printf("  curled: %.4f along X and %.4f along Y of laminate theory, twist %.2g of it\n", c[0] / (k * 1e-5), c[1] / (k * 4e-6), c[2] / (k * 1e-5));
     // The skin is the underside (face 5, the lower number): it shrinks, and
     // the film's edges go down.
     CHECK(near(-c[0], k * 1e-5, 0.01) && near(-c[1], k * 4e-6, 0.01) && std::abs(c[2]) < 0.01 * k * 1e-5);
+
+    layersCurled(out + "/curled", t, h);
+
+    // Two like layers, one on the other, held along one edge and pressed: the shear between them is 1.5 q (L - x) / h,
+    // and none at the faces (a beam's, no Poisson's ratio).
+    const QJsonObject halves{{"layers", QJsonArray{QJsonObject{{"thickness", h / 2}}, QJsonObject{}}}};
+    const QJsonObject beam{{"values", QJsonObject{{"YoungsModulus", 4000}, {"PoissonRatio", 0}}}};
+    solved(gfStudy, out + "/sheared", 0.5, halves, {{"Beam", beam}}, {{"First", "Beam"}, {"Second", "Beam"}},
+           {QJsonObject{{"group", "Low X"}, {"fixed", true}}},
+           {{"name", "Press"}, {"kind", "static"}, {"nonlinear geometry", false}, {"output", byLayer},
+            {"loads", QJsonArray{QJsonObject{{"group", "Top"}, {"pressure", 1e-6}}}}});
+    layersSheared(out + "/sheared", 1e-6, h);
 
     // Turned, X and Y change places.
     const Moved turned = solved(gfStudy, out + "/turned", 1, skin, {{"Skin", shrinking(1e-5, 4e-6)}, {"Core", plain}},
@@ -536,7 +665,8 @@ int films(const QString &gfStudy, const QString &out)
                                 {{"First", "Skin"}, {"Second", "Core"}},
                                 {QJsonObject{{"group", "Low X"}, {"displacement", QJsonObject{{"x", 0}, {"z", 0}}}},
                                  QJsonObject{{"group", "Low Y"}, {"symmetry", true}}},
-                                {{"name", "Roll"}, {"kind", "static"}, {"output", output}});
+                                {{"name", "Roll"}, {"kind", "static"}, {"output", byLayer}});
+    layersRolled(out + "/rolled", t, radius);
     double x = 0, z = 0, base = 0;
     int ends = 0, starts = 0;
     for (size_t n = 0; n < rolled.at.size() && n < rolled.by.size(); ++n) {
@@ -566,12 +696,53 @@ int films(const QString &gfStudy, const QString &out)
     CHECK(near(oval, rings, 0.01));
     return failures;
 }
+// A sheet stretched 5 % between two grips, which keep it from narrowing there: in between it is pressed across, a
+// seven-hundredth of the pull, and wrinkles. Bending against the pull gives the wave 2 sqrt(pi) (B / T)^(1/4) sqrt(L)
+// (Cerda and Mahadevan 2003): k^4 B = T (pi / L)^2, B the sheet's stiffness in bending, T its pull for each length.
+int wrinkles(const QString &gfStudy, const QString &out)
+{
+    const double e = 0.05, h = 0.05, length = 250, E = 1000, nu = 0.45;
+    const QJsonObject sheet{{"values", QJsonObject{{"YoungsModulus", E}, {"PoissonRatio", nu}}}};
+    const QJsonObject groups{{"First", QJsonObject{{"solids", QJsonArray{1}}}}, {"Low X", QJsonObject{{"faces", QJsonArray{1}}}},
+                             {"Grip", QJsonObject{{"faces", QJsonArray{2}}}}, {"Low Y", QJsonObject{{"faces", QJsonArray{3}}}}};
+    const Moved m = solved(gfStudy, out, 3, {{"uneven", 0.2}}, {{"Sheet", sheet}}, {{"First", "Sheet"}},
+                           {QJsonObject{{"group", "Low X"}, {"symmetry", true}}, QJsonObject{{"group", "Low Y"}, {"symmetry", true}}},
+                           {{"name", "Stretch"}, {"kind", "static"}, {"nonlinear geometry", true}, {"output", QJsonArray{"displacement"}},
+                            {"increments", QJsonObject{{"initial", 0.005}, {"max", 0.025}, {"min", 1e-7}}},
+                            {"loads", QJsonArray{QJsonObject{{"group", "Grip"}, {"displacement", QJsonObject{{"x", e * length / 2}, {"y", 0}, {"z", 0}}}}}}},
+                           {}, "film-sheet.step", groups);
+    // Across its middle: the wave nearest to it, by least squares.
+    std::vector<std::array<double, 2>> line;
+    double low = 1e9, high = -1e9;
+    for (size_t k = 0; k < m.at.size() && k < m.by.size(); ++k)
+        if (std::abs(m.at[k][0]) < 1e-6 && m.at[k][1] < 40) {
+            line.push_back({m.at[k][1] + m.by[k][1], m.by[k][2]});
+            low = std::min(low, m.by[k][2]), high = std::max(high, m.by[k][2]);
+        }
+    double wave = 0, least = 1e99;
+    for (double w = 6; w < 40; w += 0.1) {
+        double n = 0, c = 0, cc = 0, z = 0, cz = 0, zz = 0;
+        for (const auto &[y, up] : line) {
+            const double k = std::cos(2 * pi * y / w);
+            ++n, c += k, cc += k * k, z += up, cz += k * up, zz += up * up;
+        }
+        const double b = (n * cz - c * z) / (n * cc - c * c), a = (z - b * c) / n, left = zz - a * z - b * cz;
+        if (left < least)
+            least = left, wave = w;
+    }
+    const double by = 2 * std::sqrt(pi) * std::pow(h * h / (12 * (1 - nu * nu) * e), 0.25) * std::sqrt(length);
+    std::printf("  wrinkled: waves of %.1f mm (%.1f by the law), %.2f mm from crest to trough\n", wave, by, high - low);
+    CHECK(line.size() > 20 && near(wave, by, 0.15) && high - low > 5 * h);
+    return failures;
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
     if (argc == 4 && QString(argv[1]) == "--solved")
         return films(argv[2], argv[3]) ? 1 : 0;
+    if (argc == 4 && QString(argv[1]) == "--wrinkled")
+        return wrinkles(argv[2], argv[3]) ? 1 : 0;
     for (auto &[name, run] : cases()) {
         const int before = failures;
         run();

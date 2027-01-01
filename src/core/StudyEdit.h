@@ -133,6 +133,10 @@ bool removeMapped(const QString &folder, const QString &group, QString *error);
 bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error);
 // How much a material takes, by core::limitKey, in the study's units (study spec 4.3, "Limits"); none: no limits.
 bool setLimits(const QString &folder, const QString &material, const std::map<QString, double> &limits, QString *error);
+// The mesh step's thin film as study.json has it (study spec 2.1, "film"), or nothing for a solid as any other. What a
+// film cannot be meshed with is refused, and why said; an order of 1 goes, a film's elements being quadratic.
+bool setFilm(const QString &folder, const QString &meshStep, const std::optional<QJsonObject> &film, QString *error);
+
 // How a material swells in water, or nothing when it does not, and its solid's law (study spec 4.3, "Swelling", "Law").
 bool setSwelling(const QString &folder, const QString &material, const std::optional<Swelling> &swelling, bool neoHookean, QString *error);
 // Every solve step of the study given to the toolkit of this id, its inputs and parameters kept.

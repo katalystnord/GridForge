@@ -86,6 +86,7 @@ add_library(gf_calculix STATIC
     calculix/FrdToVtk.cpp
     calculix/Limits.cpp calculix/Limits.h
     calculix/MaterialAxes.cpp
+    calculix/LayerStress.cpp
     calculix/BoltCut.cpp
     calculix/FrequencyResponse.cpp
     calculix/Impact.cpp
@@ -177,6 +178,7 @@ add_library(gf_gui STATIC
     gui/OrientationForm.cpp
     gui/LimitsForm.cpp
     gui/SwellingForm.cpp
+    gui/FilmForm.cpp
     gui/MappedForm.cpp
     gui/MappedLook.cpp
     gui/Picture.cpp

@@ -1501,7 +1501,17 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         // (its results' ERROR, "STR(%)"): what a later mesh is sized by.
         {"stress error", {false, "ERR"}},
         // Worked out from the stress when the results are read (calculix/MaterialAxes).
-        {gf::core::kStressInMaterialAxes, {false, "S"}}};
+        {gf::core::kStressInMaterialAxes, {false, "S"}},
+        // From the prisms' own points (calculix/LayerStress).
+        {gf::core::kStressByLayer, {false, "S"}}};
+    const bool byLayer = std::any_of(setup.steps.begin(), setup.steps.end(), [](const auto &s) { return s.output.contains(gf::core::kStressByLayer); });
+    if (byLayer) {
+        bool film = true;
+        for (vtkIdType c = 0; c < mesh.points.front().grid->GetNumberOfCells(); ++c)
+            film = film && mesh.points.front().grid->GetCellType(c) == VTK_QUADRATIC_WEDGE;
+        if (!film)
+            fault(QString("output \"%1\" is a film's, meshed as one (the mesh step's \"film\"); this mesh is not").arg(gf::core::kStressByLayer));
+    }
     // The forces in effect, each group's share at each node and direction.
     // ccx adds what one step gives a node twice, but a later step's replaces
     // an earlier one's (forcadd.f, 2.23): so where a step's force meets
@@ -2449,6 +2459,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             deck += "*NODE FILE" + when + "\n" + node.join(", ") + "\n";
         if (!element.isEmpty())
             deck += "*EL FILE" + when + "\n" + element.join(", ") + "\n";
+        if (step.output.contains(gf::core::kStressByLayer))
+            deck += "*EL PRINT, ELSET=EALL, GLOBAL=YES" + when + "\nS\n";
         // ccx counts a thermal stress step over time as dynamic and wants its
         // energies set up from the first step ("energy output requests, if any,
         // must be specified in the first step"): one asked for does it.

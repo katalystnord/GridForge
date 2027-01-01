@@ -35,7 +35,9 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <random>
 
 namespace gf::mesh {
 namespace {
@@ -491,8 +493,29 @@ FilmLevels filmLevels(const std::vector<FilmLayer> &given, double thickness, dou
     return out;
 }
 
+std::vector<double> unevenness(const std::vector<std::array<double, 3>> &at, double uneven, double shortest, double longest)
+{
+    std::mt19937 dice(1);  // its numbers are the same on every platform; what the library makes of them is not
+    auto thrown = [&] { return double(dice()) / 4294967296.0; };
+    std::vector<double> up(at.size(), 0);
+    const int waves = 48;
+    for (int w = 0; w < waves; ++w) {
+        const double length = shortest * std::pow(std::max(longest / shortest, 1.0), double(w) / (waves - 1));
+        const double z = 2 * thrown() - 1, turn = 2 * std::numbers::pi * thrown(), from = 2 * std::numbers::pi * thrown(), r = std::sqrt(1 - z * z);
+        const double way[3] = {r * std::cos(turn), r * std::sin(turn), z};
+        for (size_t k = 0; k < at.size(); ++k)
+            up[k] += std::cos(2 * std::numbers::pi / length * (way[0] * at[k][0] + way[1] * at[k][1] + way[2] * at[k][2]) + from);
+    }
+    double most = 0;
+    for (double v : up)
+        most = std::max(most, std::abs(v));
+    for (double &v : up)
+        v *= most > 0 ? uneven / most : 0;
+    return up;
+}
+
 QString meshFilm(const TopoDS_Shape &whole, const netgen::OCCGeometry &numbers, const FilmShape &film,
-                 const FilmLevels &levels, const std::map<int, double> &sizes, netgen::MeshingParameters parameters,
+                 const FilmLevels &levels, double uneven, const std::map<int, double> &sizes, netgen::MeshingParameters parameters,
                  FilmMesh &out)
 {
     TopTools_IndexedMapOfShape faces, edges;
@@ -610,6 +633,20 @@ QString meshFilm(const TopoDS_Shape &whole, const netgen::OCCGeometry &numbers, 
             return QString("the film's other side is not across from its point %1, %2, %3")
                 .arg(number(column.from.X()), number(column.from.Y()), number(column.from.Z()));
         column.node.assign(size_t(2 * layers + 1), -1);
+    }
+    if (uneven > 0) {
+        std::vector<std::array<double, 3>> at;
+        Bnd_Box box;
+        for (const auto &[pi, column] : columns) {
+            at.push_back({column.from.X(), column.from.Y(), column.from.Z()});
+            box.Add(column.from);
+        }
+        const std::vector<double> up = unevenness(at, uneven * film.thickness, 4 * parameters.maxh, std::sqrt(box.SquareExtent()));
+        size_t k = 0;
+        for (auto &[pi, column] : columns) {
+            const gp_Vec by = gp_Vec(column.to, column.from) * (up[k++] / film.thickness);
+            column.from.Translate(by), column.to.Translate(by);
+        }
     }
     // Level by level, so that the two sides' nodes are the first and last.
     for (int h = 0; h <= 2 * layers; ++h)

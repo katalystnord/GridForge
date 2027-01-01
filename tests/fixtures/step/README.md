@@ -31,6 +31,7 @@ any mesher.
 | `round-bar.step` | a cylinder along x, 200 mm long, radius 5 | pi x 25 x 200 mm3 |
 | `pressed-bars.step` | two bars of 10 x 10 x 100 mm end to end along x, two solids | 10000 mm3 each |
 | `film.step` | a flat film 20 x 20 x 0.05 mm at the origin (faces 5: z = 0, 6: z = 0.05) | 20 mm3 |
+| `film-sheet.step` | a quarter of a sheet 250 x 100 x 0.05 mm, from its middle (faces 1: x = 0, 2: x = 125, 3: y = 0) | 312.5 mm3 |
 | `film-hole.step` | the same with a round hole of radius 2 in its middle | 0.05 (400 - 4 pi) = 19.371681 mm3 |
 | `film-roll.step` | a film closed into a tube along z, 20 long, radius 5 inside, 0.05 thick | 20 pi (5.05^2 - 5^2) = 31.573006 mm3 |
 | `film-bend.step` | a formed film 0.1 thick, 8 wide: 10 flat, a quarter turn of radius 1 inside, 10 flat | 8 (2 + pi/4 (1.1^2 - 1)) = 17.319469 mm3 |

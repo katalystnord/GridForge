@@ -16,6 +16,7 @@
 #include "mesh/Groups.h"
 #include "mesh/Mesher.h"
 #include "mesh/Surface.h"
+#include "gui/FilmForm.h"
 #include "gui/CurvePlot.h"
 #include "gui/TimePlot.h"
 #include "core/MaterialCard.h"
@@ -1119,6 +1120,74 @@ private slots:
     }
 
     // A gel: its swelling typed in the material's Properties, in degrees Celsius, and FEBio chosen to solve it.
+    void a_part_is_meshed_as_a_film_layer_by_layer()
+    {
+        QTemporaryDir dir;
+        QString error, note;
+        const QString study = dir.filePath("tape");
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/film.step", 4, &error), qPrintable(error));
+        QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
+        QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Under", {5}, {}, {}}, &error), qPrintable(error));
+        QVERIFY2(gf::core::addMaterial(study, "Glue", {{"YoungsModulus", 1}, {"PoissonRatio", 0.45}}, {}, &error), qPrintable(error));
+        QVERIFY2(gf::core::giveMaterial(study, "Part", "Glue", &note, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1500, 1400);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        // Not waited for: as tetrahedra so thin a part takes minutes, and a film must be had without them.
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto *ask = w.findChild<QAction *>("giveFilm"), *layers = w.findChild<QAction *>("askLayers");
+        auto film = [&] { return gf::core::readStudy(study, &error).stepsOf("mesh").front()->parameters.value("film").toObject(); };
+        QVERIFY(ask && layers && !layers->isVisible());  // no film, nothing asked about layers
+        tree->setCurrentItem(findItem(tree, "Mesh"));
+        QVERIFY(!props->findChild<QWidget *>("filmForm") && ask->isEnabled());
+        ask->trigger();
+        auto *table = props->findChild<QTableWidget *>("film:layers");
+        QVERIFY(table && table->rowCount() == 1);
+        props->findChild<QPushButton *>("addLayer")->click();
+        QCOMPARE(table->rowCount(), 2);
+        // Two without a thickness: refused, and the study as it was.
+        props->findChild<QPushButton *>("applyFilm")->click();
+        QVERIFY(messages->toPlainText().contains("Cannot mesh it as a film") && film().isEmpty());
+        table->item(0, 0)->setText("0.01");
+        table->item(1, 1)->setText("3");
+        auto *from = props->findChild<QComboBox *>("film:from");
+        from->setCurrentIndex(from->findText("Under"));
+        props->findChild<QLineEdit *>("film:uneven")->setText("20");
+        // Drawn as typed, before anything is applied, and the thin one is there to be seen.
+        auto *picture = props->findChild<gf::gui::LayersPicture *>("filmPicture");
+        QVERIFY(picture && picture->layers().size() == 2 && picture->layers()[0].thickness == 0.01 && picture->layers()[1].elements == 3);
+        const auto high = gf::gui::layerHeights({{0.001, 1}, {1, 1}}, 100, 20);
+        QVERIFY(high[0] > 20 && high[0] < 21 && qAbs(high[0] + high[1] - 100) < 1e-9);
+        props->findChild<QPushButton *>("applyFilm")->click();
+        QTRY_VERIFY(!film().isEmpty());
+        const QJsonArray given = film().value("layers").toArray();
+        QCOMPARE(given.size(), 2);
+        QCOMPARE(given[0].toObject().value("thickness").toDouble(), 0.01);
+        QVERIFY(!given[1].toObject().contains("thickness") && given[1].toObject().value("elements").toInt() == 3);
+        QCOMPARE(film().value("from").toString(), QString("Under"));
+        QCOMPARE(film().value("uneven").toDouble(), 0.2);
+        QTRY_VERIFY(findItem(tree, "Mesh")->text(1).contains("a thin film of 2 layers"));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing() && messages->toPlainText().contains("wedges"), 30000);
+        QVERIFY(layers->isVisible() && !ask->isEnabled() && !layers->isEnabled());
+        tree->setCurrentItem(findItem(tree, "Step 1"));
+        QVERIFY(layers->isEnabled() && !layers->isChecked());
+        layers->trigger();
+        QTRY_VERIFY(gf::core::readStudy(study, &error).setup.steps.front().output.contains(gf::core::kStressByLayer));
+        QTRY_VERIFY(layers->isChecked());
+        tree->setCurrentItem(findItem(tree, "Mesh"));
+        if (const QString to = qEnvironmentVariable("GF_FILM_PNG"); !to.isEmpty()) {
+            QTest::qWait(500);
+            props->findChild<QWidget *>("filmForm")->grab().save(to);
+        }
+        QTRY_VERIFY(props->findChild<QPushButton *>("removeFilm"));
+        props->findChild<QPushButton *>("removeFilm")->click();
+        QTRY_VERIFY(film().isEmpty());
+        QVERIFY(!layers->isVisible());
+    }
+
     void a_material_swells_and_the_study_is_given_to_febio()
     {
         QTemporaryDir dir;

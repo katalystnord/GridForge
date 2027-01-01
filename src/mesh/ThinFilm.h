@@ -47,6 +47,9 @@ struct FilmRecipe {
     // the way its first face looks, or to its "back". 0: the geometry is a solid.
     double thickness = 0;
     QString surface = "middle";
+    // How far from even it is, as a share of its thickness: no film is perfectly flat, and a solve of one that is
+    // stays flat where a film wrinkles or buckles.
+    double uneven = 0;
     bool operator==(const FilmRecipe &) const = default;
 };
 
@@ -74,6 +77,10 @@ FilmShape filmOf(const TopoDS_Shape &solid, int from = 0);
 // *error, where it has a solid already, is not one smooth surface, or is bent
 // too tight for the thickness.
 TopoDS_Shape filmOfSurface(const TopoDS_Shape &surface, double thickness, const QString &where, QString *error);
+
+// How high an uneven film stands at each place, `uneven` at the most: waves of every length from `shortest` to
+// `longest`, every way, and the same each time.
+std::vector<double> unevenness(const std::vector<std::array<double, 3>> &at, double uneven, double shortest, double longest);
 
 // The coarsest a film may be on one of its faces as it is curved: the root of
 // its smallest radius times the thickness. Infinity for a flat face.

@@ -60,6 +60,8 @@ Orientation turnedY(const std::optional<Orientation> &now, const std::array<doub
 
 // The output a step asks for the stress along the material's own axes by.
 extern const char *const kStressInMaterialAxes;  // "stress in material axes"
+// And for a film's stress at both sides of each layer, each layer's its own.
+extern const char *const kStressByLayer;  // "stress by layer"
 
 // The model's axis most square to `v`; of two as square, the first.
 std::array<double, 3> mostSquare(const std::array<double, 3> &v);

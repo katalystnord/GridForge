@@ -455,6 +455,20 @@ CASE(a_step_can_ask_for_the_stress_error)
     CHECK(deck.contains("*NODE FILE\nU\n*EL FILE\nS, ERR\n"));
 }
 
+// The box is of bricks or tetrahedra: no film, so there are no layers to tell of.
+CASE(stress_by_layer_is_for_a_film_alone)
+{
+    QString error;
+    deckWith([](QJsonObject &o) {
+        QJsonArray steps = o["steps"].toArray();
+        QJsonObject st = steps[0].toObject();
+        st["output"] = QJsonArray{"displacement", "stress by layer"};
+        steps[0] = st;
+        o["steps"] = steps;
+    }, &error);
+    CHECK(error.contains("stress by layer") && error.contains("this mesh is not"));
+}
+
 CASE(a_plastic_material_is_included_and_turns_on_large_displacements)
 {
     QString error;

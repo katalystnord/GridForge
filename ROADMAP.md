@@ -459,9 +459,11 @@ time, tape on a wet cardboard box. Notes, checks and what is still to come:
 - [x] A film is known as one and meshed with 15-node prisms, by layers
 - [x] Shrinkage: stress frozen into a layer, and curl
 - [x] CAD surfaces with a thickness
-- [ ] Stress in all directions by layer, and peeling between layers
-- [ ] Wrinkles
-- [ ] The window: a film and its layers in the mesh's Properties
+- [x] Stress in all directions by layer, and what pulls and shears the layers apart
+- [x] Wrinkles
+- [x] The window: a film and its layers in the mesh's Properties
+- [ ] The energy it takes to peel a layer off from its rim
+- [ ] A film on a thick part
 
 ## Theme: foams and cellular materials (David, 2026-11-18)
 

@@ -40,6 +40,7 @@ QString way(const Vec &v)
 } // namespace
 
 const char *const kStressInMaterialAxes = "stress in material axes";
+const char *const kStressByLayer = "stress by layer";
 
 const QStringList &valuesByDirection()
 {

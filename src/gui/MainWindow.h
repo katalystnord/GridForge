@@ -676,6 +676,8 @@ private:
     QString m_limitsFor;  // the material whose limits were asked for, until it has some
     QAction *m_giveLimits = nullptr;
     QString m_swellingFor;  // as m_limitsFor
+    QString m_filmFor;  // the mesh step a film was asked for, until it is one
+    QAction *m_giveFilm = nullptr, *m_askLayers = nullptr;
     QAction *m_giveSwelling = nullptr;
     QMenu *m_solveWith = nullptr;
     QAction *m_giveDirections = nullptr, *m_giveMapped = nullptr, *m_askMaterialAxes = nullptr;

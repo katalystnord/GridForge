@@ -784,6 +784,15 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_thin_film --solved $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/films)
     set_tests_properties(ccx_presses_and_curls_films_as_by_hand PROPERTIES
         ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
+    add_test(NAME ccx_stretches_a_sheet_until_it_wrinkles
+        COMMAND test_thin_film --wrinkled $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/wrinkled)
+    set_tests_properties(ccx_stretches_a_sheet_until_it_wrinkles PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=4" PROCESSORS 4 TIMEOUT 600)
+    # NEGATIVE CHECKS, 2027-01-01, each planted alone and seen red: a prism's two sides changed over
+    # (test_layer_stress, and the film curled, sheared and rolled); what the film's bend pulls by left out (rolled);
+    # the shear between two layers taken straight and not as a parabola (sheared); the sheet left perfectly flat,
+    # "uneven" 0, which then never wrinkles. In the window (walkthrough, a_part_is_meshed_as_a_film_layer_by_layer):
+    # a film that cannot be meshed not refused when applied; the picture's layers drawn to scale.
     # 10 MPa along x, the material's X 30 degrees off: 7.5 along its X, 2.5 along its Y, 4.33 of shear
     # by hand, held against 80, 2 and 6 (fixtures/limits, box-by-direction-turned's set-up).
     # NEGATIVE CHECKS, 2026-12-30, each planted alone and seen red: a pull held against the compression's limit
@@ -1213,6 +1222,10 @@ target_link_libraries(test_thin_film PRIVATE gf_mesh)
 target_compile_definitions(test_thin_film PRIVATE
     GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME a_thin_film_is_meshed_as_one COMMAND test_thin_film)
+# Its stress layer by layer (calculix/LayerStress).
+add_executable(test_layer_stress test_layer_stress.cpp)
+target_link_libraries(test_layer_stress PRIVATE gf_calculix)
+add_test(NAME a_films_stress_is_read_layer_by_layer COMMAND test_layer_stress)
 # Negative, surfaces alone: half the thickness not taken off for "middle": red;
 # the faces across numbered before the surface's own: red.
 # NEGATIVE CHECKS, 2027-01-01, each planted alone and seen red: a prism's middle

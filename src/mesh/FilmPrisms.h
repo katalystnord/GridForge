@@ -32,7 +32,7 @@ struct FilmMesh {
 // element for some faces, as film's numbers; on a rim face it holds along
 // the edges it has on the side. Empty, or why it could not.
 QString meshFilm(const TopoDS_Shape &whole, const netgen::OCCGeometry &numbers, const FilmShape &film,
-                 const FilmLevels &levels, const std::map<int, double> &sizes, netgen::MeshingParameters parameters,
+                 const FilmLevels &levels, double uneven, const std::map<int, double> &sizes, netgen::MeshingParameters parameters,
                  FilmMesh &out);
 
 } // namespace gf::mesh

@@ -2087,6 +2087,48 @@ bool setSwelling(const QString &folder, const QString &material, const std::opti
         error);
 }
 
+bool setFilm(const QString &folder, const QString &meshStep, const std::optional<QJsonObject> &film, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonArray steps = root.value("steps").toArray();
+            for (qsizetype k = 0; k < steps.size(); ++k) {
+                QJsonObject step = steps[k].toObject(), parameters = step.value("parameters").toObject();
+                if (step.value("id").toString() != meshStep || step.value("kind").toString() != "mesh")
+                    continue;
+                if (film && step.value("by").toString() != "gridforge") {
+                    if (e)
+                        *e = "GridForge's own mesher makes films; this mesh is another's";
+                    return QJsonObject();
+                }
+                parameters.remove("film");
+                if (film) {
+                    parameters["film"] = *film;
+                    if (parameters.value("order").toInt(2) == 1)
+                        parameters.remove("order");
+                }
+                step["parameters"] = parameters;
+                steps[k] = step;
+                root["steps"] = steps;
+                // As the mesher will be told it: refused here and not at the next mesh.
+                QString why;
+                meshParameters(parameters, readStudyJson(root, folder, &why).setup, &why);
+                if (!why.isEmpty()) {
+                    if (e)
+                        *e = why;
+                    return QJsonObject();
+                }
+                return root;
+            }
+            if (e)
+                *e = QString("there is no mesh step named %1").arg(meshStep);
+            return QJsonObject();
+        },
+        error);
+}
+
 bool solveWith(const QString &folder, const QString &toolkit, QString *error)
 {
     return rewriteStudy(

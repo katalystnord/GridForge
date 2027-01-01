@@ -148,6 +148,9 @@ Model write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh)
             fault(where + "it takes earlier loads away, which FEBio here does not do yet; CalculiX does");
         if (!step.raw.isEmpty())
             fault(where + "it has keyword lines given by hand, which are CalculiX's");
+        for (const QString &o : step.output)
+            if (!QStringList{"displacement", "stress", "reaction"}.contains(o))
+                out.notes << where + QString("output \"%1\" is not given by FEBio here").arg(o);
         const double period = step.increments.period.value_or(1);
         const double most = step.increments.max.value_or(period / 10), first = std::min(step.increments.initial.value_or(period / 10), most);
         increments.push_back({first, step.increments.min.value_or(first * 1e-4), most});
