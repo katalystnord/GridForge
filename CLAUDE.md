@@ -100,8 +100,10 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   goes in only if it completes one of the two paths end to end; the rest
   waits (ROADMAP, Release 1.0).
 - **Platforms (David, 2026-12-12):** Linux, Windows and macOS are the
-  target platforms. On Linux, the AppImage and the Ubuntu .deb packages
-  for now; other distributions' packages (Flatpak, RPM) wait. The
+  target platforms. On Linux, the Ubuntu .deb packages; the AppImage
+  is dropped after 1.0 (David, 2027-01-01: toolkits are installed as .deb
+  packages, which it could not use); other distributions' packages (Flatpak,
+  RPM) wait. The
   Windows and macOS installers ship unsigned (David, 2026-12-14): no
   Apple notarisation, no Windows certificate. macOS is parked (David,
   2026-12-24): no release waits for it, CI builds it only when asked, and

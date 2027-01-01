@@ -778,6 +778,15 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
 
 ## Phase 7: More toolkits (M each)
 
+- A Toolkits window: every toolkit in a row, with what it does, its license,
+  its version, and whether it is ready, missing or turned off. Turning one
+  off is a setting of GridForge's and removes nothing. On Ubuntu a toolkit is
+  a .deb package, fetched, checked and handed to the system's own installer
+  (David, 2027-01-01); on Windows an installer. The user's own toolkits stay in
+  `~/.local/share/GridForge/toolkits`.
+- The AppImage goes (David, 2027-01-01), from the next release on: its step
+  in release.yml, tools/appimage, README, NOTICE and the web page. 1.0's stays
+  on its release page, and the texts about 1.0 stand until then.
 - Python: a reference toolkit and a small job-folder library, for a
   user's own solver or post-processing.
   Started 2026-12-24, for after 1.0: the `gridforge.toolkit` module, a small
