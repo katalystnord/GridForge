@@ -1,0 +1,113 @@
+{
+ "format": "gridforge-study",
+ "version": "1.0",
+ "setup": {
+  "units": "mm-N-s",
+  "groups": {
+   "Gel": {
+    "solids": [
+     1
+    ]
+   },
+   "X0": {
+    "faces": [
+     1
+    ]
+   },
+   "End": {
+    "faces": [
+     2
+    ]
+   },
+   "Y0": {
+    "faces": [
+     3
+    ]
+   },
+   "Z0": {
+    "faces": [
+     5
+    ]
+   }
+  },
+  "materials": {
+   "Gel": {
+    "values": {
+     "YoungsModulus": 0.5,
+     "PoissonRatio": 0.2
+    },
+    "swelling": {
+     "fixed charge": 200,
+     "water": 0.8,
+     "bath": 300
+    }
+   }
+  },
+  "assign": {
+   "Gel": "Gel"
+  },
+  "supports": [
+   {
+    "group": "X0",
+    "symmetry": true
+   },
+   {
+    "group": "Y0",
+    "symmetry": true
+   },
+   {
+    "group": "Z0",
+    "symmetry": true
+   }
+  ],
+  "steps": [
+   {
+    "name": "Pressed",
+    "kind": "static",
+    "loads": [
+     {
+      "group": "End",
+      "pressure": 0.02
+     }
+    ],
+    "output": [
+     "displacement",
+     "stress",
+     "reaction"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "id": "part",
+   "kind": "input",
+   "file": "gel.step"
+  },
+  {
+   "id": "mesh",
+   "kind": "mesh",
+   "by": "gridforge",
+   "inputs": {
+    "geometry": "part.file"
+   },
+   "parameters": {
+    "maxSize": 5,
+    "order": 2
+   }
+  },
+  {
+   "id": "solve",
+   "kind": "solve",
+   "by": {
+    "toolkit": "febio"
+   },
+   "inputs": {
+    "mesh": "mesh.mesh"
+   },
+   "parameters": {
+    "kind": "structural.static"
+   }
+  }
+ ]
+}

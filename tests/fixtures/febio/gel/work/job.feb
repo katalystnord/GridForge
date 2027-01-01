@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- written by GridForge 1.1.0 (build v1.0.0-148-g22b646010fa9-dirty); units mm-N-s -->
+<febio_spec version="4.0">
+<Module type="solid"/>
+<Control>
+  <analysis>STATIC</analysis>
+  <time_steps>20</time_steps>
+  <step_size>0.10000000000000001</step_size>
+  <plot_zero_state>0</plot_zero_state>
+  <time_stepper type="default"><max_retries>10</max_retries><opt_iter>12</opt_iter><dtmin>1.0000000000000001e-05</dtmin><dtmax lc="3">1</dtmax><aggressiveness>0</aggressiveness></time_stepper>
+  <solver type="solid"><symmetric_stiffness>symmetric</symmetric_stiffness><dtol>1e-6</dtol><etol>1e-6</etol><rtol>0</rtol><max_refs>25</max_refs><qn_method type="BFGS"><max_ups>0</max_ups></qn_method></solver>
+</Control>
+<Globals><Constants><T>293.14999999999998</T><R>8.3144626179999995e-06</R><Fc>0</Fc></Constants></Globals>
+<Material>
+  <!-- Gel -->
+  <material id="1" name="m1" type="solid mixture">
+    <solid type="isotropic elastic"><density>1</density><E>0.5</E><v>0.20000000000000001</v></solid>
+    <solid type="Donnan equilibrium"><density>1</density><phiw0>0.80000000000000004</phiw0><cF0 lc="1">200</cF0><bosm>300</bosm><Phi>1</Phi></solid>
+  </material>
+</Material>
+<Mesh>
+  <Nodes name="all">
+    <node id="1">0,0,0</node>
+    <node id="2">0,0,30</node>
+    <node id="3">0,20,0</node>
+    <node id="4">0,20,30</node>
+    <node id="5">10,0,0</node>
+    <node id="6">10,0,30</node>
+    <node id="7">10,20,0</node>
+    <node id="8">10,20,30</node>
+    <node id="9">0,0,14.354562189661998</node>
+    <node id="10">0,9.2939111149725999,0</node>
+    <node id="11">0,20,14.354562189661998</node>
+    <node id="12">0,9.2939111149725999,30</node>
+    <node id="13">10,0,8.9845446442054993</node>
+    <node id="14">10,0,20.652679147419789</node>
+    <node id="15">10,9.2939111149725999,0</node>
+    <node id="16">10,20,8.9845446442054993</node>
+    <node id="17">10,20,20.652679147419789</node>
+    <node id="18">10,9.2939111149725999,30</node>
+    <node id="19">10,9.949393808242414,14.870342469750645</node>
+  </Nodes>
+  <Elements type="tet4" name="d1">
+    <elem id="1">9,10,19,13</elem>
+    <elem id="2">10,11,19,16</elem>
+    <elem id="3">9,12,14,19</elem>
+    <elem id="4">10,15,16,19</elem>
+    <elem id="5">2,9,12,14</elem>
+    <elem id="6">8,12,17,18</elem>
+    <elem id="7">11,12,19,17</elem>
+    <elem id="8">2,12,18,14</elem>
+    <elem id="9">1,5,15,13</elem>
+    <elem id="10">9,10,11,19</elem>
+    <elem id="11">4,11,17,12</elem>
+    <elem id="12">12,17,18,19</elem>
+    <elem id="13">1,9,13,10</elem>
+    <elem id="14">9,13,19,14</elem>
+    <elem id="15">4,8,12,17</elem>
+    <elem id="16">1,10,13,15</elem>
+    <elem id="17">10,13,15,19</elem>
+    <elem id="18">9,11,12,19</elem>
+    <elem id="19">7,10,15,16</elem>
+    <elem id="20">3,7,16,10</elem>
+    <elem id="21">3,10,16,11</elem>
+    <elem id="22">2,6,14,18</elem>
+    <elem id="23">12,14,19,18</elem>
+    <elem id="24">11,16,17,19</elem>
+  </Elements>
+  <!-- X0 -->
+  <NodeSet name="n1">1,2,3,4,9,10,11,12</NodeSet>
+  <!-- Y0 -->
+  <NodeSet name="n2">1,2,5,6,9,13,14</NodeSet>
+  <!-- Z0 -->
+  <NodeSet name="n3">1,3,5,7,10,15</NodeSet>
+  <!-- End -->
+  <Surface name="s1">
+    <tri3 id="1">15,16,19</tri3>
+    <tri3 id="2">8,18,17</tri3>
+    <tri3 id="3">5,15,13</tri3>
+    <tri3 id="4">17,18,19</tri3>
+    <tri3 id="5">13,19,14</tri3>
+    <tri3 id="6">13,15,19</tri3>
+    <tri3 id="7">7,16,15</tri3>
+    <tri3 id="8">6,14,18</tri3>
+    <tri3 id="9">14,19,18</tri3>
+    <tri3 id="10">16,17,19</tri3>
+  </Surface>
+</Mesh>
+<MeshDomains>
+  <SolidDomain name="d1" mat="m1"/>
+</MeshDomains>
+<Boundary>
+  <bc name="b1" node_set="n1" type="prescribed displacement"><dof>x</dof><value>0</value><relative>0</relative></bc>
+  <bc name="b2" node_set="n2" type="prescribed displacement"><dof>y</dof><value>0</value><relative>0</relative></bc>
+  <bc name="b3" node_set="n3" type="prescribed displacement"><dof>z</dof><value>0</value><relative>0</relative></bc>
+</Boundary>
+<Loads>
+  <surface_load name="p1" surface="s1" type="pressure"><pressure lc="2">0.02</pressure><linear>0</linear><symmetric_stiffness>1</symmetric_stiffness></surface_load>
+</Loads>
+<LoadData>
+  <load_controller id="1" name="c1" type="loadcurve"><interpolate>LINEAR</interpolate><extend>CONSTANT</extend><points><pt>0,0</pt><pt>1,1</pt></points></load_controller>
+  <load_controller id="2" name="c2" type="loadcurve"><interpolate>LINEAR</interpolate><extend>CONSTANT</extend><points><pt>1,0</pt><pt>2,1</pt></points></load_controller>
+  <load_controller id="3" name="c3" type="loadcurve"><interpolate>STEP</interpolate><extend>CONSTANT</extend><points><pt>0,0.10000000000000001</pt><pt>1,0.10000000000000001</pt><pt>2,0.10000000000000001</pt></points></load_controller>
+</LoadData>
+<Output><plotfile type="febio"><var type="displacement"/><var type="nodal stress"/><var type="reaction forces"/></plotfile></Output>
+</febio_spec>

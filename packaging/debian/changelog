@@ -4,7 +4,8 @@ gridforge (1.1.0-1~dev1) resolute; urgency=medium
     faults mended, toolkits written in Python, Undo, examples to start
     from, and electric fields, currents, their magnetic fields, acoustic
     resonances and piezoelectric ceramic with openCFS, which
-    gridforge-opencfs now carries.
+    gridforge-opencfs now carries; and soft materials, and gels that swell
+    in water, with FEBio, in the new package gridforge-febio.
 
  -- David <david@katalystnord.com>  Sat, 26 Dec 2026 22:02:53 +0100
 

@@ -837,6 +837,10 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   between two.
   Elmer stays in reserve for antennas and waveguides, which openCFS does not
   do. Heat needs neither: ccx has it.
+- FEBio (David, 2027-01-01), a core toolkit, for soft and biological materials; MIT, run as a separate program,
+  built from our public copy with MUMPS in place of Intel's library (tools/build-febio.sh). Built 2027-01-01: static
+  steps, large deformations, gels that swell in water, and its choice in the window ([docs/febio.md](docs/febio.md)). Open
+  there: water that moves over time, tissues with fibers, contact, and Windows.
 - OpenCourant (David, 2027-01-01) for crashes, drops and parts that crush or tear: the
   community's continuation of OpenRadioss, which Siemens took down on 2026-10-01. AGPL-3.0,
   so a separate program, run and never linked. Our copies, to be worked on where it needs it:

@@ -2933,6 +2933,24 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs)
         ENVIRONMENT "GF_CFS=${CMAKE_SOURCE_DIR}/build-opencfs/install/bin/cfs" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)
 endif()
 
+# FEBio behind the toolkit door (febio/Model, PlotFile, Results, the adapter gf-febio; docs/febio.md).
+add_executable(test_febio test_febio.cpp)
+target_link_libraries(test_febio PRIVATE gf_febio)
+target_compile_definitions(test_febio PRIVATE GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME febio_takes_a_static_step_and_its_plot_file_is_read COMMAND test_febio)
+# Blocks that swell, are pressed and pulled, solved end to end where tools/build-febio.sh has built FEBio.
+if(EXISTS ${CMAKE_SOURCE_DIR}/build-febio/install/bin/febio4)
+    add_test(NAME febio_swells_presses_and_pulls_a_block_as_by_hand
+        COMMAND test_febio --solve $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples/swelling-gel ${CMAKE_CURRENT_BINARY_DIR}/febio-blocks)
+    set_tests_properties(febio_swells_presses_and_pulls_a_block_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_FEBIO4=${CMAKE_SOURCE_DIR}/build-febio/install/bin/febio4" SKIP_RETURN_CODE 77 PROCESSORS 4 TIMEOUT 300)
+endif()
+
+# NEGATIVE CHECK, 2027-01-01, FEBio: the blocks solved red with the reactions left as FEBio signs them
+# (three), with supports held by its "zero displacement", of which it tells no reaction (three), and with
+# the swelling left out (four, and two cases of test_febio); test_febio red with an elastic support let
+# through. Without GF_FEBIO4 the solve is skipped (77), not passed: a check of it has to name one.
+
 # OpenFOAM's solid solver behind the toolkit door (openfoam/SolidCase,
 # FieldFile, DualResults; the adapter gf-openfoam): the set-up as its
 # files, worked by hand; what it cannot do refused by name; its own files

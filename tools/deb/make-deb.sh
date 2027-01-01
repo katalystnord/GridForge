@@ -27,6 +27,8 @@ fi
 "$here/tools/build-ccx.sh"
 # openCFS's source (without its own tests) and that of its parts, as its own build fetched and checked them.
 "$here/tools/build-opencfs.sh"
+# FEBio's and MMG's.
+"$here/tools/build-febio.sh"
 
 rm -rf "$build"
 mkdir -p "$build/netgen-tmp"
@@ -47,15 +49,22 @@ git -C "$here/build-opencfs/src" archive --format=tar HEAD -- . ':(exclude)Tests
 cp -R "$here/build-opencfs/obj/cfsdeps/cache/sources" "$build/cfs-tmp/opencfs/fetched/"
 tar cf - -C "$build/cfs-tmp" opencfs | gzip -1 >"$build/gridforge_$version.orig-opencfs.tar.gz"
 
+mkdir -p "$build/febio-tmp/febio/src" "$build/febio-tmp/febio/mmg"
+for part in src mmg; do
+    git -C "$here/build-febio/$part" archive --format=tar HEAD | tar x -C "$build/febio-tmp/febio/$part"
+done
+tar cJf "$build/gridforge_$version.orig-febio.tar.xz" -C "$build/febio-tmp" febio
+
 # The tree dpkg-buildpackage builds: GridForge, each component in the folder
 # named for it (as dpkg-source unpacks them), and debian/.
 tar xJf "$build/gridforge_$version.orig.tar.xz" -C "$build"
-mkdir -p "$src/netgen" "$src/ccx" "$src/spooles" "$src/opencfs"
+mkdir -p "$src/netgen" "$src/ccx" "$src/spooles" "$src/opencfs" "$src/febio"
 tar xJf "$build/gridforge_$version.orig-netgen.tar.xz" -C "$src/netgen" --strip-components=1
 # Its paths start ./CalculiX/: dpkg-source takes that as the one top folder.
 tar xjf "$build/gridforge_$version.orig-ccx.tar.bz2" -C "$src/ccx" --strip-components=2
 tar xzf "$build/gridforge_$version.orig-spooles.tar.gz" -C "$src/spooles"
 tar xzf "$build/gridforge_$version.orig-opencfs.tar.gz" -C "$src/opencfs" --strip-components=1
+tar xJf "$build/gridforge_$version.orig-febio.tar.xz" -C "$src/febio" --strip-components=1
 cp -a "$here/packaging/debian" "$src/debian"
 
 (cd "$src" && dpkg-buildpackage --no-sign >"$build/build.log" 2>&1) || {

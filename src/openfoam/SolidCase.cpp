@@ -109,6 +109,8 @@ SolidCase solidCase(const Setup &setup, const gf::core::PolyMesh &mesh, double t
         return refuse(QString("%1 is for small strains; step \"%2\" asks large displacements").arg(solver, step.name));
     if (!step.raw.isEmpty())
         return refuse(QString("step \"%1\" has keyword lines given by hand, which are CalculiX's").arg(step.name));
+    if (const QString no = gf::core::materialNotTaken(setup, solver); !no.isEmpty())
+        return refuse(no);
     if (!setup.contacts.empty())
         return refuse(QString("%1 has no contact; the set-up has %2").arg(solver).arg(setup.contacts.size()));
 

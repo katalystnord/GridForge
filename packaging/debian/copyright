@@ -92,6 +92,18 @@ Comment: openCFS, https://gitlab.com/openCFS/cfs, at the commit in
  HDF5, Xerces-C, OpenBLAS, ARPACK, METIS, SuperLU, muParser, nanoflann and
  zlib-ng. Each one's license is in its archive, and in the package's doc/parts.
 
+Files: febio/src/*
+Copyright: 2020 University of Utah, The Trustees of Columbia University in the City of New York, and others
+License: Expat
+Comment: FEBio, https://github.com/katalystnord/FEBio, a copy of
+ https://github.com/febiosoftware/FEBio that takes MUMPS for its solver, at the
+ commit in tools/build-febio.sh; shipped as a separate program in gridforge-febio.
+
+Files: febio/mmg/*
+Copyright: 2004-2024 Bx INP, Inria, UBordeaux, UPMC
+License: LGPL-3+
+Comment: MMG, https://github.com/MmgTools/mmg, unchanged; built into FEBio.
+
 Files: debian/*
 Copyright: 2026 Katalyst Nord
 License: LGPL-2.1+
@@ -185,3 +197,12 @@ License: Expat
  EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
  IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
  USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+License: LGPL-3+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU Lesser General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or (at your
+ option) any later version.
+ .
+ On Debian systems, the complete text of the GNU Lesser General Public
+ License version 3 can be found in "/usr/share/common-licenses/LGPL-3".

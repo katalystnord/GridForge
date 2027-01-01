@@ -1,0 +1,21 @@
+{
+  "format": "gridforge-toolkit",
+  "version": "1.0",
+  "id": "febio",
+  "name": "FEBio",
+  "toolkit_version": "1.1.0",
+  "licence": "FEBio: MIT, run as a separate program; this adapter: LGPL-2.1-or-later",
+  "homepage": "https://febio.org/",
+  "stages": [
+    {
+      "stage": "solve",
+      "kinds": ["structural.static"],
+      "features": ["large-deformation", "multi-step", "swelling"],
+      "trust": "solved",
+      "repeatable": true
+    }
+  ],
+  "command": ["gf-febio", "{job}"],
+  "requires": [{"program": "febio4", "version": {"arguments": ["-info"], "pattern": "FEBio version\\s*= ([0-9][0-9.]*[0-9])"}}],
+  "notices": ["FEBio is a registered trademark of its owners; GridForge is not part of it, nor approved by them."]
+}

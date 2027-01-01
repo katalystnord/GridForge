@@ -2061,6 +2061,59 @@ bool setLimits(const QString &folder, const QString &material, const std::map<QS
         error);
 }
 
+bool setSwelling(const QString &folder, const QString &material, const std::optional<Swelling> &swelling, bool neoHookean, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study, setup = root.value("setup").toObject(), materials = setup.value("materials").toObject();
+            if (!materials.contains(material)) {
+                if (e)
+                    *e = QString("there is no material named %1").arg(material);
+                return QJsonObject();
+            }
+            QJsonObject one = materials.value(material).toObject();
+            one.remove("swelling");
+            one.remove("law");
+            if (swelling)
+                one["swelling"] = swellingJson(*swelling);
+            if (neoHookean)
+                one["law"] = "neo-Hookean";
+            materials[material] = one;
+            setup["materials"] = materials;
+            root["setup"] = setup;
+            return root;
+        },
+        error);
+}
+
+bool solveWith(const QString &folder, const QString &toolkit, QString *error)
+{
+    return rewriteStudy(
+        folder,
+        [&](const QJsonObject &study, QString *e) {
+            QJsonObject root = study;
+            QJsonArray steps = root.value("steps").toArray();
+            bool any = false;
+            for (qsizetype k = 0; k < steps.size(); ++k) {
+                QJsonObject s = steps[k].toObject();
+                if (s["kind"] != "solve")
+                    continue;
+                s["by"] = QJsonObject{{"toolkit", toolkit}};
+                steps[k] = s;
+                any = true;
+            }
+            if (!any) {
+                if (e)
+                    *e = "the study has no solve step";
+                return QJsonObject();
+            }
+            root["steps"] = steps;
+            return root;
+        },
+        error);
+}
+
 bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error)
 {
     return rewriteStudy(

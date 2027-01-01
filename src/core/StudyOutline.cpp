@@ -164,6 +164,10 @@ QString toolkitName(const QString &id)
         return "CalculiX";
     if (id == "openfoam")
         return "OpenFOAM";
+    if (id == "opencfs")
+        return "openCFS";
+    if (id == "febio")
+        return "FEBio";
     return id;
 }
 

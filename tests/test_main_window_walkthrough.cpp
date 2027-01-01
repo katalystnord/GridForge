@@ -806,7 +806,7 @@ private slots:
             emit tree->customContextMenuRequested(tree->visualItemRect(findItem(tree, item)).center());
             return names;
         };
-        QCOMPARE(menuOf("Steel"), (QStringList{"giveDirections", "giveLimits", "saveCard", "renameItem", "deleteItem"}));
+        QCOMPARE(menuOf("Steel"), (QStringList{"giveDirections", "giveLimits", "giveSwelling", "saveCard", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Materials"), QStringList{"addMaterial"});
         QCOMPARE(menuOf("Step 1"), (QStringList{"addStep", "renameItem", "deleteItem"}));
         QCOMPARE(menuOf("Geometry"), QStringList{"replaceGeometry"});
@@ -1116,6 +1116,69 @@ private slots:
         w.readMapped("Part", files + "README.md");
         QTRY_VERIFY(messages->toPlainText().contains("Cannot take the file: README.md: values place by place are read from .vti"));
         QVERIFY(!props->findChild<QWidget *>("mappedForm"));
+    }
+
+    // A gel: its swelling typed in the material's Properties, in degrees Celsius, and FEBio chosen to solve it.
+    void a_material_swells_and_the_study_is_given_to_febio()
+    {
+        QTemporaryDir dir;
+        QString error, note;
+        const QString study = dir.filePath("gel");
+        QVERIFY2(gf::core::createStudy(study, QString(GF_FIXTURES) + "/step/box.step", 10, &error), qPrintable(error));
+        QVERIFY2(gf::core::addGroup(study, gf::core::Group{"Part", {}, {1}, {}}, &error), qPrintable(error));
+        QVERIFY2(gf::core::addMaterial(study, "Gel", {{"YoungsModulus", 0.5}, {"PoissonRatio", 0.2}}, {}, &error), qPrintable(error));
+        QVERIFY2(gf::core::giveMaterial(study, "Part", "Gel", &note, &error), qPrintable(error));
+        MainWindow w;
+        w.resize(1500, 1400);
+        w.show();
+        QVERIFY(w.openStudy(study));
+        QTRY_VERIFY_WITH_TIMEOUT(!w.meshing(), 60000);
+        auto *props = w.findChild<QWidget *>("properties");
+        auto *tree = w.findChild<QTreeWidget *>("studyTree");
+        auto *messages = w.findChild<QPlainTextEdit *>("messages");
+        auto now = [&] { return gf::core::readStudy(study, &error); };
+        tree->setCurrentItem(findItem(tree, "Gel"));
+        QVERIFY(!props->findChild<QWidget *>("swellingForm"));  // nothing asked of who did not ask for it
+        w.findChild<QAction *>("giveSwelling")->trigger();
+        auto type = [&](const char *name, const char *text) { props->findChild<QLineEdit *>(name)->setText(text); };
+        QVERIFY(props->findChild<QLineEdit *>("swelling:charge"));
+        type("swelling:charge", "200");
+        props->findChild<QPushButton *>("applySwelling")->click();
+        QVERIFY(messages->toPlainText().contains("needed together") && !now().setup.materials.front().swelling);
+        type("swelling:water", "0.8");
+        type("swelling:bath", "300");
+        type("swelling:temperature", "37");
+        props->findChild<QComboBox *>("swelling:law")->setCurrentIndex(1);
+        props->findChild<QPushButton *>("applySwelling")->click();
+        QTRY_VERIFY(now().setup.materials.front().swelling.has_value());
+        const gf::core::Material gel = now().setup.materials.front();
+        QCOMPARE(gel.swelling->charge, 200.0);
+        QCOMPARE(gel.swelling->water, 0.8);
+        QCOMPARE(gel.swelling->bath, 300.0);
+        QCOMPARE(gel.swelling->temperature, 310.15);
+        QVERIFY(gel.neoHookean && messages->toPlainText().contains("FEBio solves it: Study, Solve With"));
+
+        auto *menu = w.findChild<QMenu *>("solveWith");
+        emit menu->aboutToShow();
+        auto *ccx = menu->findChild<QAction *>("solveWith:calculix"), *febio = menu->findChild<QAction *>("solveWith:febio");
+        QVERIFY(ccx && febio && ccx->isChecked() && !febio->isChecked());
+        QVERIFY(!menu->findChild<QAction *>("solveWith:opencfs"));  // it solves no such study
+        febio->trigger();
+        QTRY_COMPARE(now().stepsOf("solve").front()->by, QString("febio"));
+        QCOMPARE(findItem(tree, "solve")->text(1).section(',', 0, 0), QString("FEBio"));
+        emit menu->aboutToShow();
+        QVERIFY(menu->findChild<QAction *>("solveWith:febio")->isChecked());
+        tree->setCurrentItem(findItem(tree, "Gel"));
+        QTRY_VERIFY(props->findChild<QLineEdit *>("swelling:temperature"));
+        QCOMPARE(props->findChild<QLineEdit *>("swelling:temperature")->text(), QString("37"));
+        if (const QString to = qEnvironmentVariable("GF_SWELLING_PNG"); !to.isEmpty()) {
+            QTest::qWait(500);
+            w.grab().save(to);
+        }
+        type("swelling:charge", "");
+        props->findChild<QComboBox *>("swelling:law")->setCurrentIndex(0);
+        props->findChild<QPushButton *>("applySwelling")->click();
+        QTRY_VERIFY(!now().setup.materials.front().swelling && !now().setup.materials.front().neoHookean);
     }
 
     // A material given values by direction, for those who want them, and turned in a part: by a face picked,

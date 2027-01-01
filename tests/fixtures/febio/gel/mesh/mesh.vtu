@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<VTKFile type="UnstructuredGrid" version="0.1" byte_order="LittleEndian" header_type="UInt32" compressor="vtkZLibDataCompressor">
+  <UnstructuredGrid>
+    <FieldData>
+      <DataArray type="Int64" IdType="1" Name="side faces" NumberOfComponents="5" NumberOfTuples="34" format="appended" RangeMin="12.124355653"         RangeMax="29.563490998"         offset="0"                   />
+      <DataArray type="Int32" Name="edge segments" NumberOfComponents="3" NumberOfTuples="22" format="appended" RangeMin="8.0622577483"         RangeMax="23.021728866"         offset="260"                 />
+      <DataArray type="Float64" Name="edge ends" NumberOfComponents="6" NumberOfTuples="12" format="appended" RangeMin="10"                   RangeMax="51.961524227"         offset="396"                 />
+      <DataArray type="Int32" Name="edge straight" NumberOfTuples="12" format="appended" RangeMin="1"                    RangeMax="1"                    offset="504"                 />
+      <DataArray type="Float64" Name="face thickness" NumberOfTuples="6" format="appended" RangeMin="10"                   RangeMax="30"                   offset="548"                 />
+      <DataArray type="Float64" Name="solid volume" NumberOfTuples="1" format="appended" RangeMin="6000"                 RangeMax="6000"                 offset="600"                 />
+      <DataArray type="Float64" Name="solid centre" NumberOfComponents="3" NumberOfTuples="1" format="appended" RangeMin="18.708286934"         RangeMax="18.708286934"         offset="644"                 />
+      <Array type="String" Name="face kind" NumberOfTuples="6" format="appended" offset="696"                 />
+      <DataArray type="Float64" Name="face area" NumberOfTuples="6" format="appended" RangeMin="200"                  RangeMax="600"                  offset="744"                 />
+      <DataArray type="Float64" Name="face centre" NumberOfComponents="3" NumberOfTuples="6" format="appended" RangeMin="11.180339887"         RangeMax="32.015621187"         offset="804"                 />
+    </FieldData>
+    <Piece NumberOfPoints="19"                   NumberOfCells="24"                  >
+      <PointData>
+        <DataArray type="Int32" Name="node id" format="appended" RangeMin="1"                    RangeMax="19"                   offset="880"                 />
+        <DataArray type="UInt8" Name="set Solid1" format="appended" RangeMin="1"                    RangeMax="1"                    offset="964"                 />
+        <DataArray type="UInt8" Name="set Face1" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1004"                />
+        <DataArray type="UInt8" Name="set Face2" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1052"                />
+        <DataArray type="UInt8" Name="set Face3" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1100"                />
+        <DataArray type="UInt8" Name="set Face4" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1148"                />
+        <DataArray type="UInt8" Name="set Face5" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1196"                />
+        <DataArray type="UInt8" Name="set Face6" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1240"                />
+        <DataArray type="UInt8" Name="set End" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1288"                />
+        <DataArray type="UInt8" Name="set Gel" format="appended" RangeMin="1"                    RangeMax="1"                    offset="1336"                />
+        <DataArray type="UInt8" Name="set X0" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1376"                />
+        <DataArray type="UInt8" Name="set Y0" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1424"                />
+        <DataArray type="UInt8" Name="set Z0" format="appended" RangeMin="0"                    RangeMax="1"                    offset="1472"                />
+      </PointData>
+      <CellData>
+        <DataArray type="Int32" Name="element id" format="appended" RangeMin="1"                    RangeMax="24"                   offset="1516"                />
+        <DataArray type="UInt8" Name="set Solid1" format="appended" RangeMin="1"                    RangeMax="1"                    offset="1608"                />
+        <DataArray type="UInt8" Name="set Gel" format="appended" RangeMin="1"                    RangeMax="1"                    offset="1648"                />
+      </CellData>
+      <Points>
+        <DataArray type="Float64" Name="Points" NumberOfComponents="3" format="appended" RangeMin="0"                    RangeMax="37.416573868"         offset="1688"                />
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="appended" RangeMin=""                     RangeMax=""                     offset="1864"                />
+        <DataArray type="Int64" Name="offsets" format="appended" RangeMin=""                     RangeMax=""                     offset="2072"                />
+        <DataArray type="UInt8" Name="types" format="appended" RangeMin=""                     RangeMax=""                     offset="2188"                />
+      </Cells>
+    </Piece>
+  </UnstructuredGrid>
+  <AppendedData encoding="base64">
+   _AQAAAACAAABQBQAAsQAAAA==eJyFk0cOAjEQBM2yibAB/v9XODB9oKSSfRlZLvWEHrf2O2PFZ8VPnWv7P+F2cBO4teIN3EW4Xt7oWN7o5r6JHrkXuBlc6ntIH+R6eaNjeYeKuXN+k3AHuBFcdO7Sx4B300s/C/phH+TOjl7y2pzJmR73mPuSPrkn9MN8sP2b8c75RY9zsz3g3Kw+/jPzd8W7zZn/0faZe2J+UOctfdAv4+iXcfTBONZvHH0w7gvahxNcAQAAAACAAAAIAQAAUgAAAA==eJwtzgkOgCAMBEAR5BAV/f9nlTgkmw6EQsPyr/olyPTqvPHKkXeOnPR2jrzZHzxzqgdndy7OXHjwzK0Ort56uHAzfzJfcK+bP/s/6nkB00QBzQ==AQAAAACAAABAAgAAPgAAAA==eJxjYCAF2DkQp84EhzpC4rjMRxdHV6+CQx+6OLHq0d1JrDgu89HFCfkX3XxCgJC9MECsv9DV43Y/ADFxEAk=AQAAAACAAAAwAAAADwAAAA==eJxjZGBgYCQBAwABaAANAQAAAACAAAAwAAAAFQAAAA==eJxjYAABFQcGFNoEjbaD0wA2OAKtAQAAAACAAAAIAAAADgAAAA==eJxjYACCgu0OAAMGAWg=AQAAAACAAAAYAAAAFAAAAA==eJxjYAABEQcwxaACpfUcAAoEASc=AQAAAACAAAAkAAAAEQAAAA==eJwryEnMS2UowEsCAOu8DGE=AQAAAACAAAAwAAAAGQAAAA==eJxjYACCA00ODCh0EZz+DwYZcBoALV0TLQ==AQAAAACAAACQAAAAJgAAAA==eJxjYEAGKg4QWs8BlY8uLuKAog1D3ASHepg5MIAubucAAIy7Be8=AQAAAACAAABMAAAALQAAAA==eJwNwwESQCAQAMBTRArF//9qd2aXiEhmVzeLu4fV02b38vZxOH39/AEVFAC/AQAAAACAAAATAAAACwAAAA==eJxjZMQAAADRABQ=AQAAAACAAAATAAAAEgAAAA==eJxjZGRkZAACRigNBAAAfwAJAQAAAACAAAATAAAAEgAAAA==eJxjYGBgYAQCBigNBAAAZQAMAQAAAACAAAATAAAAEgAAAA==eJxjZGRgYARhBggNBAAAbQAIAQAAAACAAAATAAAAEgAAAA==eJxjYGBkZIBgBgYIAwAAXQAIAQAAAACAAAATAAAADwAAAA==eJxjZGAEQxCCEgAAYgAHAQAAAACAAAATAAAAEAAAAA==eJxjYGSAQAYwBpEAAFkABw==AQAAAACAAAATAAAAEgAAAA==eJxjYGBgYAQCBigNBAAAZQAMAQAAAACAAAATAAAACwAAAA==eJxjZMQAAADRABQ=AQAAAACAAAATAAAAEgAAAA==eJxjZGRkZAACRigNBAAAfwAJAQAAAACAAAATAAAAEgAAAA==eJxjZGRgYARhBggNBAAAbQAIAQAAAACAAAATAAAADwAAAA==eJxjZGAEQxCCEgAAYgAHAQAAAACAAABgAAAAMgAAAA==eJwNw4cNgDAMALCwyyxl/38ptuQqImobWzt7B5Ojk7OLq5vZ3eLh6eXt4+vnDykAAS0=AQAAAACAAAAYAAAACwAAAA==eJxjZMQOAAFEABk=AQAAAACAAAAYAAAACwAAAA==eJxjZMQOAAFEABk=AQAAAACAAADIAQAAcAAAAA==eJxjYCAF2Dmg8k0csKlCiMPUq+BQhy6Orh7dfHRxdPcwMOj8e6jTuVUHLv69srWlepoSTnfiV4/pfoGFATZiPxQxxP984vgtutwELo7dXoT7sZtj4oDfHIR7VG/9+ij2TNnB+ox5+9y9ug4AljA3Tg==AQAAAACAAAAAAwAAiQAAAA==eJyFkkkOwCAMA1u6b0D7/8f20MxlJNRcLJzEDoG1+2ILfAJP8bvyJXANPAIv1dGf1Ue+/9FZxNfAW3ORf1TXK08f+sSoObk/c7X2MIjH9xB6bvoJfLx38/QxP/6tPRHooZN/eHzwb+15lo7fOamuqD7pTB4/3m8K5N7ssfXv/D/Qrap7AW9aBDo=AQAAAACAAADAAAAARAAAAA==eJwtxRECgDAAAMBgEAyCIAiCIAiCIBgEQTAYBEHQ/18RdCcXql/t6MatO/cePHry7MWrNyfvPnw6u/jy7cevP0XPBLE=AQAAAACAAAAYAAAACwAAAA==eJzj4sIOAAvQAPE=
+  </AppendedData>
+</VTKFile>

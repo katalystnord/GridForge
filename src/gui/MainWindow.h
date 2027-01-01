@@ -64,6 +64,7 @@ class QToolBar;
 class QDoubleSpinBox;
 class QDockWidget;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QSlider;
 class QPlainTextEdit;
@@ -509,6 +510,7 @@ private:
     // Whether the study has steps after its first solve that the window
     // does not run itself, and that run starting.
     QString m_meshHeld;  // the study's own mesher, not allowed yet; else empty
+    void offerSolvers();
     core::ToolkitSet studyToolkits() const;
     bool hasMoreSteps() const;
     // gf-study run on the study, in a process of its own; `again`: steps
@@ -673,6 +675,9 @@ private:
     QAction *m_addMaterial = nullptr, *m_saveCard = nullptr;
     QString m_limitsFor;  // the material whose limits were asked for, until it has some
     QAction *m_giveLimits = nullptr;
+    QString m_swellingFor;  // as m_limitsFor
+    QAction *m_giveSwelling = nullptr;
+    QMenu *m_solveWith = nullptr;
     QAction *m_giveDirections = nullptr, *m_giveMapped = nullptr, *m_askMaterialAxes = nullptr;
     // The material window's Favorites and Recent (core::cardKey's), kept
     // in the settings with the layout.

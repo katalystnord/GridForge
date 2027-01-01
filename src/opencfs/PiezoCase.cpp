@@ -96,6 +96,8 @@ PiezoCase piezoCase(const gf::core::Setup &setup, const gf::core::ResultsSeries 
     PiezoCase out;
     out.resonances = step.kind == gf::core::kPiezoResonance;
     const QString a = "a " + step.kind + " step";
+    if (const QString no = gf::core::materialNotTaken(setup, "openCFS"); !no.isEmpty())
+        return fail(no);
     if (!setup.contacts.empty())
         return fail(a + " takes no contact: solids that touch are meshed as one, bonded");
     if (mesh.points.empty() || !mesh.points.front().grid || mesh.points.front().grid->GetNumberOfCells() == 0)

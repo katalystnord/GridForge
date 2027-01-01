@@ -62,6 +62,7 @@
 #include <QStringList>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -79,6 +80,17 @@ inline constexpr const char *kRepaired = "with GridForge's repairs";
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     const QString &meshFile, QString *error, const std::vector<Bolt> &bolts = {});
+
+// What another solver's writer needs of the same loads, so that both push the part alike: a group's sides on the
+// outside of the mesh, turned out of it, corners and then middles; the axis (0, 1, 2) a group's nodes all lie
+// across, -1 if none; and each point's part of a force, a moment or gravity. Empty, with *error, on a fault.
+struct Side {
+    std::vector<vtkIdType> corners, middles;
+};
+std::vector<Side> sidesOf(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &group, QString *error);
+int planeAxisOf(const gf::core::ResultsSeries &mesh, const QString &group);
+std::map<vtkIdType, std::array<double, 3>> forcesOf(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
+                                                    const gf::core::Load &load, QString *error);
 
 // What each elastic support gives the part at the end of each step solved by
 // loads (not a buckling's or a frequency's), from how far its faces have moved:

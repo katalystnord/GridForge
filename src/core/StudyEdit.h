@@ -133,6 +133,10 @@ bool removeMapped(const QString &folder, const QString &group, QString *error);
 bool setValueByDensity(const QString &folder, const QString &material, const QString &key, const std::vector<std::array<double, 2>> &rows, QString *error);
 // How much a material takes, by core::limitKey, in the study's units (study spec 4.3, "Limits"); none: no limits.
 bool setLimits(const QString &folder, const QString &material, const std::map<QString, double> &limits, QString *error);
+// How a material swells in water, or nothing when it does not, and its solid's law (study spec 4.3, "Swelling", "Law").
+bool setSwelling(const QString &folder, const QString &material, const std::optional<Swelling> &swelling, bool neoHookean, QString *error);
+// Every solve step of the study given to the toolkit of this id, its inputs and parameters kept.
+bool solveWith(const QString &folder, const QString &toolkit, QString *error);
 // One more result asked of a step, or no longer.
 bool setStepOutput(const QString &folder, int step, const QString &output, bool asked, QString *error);
 // A material given the nine values by direction that are the same as its Young's modulus and Poisson's ratio, the

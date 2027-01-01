@@ -819,7 +819,7 @@ Setup read(const QJsonObject &o)
         nameable(it.key(), "materials");
         const QJsonObject m =
             only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
-                                     "tearing", "parents", "library", "ceramic", "by density", "limits", "shrinkage"});
+                                     "tearing", "parents", "library", "ceramic", "by density", "limits", "shrinkage", "swelling", "law"});
         for (const char *key : {"card", "plastic"})
             if (m.contains(key) && !m[key].isString())
                 fault(where + "." + key, "the name of a file in the study");
@@ -1038,6 +1038,34 @@ Setup read(const QJsonObject &o)
             if (m.contains("ceramic"))
                 fault(at, "beside \"ceramic\"; a ceramic's step takes none");
             material.shrinkage = by;
+        }
+        // Water drawn in by fixed charges (spec 4.3, "Swelling").
+        if (m.contains("swelling")) {
+            const QString at = where + ".swelling";
+            const QJsonObject given = only(m["swelling"], at, {"fixed charge", "water", "bath", "temperature"});
+            Swelling s;
+            auto number = [&](const char *key, double *into, double above, double below, const char *what) {
+                const QJsonValue v = given[key];
+                if (!v.isDouble() || !(v.toDouble() > above) || !(v.toDouble() < below))
+                    fault(at + "." + key, what);
+                *into = v.toDouble();
+            };
+            number("fixed charge", &s.charge, 0, 1e5, "mol/m3 (mmol per liter) of the water in it, above 0: some 50 to 300 in cartilage");
+            number("water", &s.water, 0, 1, "the water's share of its volume before it swells, between 0 and 1");
+            number("bath", &s.bath, 0, 1e5, "the osmolarity around it, mol/m3 (mmol per liter) with both ions counted, above 0: 300 in the body");
+            if (given.contains("temperature"))
+                number("temperature", &s.temperature, 0, 1e4, "in kelvin, above 0");
+            if (m.contains("ceramic") || m.contains("shrinkage"))
+                fault(at, m.contains("ceramic") ? "beside \"ceramic\"; a ceramic takes no water" : "beside \"shrinkage\"; a material has the one or the other");
+            material.swelling = s;
+        }
+        if (m.contains("law")) {
+            if (m["law"] != QJsonValue("neo-Hookean"))
+                fault(where + ".law", "\"neo-Hookean\", or left out for a straight line from stress to strain");
+            for (const char *other : {"hyperfoam", "ceramic", "plastic", "johnson cook"})
+                if (m.contains(other))
+                    fault(where + ".law", QString("beside \"%1\"; a material has the one or the other").arg(other));
+            material.neoHookean = true;
         }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
@@ -2468,10 +2496,42 @@ const Material *shrinks(const Setup &setup)
     return nullptr;
 }
 
+const Material *swells(const Setup &setup)
+{
+    for (const auto &[group, name] : setup.assign)
+        if (const Material *m = setup.material(name); m && m->swelling)
+            return m;
+    return nullptr;
+}
+
+double Swelling::pressure(double volume) const
+{
+    constexpr double kGas = 8.314462618;  // J/(mol K)
+    // The charges stay with the solid, and the water around them is what the volume grew by more.
+    const double now = water * charge / (volume - 1 + water);
+    return kGas * temperature * (std::sqrt(now * now + bath * bath) - bath);
+}
+
+QString materialNotTaken(const Setup &setup, const QString &solver, const QStringList &takes)
+{
+    for (const auto &[group, name] : setup.assign) {
+        const Material *m = setup.material(name);
+        if (!m)
+            continue;
+        if (m->shrinkage && !takes.contains("shrinkage"))
+            return QString("material %1 shrinks, which %2 here does not take; CalculiX does").arg(name, solver);
+        if (m->swelling && !takes.contains("swelling"))
+            return QString("material %1 swells, which %2 here does not take; FEBio does").arg(name, solver);
+        if (m->neoHookean && !takes.contains("law"))
+            return QString("material %1 is neo-Hookean, which %2 here does not take; FEBio does").arg(name, solver);
+    }
+    return {};
+}
+
 bool loadsSet(const Setup &setup)
 {
-    if (!setup.steps.empty() && setup.steps.front().kind == "static" && shrinks(setup))
-        return true;  // what the shrinkage does to it
+    if (!setup.steps.empty() && setup.steps.front().kind == "static" && (shrinks(setup) || swells(setup)))
+        return true;  // what the shrinkage or the water does to it
     for (const AnalysisStep &step : setup.steps)
         if (!step.loads.empty() || !step.potentials.empty() || step.kind == "frequency")
             return true;
@@ -2481,6 +2541,11 @@ bool loadsSet(const Setup &setup)
 QString limitKey(const QString &way, bool pressed)
 {
     return way.size() > 1 ? way : way + (pressed ? " compression" : " tension");
+}
+
+QJsonObject swellingJson(const Swelling &s)
+{
+    return {{"fixed charge", s.charge}, {"water", s.water}, {"bath", s.bath}, {"temperature", s.temperature}};
 }
 
 QJsonObject limitsJson(const std::map<QString, double> &limits)

@@ -159,6 +159,13 @@ add_library(gf_opencfs STATIC opencfs/Tetrahedra.cpp opencfs/ElectricCase.cpp op
 target_include_directories(gf_opencfs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(gf_opencfs PUBLIC gf_core PRIVATE gf_mesh VTK::hdf5)
 
+# --- gf_febio: the FEBio back end's files, headless -----------------------------
+# FEBio is MIT and is run, never linked: its input and its plot file are written
+# and read here. gf_calculix has the sums that share a load among the nodes.
+add_library(gf_febio STATIC febio/Model.cpp febio/PlotFile.cpp febio/Results.cpp)
+target_include_directories(gf_febio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(gf_febio PUBLIC gf_core PRIVATE gf_calculix)
+
 # --- gf_gui: the window -------------------------------------------------------
 add_library(gf_gui STATIC
     gui/MainWindow.cpp
@@ -169,6 +176,7 @@ add_library(gf_gui STATIC
     gui/PotentialForm.cpp
     gui/OrientationForm.cpp
     gui/LimitsForm.cpp
+    gui/SwellingForm.cpp
     gui/MappedForm.cpp
     gui/MappedLook.cpp
     gui/Picture.cpp
@@ -213,7 +221,7 @@ target_compile_definitions(gf_gui PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DI
     GF_BUILT_STUDY="$<TARGET_FILE:gf-study>")
 # The window meshes by running gf-study (core/MeshRun).
 add_dependencies(gf_gui gf-study)
-add_dependencies(gf_gui gf-calculix gf-gmsh gf-openfoam gf-opencfs)
+add_dependencies(gf_gui gf-calculix gf-gmsh gf-openfoam gf-opencfs gf-febio)
 
 add_executable(GridForge gui/main.cpp)
 target_link_libraries(GridForge PRIVATE gf_gui)
@@ -248,20 +256,24 @@ target_link_libraries(gf-openfoam PRIVATE gf_openfoam gf_mesh)
 add_executable(gf-opencfs opencfs/adapter/main.cpp)
 target_link_libraries(gf-opencfs PRIVATE gf_opencfs)
 
+# --- gf-febio: the FEBio toolkit's adapter --------------------------------------
+add_executable(gf-febio febio/adapter/main.cpp)
+target_link_libraries(gf-febio PRIVATE gf_febio)
+
 # --- gf-study: the same work without a window ----------------------------------
 add_executable(gf-study cli/main.cpp cli/StudyRunner.cpp)
 target_link_libraries(gf-study PRIVATE gf_core gf_calculix gf_gmsh gf_mesh gf_openfoam)
 # The shipped toolkits' manifests, from the source tree until there is an
 # install layout; their adapters (gf-calculix) sit beside gf-study.
 target_compile_definitions(gf-study PRIVATE GF_SHIPPED_TOOLKITS="${CMAKE_SOURCE_DIR}/toolkits")
-add_dependencies(gf-study gf-calculix gf-gmsh gf-openfoam gf-opencfs)
+add_dependencies(gf-study gf-calculix gf-gmsh gf-openfoam gf-opencfs gf-febio)
 
 # Windows: UTF-8 as each program's code page, by its manifest. Without
 # it a message went out in the system's own code page (the Windows ports
 # run, 2026-12-13: "OpenFOAM" and its mark as a byte no reader took), and
 # so would a path with a Swedish letter in it.
 if(WIN32)
-    foreach(program GridForge gf-calculix gf-gmsh gf-openfoam gf-opencfs gf-study)
+    foreach(program GridForge gf-calculix gf-gmsh gf-openfoam gf-opencfs gf-febio gf-study)
         target_sources(${program} PRIVATE ${PROJECT_SOURCE_DIR}/resources/windows/utf8.manifest)
     endforeach()
 endif()
@@ -284,6 +296,7 @@ install(TARGETS gf-calculix ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/
 install(TARGETS gf-gmsh ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/gmsh)
 install(TARGETS gf-openfoam ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/openfoam)
 install(TARGETS gf-opencfs ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/opencfs)
+install(TARGETS gf-febio ${gf_runtime_set} RUNTIME DESTINATION lib/gridforge/toolkits/febio)
 if(WIN32 AND GF_INSTALL_RUNTIME)
     # Windows's own DLLs stay Windows's: the API sets, and System32's.
     install(RUNTIME_DEPENDENCY_SET gf_runtime

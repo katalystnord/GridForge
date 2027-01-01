@@ -869,6 +869,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             fault(QString("step %1: a flow, which CalculiX's structural solver does not solve; OpenFOAM's toolkit "
                           "does")
                       .arg(step.name));
+    if (const QString no = gf::core::materialNotTaken(setup, "CalculiX", {"shrinkage"}); !no.isEmpty())
+        fault(no);
     // Which face each outside side is on, where the mesh says (outerFaces).
     const std::map<gf::core::SideKey, int> sides = gf::core::sideFaces(mesh.points.front().grid);
     bool byNodes = false;
@@ -2516,6 +2518,94 @@ QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries 
             *error = f.text;
         return {};
     }
+}
+
+std::vector<Side> sidesOf(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh, const QString &group, QString *error)
+{
+    const std::map<gf::core::SideKey, int> sides = gf::core::sideFaces(mesh.points.front().grid);
+    bool byNodes = false;
+    std::vector<Side> out;
+    std::set<int> outside;
+    for (const OuterFace &f : outerFaces(mesh, setup, sides, group, &byNodes)) {
+        out.push_back({f.corners, f.middles});
+        if (const auto at = sides.find(gf::core::sideKey(f.corners)); at != sides.end())
+            outside.insert(at->second);
+    }
+    if (out.empty())
+        *error = QString("group \"%1\" has no face on the outside of the mesh for the load to act on").arg(group);
+    if (const gf::core::Group *g = setup.group(group); g && !outside.empty())
+        for (int f : g->faces)
+            if (!outside.count(f)) {
+                *error = QString("group \"%1\": face %2 is inside the part, between two solids, where a load does not act; take it out of "
+                                 "the group").arg(group).arg(f);
+                return {};
+            }
+    return out;
+}
+
+int planeAxisOf(const gf::core::ResultsSeries &mesh, const QString &group) { return planeAxis(mesh, group); }
+
+std::map<vtkIdType, std::array<double, 3>> forcesOf(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
+                                                    const gf::core::Load &load, QString *error)
+{
+    using Kind = gf::core::Load::Kind;
+    vtkUnstructuredGrid *grid = mesh.points.front().grid;
+    const Vec by{load.vector.x.value_or(0), load.vector.y.value_or(0), load.vector.z.value_or(0)};
+    std::map<vtkIdType, Vec> out;
+    auto add = [&out](const std::map<vtkIdType, Vec> &more) {
+        for (const auto &[p, f] : more)
+            for (size_t d = 0; d < 3; ++d)
+                out[p][d] += f[d];
+    };
+    if (load.kind == Kind::Gravity) {
+        std::vector<char> in(size_t(grid->GetNumberOfCells()), 0);
+        for (vtkIdType c : cellsOf(mesh, load.group))
+            in[size_t(c)] = 1;
+        for (const auto &[group, name] : setup.assign) {
+            const gf::core::Material *m = setup.material(name);
+            for (vtkIdType c : cellsOf(mesh, group)) {
+                if (!in[size_t(c)])
+                    continue;
+                in[size_t(c)] = 0;  // once, whatever groups it is in
+                if (!m || !m->values.count("Density")) {
+                    *error = QString("material %1: no Density, which gravity needs").arg(name);
+                    return {};
+                }
+                for (const GaussPoint &p : pointsOf(grid, c))
+                    for (const auto &[node, share] : p.shape)
+                        for (size_t d = 0; d < 3; ++d)
+                            out[node][d] += m->values.at("Density") * p.size * share * by[d];
+            }
+        }
+        return out;
+    }
+    if (sidesOf(setup, mesh, load.group, error).empty())
+        return {};
+    bool byNodes = false;
+    const std::vector<OuterFace> faces = outerFaces(mesh, setup, gf::core::sideFaces(grid), load.group, &byNodes);
+    if (load.kind == Kind::Moment)
+        return turned(grid, faces, by);
+    double total = 0;
+    for (const OuterFace &f : faces)
+        total += f.area;
+    for (const OuterFace &f : faces)
+        for (const auto &[p, share] : f.shares)
+            for (size_t d = 0; d < 3; ++d)
+                out[p][d] += by[d] * share / total;
+    if (load.at) {  // what it makes about the point it acts through, taken off again
+        Vec moment{};
+        for (const auto &[p, f] : out) {
+            Vec arm;
+            grid->GetPoint(p, arm.data());
+            for (size_t d = 0; d < 3; ++d)
+                arm[d] -= (*load.at)[d];
+            const Vec its = cross(arm, f);
+            for (size_t d = 0; d < 3; ++d)
+                moment[d] -= its[d];
+        }
+        add(turned(grid, faces, moment));
+    }
+    return out;
 }
 
 std::optional<double> balancedTemperature(const gf::core::Setup &setup, const gf::core::AnalysisStep &step,

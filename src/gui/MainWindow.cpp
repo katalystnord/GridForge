@@ -21,6 +21,7 @@
 #include "gui/PotentialForm.h"
 #include "gui/OrientationForm.h"
 #include "gui/LimitsForm.h"
+#include "gui/SwellingForm.h"
 #include "gui/MappedForm.h"
 #include "gui/PictureForm.h"
 #include "gui/GravityForm.h"
@@ -744,6 +745,9 @@ void MainWindow::buildActions()
     m_addFreecadGroups->setObjectName(QStringLiteral("addFreecadGroups"));
     m_addFreecadGroups->setToolTip(tr("The groups named in FreeCAD, from the group file beside the geometry"));
     connect(m_addFreecadGroups, &QAction::triggered, this, &MainWindow::addFreecadGroups);
+    m_solveWith = studyMenu->addMenu(tr("Solve With"));
+    m_solveWith->setObjectName(QStringLiteral("solveWith"));
+    connect(m_solveWith, &QMenu::aboutToShow, this, &MainWindow::offerSolvers);
     m_addMaterial = studyMenu->addAction(tr("Add Material..."));
     m_addMaterial->setObjectName(QStringLiteral("addMaterial"));
     m_addMaterial->setToolTip(tr("A material from a FreeCAD card or its values, or a hyperfoam by its terms, for a group of solids"));
@@ -773,6 +777,15 @@ void MainWindow::buildActions()
         m_limitsFor = selectedKey().section(':', 1);
         showProperties(m_tree->currentItem());
         if (auto *first = m_properties->findChild<QLineEdit *>("limit:" + core::limitKey("X", false)))
+            first->setFocus();
+    });
+    m_giveSwelling = studyMenu->addAction(tr("Swelling in Water..."));
+    m_giveSwelling->setObjectName(QStringLiteral("giveSwelling"));
+    m_giveSwelling->setToolTip(tr("The material chosen in the Study tree takes up water from a salt bath and swells, as gels and tissues do; solved by FEBio"));
+    connect(m_giveSwelling, &QAction::triggered, this, [this] {
+        m_swellingFor = selectedKey().section(':', 1);
+        showProperties(m_tree->currentItem());
+        if (auto *first = m_properties->findChild<QLineEdit *>("swelling:charge"))
             first->setFocus();
     });
     m_giveMapped = studyMenu->addAction(tr("Values from a File..."));
@@ -2382,6 +2395,7 @@ void MainWindow::updateNextStep()
         s.toolkit = solves.front()->by == "calculix"   ? QStringLiteral("CalculiX")
                     : solves.front()->by == "openfoam" ? QStringLiteral("OpenFOAM")
                     : solves.front()->by == "opencfs"  ? QStringLiteral("openCFS")
+                    : solves.front()->by == "febio"    ? QStringLiteral("FEBio")
                                                        : solves.front()->by;
     const bool solving = jobRunning() && jobIsThisStudys();
     const bool steps = m_studyRun.running() && m_studyRun.folder() == m_study.folder;
@@ -2417,6 +2431,9 @@ void MainWindow::updateActions()
     m_giveDirections->setEnabled(shown && shown->hyperfoam.empty() && shown->ceramic.isEmpty() && shown->plastic.isEmpty() && !shown->strike
                                  && core::neededValues(m_study.setup).contains("YoungsModulus") && !core::byDirection(*shown, m_study.folder, m_study.setup.units));
     m_giveLimits->setEnabled(shown && shown->limits.empty() && shown->ceramic.isEmpty() && core::neededValues(m_study.setup).contains("YoungsModulus"));
+    m_giveSwelling->setEnabled(shown && !shown->swelling && !shown->neoHookean && shown->hyperfoam.empty() && shown->ceramic.isEmpty()
+                               && shown->plastic.isEmpty() && !shown->shrinkage && core::neededValues(m_study.setup).contains("YoungsModulus"));
+    m_solveWith->menuAction()->setEnabled(!m_study.stepsOf("solve").empty() && !jobRunning() && !m_studyRun.running());
     const core::Group *part = sort == "group" ? m_study.setup.group(chosen.section(':', 1)) : nullptr;
     m_giveMapped->setEnabled(part && !part->solids.empty());
     const size_t at = sort == "step" ? size_t(chosen.section(':', 1).toInt()) : m_study.setup.steps.size();
@@ -2630,6 +2647,35 @@ void MainWindow::onRunPrepared()
 
 // The shipped ones, the user's and the study's own (toolkits spec 3), the
 // last held until allowed.
+// The toolkits that solve what the study asks, the one it has checked; one whose program is not on this computer can be
+// chosen all the same, for the study may be run on another.
+void MainWindow::offerSolvers()
+{
+    m_solveWith->clear();
+    const std::vector<const core::StudyStep *> solves = m_study.stepsOf("solve");
+    if (solves.empty())
+        return;
+    const core::ToolkitSet toolkits = studyToolkits();
+    for (const core::Offer &o : toolkits.offers("solve", solves.front()->parameters["kind"].toString("structural.static"), {})) {
+        if (!o.can)
+            continue;
+        const QString id = o.toolkit->id, name = o.toolkit->name;
+        QAction *a = m_solveWith->addAction(core::availability(*o.toolkit).ready ? name : tr("%1 (not installed here)").arg(name));
+        a->setObjectName("solveWith:" + id);
+        a->setCheckable(true);
+        a->setChecked(solves.front()->by == id);
+        connect(a, &QAction::triggered, this, [this, id, name] {
+            QString error;
+            if (!core::solveWith(m_study.folder, id, &error)) {
+                say(tr("Cannot: %1").arg(error), Tone::Problem);
+                return;
+            }
+            say(tr("%1 solves the study from here on").arg(name), Tone::Done);
+            reopenAt(selectedKey());
+        });
+    }
+}
+
 core::ToolkitSet MainWindow::studyToolkits() const
 {
     core::ToolkitSet toolkits = core::findToolkits(
@@ -4177,7 +4223,7 @@ void MainWindow::treeMenu(const QPoint &at)
     // What belongs to it, by the menus' own actions; one that cannot be done now is gray.
     const std::map<QString, std::vector<QAction *>> own{
         {"geometry", {m_replaceGeometry}},   {"mesh", {m_checkMesh, m_refine}},
-        {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_giveLimits, m_saveCard}},
+        {"materials", {m_addMaterial}},      {"material", {m_giveDirections, m_giveLimits, m_giveSwelling, m_saveCard}},
         {"groups", {m_addFreecadGroups}},    {"group", {m_giveMapped}},    {"contacts", {m_addContact}},
         {"steps", {m_addStep}},              {"step", {m_askMaterialAxes, m_addStep}},
         {"jobs", {m_runAction}},             {"job", {m_runAction, m_stopAction}},
@@ -5245,6 +5291,12 @@ void MainWindow::showMaterialEditing(const QString &material)
     // Its limits, where it has some or they were just asked for.
     if (!m->limits.empty() || m_limitsFor == material) {
         auto *form = new LimitsForm(m_study.folder, *m, m_study.setup.units, m_properties);
+        m_propertyForm->addRow(form);
+        connectEdits(form);
+    }
+    if (m->swelling || m->neoHookean || m_swellingFor == material) {
+        const auto solves = m_study.stepsOf("solve");
+        auto *form = new SwellingForm(m_study.folder, *m, !solves.empty() && solves.front()->by == "febio", m_properties);
         m_propertyForm->addRow(form);
         connectEdits(form);
     }

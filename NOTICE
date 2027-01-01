@@ -256,6 +256,24 @@ nanoflann: Copyright 2008-2009 Marius Muja, David G. Lowe; Copyright 2011
   Jose L. Blanco; BSD-2-Clause.
 zlib-ng: (C) 1995-2024 Jean-loup Gailly and Mark Adler; zlib license.
 
+FEBio, carried in the Linux packages beside the FEBio toolkit's adapter and
+run as a separate program (never linked into GridForge)
+
+FEBio 4.13, https://febio.org/
+  Copyright (c) 2020 University of Utah, The Trustees of Columbia University
+  in the City of New York, and others
+  MIT (licenses/MIT.txt; also share/doc/febio/LICENSE)
+  Built by tools/build-febio.sh from https://github.com/katalystnord/FEBio, a
+  copy of https://github.com/febiosoftware/FEBio that takes MUMPS for its
+  solver. FEBio is a registered trademark of its owners; GridForge is not
+  part of that project, nor approved by it.
+Built into that FEBio:
+MMG 5.8: Copyright (c) Bx INP/Inria/UBordeaux/UPMC, 2004- ; LGPL-3.0-or-later
+  (licenses/LGPL-3.0-only.txt). https://www.mmgtools.org/
+Used by it from the system, not carried:
+MUMPS 5.8: CERFACS, CNRS, ENS Lyon, INP Toulouse, Inria, Mumps Technologies,
+  University of Bordeaux; CeCILL-C. https://mumps-solver.org/
+
 The Windows installer (GridForge-*-Windows-x86_64.exe), in it but not
 installed by it
 

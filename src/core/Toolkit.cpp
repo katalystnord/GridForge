@@ -426,6 +426,7 @@ std::map<QString, QString> programVersions(const Toolkit &t)
             QProcess p;
             p.setProcessChannelMode(QProcess::MergedChannels);
             endsWithThisProcess(p);  // a probe that hangs ends with its asker
+            p.setStandardInputFile(QProcess::nullDevice());  // FEBio tells its version and then waits for a command
             p.start(found, r.versionArguments);
             QString said;
             if (p.waitForFinished(60000))

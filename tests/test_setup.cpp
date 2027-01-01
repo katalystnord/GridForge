@@ -468,6 +468,46 @@ CASE(a_material_that_shrinks_says_how_much_along_its_own_axes)
     }
 }
 
+CASE(a_material_that_swells_says_its_charge_its_water_and_its_bath)
+{
+    auto with = [](const char *key, const QJsonValue &value, QString *error) {
+        QJsonObject o = json(example), materials = o["materials"].toObject();
+        for (const QString &name : materials.keys()) {
+            QJsonObject m = materials[name].toObject();
+            if (m.contains("plastic") || m.contains("hyperfoam"))
+                continue;
+            m[key] = value;
+            materials[name] = m;
+        }
+        o["materials"] = materials;
+        return readSetup(o, error);
+    };
+    const QJsonObject gel{{"fixed charge", 200}, {"water", 0.8}, {"bath", 300}};
+    QString error;
+    const Setup s = with("swelling", gel, &error);
+    CHECK(error.isEmpty());
+    const Material *m = swells(s);
+    CHECK(m && m->swelling->charge == 200 && m->swelling->water == 0.8 && m->swelling->bath == 300 && m->swelling->temperature == kRoomTemperature);
+    // By hand: R T (sqrt(200^2 + 300^2) - 300) at 293.15 K, and at half as much water again, where the charge is 200 / 1.5.
+    CHECK(m && std::abs(m->swelling->pressure(1) - 8.314462618 * 293.15 * (std::sqrt(130000.0) - 300)) < 1e-6);
+    CHECK(m && std::abs(m->swelling->pressure(1.4) - 8.314462618 * 293.15 * (std::sqrt(200 / 1.5 * 200 / 1.5 + 90000) - 300)) < 1e-6);
+    CHECK(materialNotTaken(s, "CalculiX", {"shrinkage"}).contains("swells") && materialNotTaken(s, "FEBio", {"swelling"}).isEmpty());
+    for (const auto &[key, value] : std::vector<std::pair<QString, QJsonValue>>{
+             {"water", 1.2}, {"water", 0}, {"bath", 0}, {"fixed charge", -1}, {"fixed charge", "much"}, {"temperature", 0}, {"salt", 3}}) {
+        QJsonObject wrong = gel;
+        wrong[key] = value;
+        with("swelling", wrong, &error);
+        CHECK(error.contains("swelling"));
+    }
+    with("swelling", QJsonObject{{"water", 0.8}, {"bath", 300}}, &error);
+    CHECK(error.contains("fixed charge"));
+    const Setup law = with("law", "neo-Hookean", &error);
+    CHECK(error.isEmpty() && materialNotTaken(law, "CalculiX").contains("neo-Hookean"));
+    with("law", "rubbery", &error);
+    CHECK(error.contains("law"));
+    CHECK(materialNotTaken(readSetup(json(example), &error), "CalculiX").isEmpty());
+}
+
 // An SI study's mesh sizes are in metres, as every length of the study
 // (section 4.1); the geometry is read in millimetres (STEP as
 // OpenCASCADE converts it, a .brep as FreeCAD writes it), so the mesher

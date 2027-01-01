@@ -721,6 +721,24 @@ The first step brings it in, straight from none to all of it, together with that
 what it does alone. Large displacements are then on unless the step says otherwise. Solved by CalculiX as a thermal expansion
 over one degree, in static steps; refused in others, and where a file gives the part's values place by place.
 
+**Swelling** (added 2027-01-01): how a gel or a tissue takes up water. Charges fixed in its solid draw salt water in from
+the bath around it, until the solid's own stress holds against it (Donnan's equilibrium). Optional.
+
+```json
+"Gel": {"values": {"YoungsModulus": 0.5, "PoissonRatio": 0.2},
+        "swelling": {"fixed charge": 200, "water": 0.8, "bath": 300, "temperature": 310.15}}
+```
+
+`fixed charge` is per volume of the water in it and `bath` all the ions around it, both signs together, in mol/m3 (the same
+as mmol per liter) in either unit system; `water` is the water's share of the volume; all of them before it swells.
+`temperature` is in kelvin, 293.15 when left out. The water settles first, over a time of its own before the first step, so
+the results show it swollen and unloaded (time 1); the steps follow. The stress given is the whole one, the solid's less the
+water's pressure. Solved by FEBio, in static steps ([docs/febio.md](../febio.md)); not beside `shrinkage`.
+
+**Law** (added 2027-01-01): `"law": "neo-Hookean"` for a solid that answers large strains as rubber and soft tissue do,
+by the same Young's modulus and Poisson's ratio. Left out, stress and strain stay on a straight line (St. Venant-Kirchhoff),
+which softens where it is pressed hard. Where strains are small the two agree. Solved by FEBio.
+
 **Place by place** (added 2026-12-29, reworked the same day): `"mapped"` gives a group of solids a file of values that
 differ through it: a density, directions, or both. Any program may have made it.
 

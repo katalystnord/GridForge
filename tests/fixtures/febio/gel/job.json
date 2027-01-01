@@ -1,0 +1,88 @@
+{
+    "format": "gridforge-job",
+    "kind": "structural.static",
+    "setup": {
+        "assign": {
+            "Gel": "Gel"
+        },
+        "groups": {
+            "End": {
+                "faces": [
+                    2
+                ]
+            },
+            "Gel": {
+                "solids": [
+                    1
+                ]
+            },
+            "X0": {
+                "faces": [
+                    1
+                ]
+            },
+            "Y0": {
+                "faces": [
+                    3
+                ]
+            },
+            "Z0": {
+                "faces": [
+                    5
+                ]
+            }
+        },
+        "materials": {
+            "Gel": {
+                "source": {
+                    "PoissonRatio": "entered in the study",
+                    "YoungsModulus": "entered in the study"
+                },
+                "swelling": {
+                    "bath": 300,
+                    "fixed charge": 200,
+                    "temperature": 293.15,
+                    "water": 0.8
+                },
+                "values": {
+                    "PoissonRatio": 0.2,
+                    "YoungsModulus": 0.5
+                }
+            }
+        },
+        "steps": [
+            {
+                "kind": "static",
+                "loads": [
+                    {
+                        "group": "End",
+                        "pressure": 0.02
+                    }
+                ],
+                "name": "Pressed",
+                "output": [
+                    "displacement",
+                    "stress",
+                    "reaction"
+                ]
+            }
+        ],
+        "supports": [
+            {
+                "group": "X0",
+                "symmetry": true
+            },
+            {
+                "group": "Y0",
+                "symmetry": true
+            },
+            {
+                "group": "Z0",
+                "symmetry": true
+            }
+        ],
+        "units": "mm-N-s"
+    },
+    "stage": "solve",
+    "version": "1.0"
+}

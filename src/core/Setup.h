@@ -67,6 +67,18 @@ struct TearLaw {
 // The plastic strain it tears at, slowly, under one triaxiality: a third in a pulled bar.
 double strainAtTearing(const TearLaw &law, double triaxiality);
 
+// What a wet gel or tissue swells by (study spec 4.3, "Swelling"): charges fixed to its solid draw
+// salt water in, until the solid's stress holds it back (Donnan's equilibrium). Concentrations in mol/m3,
+// which is mmol per liter, in either unit system.
+struct Swelling {
+    double charge = 0;       // the fixed charge, per volume of water, before it swells
+    double water = 0;        // the water's share of the volume, before it swells
+    double bath = 0;         // the osmolarity around it, both ions counted; 300 is the body's
+    double temperature = kRoomTemperature;  // K
+    // The pressure the water has within it, more than outside, when the volume is `volume` times what it was; Pa.
+    double pressure(double volume) const;
+};
+
 struct Material {
     QString name;
     QString card;     // a FreeCAD .FCMat in the study, or empty
@@ -108,14 +120,24 @@ struct Material {
     // How much shorter it would be along its own X, Y and Z were it free (study spec 4.3, "Shrinkage"), as parts of 1;
     // below 0 it swells. What holds it back is stress the part has before any load. Nothing: none.
     std::optional<std::array<double, 3>> shrinkage;
+    std::optional<Swelling> swelling;
+    // Its elastic law at large strain is the neo-Hookean one (study spec 4.3, "Law"), not the straight line from
+    // stress to strain; the two are alike where strains are small.
+    bool neoHookean = false;
 };
 // The first material given to a part that shrinks; null if none does.
 struct Setup;
 const Material *shrinks(const Setup &setup);
+// The same of one that swells.
+const Material *swells(const Setup &setup);
+// Said by a solver that does not take one of these in a material given to a part: "shrinkage", "swelling" or
+// "law"; empty where there is none but those it `takes`.
+QString materialNotTaken(const Setup &setup, const QString &solver, const QStringList &takes = {});
 
 // "X tension" and "X compression" for a pull and a push along X, Y or Z; "XY" for a shear.
 QString limitKey(const QString &way, bool pressed);
 QJsonObject limitsJson(const std::map<QString, double> &limits);  // as the study has them
+QJsonObject swellingJson(const Swelling &swelling);
 
 // A given movement of some directions (the others free), or none.
 struct Movement {

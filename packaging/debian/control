@@ -18,6 +18,7 @@ Build-Depends: debhelper-compat (= 13),
                libyaml-cpp-dev,
                zlib1g-dev,
                libarpack2-dev,
+               libmumps-seq-dev,
                liblapack-dev,
                libblas-dev,
                m4,
@@ -39,7 +40,7 @@ Depends: ${shlibs:Depends},
          qt6-svg-plugins
 Recommends: gridforge-calculix
 Suggests: gridforge-gmsh,
-          gridforge-openfoam, gridforge-opencfs,
+          gridforge-openfoam, gridforge-opencfs, gridforge-febio,
           freecad,
           paraview,
           xvfb,
@@ -104,3 +105,17 @@ Description: openCFS toolkit for the GridForge workbench
  rings at, and parts of piezoelectric ceramic, with openCFS: the toolkit's
  manifest, its adapter, and openCFS 26.12, built from its source and run as
  a separate program.
+
+Package: gridforge-febio
+Architecture: amd64
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         gridforge (= ${binary:Version})
+Description: FEBio toolkit for the GridForge workbench
+ Lets GridForge solve soft and biological materials with FEBio: large
+ deformations, and gels and tissues that swell as they take up water. It
+ holds the toolkit's manifest, its adapter, and FEBio 4.13, built from its
+ source with MUMPS as its solver and run as a separate program.
+ .
+ FEBio is a registered trademark of its owners; this package is not part of
+ that project, nor approved by it.
