@@ -778,7 +778,8 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
 
 ## Phase 7: More toolkits (M each)
 
-- A Toolkits window: every toolkit in a row, with what it does, its license,
+- Undecided (David, 2027-01-01: the system's package manager may do this
+  better): a Toolkits window, every toolkit in a row, with what it does, its license,
   its version, and whether it is ready, missing or turned off. Turning one
   off is a setting of GridForge's and removes nothing. On Ubuntu a toolkit is
   a .deb package, fetched, checked and handed to the system's own installer
