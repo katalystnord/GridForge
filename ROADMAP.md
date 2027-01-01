@@ -782,8 +782,11 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   its version, and whether it is ready, missing or turned off. Turning one
   off is a setting of GridForge's and removes nothing. On Ubuntu a toolkit is
   a .deb package, fetched, checked and handed to the system's own installer
-  (David, 2027-01-01); on Windows an installer. The user's own toolkits stay in
+  (David, 2027-01-01); on Windows an installer. Nothing in it is tied to
+  .deb: a toolkit names one package per system, so that RPM fits in later. The user's own toolkits stay in
   `~/.local/share/GridForge/toolkits`.
+- RPM packages for Fedora, later and very likely (David, 2027-01-01: engineers
+  use it).
 - The AppImage goes (David, 2027-01-01), from the next release on: its step
   in release.yml, tools/appimage, README, NOTICE and the web page. 1.0's stays
   on its release page, and the texts about 1.0 stand until then.
