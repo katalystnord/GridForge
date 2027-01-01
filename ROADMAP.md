@@ -820,6 +820,11 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   connection with OpenRadioss software": GridForge's build is to do without both, with
   the open reader in its source. First the two bars of [docs/impact.md](docs/impact.md),
   held to the answer by hand and to ccx, which keeps the short, small hits.
+  Tried the same day, built with the open reader and without Python (branch `gridforge-dev`): 76 of
+  its own 78 tests pass, and the bars push with 2038 N (by hand 2030, ccx 1975), touch for 38 us
+  (38.7), and the second goes on at 982 mm/s (1000, ccx 990). Its solid element 17 blew up
+  on them, in OpenCourant's own release too; 1, 14 and 24 solve. H3D is
+  looked for only while it runs, and was not needed.
 
 AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.
