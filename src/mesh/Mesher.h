@@ -23,12 +23,14 @@
 #include "core/Toolkit.h"
 #include "core/Study.h"
 #include "mesh/Layers.h"
+#include "mesh/ThinFilm.h"
 
 #include <QJsonObject>
 #include <QString>
 
 #include <array>
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace gf::mesh {
@@ -131,6 +133,11 @@ struct Recipe {
     // thickness, when they are to go on after (mesh/Layers), so that they
     // take their room from a shell as thick as without them.
     double hexCoreRoom = 0;
+    // The part is a thin film (mesh/ThinFilm): meshed with 15-node prisms,
+    // maxSize along it, its layers through it, each a Solid<n> of its own
+    // from the side they start at. Order 2; one solid; throughWall has no
+    // say. Refused, with why, where the part is no film.
+    std::optional<FilmRecipe> film;
 };
 
 // A mesh step's parameters as study.json keeps them ("maxSize", "order",

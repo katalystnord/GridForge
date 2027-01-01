@@ -83,6 +83,7 @@ A GridForge mesh step's parameters (added 2026-11-18):
 | `finer` | every size the recipe makes (the largest element, the thin walls', `refine`'s, `regions`') divided by it; 1 or more. A mesh convergence check meshes the same recipe at 1, r and r² (added 2026-11-18) | 1 |
 | `targetError` | with the input `sizeFrom` (below): the stress error, in percent of the part's highest stress, to bring each node under; above 0 (added 2026-12-10) | none |
 | `layers` | wall layers, prisms on chosen walls after meshing: `{"on": ["<group of faces>", ...], "firstThickness": t, "count": 3, "growth": 1.2}`, the layer on the wall `t` thick (in the study's lengths, above 0), each further layer `growth` times the one before; on straight-edged tetrahedra only, so `order` 1. With `hexCore`, the core leaves them their room (added 2026-12-11) | none |
+| `film` | the part is a thin film, meshed as one (mesh/ThinFilm): `{"from": "<group of faces>", "layers": [{"thickness": t, "elements": 1}, ...]}`. One side is covered with triangles of `maxSize`, and each is carried straight through the thickness as 15-node prisms, `elements` (1) of them through each layer. The layers begin at the side `from` is on (without it, the side with the lowest face number); together they make up the film's thickness, and one may leave out its own and take the rest. A geometry that is a surface alone, in no solid, is given its `"thickness"`, and `"surface"` says where it lies in the film: `"middle"` (the default), or the film all to its `"front"`, the way its first face looks, or `"back"`; its faces keep their numbers, 1 to N, the ones across from them are N + 1 to 2N, the rim follows. Each layer is a solid of its own, `Solid1` the first, for groups to name, and so has its own material, direction and results. Refused, with why, where the part is no film: one solid with two smooth sides one thickness apart (within 1 %), at least four times as wide as thick, and a rim straight across. `order` is 2; not with `layers`, `hexCore`, `around`, `inside`, `finiteVolume`, `sizeFrom` or contact; `throughWall` has no say. With `finer`, the elements through each layer are multiplied by it and rounded up; GridForge's mesher only (added 2027-01-01) | none |
 | `finiteVolume` | a finite-volume case beside the mesh: `"dual"`, the polyhedral dual (a polyhedron for each node of linear tetrahedra; with `layers`, their prisms kept as columns) or `"cells"`, the mesh's own linear cells (a core of cubes, `hexCore`, included); `order` 1. Below (added 2026-12-11) | none |
 | `apart` | touching solids kept apart, each meshed as it is (a face each where two touch, nodes of its own), for contact (4.9); absent: joined, unless the set-up has contact (added 2026-11-27) | joined |
 
@@ -706,6 +707,19 @@ against its own limit, the maximum stress criterion: the results have the larges
 not looked at. A limit on the compression is never guessed from the tension's. No value is given at points where two
 materials meet, for CalculiX gives one averaged stress for both. Limits change nothing in the solve. Other steps and
 solvers hold nothing against them, and say so.
+
+**Shrinkage** (added 2027-01-01): how much shorter a material would be were it free, as parts of its length along its own
+X, Y and Z (`"orientations"` turns them; with a `center`, Y is out from the line and Z round it). Optional, as is each of the three.
+
+```json
+"Skin": {"values": {"YoungsModulus": 4000, "PoissonRatio": 0.35}, "shrinkage": {"X": 0.01, "Y": 0.004}}
+```
+
+A plastic film frozen while stretched, a skin that set before its core, a layer that dried: what holds such a layer back,
+the other layers or the supports, is stress in the part before any load, and a film with unlike sides curls. Below 0 it swells.
+The first step brings it in, straight from none to all of it, together with that step's loads; a first step with no loads shows
+what it does alone. Large displacements are then on unless the step says otherwise. Solved by CalculiX as a thermal expansion
+over one degree, in static steps; refused in others, and where a file gives the part's values place by place.
 
 **Place by place** (added 2026-12-29, reworked the same day): `"mapped"` gives a group of solids a file of values that
 differ through it: a density, directions, or both. Any program may have made it.

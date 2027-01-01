@@ -394,6 +394,80 @@ CASE(a_mesh_steps_wall_layers_are_resolved_to_their_faces)
           == "the mesh's layers: wall layers go on tetrahedra; the mesh asks hexahedra");
 }
 
+CASE(a_mesh_steps_film_is_checked_and_resolved)
+{
+    QString error;
+    const Setup s = readSetup(json(example), &error);
+    const QJsonObject film{{"from", "Pulled"},
+                           {"layers", QJsonArray{QJsonObject{{"thickness", 0.01}}, QJsonObject{{"elements", 2}}}}};
+    QJsonObject r = meshParameters(QJsonObject{{"maxSize", 1}, {"film", film}}, s, &error);
+    CHECK(error.isEmpty() && r["order"].toInt() == 2);
+    CHECK(r["film"].toObject()["from"].toInt() == 2 && r["film"].toObject()["layers"] == film["layers"]);
+    CHECK(!meshParameters(QJsonObject{{"maxSize", 1}, {"film", QJsonObject{}}}, s, &error).isEmpty() && error.isEmpty());
+    // In metres: each layer's thickness in millimetres, one without none still.
+    QJsonObject o = json(example);
+    o["units"] = "m-N-s";
+    const Setup si = readSetup(o, &error);
+    r = meshParameters(QJsonObject{{"maxSize", 0.001},
+                                   {"film", QJsonObject{{"layers", QJsonArray{QJsonObject{{"thickness", 1e-5}},
+                                                                                QJsonObject{{"elements", 2}}}}}}}, si, &error);
+    const QJsonArray layers = r["film"].toObject()["layers"].toArray();
+    CHECK(error.isEmpty() && layers.size() == 2 && std::abs(layers[0].toObject()["thickness"].toDouble() - 0.01) < 1e-12);
+    CHECK(!layers[1].toObject().contains("thickness") && layers[1].toObject()["elements"].toInt() == 2);
+    auto fault = [&](const QJsonObject &f, const QJsonObject &more = {}) {
+        QJsonObject p{{"maxSize", 1}, {"film", f}};
+        for (auto it = more.begin(); it != more.end(); ++it)
+            p[it.key()] = it.value();
+        QString e;
+        return meshParameters(p, s, &e).isEmpty() ? e : QString("(accepted)");
+    };
+    auto of = [](const QJsonObject &layer) { return QJsonObject{{"layers", QJsonArray{layer}}}; };
+    CHECK(fault({{"thick", 1}}).contains("unknown thick"));
+    CHECK(fault({{"from", "Top"}}).contains("no group \"Top\""));
+    CHECK(fault({{"thickness", -1}}).contains("thickness"));
+    CHECK(fault({{"surface", "front"}}).contains("beside thickness"));
+    CHECK(fault({{"thickness", 0.1}, {"surface", "top"}}).contains("middle"));
+    const QJsonObject thick = meshParameters(QJsonObject{{"maxSize", 0.001}, {"film", QJsonObject{{"thickness", 1e-5}, {"surface", "back"}}}}, si, &error);
+    CHECK(error.isEmpty() && std::abs(thick["film"].toObject()["thickness"].toDouble() - 0.01) < 1e-12);
+    CHECK(fault({{"from", "Steel part"}}).contains("group of solids"));
+    CHECK(fault(of({{"thickness", 0}})).contains("layer 1"));
+    CHECK(fault(of({{"thickness", "thin"}})).contains("layer 1"));
+    CHECK(fault(of({{"elements", 1.5}})).contains("layer 1"));
+    CHECK(fault(of({{"material", "PET"}})).contains("unknown material"));
+    CHECK(fault({{"layers", QJsonArray{QJsonObject{}, QJsonObject{}}}}).contains("2 layers"));
+    CHECK(fault({}, {{"order", 1}}).contains("order 2"));
+    CHECK(fault({}, {{"elements", "hexahedra"}}).contains("elements"));
+    CHECK(fault({}, {{"hexCore", 1}}).contains("hexCore"));
+    CHECK(fault({}, {{"apart", true}}).contains("one solid"));
+}
+
+CASE(a_material_that_shrinks_says_how_much_along_its_own_axes)
+{
+    auto with = [](const QJsonValue &shrinkage, QString *error) {
+        QJsonObject o = json(example), materials = o["materials"].toObject();
+        const QString name = materials.keys().front();
+        QJsonObject m = materials[name].toObject();
+        m["shrinkage"] = shrinkage;
+        materials[name] = m;
+        o["materials"] = materials;
+        return readSetup(o, error);
+    };
+    QString error;
+    const Setup s = with(QJsonObject{{"X", 0.01}, {"Y", -0.004}}, &error);
+    CHECK(error.isEmpty() && !s.materials.empty());
+    bool any = false;
+    for (const Material &m : s.materials)
+        any = any || (m.shrinkage && *m.shrinkage == std::array<double, 3>{0.01, -0.004, 0});
+    CHECK(any);
+    const Setup plain = readSetup(json(example), &error);
+    CHECK(!shrinks(plain));
+    for (const QJsonValue &wrong : {QJsonValue(0.01), QJsonValue(QJsonObject{}), QJsonValue(QJsonObject{{"W", 0.1}}),
+                                    QJsonValue(QJsonObject{{"X", "1 %"}}), QJsonValue(QJsonObject{{"X", 5}}), QJsonValue(QJsonObject{{"X", 0}})}) {
+        with(wrong, &error);
+        CHECK(error.contains("shrinkage"));
+    }
+}
+
 // An SI study's mesh sizes are in metres, as every length of the study
 // (section 4.1); the geometry is read in millimetres (STEP as
 // OpenCASCADE converts it, a .brep as FreeCAD writes it), so the mesher

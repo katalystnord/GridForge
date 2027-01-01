@@ -105,7 +105,13 @@ struct Material {
     std::map<QString, std::vector<std::array<double, 2>>> byDensity;
     // What it takes along its own X, Y and Z (study spec 4.3, "Limits"), by limitKey; those the study gives, none asked for.
     std::map<QString, double> limits;
+    // How much shorter it would be along its own X, Y and Z were it free (study spec 4.3, "Shrinkage"), as parts of 1;
+    // below 0 it swells. What holds it back is stress the part has before any load. Nothing: none.
+    std::optional<std::array<double, 3>> shrinkage;
 };
+// The first material given to a part that shrinks; null if none does.
+struct Setup;
+const Material *shrinks(const Setup &setup);
 
 // "X tension" and "X compression" for a pull and a push along X, Y or Z; "XY" for a shear.
 QString limitKey(const QString &way, bool pressed);

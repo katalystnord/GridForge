@@ -30,8 +30,16 @@ any mesher.
 | `dogbone.step` | the benchmark's dogbone: 150 x 20 x 4 mm, narrow part 60 x 10, R30 transitions | 8699.688877463912 mm3, OpenCASCADE's volume of the solid (`tools/mesh-bench/models/models.json`) |
 | `round-bar.step` | a cylinder along x, 200 mm long, radius 5 | pi x 25 x 200 mm3 |
 | `pressed-bars.step` | two bars of 10 x 10 x 100 mm end to end along x, two solids | 10000 mm3 each |
+| `film.step` | a flat film 20 x 20 x 0.05 mm at the origin (faces 5: z = 0, 6: z = 0.05) | 20 mm3 |
+| `film-hole.step` | the same with a round hole of radius 2 in its middle | 0.05 (400 - 4 pi) = 19.371681 mm3 |
+| `film-roll.step` | a film closed into a tube along z, 20 long, radius 5 inside, 0.05 thick | 20 pi (5.05^2 - 5^2) = 31.573006 mm3 |
+| `film-bend.step` | a formed film 0.1 thick, 8 wide: 10 flat, a quarter turn of radius 1 inside, 10 flat | 8 (2 + pi/4 (1.1^2 - 1)) = 17.319469 mm3 |
+| `film-fold.step` | the same kind folded sharp, square corners | no film, to be said |
+| `film-taper.step` | a sheet 20 x 8, 0.05 thick at one end and 0.1 at the other | no film, to be said |
+| `surface.step` | a face 20 x 20 mm at z = 0, in no solid, looking up | 0.05 thick: 20 mm3 |
+| `surface-bend.step` | three faces, each by itself in the file and in no solid: 10 flat, a quarter turn of radius 1.05, 10 flat, 8 wide | 0.1 thick about its middle it is `film-bend.step`'s film |
 
-`box.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `eccentric-tube.step`, `rod.step`, `loose-face-one.step`, `loose-face-two.step`, `sliver.step`, `nearly.step`, `round-bar.step`, `pressed-bars.step` and `dome.step` come from the `.geo` files through Gmsh
+`box.step`, `film*.step`, `surface*.step`, `twoboxes.step`, `overlapping.step`, `plate.step`, `ball.step`, `column.step`, `boxhole.step`, `slanted.step`, `torus.step`, `shell.step`, `pipe.step`, `flange.step`, `shoulder.step`, `eccentric-tube.step`, `rod.step`, `loose-face-one.step`, `loose-face-two.step`, `sliver.step`, `nearly.step`, `round-bar.step`, `pressed-bars.step` and `dome.step` come from the `.geo` files through Gmsh
 4.14's OpenCASCADE 7.9 (`make.sh`); `dogbone.step` from
 `tools/mesh-bench/models.py`; `tworoots.step` from `tworoots.cpp`, OpenCASCADE 7.9's
 STEP writer given one body at a time (`make.sh`); `openbox.brep` from

@@ -450,6 +450,19 @@ Possible next: a marked volume meshed; the inside of a part compared with a
 solve's; a small cube's stiffness made a material card; flow through pores.
 Work for one kind of material alone would be a toolkit, if it comes at all.
 
+## Theme: thin films (David, 2027-01-01)
+
+Plastic films with stress in all directions and unlike skins and cores; in
+time, tape on a wet cardboard box. Notes, checks and what is still to come:
+[docs/films.md](docs/films.md).
+
+- [x] A film is known as one and meshed with 15-node prisms, by layers
+- [x] Shrinkage: stress frozen into a layer, and curl
+- [x] CAD surfaces with a thickness
+- [ ] Stress in all directions by layer, and peeling between layers
+- [ ] Wrinkles
+- [ ] The window: a film and its layers in the mesh's Properties
+
 ## Theme: foams and cellular materials (David, 2026-11-18)
 
 Foams and how to model them, across material classes (polymers, metals,
@@ -825,6 +838,20 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   (38.7), and the second goes on at 982 mm/s (1000, ccx 990). Its solid element 17 blew up
   on them, in OpenCourant's own release too; 1, 14 and 24 solve. H3D is
   looked for only while it runs, and was not needed.
+
+- [FEBio](https://febio.org/) (David, 2027-01-01: a core offering, as biological materials are
+  what GridForge is aimed at). MIT; run as a separate program like the others. Soft, wet, swelling
+  materials, water moving through them, growth, damage, prestrain, a sticky contact. Without Intel's
+  closed library it falls back to a slow solver, so an open fast one comes first.
+- Looked at 2027-01-01, named by David for films, glue and wet board; none tried yet:
+  - [code_aster](https://code-aster.org/en) (GPL-3.0; on conda-forge for Linux and Windows):
+    glue elements that let go, of 15-node prisms as our films are, and drying with its shrinkage.
+  - [FEniCSx](https://fenicsproject.org/) (LGPL-3.0; conda-forge, Windows too): for equations of
+    one's own, through the Python toolkit.
+  - [MOOSE](https://mooseframework.inl.gov/) (LGPL-2.1): glue and swelling too, but not on Windows itself.
+  - [FreeFEM](https://freefem.org/): for later, for people who need to write definitions of their
+    own (David, 2027-01-01), in its own short language where FEniCSx takes Python. Tetrahedra only
+    in 3D, by its forum, so not for films.
 
 AI surrogates come in after 1.0 (David, 2026-12-13; see "After 1.0" in
 the Release 1.0 section); the survey is in docs/survey/surrogates.md.

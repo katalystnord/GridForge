@@ -100,6 +100,8 @@ bool writeSolveJob(const QString &folder, const QString &kind, const Setup &setu
         }
         if (!m.limits.empty())
             out["limits"] = limitsJson(m.limits);
+        if (m.shrinkage)
+            out["shrinkage"] = QJsonObject{{"X", (*m.shrinkage)[0]}, {"Y", (*m.shrinkage)[1]}, {"Z", (*m.shrinkage)[2]}};
         if (!m.hyperfoam.empty()) {
             QJsonArray terms;
             for (const FoamTerm &t : m.hyperfoam)

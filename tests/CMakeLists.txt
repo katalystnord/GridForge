@@ -779,6 +779,11 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --pulled $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-bars)
     add_test(NAME ccx_presses_a_foam_past_its_test_and_it_is_told
         COMMAND test_foam_fit --pressed $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures ${CMAKE_CURRENT_BINARY_DIR}/pressed-foam)
+    # A film pressed, one with a skin that shrinks (flat, turned, and rolled up): plate and laminate theory.
+    add_test(NAME ccx_presses_and_curls_films_as_by_hand
+        COMMAND test_thin_film --solved $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/films)
+    set_tests_properties(ccx_presses_and_curls_films_as_by_hand PROPERTIES
+        ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 2 TIMEOUT 600)
     # 10 MPa along x, the material's X 30 degrees off: 7.5 along its X, 2.5 along its Y, 4.33 of shear
     # by hand, held against 80, 2 and 6 (fixtures/limits, box-by-direction-turned's set-up).
     # NEGATIVE CHECKS, 2026-12-30, each planted alone and seen red: a pull held against the compression's limit
@@ -1200,6 +1205,22 @@ add_test(NAME the_polyhedral_dual_fills_the_part_cell_by_cell COMMAND test_dual_
 #   inside faces not sorted: survives, and rightly: the edges are taken
 #   from an ordered map, owner then neighbour already; the sort keeps it
 #   so if that changes.
+
+# Thin films: known as films, one side covered and carried through as
+# 15-node prisms (test_thin_film.cpp).
+add_executable(test_thin_film test_thin_film.cpp)
+target_link_libraries(test_thin_film PRIVATE gf_mesh)
+target_compile_definitions(test_thin_film PRIVATE
+    GF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_test(NAME a_thin_film_is_meshed_as_one COMMAND test_thin_film)
+# Negative, surfaces alone: half the thickness not taken off for "middle": red;
+# the faces across numbered before the surface's own: red.
+# NEGATIVE CHECKS, 2027-01-01, each planted alone and seen red: a prism's middle
+# nodes in Netgen's order; a rim's sides not said; curved faces left to Netgen's
+# sizes; about a line, the shrinkage's axes not put in ccx's order
+# (test_orientation); a film layer's metres not made millimetres (test_setup).
+# ccx_presses_and_curls_films_as_by_hand was red with the shrinkage's temperature
+# never raised, and its roll 3 % off at twice the size.
 
 # Wall layers: prisms on chosen walls, each wall's coverage said; the box
 # and the plate by hand (test_wall_layers.cpp).

@@ -2,6 +2,7 @@
 
 #include "core/ToolkitTrust.h"
 #include "mesh/BoxGrid.h"
+#include "mesh/FilmPrisms.h"
 #include "mesh/FluidInside.h"
 #include "mesh/ResultsSizes.h"
 #include "core/Setup.h"
@@ -872,6 +873,16 @@ Recipe recipeFrom(const QJsonObject &parameters)
     r.layers.firstThickness = layers["firstThickness"].toDouble(r.layers.firstThickness);
     r.layers.growth = layers["growth"].toDouble(r.layers.growth);
     r.maxSize = parameters["maxSize"].toDouble();
+    if (parameters.contains("film")) {
+        const QJsonObject film = parameters["film"].toObject();
+        r.film = FilmRecipe{};
+        r.film->from = film["from"].toInt();
+        r.film->thickness = film["thickness"].toDouble();
+        r.film->surface = film["surface"].toString(r.film->surface);
+        for (const QJsonValue &v : film["layers"].toArray())
+            r.film->layers.push_back({v.toObject()["thickness"].toDouble(), v.toObject()["elements"].toInt(1)});
+        r.order = 2;  // a film's, unless said otherwise
+    }
     r.order = parameters["order"].toInt(r.order);
     r.throughWall = parameters["throughWall"].toInt(r.throughWall);
     r.finer = parameters["finer"].toDouble(r.finer);
@@ -980,6 +991,25 @@ QJsonObject recipeJson(const Recipe &recipe)
         o["hexCore"] = recipe.hexCore;
     if (recipe.hexCoreRoom > 0)
         o["hexCoreRoom"] = recipe.hexCoreRoom;
+    if (recipe.film) {
+        QJsonObject film;
+        QJsonArray layers;
+        for (const FilmLayer &l : recipe.film->layers) {
+            QJsonObject one{{"elements", l.elements}};
+            if (l.thickness > 0)
+                one["thickness"] = l.thickness;
+            layers.append(one);
+        }
+        if (!layers.isEmpty())
+            film["layers"] = layers;
+        if (recipe.film->from > 0)
+            film["from"] = recipe.film->from;
+        if (recipe.film->thickness > 0) {
+            film["thickness"] = recipe.film->thickness;
+            film["surface"] = recipe.film->surface;
+        }
+        o["film"] = film;
+    }
     if (!recipe.around.empty()) {
         QJsonArray around;
         for (double x : recipe.around)
@@ -1337,9 +1367,15 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
     std::shared_ptr<netgen::OCCGeometry> &geometry = prepared.geometry;
     try {
         QString unread;
-        const TopoDS_Shape whole = readGeometry(path, &unread);
+        TopoDS_Shape whole = readGeometry(path, &unread);
         if (!unread.isEmpty())
             return failed(unread);
+        if (recipe.film && recipe.film->thickness > 0) {
+            QString why;
+            whole = filmOfSurface(whole, recipe.film->thickness, recipe.film->surface, &why);
+            if (!why.isEmpty())
+                return failed(QString("%1: %2").arg(file, why));
+        }
         const TopoDS_Shape shape = solidsLookingOut(solidsOnly(whole, &prepared.loose), &prepared.turned);
         // Each of the file's solids, its volume and centre, in the order
         // the solids are numbered (Solid<n>, as join() takes them).
@@ -1354,7 +1390,7 @@ QString prepare(const QString &path, const Recipe &recipe, const QString &file, 
             TopExp::MapShapes(shape, TopAbs_SOLID, fileSolidMap);
         fileSolids = fileSolidMap.Extent();
         if (fileSolids == 0)
-            return failed(QString("%1 holds no solid to mesh").arg(file));
+            return failed(QString("%1 holds no solid to mesh%2").arg(file, recipe.film ? "; a surface is a film once its thickness is given (film, thickness)" : ""));
         joined = join(shape, file);
         if (!joined.error.isEmpty())
             return failed(joined.error);
@@ -1911,6 +1947,291 @@ QString addCore(netgen::Mesh &mesh, const std::vector<TopoDS_Shape> &domains, do
 
 } // namespace
 
+// Netgen's settings for a recipe, and how the provenance says them.
+static void fixSettings(netgen::MeshingParameters &parameters, const Recipe &recipe)
+{
+    parameters.maxh = recipe.maxSize / recipe.finer;
+    // Every other setting the mesh depends on, given here rather than
+    // left to Netgen's defaults, which may move between versions; the
+    // values are those defaults at the pinned commit (meshtype.hpp).
+    parameters.grading = 0.3;
+    // Over finer as every other size: on a curved face Netgen's size
+    // is its radius over this.
+    parameters.curvaturesafety = 2 * recipe.finer;
+    parameters.segmentsperedge = 1;
+    parameters.minh = 0;
+    parameters.closeedgefac = std::nullopt;
+    parameters.optimize2d = "smcmSmcmSmcm";
+    parameters.optsteps2d = 3;
+    parameters.optimize3d = "cmdDmustm";
+    parameters.optsteps3d = 3;
+    parameters.parallel_meshing = true;
+    parameters.nthreads = 4;
+}
+static QString settingsSaid(const netgen::MeshingParameters &parameters)
+{
+    // Said as used, for the provenance.
+    return QString("settings: grading %1, curvature safety %2, segments per edge %3, smallest element %4, "
+                       "close edges %5, surface optimisation %6 x%7, volume optimisation %8 x%9, %10 threads")
+                   .arg(parameters.grading)
+                   .arg(parameters.curvaturesafety)
+                   .arg(parameters.segmentsperedge)
+                   .arg(parameters.minh)
+                   .arg(parameters.closeedgefac ? QString::number(*parameters.closeedgefac) : QString("off"))
+                   .arg(QString::fromStdString(parameters.optimize2d))
+                   .arg(parameters.optsteps2d)
+                   .arg(QString::fromStdString(parameters.optimize3d))
+                   .arg(parameters.optsteps3d)
+                   .arg(parameters.parallel_meshing ? parameters.nthreads : 1);
+}
+
+// The geometry's edges, faces and solids, as a mesh's field data has them.
+static void addDescription(vtkUnstructuredGrid *grid, const Description &described,
+                           const std::set<std::array<vtkIdType, 3>> &segments,
+                           const std::vector<gf::core::SolidSignature> &solidSignatures)
+{
+    vtkNew<vtkIntArray> edgeSegments;
+    edgeSegments->SetName("edge segments");
+    edgeSegments->SetNumberOfComponents(3);
+    for (const auto &k : segments) {
+        const int t[3] = {int(k[0]), int(k[1]), int(k[2])};
+        edgeSegments->InsertNextTypedTuple(t);
+    }
+    vtkNew<vtkDoubleArray> edgeEnds;
+    edgeEnds->SetName("edge ends");
+    edgeEnds->SetNumberOfComponents(6);
+    vtkNew<vtkIntArray> edgeStraight;
+    edgeStraight->SetName("edge straight");
+    for (int e = 0; e < int(described.edgeEnds.size()); ++e) {
+        edgeEnds->InsertNextTypedTuple(described.edgeEnds[size_t(e)].data());
+        edgeStraight->InsertNextValue(described.edgeStraight[size_t(e)] ? 1 : 0);
+    }
+    grid->GetFieldData()->AddArray(edgeSegments);
+    grid->GetFieldData()->AddArray(edgeEnds);
+    grid->GetFieldData()->AddArray(edgeStraight);
+
+    // Each face's signature and wall thickness (describe()).
+    vtkNew<vtkStringArray> faceKind;
+    faceKind->SetName("face kind");
+    vtkNew<vtkDoubleArray> faceArea;
+    faceArea->SetName("face area");
+    vtkNew<vtkDoubleArray> faceCentre;
+    faceCentre->SetName("face centre");
+    faceCentre->SetNumberOfComponents(3);
+    vtkNew<vtkDoubleArray> faceThickness;
+    faceThickness->SetName("face thickness");
+    for (size_t f = 0; f < described.kinds.size(); ++f) {
+        faceKind->InsertNextValue(described.kinds[f].toStdString());
+        faceArea->InsertNextValue(described.areas[f]);
+        faceCentre->InsertNextTypedTuple(described.centres[f].data());
+        faceThickness->InsertNextValue(described.thickness[f]);
+    }
+    grid->GetFieldData()->AddArray(faceThickness);
+    vtkNew<vtkDoubleArray> solidVolume;
+    solidVolume->SetName("solid volume");
+    vtkNew<vtkDoubleArray> solidCentre;
+    solidCentre->SetName("solid centre");
+    solidCentre->SetNumberOfComponents(3);
+    for (const gf::core::SolidSignature &v : solidSignatures) {
+        solidVolume->InsertNextValue(v.volume);
+        solidCentre->InsertNextTypedTuple(v.centre.data());
+    }
+    grid->GetFieldData()->AddArray(solidVolume);
+    grid->GetFieldData()->AddArray(solidCentre);
+    grid->GetFieldData()->AddArray(faceKind);
+    grid->GetFieldData()->AddArray(faceArea);
+    grid->GetFieldData()->AddArray(faceCentre);
+}
+
+// A film's mesh (mesh/ThinFilm), under netgenLock.
+static gf::core::ResultsSeries meshFilmOf(const QString &stepPath, const Recipe &recipe, QString *error)
+{
+    auto fail = [&](const QString &why) {
+        if (error)
+            *error = why;
+        return gf::core::ResultsSeries{};
+    };
+    const QString file = QFileInfo(stepPath).fileName();
+    if (recipe.order != 2)
+        return fail(QString("a film's prisms are of order 2, and the recipe's order is %1: one of order 1 cannot bend").arg(recipe.order));
+    for (const auto &[asked, what] : {std::pair{recipe.hexCore > 0, "a core of cubes"}, {!recipe.around.empty(), "a fluid around it"},
+                                      {recipe.insideWet != 0, "a fluid inside it"}, {recipe.apart, "solids kept apart"},
+                                      {!recipe.layers.walls.empty(), "wall layers"},
+                                      {!recipe.sizeFrom.isEmpty(), "sizes from results"}})
+        if (asked)
+            return fail(QString("the recipe asks for a film and for %1, which are not made together").arg(what));
+    Prepared prepared;
+    FilmShape film;
+    FilmLevels levels;
+    FilmMesh made;
+    netgen::MeshingParameters parameters;
+    std::map<int, double> sizes, curved;
+    try {
+        Recipe plain = recipe;
+        plain.throughWall = 0;
+        if (const QString why = prepare(stepPath, plain, file, false, prepared); !why.isEmpty())
+            return fail(why);
+        if (prepared.fileSolids != 1)
+            return fail(QString("%1 holds %2 solids; a film is one solid, its layers the recipe's").arg(file).arg(prepared.fileSolids));
+        film = filmOf(prepared.joined.shape, recipe.film->from);
+        if (!film.why.isEmpty())
+            return fail(QString("%1 is no film: %2").arg(file, film.why));
+        QString why;
+        levels = filmLevels(recipe.film->layers, film.thickness, recipe.finer, &why);
+        if (!why.isEmpty())
+            return fail(QString("%1: %2").arg(file, why));
+        fixSettings(parameters, recipe);
+        if (const auto whole = recipe.solidSizes.find(1); whole != recipe.solidSizes.end())
+            parameters.maxh = std::min(parameters.maxh, whole->second / recipe.finer);
+        for (const auto &[f, size] : recipe.faceSizes)
+            sizes[f] = size / recipe.finer;
+        double most = 0;
+        for (int f : film.side) {
+            if (const double h = curvedSize(prepared.joined.shape, f, film.thickness) / recipe.finer; h < parameters.maxh) {
+                const auto at = sizes.emplace(f, h).first;
+                at->second = std::min(at->second, h);
+                curved[f] = h;
+            }
+            GProp_GProps area;
+            BRepGProp::SurfaceProperties(prepared.joinedFaces(f), area);
+            const double h = sizes.count(f) ? std::min(sizes[f], parameters.maxh) : parameters.maxh;
+            most += std::abs(area.Mass()) / (0.433 * h * h) * double(levels.layerOf.size());
+        }
+        if (most > kMostElements)
+            return fail(QString("%1 asks for about %2 million prisms, more than GridForge begins (%3 million); a larger "
+                                "size along the film, or fewer elements through it")
+                            .arg(file, QString::number(most / 1e6, 'f', 0), QString::number(kMostElements / 1e6, 'f', 0)));
+        for (const auto &[p, h] : prepared.walls.finer)
+            parameters.meshsize_points.Append(
+                netgen::MeshingParameters::MeshSizePoint(netgen::Point<3>(p.X(), p.Y(), p.Z()), h));
+        if (!recipe.regions.empty())
+            parameters.meshsize_function = [regions = recipe.regions, finer = recipe.finer,
+                                            grading = parameters.grading](const netgen::Point<3> &p) {
+                return sizeAt(regions, finer, grading, {p(0), p(1), p(2)});
+            };
+        why = meshFilm(prepared.joined.shape, *prepared.geometry, film, levels, sizes, parameters, made);
+        if (!why.isEmpty())
+            return fail(QString("%1: %2").arg(file, why));
+    } catch (const std::exception &e) {
+        return fail(QString("Netgen could not mesh %1: %2").arg(file, e.what()));
+    }
+
+    vtkUnstructuredGrid *grid = made.grid;
+    vtkNew<vtkIntArray> nodeIds, elementIds;
+    nodeIds->SetName("node id");
+    for (vtkIdType p = 0; p < grid->GetNumberOfPoints(); ++p)
+        nodeIds->InsertNextValue(int(p + 1));
+    grid->GetPointData()->AddArray(nodeIds);
+    elementIds->SetName("element id");
+    for (vtkIdType c = 0; c < grid->GetNumberOfCells(); ++c)
+        elementIds->InsertNextValue(int(c + 1));
+    grid->GetCellData()->AddArray(elementIds);
+    gf::core::setSideFaces(grid, made.sideFace);
+
+    gf::core::ResultsSeries series;
+    series.points.push_back({0.0, made.grid});
+    // Each layer a solid of its own: its volume and centre its elements'.
+    std::vector<gf::core::SolidSignature> layers;
+    for (size_t l = 0; l < made.layerCells.size(); ++l) {
+        std::set<vtkIdType> nodes;
+        double volume = 0;
+        std::array<double, 3> centre{};
+        for (vtkIdType c : made.layerCells[l]) {
+            vtkIdType n;
+            const vtkIdType *pts;
+            grid->GetCellPoints(c, n, pts);
+            nodes.insert(pts, pts + n);
+            double x[6][3], height = 0, middle[3] = {};
+            for (int k = 0; k < 6; ++k) {
+                grid->GetPoint(pts[k], x[k]);
+                for (int d = 0; d < 3; ++d)
+                    middle[d] += x[k][d] / 6;
+            }
+            const gp_Vec a(x[1][0] - x[0][0], x[1][1] - x[0][1], x[1][2] - x[0][2]),
+                b(x[2][0] - x[0][0], x[2][1] - x[0][1], x[2][2] - x[0][2]),
+                up(x[3][0] - x[0][0], x[3][1] - x[0][1], x[3][2] - x[0][2]);
+            height = std::abs(a.Crossed(b).Dot(up)) / 2;
+            volume += height;
+            for (int d = 0; d < 3; ++d)
+                centre[size_t(d)] += height * middle[d];
+        }
+        for (double &x : centre)
+            x /= volume;
+        layers.push_back({volume, centre});
+        const QString name = QString("Solid%1").arg(l + 1);
+        series.sets.push_back({name, true, {nodes.begin(), nodes.end()}});
+        series.sets.push_back({name, false, made.layerCells[l]});
+    }
+    if (layers.size() == 1)
+        layers = prepared.solidSignatures;  // the geometry's own
+    addDescription(grid, describe(prepared), made.segments, layers);
+    for (size_t f = 0; f < made.faceNodes.size(); ++f)
+        series.sets.push_back({QString("Face%1").arg(f + 1), true, {made.faceNodes[f].begin(), made.faceNodes[f].end()}});
+    std::stable_partition(series.sets.begin(), series.sets.end(), [](const gf::core::NamedSet &s) { return s.nodes; });
+
+    if (prepared.turned > 0)
+        series.provenance << QString("turned: %1 of %2 inside out, the faces now looking out").arg(plural(prepared.turned, "solid", "solids"), file);
+    if (prepared.loose > 0)
+        series.provenance << QString("left out: %1 of %2 in no solid").arg(plural(prepared.loose, "face", "faces"), file);
+    auto n = [](double x) { return QString::number(x, 'g', 6); };
+    QStringList through;
+    for (size_t l = 0; l < layers.size(); ++l) {
+        double low = 1, high = 0;
+        int count = 0;
+        for (size_t k = 0; k < levels.layerOf.size(); ++k)
+            if (levels.layerOf[k] == int(l)) {
+                low = std::min(low, levels.at[k]);
+                high = std::max(high, levels.at[k + 1]);
+                ++count;
+            }
+        through << QString("Solid%1 %2 thick in %3").arg(l + 1).arg(n((high - low) * film.thickness), plural(count, "element", "elements"));
+    }
+    series.provenance << "mesher: " + engine() << "source: " + file
+                      << QString("recipe: a film, largest element along it %1, order 2%2")
+                             .arg(recipe.maxSize)
+                             .arg(recipe.finer != 1 ? QString(", every size over %1 and every count through it times it, rounded up "
+                                                              "(finer, for a convergence check)").arg(recipe.finer)
+                                                    : QString())
+                      << settingsSaid(parameters) << QString("geometry kernel: OpenCASCADE %1").arg(OCC_VERSION_COMPLETE)
+                      << QString("film: %1 thick; %2 covered with %3 triangles by Netgen, each carried straight "
+                                 "through to the other side by GridForge; from there: %4")
+                             .arg(n(film.thickness), film.side.size() == 1 ? QString("face %1").arg(film.side[0])
+                                                                          : QString("the %1 faces with face %2").arg(film.side.size()).arg(film.side[0]))
+                             .arg(made.triangles)
+                             .arg(through.join(", "));
+    if (recipe.film->thickness > 0)
+        series.provenance << QString("film: %1 is a surface alone; made %2 thick, %3").arg(file, n(film.thickness),
+                                 recipe.film->surface == "middle" ? QString("the surface in its middle")
+                                                                  : QString("all to the surface's %1").arg(recipe.film->surface));
+    if (!curved.empty()) {
+        QStringList by;
+        for (const auto &[f, size] : curved)
+            by << QString("face %1 at %2").arg(f).arg(n(size));
+        series.provenance << "curved: no coarser than the root of the radius times the thickness, so that it bends as it should: " + by.join(", ");
+    }
+    if (!recipe.faceSizes.empty()) {
+        QStringList asked;
+        for (const auto &[f, size] : recipe.faceSizes)
+            asked << QString("face %1 at %2").arg(f).arg(n(size / recipe.finer));
+        series.provenance << "finer faces: " + asked.join(", ");
+    }
+    if (!recipe.solidSizes.empty())
+        series.provenance << QString("finer solids: the film at %1").arg(n(parameters.maxh));
+    if (!recipe.regions.empty()) {
+        QStringList asked;
+        for (const SizeRegion &region : recipe.regions)
+            asked << describe(region, recipe.finer);
+        series.provenance << "finer regions: " + asked.join(", ");
+    }
+    series.provenance << QString("model: %1 quadratic prisms, %2 nodes").arg(grid->GetNumberOfCells()).arg(grid->GetNumberOfPoints());
+    vtkNew<vtkStringArray> provenance;
+    provenance->SetName("provenance");
+    for (const QString &line : series.provenance)
+        provenance->InsertNextValue(line.toStdString());
+    grid->GetFieldData()->AddArray(provenance);
+    return series;
+}
+
 static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe &recipe, QString *error)
 {
     auto fail = [&](const QString &why) {
@@ -1945,6 +2266,8 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
     // and its warnings, which name elements by number: a failure is said
     // in GridForge's words (whyNetgenFailed). Kept when tracing.
     netgen::printwarnings = qEnvironmentVariableIsSet("GF_MESH_TRACE");
+    if (recipe.film)
+        return meshFilmOf(stepPath, recipe, error);
 
     const QString file = QFileInfo(stepPath).fileName();
     std::shared_ptr<netgen::OCCGeometry> geometry;
@@ -1973,23 +2296,7 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
         solidSignatures = prepared.solidSignatures;
         geometry = prepared.geometry;
         netgen::MeshingParameters parameters;
-        parameters.maxh = recipe.maxSize / recipe.finer;
-        // Every other setting the mesh depends on, given here rather than
-        // left to Netgen's defaults, which may move between versions; the
-        // values are those defaults at the pinned commit (meshtype.hpp).
-        parameters.grading = 0.3;
-        // Over finer as every other size: on a curved face Netgen's size
-        // is its radius over this.
-        parameters.curvaturesafety = 2 * recipe.finer;
-        parameters.segmentsperedge = 1;
-        parameters.minh = 0;
-        parameters.closeedgefac = std::nullopt;
-        parameters.optimize2d = "smcmSmcmSmcm";
-        parameters.optsteps2d = 3;
-        parameters.optimize3d = "cmdDmustm";
-        parameters.optsteps3d = 3;
-        parameters.parallel_meshing = true;
-        parameters.nthreads = 4;
+        fixSettings(parameters, recipe);
         for (const auto &[p, h] : walls.finer)
             parameters.meshsize_points.Append(netgen::MeshingParameters::MeshSizePoint(
                 netgen::Point<3>(p.X(), p.Y(), p.Z()), h));
@@ -2040,19 +2347,7 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
                 known->emplace(key, h);
                 return h;
             };
-        // Said as used, for the provenance.
-        settings = QString("settings: grading %1, curvature safety %2, segments per edge %3, smallest element %4, "
-                           "close edges %5, surface optimisation %6 x%7, volume optimisation %8 x%9, %10 threads")
-                       .arg(parameters.grading)
-                       .arg(parameters.curvaturesafety)
-                       .arg(parameters.segmentsperedge)
-                       .arg(parameters.minh)
-                       .arg(parameters.closeedgefac ? QString::number(*parameters.closeedgefac) : QString("off"))
-                       .arg(QString::fromStdString(parameters.optimize2d))
-                       .arg(parameters.optsteps2d)
-                       .arg(QString::fromStdString(parameters.optimize3d))
-                       .arg(parameters.optsteps3d)
-                       .arg(parameters.parallel_meshing ? parameters.nthreads : 1);
+        settings = settingsSaid(parameters);
         mesh->SetGeometry(geometry);
         if (qEnvironmentVariableIsSet("GF_MESH_TRACE") && recipe.hexCore > 0)
             return fail("GF_MESH_TRACE follows Netgen's stages for tetrahedra alone; unset it to make a core of cubes");
@@ -2261,57 +2556,7 @@ static gf::core::ResultsSeries meshStepOf(const QString &stepPath, const Recipe 
             addSegment(e, a->second, b->second);
         }
     }
-    vtkNew<vtkIntArray> edgeSegments;
-    edgeSegments->SetName("edge segments");
-    edgeSegments->SetNumberOfComponents(3);
-    for (const auto &k : segments) {
-        const int t[3] = {int(k[0]), int(k[1]), int(k[2])};
-        edgeSegments->InsertNextTypedTuple(t);
-    }
-    vtkNew<vtkDoubleArray> edgeEnds;
-    edgeEnds->SetName("edge ends");
-    edgeEnds->SetNumberOfComponents(6);
-    vtkNew<vtkIntArray> edgeStraight;
-    edgeStraight->SetName("edge straight");
-    for (int e = 0; e < edges; ++e) {
-        edgeEnds->InsertNextTypedTuple(described.edgeEnds[size_t(e)].data());
-        edgeStraight->InsertNextValue(described.edgeStraight[size_t(e)] ? 1 : 0);
-    }
-    grid->GetFieldData()->AddArray(edgeSegments);
-    grid->GetFieldData()->AddArray(edgeEnds);
-    grid->GetFieldData()->AddArray(edgeStraight);
-
-    // Each face's signature and wall thickness (describe()).
-    vtkNew<vtkStringArray> faceKind;
-    faceKind->SetName("face kind");
-    vtkNew<vtkDoubleArray> faceArea;
-    faceArea->SetName("face area");
-    vtkNew<vtkDoubleArray> faceCentre;
-    faceCentre->SetName("face centre");
-    faceCentre->SetNumberOfComponents(3);
-    vtkNew<vtkDoubleArray> faceThickness;
-    faceThickness->SetName("face thickness");
-    for (size_t f = 0; f < described.kinds.size(); ++f) {
-        faceKind->InsertNextValue(described.kinds[f].toStdString());
-        faceArea->InsertNextValue(described.areas[f]);
-        faceCentre->InsertNextTypedTuple(described.centres[f].data());
-        faceThickness->InsertNextValue(described.thickness[f]);
-    }
-    grid->GetFieldData()->AddArray(faceThickness);
-    vtkNew<vtkDoubleArray> solidVolume;
-    solidVolume->SetName("solid volume");
-    vtkNew<vtkDoubleArray> solidCentre;
-    solidCentre->SetName("solid centre");
-    solidCentre->SetNumberOfComponents(3);
-    for (const gf::core::SolidSignature &v : solidSignatures) {
-        solidVolume->InsertNextValue(v.volume);
-        solidCentre->InsertNextTypedTuple(v.centre.data());
-    }
-    grid->GetFieldData()->AddArray(solidVolume);
-    grid->GetFieldData()->AddArray(solidCentre);
-    grid->GetFieldData()->AddArray(faceKind);
-    grid->GetFieldData()->AddArray(faceArea);
-    grid->GetFieldData()->AddArray(faceCentre);
+    addDescription(grid, described, segments, solidSignatures);
 
     gf::core::ResultsSeries series;
     series.points.push_back({0.0, grid});

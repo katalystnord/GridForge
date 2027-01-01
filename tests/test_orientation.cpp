@@ -232,6 +232,35 @@ CASE(one_material_is_turned_two_ways_in_one_deck)
     CHECK(deck.count("*MATERIAL, NAME=") == 1 && deck.contains("*MATERIAL, NAME=ROUND1_Wood\n") && deck.count("*DENSITY") == 1);
 }
 
+CASE(what_shrinks_is_written_along_the_materials_own_axes)
+{
+    auto shrinking = [](QJsonObject s) {
+        QJsonObject materials = s["materials"].toObject(), wood = materials["Wood"].toObject();
+        wood["shrinkage"] = QJsonObject{{"X", 0.01}, {"Y", 0.004}, {"Z", -0.002}};
+        materials["Wood"] = wood;
+        s["materials"] = materials;
+        return s;
+    };
+    QString deck;
+    CHECK(deckSays(shrinking(setupJson()), &deck).isEmpty());
+    CHECK(deck.contains("*EXPANSION, TYPE=ORTHO, ZERO=0\n-0.01, -0.004, 0.002\n"));
+    CHECK(deck.count("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nNALL, 0\n") == 1 && deck.count("*TEMPERATURE\nNALL, 1\n") == 1);
+    CHECK(deck.contains("*STEP, NLGEOM") && deck.contains("turned on by itself: Wood shrinks"));
+    // About a line ccx's axes are the material's Y, Z and X.
+    const char *round = R"({"Block": {"X": {"z": 3}, "center": {"x": 5, "y": -40}}})";
+    CHECK(deckSays(shrinking(turned(round)), &deck).isEmpty());
+    CHECK(deck.contains("*EXPANSION, TYPE=ORTHO, ZERO=0\n-0.004, 0.002, -0.01\n") && deck.count("*EXPANSION") == 1);
+    // A material the same all ways round is turned for its shrinkage.
+    QJsonObject even = turned(round);
+    even["materials"] = QJsonObject{{"Wood", QJsonObject{{"values", QJsonObject{{"YoungsModulus", 9000}, {"PoissonRatio", 0.25}}}}}};
+    CHECK(deckSays(shrinking(even), &deck).isEmpty());
+    CHECK(deck.contains("*ELASTIC\n") && deck.contains("-0.004, 0.002, -0.01\n") && deck.contains("MATERIAL=ROUND1_Wood, ORIENTATION=LIES1\n"));
+    // Steps other than static ones are not made with it yet.
+    QJsonObject rings = shrinking(setupJson());
+    rings["steps"] = QJsonDocument::fromJson(R"([{"name": "Ring", "kind": "frequency", "modes": 3}])").array();
+    CHECK(deckSays(rings).contains("step Ring: material Wood shrinks"));
+}
+
 // Filled in two goes, the second wrote into the name, and the orientation was named "%4".
 CASE(a_name_with_a_percent_sign_leaves_the_deck_whole)
 {

@@ -651,7 +651,8 @@ QString springCards(const gf::core::Setup &setup, const gf::core::ResultsSeries 
         text += "*ELEMENT, TYPE=SPRING1, ELSET=GFPUSH\n" + springs[1]
                 + "*SPRING, ELSET=GFPUSH, NONLINEAR\n1\n0.,-1.e9\n0.,0.\n1.e9,1.e9\n";
     return text + ties
-           + (setup.steps.empty() || !gf::core::isHeat(setup.steps.front())
+           + (gf::core::shrinks(setup) ? QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nGFSPRINGS, 0\n")
+              : setup.steps.empty() || !gf::core::isHeat(setup.steps.front())
                   ? QString()
                   : QString("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nGFSPRINGS, %1\n").arg(inpNumber(setup.steps.front().startTemperature)));
 }
@@ -931,7 +932,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (material != m.name)
                 continue;
             used = true;
-            if (!ways)
+            if (!ways && !m.shrinkage)
                 continue;
             (setup.orientationOf(group).center && !setup.mapped.count(group) ? round : straight) = true;
         }
@@ -1074,11 +1075,27 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                              .arg(inpNumber(law->d1), inpNumber(law->d2), inpNumber(law->d3 == 0 ? 0 : -law->d3), inpNumber(law->d4), inpNumber(law->rate),
                                   impact ? QString("1") : QString("1.e30"));
         }
-        if (nine && round) {
+        // Shrinkage as a thermal expansion over one degree, which the first step
+        // brings in; about a line ccx's axes are out from it (Y), round it (Z), along it (X).
+        auto shrinking = [](double a, double b, double c) {
+            return QString("*EXPANSION, TYPE=ORTHO, ZERO=0\n%1, %2, %3\n").arg(inpNumber(0 - a), inpNumber(0 - b), inpNumber(0 - c));
+        };
+        if (used && m.shrinkage) {
+            const auto [x, y, z] = *m.shrinkage;
+            materials += shrinking(x, y, z);
+            text += QString("** material %1: free, it would shrink by %2 %, %3 % and %4 % along its X, Y and Z; written as an "
+                            "expansion over one degree, the temperature going from 0 to 1 in the first step\n")
+                        .arg(m.name, inpNumber(100 * x), inpNumber(100 * y), inpNumber(100 * z));
+        }
+        if ((nine || (m.shrinkage && !ways)) && round) {
             // The rest of it (its density) is the same.
             const QString body = materials.mid(begins);
-            const QString other = QString(body).replace(QString("*MATERIAL, NAME=%1\n").arg(materialName(m.name)), QString("*MATERIAL, NAME=%1\n").arg(roundName(m.name)))
-                                      .replace(elasticByDirection(*nine), elasticByDirection(gf::core::aboutALine(*nine)));
+            QString other = QString(body).replace(QString("*MATERIAL, NAME=%1\n").arg(materialName(m.name)), QString("*MATERIAL, NAME=%1\n").arg(roundName(m.name)));
+            if (nine)
+                other.replace(elasticByDirection(*nine), elasticByDirection(gf::core::aboutALine(*nine)));
+            if (m.shrinkage)
+                other.replace(shrinking((*m.shrinkage)[0], (*m.shrinkage)[1], (*m.shrinkage)[2]),
+                              shrinking((*m.shrinkage)[1], (*m.shrinkage)[2], (*m.shrinkage)[0]));
             text += QString("** %1 is %2 as its axes lie about a line: out from it Y, round it Z, along it X\n").arg(roundName(m.name), m.name);
             materials = materials.left(begins) + (straight ? body : QString()) + other;
         }
@@ -1130,6 +1147,14 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         }
     }
 
+    const gf::core::Material *shrinking = gf::core::shrinks(setup);
+    if (shrinking && gf::core::tightensBolts(setup))
+        fault(QString("material %1 shrinks, beside bolts that are tightened: the two together are not checked yet").arg(shrinking->name));
+    if (shrinking)
+        for (const gf::core::AnalysisStep &step : setup.steps)
+            if (step.kind != "static")
+                fault(QString("step %1: material %2 shrinks, which is made in static steps only so far, and this is a %3 step")
+                          .arg(step.name, shrinking->name, step.kind));
     QString deck = QString("*INCLUDE, INPUT=%1\n").arg(meshFile) + materials;
     int lying = 0;
     for (const auto &[group, material] : setup.assign) {
@@ -1141,10 +1166,12 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     fault(QString("material %1 has a table of %2 against density, and its stiffness is %3").arg(material, key,
                                   gf::core::byDirection(*m) ? "given by direction (YoungsModulusX and the rest)" : "the same in all directions (YoungsModulus and PoissonRatio)"));
         if (const auto from = setup.mapped.find(group); m && !heatOnly && from != setup.mapped.end()) {
+            if (m->shrinkage)
+                fault(QString("%1 takes values place by place from a file, and its material %2 shrinks: the two together are not checked yet").arg(group, material));
             deck += mappedSections(setup, mesh, group, *m, from->second, materialName(material), ++lying);
             continue;
         }
-        if (heatOnly || !m || !gf::core::byDirection(*m)) {
+        if (heatOnly || !m || (!gf::core::byDirection(*m) && !m->shrinkage)) {
             deck += QString("*SOLID SECTION, ELSET=%1, MATERIAL=%2\n").arg(inpName(group), materialName(material));
             continue;
         }
@@ -1170,6 +1197,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                          setup.orientations.count(group) ? QString() : QString(" (the study does not say, so as the model's)"));
     }
 
+    if (shrinking)
+        deck += "*INITIAL CONDITIONS, TYPE=TEMPERATURE\nNALL, 0\n";
     if (hot) {
         for (const gf::core::Contact &c : setup.contacts) {
             if (!c.conductance)
@@ -1672,8 +1701,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                 if (held.pushesOnly)
                     fault(QString("step %1: large displacements turned off, but the elastic support %2 only pushes, and ccx would let it "
                                   "pull with them off").arg(step.name, held.group));
-        const bool nlgeom = step.nonlinearGeometry.value_or(!largeName.isEmpty());
-        if (nlgeom && !step.nonlinearGeometry)
+        const bool nlgeom = step.nonlinearGeometry.value_or(!largeName.isEmpty() || shrinking);
+        if (nlgeom && !step.nonlinearGeometry && largeName.isEmpty())
+            deck += QString("** step %1: large displacements (NLGEOM), turned on by itself: %2 shrinks, which can curl a thin part far\n")
+                        .arg(step.name, shrinking->name);
+        else if (nlgeom && !step.nonlinearGeometry)
             deck += QString("** step %1: large displacements (NLGEOM), turned on by itself: %2 %3\n")
                         .arg(step.name, largeName, largeWhy);
         // Increments given: the *STATIC data line, and room for ccx to take
@@ -1747,6 +1779,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             }
         } else {
             deck += stepLine + "\n" + staticLines;
+            if (shrinking && &step == &steps.front())
+                deck += "*TEMPERATURE\nNALL, 1\n";
             wasLarge = nlgeom;
         }
         // What holds it: the supports and movements up to here.

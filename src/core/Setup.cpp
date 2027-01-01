@@ -819,7 +819,7 @@ Setup read(const QJsonObject &o)
         nameable(it.key(), "materials");
         const QJsonObject m =
             only(it.value(), where, {"card", "plastic", "values", "source", "hyperfoam", "fitted to", "johnson cook",
-                                     "tearing", "parents", "library", "ceramic", "by density", "limits"});
+                                     "tearing", "parents", "library", "ceramic", "by density", "limits", "shrinkage"});
         for (const char *key : {"card", "plastic"})
             if (m.contains(key) && !m[key].isString())
                 fault(where + "." + key, "the name of a file in the study");
@@ -1022,6 +1022,22 @@ Setup read(const QJsonObject &o)
                 for (auto b = both.begin(); b != both.end(); ++b)
                     take(here + "." + b.key(), limitKey(l.key(), b.key() == "compression"), b.value());
             }
+        }
+        // Stress it has before any load (spec 4.3, "Shrinkage").
+        if (m.contains("shrinkage")) {
+            const QString at = where + ".shrinkage";
+            const QJsonObject given = only(m["shrinkage"], at, {"X", "Y", "Z"});
+            std::array<double, 3> by{};
+            for (auto g = given.begin(); g != given.end(); ++g) {
+                if (!g.value().isDouble() || !(std::abs(g.value().toDouble()) < 0.5))
+                    fault(at + "." + g.key(), "a part of its length, below a half: 0.01 is 1 % shorter, -0.01 is 1 % longer");
+                by[size_t(g.key()[0].unicode() - 'X')] = g.value().toDouble();
+            }
+            if (by == std::array<double, 3>{})
+                fault(at, "how much shorter it would be along its X, Y or Z, one or more of them");
+            if (m.contains("ceramic"))
+                fault(at, "beside \"ceramic\"; a ceramic's step takes none");
+            material.shrinkage = by;
         }
         // The cards the card inherits from (spec 4.3).
         if (m.contains("parents")) {
@@ -2096,7 +2112,7 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
     // "finer": "2" were passed over (review 2026-12-26).
     static const QStringList known{"maxSize", "order", "throughWall", "finer", "apart", "elements", "hexCore",
                                    "hexCoreRoom", "faceSizes", "solidSizes", "sizeFrom", "sizeFromScale", "targetError",
-                                   "regions", "around", "inside", "refine", "layers", "finiteVolume"};
+                                   "regions", "around", "inside", "refine", "layers", "finiteVolume", "film"};
     for (const QString &key : given.keys()) {
         QString why;
         const QJsonValue v = given.value(key);
@@ -2107,7 +2123,7 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             why = v.toVariant().toString() + "; a number above 0";
         else if (key == "apart" && !v.isBool())
             why = "true or false";
-        else if ((key == "refine" || key == "layers" || key == "inside") && !v.isObject())
+        else if ((key == "refine" || key == "layers" || key == "inside" || key == "film") && !v.isObject())
             why = "not an object";
         if (!why.isEmpty()) {
             if (error)
@@ -2270,6 +2286,62 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             out["hexCoreRoom"] = total;
         }
     }
+    if (given.contains("film")) {
+        // A thin film (mesh/ThinFilm): its layers, from the side a group is on.
+        auto fail = [&](const QString &why) {
+            if (error)
+                *error = "the mesh's film: " + why;
+            return QJsonObject();
+        };
+        const QJsonObject film = given.value("film").toObject();
+        for (const QString &key : film.keys())
+            if (!QStringList{"layers", "from", "thickness", "surface"}.contains(key))
+                return fail(QString("unknown %1; it takes layers, from, thickness and surface").arg(key));
+        if (film.contains("thickness") && !(film.value("thickness").toDouble(-1) > 0))
+            return fail("thickness, of a geometry that is a surface alone, is a number above 0");
+        if (film.contains("surface") && (!film.contains("thickness") || !QStringList{"middle", "front", "back"}.contains(film.value("surface").toString())))
+            return fail("surface, beside thickness, says where the surface lies in the film: \"middle\", or the film all to its \"front\" or \"back\"");
+        if (film.contains("layers") && !film.value("layers").isArray())
+            return fail("layers is a list, one for each layer");
+        const QJsonArray layers = film.value("layers").toArray();
+        int open = 0;
+        for (qsizetype k = 0; k < layers.size(); ++k) {
+            const QJsonObject layer = layers[k].toObject();
+            if (!layers[k].isObject())
+                return fail(QString("layer %1: not an object").arg(k + 1));
+            for (const QString &key : layer.keys())
+                if (key != "thickness" && key != "elements")
+                    return fail(QString("layer %1: unknown %2; it takes thickness and elements").arg(k + 1).arg(key));
+            if (layer.contains("thickness") && !(layer.value("thickness").toDouble(-1) > 0))
+                return fail(QString("layer %1: thickness is a number above 0").arg(k + 1));
+            if (layer.contains("elements") && !wholeNumber(layer.value("elements"), 1))
+                return fail(QString("layer %1: elements is a whole number through it, 1 or more").arg(k + 1));
+            open += !layer.contains("thickness");
+        }
+        if (open > 1)
+            return fail(QString("%1 layers have no thickness; one at most, which takes what the others leave").arg(open));
+        if (given.value("order").toInt(2) != 2)
+            return fail("its prisms are of order 2; those of order 1 cannot bend");
+        if (given.value("elements").toString("tetrahedra") != "tetrahedra")
+            return fail("it makes its own elements, prisms; take \"elements\" out");
+        for (const char *with : {"layers", "hexCore", "around", "inside", "finiteVolume", "sizeFrom"})
+            if (given.contains(with))
+                return fail(QString("not together with %1").arg(with));
+        if (!setup.contacts.empty() || given.value("apart").toBool())
+            return fail("one solid alone; not with contact yet");
+        QJsonObject resolved = film;
+        if (film.contains("from")) {
+            const Group *g = setup.group(film.value("from").toString());
+            if (!g)
+                return fail(QString("from names the group on the side the first layer is on; no group \"%1\"")
+                                .arg(film.value("from").toVariant().toString()));
+            if (g->faces.empty())
+                return fail(QString("\"%1\" is a group of solids; from is a group of faces").arg(g->name));
+            resolved["from"] = g->faces.front();
+        }
+        out["film"] = resolved;
+        out["order"] = 2;
+    }
     if (given.contains("finiteVolume")) {
         // A finite-volume case mesh beside the mesh (study spec, the mesh
         // step's parameters): kept as given, refused where it cannot be made.
@@ -2304,6 +2376,21 @@ QJsonObject meshParameters(const QJsonObject &given, const Setup &setup, QString
             QJsonObject layers = out.value("layers").toObject();
             layers["firstThickness"] = layers.value("firstThickness").toDouble() * toGeometry;
             out["layers"] = layers;
+        }
+        if (out.contains("film")) {
+            QJsonObject film = out.value("film").toObject();
+            if (film.contains("thickness"))
+                film["thickness"] = film.value("thickness").toDouble() * toGeometry;
+            QJsonArray layers;
+            for (const QJsonValue &v : film.value("layers").toArray()) {
+                QJsonObject layer = v.toObject();
+                if (layer.contains("thickness"))
+                    layer["thickness"] = layer.value("thickness").toDouble() * toGeometry;
+                layers.append(layer);
+            }
+            if (film.contains("layers"))
+                film["layers"] = layers;
+            out["film"] = film;
         }
         // Results to size by are in the study's lengths too.
         if (out.contains("sizeFrom"))
@@ -2373,8 +2460,18 @@ bool electricDriven(const AnalysisStep &step)
     return differ || (first && amps);
 }
 
+const Material *shrinks(const Setup &setup)
+{
+    for (const auto &[group, name] : setup.assign)
+        if (const Material *m = setup.material(name); m && m->shrinkage)
+            return m;
+    return nullptr;
+}
+
 bool loadsSet(const Setup &setup)
 {
+    if (!setup.steps.empty() && setup.steps.front().kind == "static" && shrinks(setup))
+        return true;  // what the shrinkage does to it
     for (const AnalysisStep &step : setup.steps)
         if (!step.loads.empty() || !step.potentials.empty() || step.kind == "frequency")
             return true;
