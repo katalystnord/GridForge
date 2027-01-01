@@ -84,6 +84,8 @@ plan: [ROADMAP.md](ROADMAP.md) (DRAFT). Earlier notes:
   ember orange (226, 92, 29) for the
   accent (selections, a line under every selected tab, Apply, drawn
   by gui/Style, a proxy over Fusion), a dark graphite gradient in the view.
+  The logo (David, 2027-01-01): a ball of triangles in many colors, cold to hot, flat and without
+  a background, to sit with Kitware's (packaging/gridforge.svg; icons by tools/make-icons.py).
   The one next step is said in the status bar, in plain text (David,
   2026-12-25: the orange banner over the view went; looking like ParaView
   is no problem, tomviz does); what must not be missed is in Messages too.

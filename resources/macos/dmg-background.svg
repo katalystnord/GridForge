@@ -14,12 +14,18 @@
   </defs>
   <rect width="500" height="365" fill="#f4f4f4"/>
   <rect width="500" height="70" fill="url(#g)"/>
-  <g transform="translate(20 18) scale(0.1875)">
-    <g fill="none" stroke="#e25c1d" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M128 40 L216 196 L40 196 Z"/>
-      <path d="M128 40 L128 150 M40 196 L128 150 L216 196"/>
-    </g>
+  <g transform="translate(14 11) scale(0.1875)">
+    <path fill="#c94149" d="M167.6 26.5 L74.3 26.5 L92.1 57.4 Z"/>
+    <path fill="#d4642a" d="M196.1 43.0 L207.1 123.8 L242.7 123.8 Z"/>
+    <path fill="#e46b3f" d="M185.6 28.3 L198.1 120.1 L99.8 63.3 Z"/>
+    <path fill="#09447b" d="M167.6 229.5 L74.3 229.5 L92.1 198.6 Z"/>
+    <path fill="#6aa33a" d="M196.1 213.0 L207.1 132.2 L242.7 132.2 Z"/>
+    <path fill="#188178" d="M185.6 227.7 L198.1 135.9 L99.8 192.7 Z"/>
+    <path fill="#f9b748" d="M67.0 30.7 L20.3 111.6 L84.8 61.6 Z"/>
+    <path fill="#0e5f8f" d="M67.0 225.3 L20.3 144.4 L84.8 194.4 Z"/>
+    <path fill="#9fc63d" d="M195.0 128.0 L94.5 70.0 L94.5 186.0 Z"/>
+    <path fill="#5fb55c" d="M12.9 128.0 L86.1 71.3 L86.1 184.7 Z"/>
   </g>
   <text x="70" y="51" font-family="Noto Sans" font-size="26" fill="#e6e6e6">GridForge</text>
-  <path d="M215 192 L255 192 L255 178 L287 200 L255 222 L255 208 L215 208 Z" fill="#e25c1d" opacity="0.85"/>
+  <path d="M215 192 L255 192 L255 178 L287 200 L255 222 L255 208 L215 208 Z" fill="#188178"/>
 </svg>
