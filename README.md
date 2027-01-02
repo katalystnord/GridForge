@@ -2,23 +2,23 @@
 
 **Multiphysics simulation you can inspect, from drawing to result.**
 Mesh a part, set it up, solve it, and lay the answer beside your own test.
-Strength, heat and vibration are solved by CalculiX, flow by OpenFOAM®.
+Strength, heat and vibration are solved by CalculiX, flow by OpenFOAM®,
+electric and magnetic fields and sound by openCFS, soft materials by FEBio.
 Geometry comes in from FreeCAD as files; results go out to ParaView as
 files.
 
 [![GridForge's window with a solved bracket, and windows with other results behind it](https://katalystnord.github.io/GridForge/assets/card.png)](https://katalystnord.github.io/GridForge/)
 
 **See what it does at [katalystnord.github.io/GridForge](https://katalystnord.github.io/GridForge/).**
-(The picture shows the development version; 1.0 draws every result in
-blue to red.)
 
 **New here? [Your first study](docs/first-study.md)** goes from a
 part to a stress you can check by hand, in six short steps.
 
-**Version 1.0, for Windows, Mac and Linux.** A study is meshed, set up, solved
+**Version 1.1, for Windows and Linux; on a Mac, 1.0 for now.** A study is meshed, set up, solved
 and handed to ParaView, from the window or the command line; every step it
-runs is recorded, so it can be traced and run again. What 1.0 holds, and
-what it was checked against, is in
+runs is recorded, so it can be traced and run again. What is new in 1.1,
+and which results of 1.0 to check, is in
+[docs/releases/1.1.0.md](docs/releases/1.1.0.md); what 1.0 was checked against in
 [docs/releases/1.0.0.md](docs/releases/1.0.0.md); what comes next in
 [ROADMAP.md](ROADMAP.md); what GridForge is for, and why, in
 [docs/survey/](docs/survey/README.md).
@@ -32,6 +32,7 @@ CalculiX's ccx 2.24 inside (or the .zip, which needs no installing). It is
 not signed: where Windows says it "protected your PC", choose More info,
 then Run anyway
 ([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
+openCFS and FEBio do not come for Windows yet.
 
 **Linux:** the .deb packages for Ubuntu 26.04: `gridforge`, and a package for
 each solver you want. `gridforge-calculix` brings ccx 2.24 for strength,
@@ -42,7 +43,7 @@ toolkit for flow, and `gridforge-gmsh` takes Gmsh from the archive:
     sudo apt install ./gridforge_1.1.0-1_amd64.deb ./gridforge-calculix_1.1.0-1_amd64.deb \
         ./gridforge-openfoam_1.1.0-1_amd64.deb
 
-**Mac:** 1.0, for now: `GridForge-1.0.0-macOS-arm64.dmg` for Apple silicon,
+**Mac:** 1.0, for now, from [its own release page](https://github.com/katalystnord/GridForge/releases/tag/v1.0.0): `GridForge-1.0.0-macOS-arm64.dmg` for Apple silicon,
 `GridForge-1.0.0-macOS-x86_64.dmg` for Intel, both for macOS 15 or later,
 with ccx 2.23 inside. It is not notarized by Apple, so macOS
 stops it the first time: in System Settings, Privacy & Security, choose
@@ -150,12 +151,12 @@ If you use GridForge in work you publish, please cite it with the version you
 used. GitHub's *Cite this repository* button gives the reference, from
 [CITATION.cff](CITATION.cff):
 
-> Sandquist, D. (2026). *GridForge* (version 1.0.0) [Computer software].
+> Sandquist, D. (2027). *GridForge* (version 1.1.0) [Computer software].
 > Katalyst Nord AB. https://github.com/katalystnord/GridForge
 
 The solving is done by other people's programs, so please cite the one you
-used as well, with its version: [CalculiX](https://www.calculix.de/) or
-OpenFOAM. Each run's record in the study says which one it was.
+used as well, with its version: [CalculiX](https://www.calculix.de/),
+OpenFOAM, [openCFS](https://opencfs.org/) or [FEBio](https://febio.org/). Each run's record in the study says which one it was.
 
 ## License
 

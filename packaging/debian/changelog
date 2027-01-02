@@ -1,13 +1,16 @@
-gridforge (1.1.0-1~dev1) resolute; urgency=medium
+gridforge (1.1.0-1) resolute; urgency=medium
 
-  * On the way to GridForge 1.1.0, not a release: CalculiX 2.24 with its
-    faults mended, toolkits written in Python, Undo, examples to start
-    from, and electric fields, currents, their magnetic fields, acoustic
-    resonances and piezoelectric ceramic with openCFS, which
-    gridforge-opencfs now carries; and soft materials, and gels that swell
-    in water, with FEBio, in the new package gridforge-febio.
+  * GridForge 1.1.0: thin films, materials with a grain, parts that shake,
+    ring, knock and turn, heat over time, bolts and springs, flow over time,
+    toolkits written in Python, Undo, and examples to start from.
+  * New package gridforge-opencfs: electric and magnetic fields,
+    piezoelectric parts and sound, with openCFS.
+  * New package gridforge-febio: soft materials, and gels that swell in
+    water, with FEBio.
+  * CalculiX 2.24 with its faults mended: buckling under a load larger than
+    the part carries, and very large parts.
 
- -- David <david@katalystnord.com>  Sat, 26 Dec 2026 22:02:53 +0100
+ -- David <david@katalystnord.com>  Sat, 02 Jan 2027 15:30:00 +0100
 
 gridforge (1.0.0-1) resolute; urgency=medium
 

@@ -9,7 +9,8 @@ abstract: >-
   A free, open-source, cross-platform program for multiphysics simulation,
   from a part's geometry to a result that can be traced. It meshes a part,
   sets up its materials, supports and loads, has it solved by separate
-  programs (CalculiX for strength, heat and vibration, OpenFOAM for flow),
+  programs (CalculiX for strength, heat and vibration, OpenFOAM for flow,
+  openCFS for electric and magnetic fields and sound, FEBio for soft materials),
   shows the result, and lays it beside a measurement. Every step is recorded,
   so a study can be checked and run again.
 type: software
@@ -17,8 +18,8 @@ authors:
   - family-names: "Sandquist"
     given-names: "David"
     affiliation: "Katalyst Nord AB"
-version: "1.0.0"
-date-released: "2026-12-26"
+version: "1.1.0"
+date-released: "2027-01-02"
 license: "LGPL-2.1-or-later"
 repository-code: "https://github.com/katalystnord/GridForge"
 url: "https://katalystnord.github.io/GridForge/"
