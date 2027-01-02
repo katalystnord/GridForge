@@ -95,6 +95,9 @@ int main()
         CHECK(!tenSenseStrainZero(curve));
         put("results.json", QByteArray(text).replace("tensense-results", "other-results"));
         CHECK(!tenSenseStrainZero(curve));
+        // TenSense is called MatterSense since its 0.5, and so is its file.
+        put("results.json", QByteArray(text).replace("tensense-results", "mattersense-results"));
+        CHECK(tenSenseStrainZero(curve).has_value());
 
         TestCurve moved{{-0.0002, 0, 0.01}, {0, 40, 50}, "m"}, as = moved;
         countFrom(moved, -0.0002);

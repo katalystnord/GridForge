@@ -790,9 +790,8 @@ solved neighbor, in parameter studies ([docs/parameter-studies.md](docs/paramete
   `~/.local/share/GridForge/toolkits`.
 - RPM packages for Fedora, later and very likely (David, 2027-01-01: engineers
   use it).
-- The AppImage goes (David, 2027-01-01), from the next release on: its step
-  in release.yml, tools/appimage, README, NOTICE and the web page. 1.0's stays
-  on its release page, and the texts about 1.0 stand until then.
+- The AppImage is gone from 1.1 on (David, 2027-01-01); 1.0's stays on its
+  release page.
 - Python: a reference toolkit and a small job-folder library, for a
   user's own solver or post-processing.
   Started 2026-12-24, for after 1.0: the `gridforge.toolkit` module, a small

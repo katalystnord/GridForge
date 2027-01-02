@@ -1,12 +1,12 @@
 name: release
 
-# The AppImage and the .deb packages, built on GitHub from a version tag
+# The .deb packages, built on GitHub from a version tag
 # (or by hand, from Actions), checked, and kept as this run's artifacts;
 # and Windows's installer and .zip, by ports.yml, called below, which
 # builds, installs, runs and uninstalls them (gridforge-windows-packages).
 # No macOS: it does not hold a release up (David, 2026-12-24).
-# It makes no GitHub release: publishing is David's (tools/appimage and
-# tools/deb have the steps, and what goes beside them on the page).
+# It makes no GitHub release: publishing is David's (tools/deb has the
+# steps, and what goes beside them on the page).
 
 on:
   push:
@@ -19,7 +19,7 @@ env:
 
 jobs:
   packages:
-    name: AppImage and .deb
+    name: .deb packages
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,7 @@ jobs:
             libocct-modeling-algorithms-dev libocct-data-exchange-dev
             libocct-ocaf-dev libocct-visualization-dev
             libarpack2-dev liblapack-dev libblas-dev
+            libmetis-dev libopenblas0-openmp
             build-essential debhelper devscripts lintian
             m4 perl patch curl unzip
 
@@ -63,17 +64,21 @@ jobs:
             build-opencfs/obj/cfsdeps/cache/sources
           key: opencfs-26.04-${{ hashFiles('tools/build-opencfs.sh') }}
 
+      - name: FEBio as it was built, kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-febio/install
+            build-febio/src
+            build-febio/mmg
+            build-febio/mumps
+          key: febio-26.04-${{ hashFiles('tools/build-febio.sh') }}
+
       - name: The tag is the version
         if: github.ref_type == 'tag'
         run: |
           version=$(sed -n 's/^project(GridForge VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "the tag $GITHUB_REF_NAME is not v$version" >&2; exit 1; }
-
-      - name: AppImage
-        run: tools/appimage/make-appimage.sh dist
-
-      - name: The AppImage solves with the ccx it carries
-        run: tools/appimage/smoke-test.sh dist/GridForge-*-x86_64.AppImage
 
       - name: .deb packages
         run: tools/deb/make-deb.sh dist/deb
@@ -84,25 +89,22 @@ jobs:
           tar czf dist/ccx_2.24-gridforge-repairs.tar.gz -C tools ccx-patches
           cp tools/build-ccx.sh tools/ccx-make.sh dist/
 
-      - name: The carried libraries' source, for the release page
-        run: |
-          version=$(sed -n 's/^project(GridForge VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          tools/appimage/library-sources.sh build-appimage/AppDir "dist/GridForge-$version-linux-library-sources.tar"
-
       # As a user installs them; and what they install starts.
       - name: The .deb packages install, solve and go
         run: |
-          sudo apt-get install -y ./dist/deb/gridforge_*.deb ./dist/deb/gridforge-calculix_*.deb ./dist/deb/gridforge-gmsh_*.deb ./dist/deb/gridforge-openfoam_*.deb ./dist/deb/gridforge-opencfs_*.deb
+          sudo apt-get install -y ./dist/deb/gridforge_*.deb ./dist/deb/gridforge-calculix_*.deb ./dist/deb/gridforge-gmsh_*.deb ./dist/deb/gridforge-openfoam_*.deb ./dist/deb/gridforge-opencfs_*.deb ./dist/deb/gridforge-febio_*.deb
           /usr/bin/GridForge --version
           /usr/bin/gf-study solve tests/fixtures/calculix/box-setup/tension.json tests/fixtures/step/box.step --size 5 --order 2 -o "$RUNNER_TEMP/job"
+          for study in copper-busbar swelling-gel; do
+              cp -r "examples/$study" "$RUNNER_TEMP/$study"
+              /usr/bin/gf-study run "$RUNNER_TEMP/$study"
+          done
           sudo apt-get remove -y gridforge
 
       - uses: actions/upload-artifact@v4
         with:
           name: gridforge-packages
           path: |
-            dist/*.AppImage
-            dist/*.tar
             dist/*.tar.*
             dist/*.tgz
             dist/*.sh

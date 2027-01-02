@@ -852,7 +852,7 @@ void MainWindow::buildActions()
     studyMenu->addSeparator();
     m_compareTest = studyMenu->addAction(tr("Compare with a Test..."));
     m_compareTest->setObjectName(QStringLiteral("compareTest"));
-    m_compareTest->setToolTip(tr("A test's curve, as TenSense analysed it, beside the run's"));
+    m_compareTest->setToolTip(tr("A test's curve, as MatterSense analyzed it, beside the run's"));
     connect(m_compareTest, &QAction::triggered, this, [this] { showCompareForm(); });
     QMenu *run = menuBar()->addMenu(tr("&Run"));
     QMenu *resultsMenu = menuBar()->addMenu(tr("R&esults"));
@@ -5465,7 +5465,7 @@ void MainWindow::showPlasticCurve(const QString &material)
     auto *rowLayout = new WrapLayout(rowButtons);  // in one line they pushed the form past the panel's edge
     auto *read = new QPushButton(tr("Read from file..."), rowButtons);
     read->setObjectName(QStringLiteral("plasticRead"));
-    read->setToolTip(tr("Rows from TenSense's plastic curve (a *PLASTIC block) or a text file of two columns, stress "
+    read->setToolTip(tr("Rows from MatterSense's plastic curve (a *PLASTIC block) or a text file of two columns, stress "
                         "and plastic strain, separated by commas, semicolons, tabs or spaces"));
     auto *addRow = new QPushButton(tr("Add row"), rowButtons);
     addRow->setObjectName(QStringLiteral("plasticAddRow"));

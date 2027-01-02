@@ -47,7 +47,7 @@
 //   gf-study compare results.vtkhdf field.vtu --seen-on GROUP --landmarks "NAME=x,y,z;..." --force-on GROUP [-o compare.vtu]
 //       measured against predicted (core/TestCurve): the solve's force on
 //       the group against a virtual extensometer's strain, beside the
-//       test's as TenSense analysed it (its .vtp); in words, and in a CSV
+//       test's as MatterSense analyzed it (its .vtp); in words, and in a CSV
 //   gf-study geometry part.step -o DIR [--apart]
 //       the geometry as another mesher is handed it (a mesh toolkit's
 //       job): DIR/part.brep, the shape as gf_mesh would mesh it, and
@@ -688,7 +688,7 @@ bool verbose = false;
 
 // Measured against predicted (core/TestCurve): a results file's curve,
 // through a virtual extensometer and a group's reactions, beside a test's
-// curve as TenSense analysed it; the two in words, and side by side in a
+// curve as MatterSense analyzed it; the two in words, and side by side in a
 // CSV for a plot.
 int compare(const QString &results, const QString &measuredPath, const QString &group, const QString &gauge,
             const QString &timesText, const QString &out)
@@ -2648,7 +2648,7 @@ int main(int argc, char *argv[])
                                      "  predict MODEL -o DIR   what a trained model predicts in place of a "
                                      "solve, at --set NAME=VALUE; labelled a prediction\n"
                                      "  compare results.vtkhdf test.vtp --force-on GROUP --gauge \"x,y,z;x,y,z\"   "
-                                     "a solve's curve beside a test's, as TenSense analysed it\n"
+                                     "a solve's curve beside a test's, as MatterSense analyzed it\n"
                                      "  compare results.vtkhdf field.vtu --seen-on GROUP --landmarks \"NAME=x,y,z;NAME=x,y,z\" --force-on GROUP   "
                                      "a solve's movements and strains beside those a camera measured on a face, as SurView exports them\n"
                                      "  run STUDY   a study's out-of-date steps run as they become ready, "

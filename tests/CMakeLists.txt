@@ -1832,7 +1832,7 @@ set_tests_properties(cli_refuses_to_refine_a_group_not_there PROPERTIES
     PASS_REGULAR_EXPRESSION "gf-study: the mesh's refine: no group \"Nope\"")
 
 # gf-study compare: the solve's results (cli_solves_a_setup_through_its_
-# toolkit's) beside a TenSense curve. The words are what is checked here;
+# toolkit's) beside a MatterSense curve. The words are what is checked here;
 # the arithmetic is test_test_curve's. A gauge not given is refused.
 add_test(NAME cli_sets_a_measured_curve_beside_the_predicted
     COMMAND gf-study compare ${CMAKE_CURRENT_BINARY_DIR}/solve-out/results/results.vtkhdf
@@ -1840,7 +1840,7 @@ add_test(NAME cli_sets_a_measured_curve_beside_the_predicted
             --times 4 -o ${CMAKE_CURRENT_BINARY_DIR}/compare-out.csv)
 set_tests_properties(cli_sets_a_measured_curve_beside_the_predicted PROPERTIES
     DEPENDS cli_solves_a_setup_through_its_toolkit
-    PASS_REGULAR_EXPRESSION "measured: Zx3\\.vtp \\(TenSense's analysed curve\\), its strains counted from -0\\.0226 %, where its elastic line has no force\npredicted: results\\.vtkhdf, the force on Pulled, an extensometer of 6 from \\(2, 10, 15\\), its force times 4 \\(the model is 1/4 of the test piece\\)\npredicted against measured, at 1 strain [^\n]*\nwrote [^\n]*compare-out\\.csv")
+    PASS_REGULAR_EXPRESSION "measured: Zx3\\.vtp \\(MatterSense's analyzed curve\\), its strains counted from -0\\.0226 %, where its elastic line has no force\npredicted: results\\.vtkhdf, the force on Pulled, an extensometer of 6 from \\(2, 10, 15\\), its force times 4 \\(the model is 1/4 of the test piece\\)\npredicted against measured, at 1 strain [^\n]*\nwrote [^\n]*compare-out\\.csv")
 # A camera's field likewise: SurView's of its synthetic tension, a face of the
 # box; the arithmetic is test_field_compare's.
 add_test(NAME cli_sets_a_measured_field_beside_the_predicted
@@ -2734,8 +2734,8 @@ set_tests_properties(groups_the_freecad_macro_wrote_are_read PROPERTIES
 # found beside the program, red against a stub and red with both folders
 # (the source tree's calculix replaced the installed one: found running
 # the AppImage); the adapter finding ccx beside itself, red before.
-# tools/appimage/smoke-test.sh (not in ctest: it needs the AppImage built)
-# failed first on ccx's licence not carried, then on that toolkit; both
+# The AppImage's smoke test (gone with it after 1.0; release.yml solves with
+# the installed packages instead) failed first on ccx's licence not carried, then on that toolkit; both
 # fixed, it solves the box with the ccx it carries.
 
 # 2026-11-18, the toolkits installed in lib/gridforge/toolkits, not

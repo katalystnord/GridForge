@@ -12,7 +12,7 @@
 // ccx's own files stay in work/ (tenet 10).
 //
 // ccx is the program GF_CCX names, else the ccx beside this adapter (the
-// AppImage ships them so), else "ccx" on PATH. Exit codes: 0
+// packages ship them so), else "ccx" on PATH. Exit codes: 0
 // solved; 1 ccx failed; 2 the job could not be started; 3 cancelled.
 //
 // Cancelling (the application sends SIGTERM): ccx is stopped (SIGTERM,
@@ -133,7 +133,7 @@ int main(int argc, char *argv[])
 
     // ccx.
     // Where GF_CCX names it; else the ccx beside this adapter, as the
-    // AppImage ships them (David, 2026-11-18: ccx bundled); else on PATH.
+    // packages ship them (David, 2026-11-18: ccx bundled); else on PATH.
     const QString beside = gf::core::programIn(QCoreApplication::applicationDirPath(), "ccx");
     const QString named = qEnvironmentVariable("GF_CCX", "ccx");  // as said when not found
     // GF_CCX read as the window reads it (core::namedProgram): a path, or a

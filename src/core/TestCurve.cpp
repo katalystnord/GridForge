@@ -44,19 +44,19 @@ TestCurve readTenSenseCurve(const QString &path, QString *error)
         error->clear();
     vtkNew<vtkXMLPolyDataReader> reader;
     if (!QFileInfo(path).isFile() || !reader->CanReadFile(path.toUtf8().constData()))
-        return fail("cannot read " + path + " as a TenSense curve (.vtp)");
+        return fail("cannot read " + path + " as a MatterSense curve (.vtp)");
     reader->SetFileName(path.toUtf8().constData());
     reader->Update();
     vtkPointData *pd = reader->GetOutput()->GetPointData();
     vtkDataArray *strain = pd->GetArray("strain"), *force = pd->GetArray("force_N");
     if (!strain || !force)
-        return fail(path + ": no \"strain\" and \"force_N\" (not a TenSense analysed curve)");
+        return fail(path + ": no \"strain\" and \"force_N\" (not a curve MatterSense analyzed)");
     TestCurve c;
     for (vtkIdType i = 0; i < strain->GetNumberOfTuples(); ++i) {
         c.strain.push_back(strain->GetTuple1(i));
         c.force.push_back(force->GetTuple1(i));
     }
-    c.source = "measured: " + QFileInfo(path).fileName() + " (TenSense's analysed curve)";
+    c.source = "measured: " + QFileInfo(path).fileName() + " (MatterSense's analyzed curve)";
     return c;
 }
 
@@ -75,7 +75,8 @@ std::optional<double> tenSenseStrainZero(const QString &path)
             continue;
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
         const QJsonValue zero = o.value("strain_origin");
-        if (o.value("format").toString() != "tensense-results" || !zero.isDouble())
+        // TenSense until its 0.4, MatterSense since.
+        if (!QStringList{"tensense-results", "mattersense-results"}.contains(o.value("format").toString()) || !zero.isDouble())
             continue;
         // The same test's: each result it determined is in the curve's file
         // (as <id>_<unit>, to 8 digits; TenSense's exports spec, section 3).

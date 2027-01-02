@@ -85,11 +85,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GF_NETGEN_STAMP
 # YAML. What a card means is read by GridForge (core/MaterialCard).
 find_package(yaml-cpp REQUIRED)
 
-# Installed as the AppImage lays it out (tools/appimage): the programs in
-# bin, each shipped toolkit in lib/gridforge/toolkits/<id> with its
+# Installed as the packages lay it out: the programs in bin, each shipped toolkit in lib/gridforge/toolkits/<id> with its
 # adapter (found there first: core::shippedToolkitFolders), and ccx beside
 # the CalculiX adapter when GF_BUNDLE_CCX names the folder tools/build-ccx.sh
-# installed it into (David, 2026-11-18: the AppImage bundles ccx).
+# installed it into (David, 2026-11-18: GridForge comes with its ccx).
 set(GF_BUNDLE_CCX "" CACHE PATH "A ccx to ship with the CalculiX toolkit (tools/build-ccx.sh's build-ccx/install)")
 set(GF_BUNDLE_OPENCFS "" CACHE PATH "An openCFS to ship with its toolkit (tools/build-opencfs.sh's build-opencfs/install)")
 set(GF_BUNDLE_FEBIO "" CACHE PATH "An FEBio to ship with its toolkit (tools/build-febio.sh's build-febio/install)")
@@ -202,8 +201,7 @@ if(APPLE AND GF_INSTALL_RUNTIME)
 endif()
 
 # Installed programs keep the paths they were linked with (Netgen's
-# build-netgen/install/lib among them), so they run where installed and the
-# AppImage's packager finds every library; it rewrites them for the AppImage.
+# build-netgen/install/lib among them), so they run where installed.
 # A default only: the .deb turns it off (packaging/debian/rules), and a
 # plain set() would override that.
 if(NOT DEFINED CMAKE_INSTALL_RPATH_USE_LINK_PATH)

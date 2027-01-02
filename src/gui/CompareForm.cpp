@@ -56,13 +56,13 @@ CompareForm::CompareForm(const Context &context, QWidget *parent)
     file->setEnabled(!kept);  // a kept comparison's curve is in the study's inputs
     auto *choose = new QPushButton(tr("Choose..."), fileRow);
     choose->setEnabled(!kept);
-    file->setToolTip(tr("TenSense's analyzed curve, or the movements and strains SurView measured in photographs"));
+    file->setToolTip(tr("MatterSense's analyzed curve, or the movements and strains SurView measured in photographs"));
     fileLayout->addWidget(file, 1);
     fileLayout->addWidget(choose);
     form->addRow(tr("Test"), fileRow);
     connect(choose, &QPushButton::clicked, this, [this, file] {
         const QString f = QFileDialog::getOpenFileName(this, tr("A test's curve or a camera's field"), m_context.folder,
-                                                       tr("Tests (*.vtp *.vtu);;TenSense curves (*.vtp);;SurView fields (*.vtu)"));
+                                                       tr("Tests (*.vtp *.vtu);;MatterSense curves (*.vtp);;SurView fields (*.vtu)"));
         if (!f.isEmpty())
             file->setText(f);
     });

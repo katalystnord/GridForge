@@ -372,7 +372,7 @@ is a step of its own, done by GridForge:
 | | meaning |
 |---|---|
 | `inputs.results` | one solve step's results |
-| `inputs.measured` | one input step whose file is TenSense's analysed curve (`.vtp`, its exports spec, section 3) |
+| `inputs.measured` | one input step whose file is MatterSense's analyzed curve (`.vtp`, its exports spec, section 3) |
 | `forceOn` | the group of faces the test's force acts on: the predicted force is the sum of its nodes' reactions along the gauge |
 | `gauge` | the extensometer's two points in the part as it was made, `[x, y, z]` each, in the study's lengths: the predicted strain is the change of their distance, the points moved with the part |
 | `modelShare` | the model is 1/N of the test piece by symmetry; its force is taken N times. Default 1 |

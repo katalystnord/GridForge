@@ -27,23 +27,22 @@ what it was checked against, is in
 
 From the [release page](https://github.com/katalystnord/GridForge/releases).
 
-**Windows:** `GridForge-1.0.0-Windows-x86_64.exe`, an installer with
+**Windows:** `GridForge-1.1.0-Windows-x86_64.exe`, an installer with
 CalculiX's ccx 2.24 inside (or the .zip, which needs no installing). It is
 not signed: where Windows says it "protected your PC", choose More info,
 then Run anyway
 ([more on that](docs/releases/1.0.0.md#opening-the-windows-installer)).
 
-**Linux:** the AppImage (one file, ccx 2.24 inside, for distributions at
-least as new as Ubuntu 26.04), or the .deb packages for Ubuntu 26.04
-(`gridforge`; `gridforge-calculix`, with ccx 2.24; `gridforge-openfoam`,
-the toolkit for flow; and `gridforge-gmsh`, the Gmsh toolkit, with Gmsh
-from the archive):
+**Linux:** the .deb packages for Ubuntu 26.04: `gridforge`, and a package for
+each solver you want. `gridforge-calculix` brings ccx 2.24 for strength,
+`gridforge-opencfs` openCFS for electric and magnetic fields and sound,
+`gridforge-febio` FEBio for soft and wet materials; `gridforge-openfoam` is the
+toolkit for flow, and `gridforge-gmsh` takes Gmsh from the archive:
 
-    chmod +x GridForge-1.0.0-x86_64.AppImage && ./GridForge-1.0.0-x86_64.AppImage
-    sudo apt install ./gridforge_1.0.0-1_amd64.deb ./gridforge-calculix_1.0.0-1_amd64.deb \
-        ./gridforge-openfoam_1.0.0-1_amd64.deb
+    sudo apt install ./gridforge_1.1.0-1_amd64.deb ./gridforge-calculix_1.1.0-1_amd64.deb \
+        ./gridforge-openfoam_1.1.0-1_amd64.deb
 
-**Mac:** `GridForge-1.0.0-macOS-arm64.dmg` for Apple silicon,
+**Mac:** 1.0, for now: `GridForge-1.0.0-macOS-arm64.dmg` for Apple silicon,
 `GridForge-1.0.0-macOS-x86_64.dmg` for Intel, both for macOS 15 or later,
 with ccx 2.23 inside. It is not notarized by Apple, so macOS
 stops it the first time: in System Settings, Privacy & Security, choose
@@ -125,7 +124,7 @@ meshes the part, writes the job folder, runs the CalculiX toolkit and
 leaves the results for ParaView in `JOB/results/results.vtkhdf`.
 `gf-study --help` lists the rest (mesh, deck, convert, converge, compare).
 
-What a test measured can be set beside a solve: TenSense's curve, or the
+What a test measured can be set beside a solve: MatterSense's curve, or the
 movements and strains SurView measured on a face from photographs, compared
 point for point ([docs/measured-fields.md](docs/measured-fields.md)).
 
@@ -151,10 +150,9 @@ LGPL-2.1-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 CalculiX, Gmsh and OpenFOAM are separate programs under their own
 licenses (GPL); GridForge runs them and reads and writes their files,
-and does not include their code. The AppImage carries a ccx (CalculiX
-2.24, GPL-2.0-only) as a separate program beside the CalculiX toolkit, so
-it solves out of the box, as the Windows installer does, and the Mac app
-with ccx 2.23; its source is
+and does not include their code. The package `gridforge-calculix` carries a
+ccx (CalculiX 2.24, GPL-2.0-only) as a separate program beside the CalculiX
+toolkit, as the Windows installer does; its source is
 offered on each release page beside them. NOTICE lists it, and the libraries it brings
 (SPOOLES, ARPACK, LAPACK, BLAS and the GCC runtime).
 
