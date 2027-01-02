@@ -1,0 +1,72 @@
+# A trial, not part of GridForge: does CalculiX's correction to SPOOLES 2.2
+# for large input decks help on Windows, where a long int is 32 bits wide?
+# ccx 2.24 as released, with three versions of SPOOLES's I2Ohash/src/util.c,
+# solves a long bar whose matrix falls into more than 46,341 fronts.
+name: spooles on Windows
+on:
+  push:
+    branches: [spooles-windows]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            make perl bzip2 tar curl patch python
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gcc-fortran
+            mingw-w64-ucrt-x86_64-arpack
+            mingw-w64-ucrt-x86_64-lapack
+      - name: Sources, as released
+        run: |
+          get() { for u in "$2" "$3"; do curl -sSfL --connect-timeout 20 --retry 2 -o "$1" "$u" && break; done; echo "$4  $1" | sha256sum -c -; }
+          mkdir t && cd t
+          get ccx.tar.bz2 http://www.dhondt.de/ccx_2.24.src.tar.bz2 https://www.dhondt.de/ccx_2.24.src.tar.bz2 aacf7a861a3612f742171dfbe6e3dbecf4b1b59ddd1188f3a45fd51b25639005
+          get spooles.tgz https://www.netlib.org/linalg/spooles/spooles.2.2.tgz https://deb.debian.org/debian/pool/main/s/spooles/spooles_2.2.orig.tar.gz a84559a0e987a1e423055ef4fdf3035d55b65bbe4bf915efaa1a35bef7f8c5dd
+          get correction.tar.bz2 http://www.dhondt.de/ccx_2.24.SPOOLEScorrection.tar.bz2 https://www.dhondt.de/ccx_2.24.SPOOLEScorrection.tar.bz2 be2ab25972ae95264ff6ab7fd16d7122179cfb867dc373f41bb1d63b98688b00
+          mkdir c spooles && tar xjf ccx.tar.bz2 && tar xzf spooles.tgz -C spooles && tar xjf correction.tar.bz2 -C c
+      - name: Build
+        run: |
+          cd t; P=$PWD; A=$MINGW_PREFIX/lib
+          make -C spooles lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" > spooles.log 2>&1 || { tail -20 spooles.log; exit 1; }
+          H=spooles/I2Ohash/src/util.c
+          mkdir v; cp $H v/released.c
+          cp c/CalculiX/ccx_2.24/SPOOLES.2.2/I2Ohash/src/util.c v/corrected.c
+          sed 's/loc  = (loc1\*loc2) % hashtable->nlist ;/loc  = (int) (((long long) loc1*loc2) % hashtable->nlist) ;/' $H > v/longlong.c
+          test "$(grep -c 'long long' v/longlong.c)" = 3
+          S=CalculiX/ccx_2.24/src
+          make -C $S -j4 VPATH=$A .LIBPATTERNS="lib%.dll.a lib%.a" CC=gcc FC=gfortran \
+            CFLAGS="-O2 -I $P/spooles -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DNETWORKOUT -std=gnu17 -Wno-error=return-mismatch -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -w" \
+            FFLAGS='-O2 -cpp -fallow-argument-mismatch -w' \
+            LIBS="$P/spooles/spooles.a $A/libarpack.a -llapack -lblas -lpthread -lm" > ccx.log 2>&1 || { grep -E ' error |Error|undefined' ccx.log | head; tail -15 ccx.log; exit 1; }
+          for v in released corrected longlong; do
+            cp spooles/spooles.a $v.a; cp v/$v.c $H
+            (cd spooles/I2Ohash/src && gcc -O2 -std=gnu89 -fcommon -w -c util.c -o $P/I2Ohash_util.o)
+            ar d $v.a I2Ohash_util.o; ar r $v.a I2Ohash_util.o; ranlib $v.a
+            gfortran -O2 -o ccx-$v.exe $S/ccx_2.24.o $S/ccx_2.24.a $v.a $A/libarpack.a -llapack -lblas -lpthread -lm -fopenmp
+          done
+          ls -l *.exe
+      - name: Solve
+        run: |
+          cd t; export OMP_NUM_THREADS=1
+          echo '#include <stdio.h>
+          int main(void){printf("int %d, long int %d, long long %d bytes\n",(int)sizeof(int),(int)sizeof(long),(int)sizeof(long long));return 0;}' > w.c
+          gcc w.c -o w.exe && ./w.exe | tee result.txt
+          for n in 20000 200000; do
+            python ../tools/spooles-windows/bar.py $n bar.inp
+            for v in released corrected longlong; do
+              rm -f bar.dat; e=0; ./ccx-$v.exe bar > $v-$n.log 2>&1 || e=$?
+              echo "$n bricks, $v: exit $e, pull at the end $(tail -1 bar.dat 2>/dev/null | awk '{print $2}') (by hand $(python -c "print($n*2/200000)"))" | tee -a result.txt
+            done
+          done
+          cat result.txt >> $GITHUB_STEP_SUMMARY
