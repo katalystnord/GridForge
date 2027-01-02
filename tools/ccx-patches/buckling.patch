@@ -1,0 +1,105 @@
+--- a/arpackbu.c
++++ b/arpackbu.c
+@@ -123,6 +123,23 @@
+  
+   ne0=*ne;
+ 
++  /* GridForge, 2027-01-02: the state this step finds is put back at its end, so
++     that no later step takes the buckling load's displacements for it */
++
++  double *vbase=NULL;
++  NNEW(vbase,double,mt**nk);
++  memcpy(vbase,vold,sizeof(double)*mt**nk);
++
++  /* GridForge, 2027-01-02: the temperatures of the steps before say what the
++     materials are like (t1old); the expansion they caused is part of the stress
++     those steps left, not of the buckling load. So nothing expands here. */
++
++  double *alconbu=NULL;
++  if(*iperturb!=0){
++    NNEW(alconbu,double,7**ntmat_**nmat);
++    alcon=alconbu;
++  }
++
+   /* copying the frequency parameters */
+ 
+   nev=mei[0];
+@@ -507,6 +524,13 @@
+ 
+   sigma=1.;
+ 
++  /* GridForge, 2027-01-02: below sigma nothing is looked for, so a part that
++     buckles under less than its load was given the next factor above 1, with no
++     word of the first. K-sigma*KG has as many negative pivots as there are
++     factors between 0 and sigma: sigma is lowered until there are none. */
++
++  ITG nneg=0,nlowered=0;
++
+   do{
+ 
+ 
+@@ -518,6 +542,24 @@
+ #ifdef SPOOLES
+       spooles_factor(ad,au,adb,aub,&sigma,icol,irow,&neq[0],&nzs[0],
+ 		     &symmetryflag,&inputformat,&nzs[2]);
++      if(symmetryflag==0){
++	spooles_negative(&nneg);
++	if(nneg>0){
++	  spooles_cleanup();
++	  if(nlowered==6){
++	    printf(" *ERROR in arpackbu: the stiffness matrix is not positive definite\n");
++	    printf("        before the buckling load is applied: the structure is not\n");
++	    printf("        held, or buckles under the loads of the steps before\n\n");
++	    FORTRAN(stop,());
++	  }
++	  printf(" %" ITGFORMAT " buckling factor(s) below %e: looking lower\n\n",nneg,sigma);
++	  sigma/=100.;
++	  ++nlowered;
++	  iconverged=-1;
++	  continue;
++	}
++	iconverged=0;
++      }
+ #endif
+     }
+     else if(*isolver==4){
+@@ -861,6 +903,10 @@
+   if(strcmp1(&filab[522],"ENER")==0) SFREE(enern);
+ 
+   SFREE(iponoel);
++
++  memcpy(vold,vbase,sizeof(double)*mt**nk);
++  SFREE(vbase);
++  if(alconbu!=NULL) SFREE(alconbu);
+   
+   return;
+ }
+--- a/spooles.c
++++ b/spooles.c
+@@ -779,6 +779,15 @@
+ 	DenseMtx_free(mtxX);
+ }
+ 
++/* GridForge, 2027-01-02: how many pivots of the last symmetric factorization
++ * are negative (Sylvester: as many as the matrix has negative eigenvalues) */
++void spooles_negative(ITG *nneg)
++{
++	int neg, zero, pos;
++	FrontMtx_inertia(pfi.frontmtx, &neg, &zero, &pos);
++	*nneg = neg;
++}
++
+ void spooles_cleanup()
+ {
+         
+--- a/spooles.h
++++ b/spooles.h
+@@ -47,6 +47,8 @@
+ 
+ };
+ 
++void spooles_negative(ITG *nneg);
++
+ void spooles_factor(double *ad, double *au, double *adb, double *aub, 
+                     double *sigma, ITG *icol, ITG *irow,
+                     ITG *neq, ITG *nzs, ITG *symmetryflag,

@@ -192,6 +192,25 @@ CASE(parts_in_contact_ring_as_one_only_with_their_loads)
     CHECK(error.contains("natural frequencies with mortar contact stop ccx 2.23"));
 }
 
+CASE(a_buckling_factor_below_zero_is_said_to_be_no_answer)
+{
+    gf::core::Setup setup;
+    gf::core::AnalysisStep step;
+    step.name = "Pull", step.kind = "buckle";
+    setup.steps = {step};
+    gf::core::ResultsSeries results;
+    results.points.resize(2);
+    results.points[0].name = "static, under the buckling load";
+    results.points[1].name = "buckling mode 1, factor 3.2", results.points[1].time = 3.2;
+    CHECK(factorNotes(results, setup, true).isEmpty());
+    CHECK(factorNotes(results, setup, false).size() == 1);
+    // A column pulled, by ccx 2.24 itself: -1.28e9 N, and another at every load.
+    results.points[1].time = -1.2e9;
+    CHECK(factorNotes(results, setup, true).join(' ').contains("A factor below zero is no answer"));
+    setup.steps[0].kind = "frequency";
+    CHECK(factorNotes(results, setup, false).isEmpty());
+}
+
 CASE(frequencies_are_read_where_a_contact_rubs)
 {
     // ccx 2.23's own lines: with friction no EIGENVALUE is written.

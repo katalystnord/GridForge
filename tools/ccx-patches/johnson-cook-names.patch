@@ -1,0 +1,14 @@
+--- a/solidsections.f
++++ b/solidsections.f
+@@ -95,9 +95,9 @@
+       if(i.gt.nmat) then
+          do i=1,nmat
+             if(matname(i)(1:11).eq.'ANISO_CREEP') then
+-               if(matname(i)(12:20).eq.material(1:9)) exit
++               if(matname(i)(12:80).eq.material(1:69)) exit
+             elseif(matname(i)(1:11).eq.'JOHNSONCOOK') then
+-               if(matname(i)(12:20).eq.material(1:9)) exit
++               if(matname(i)(12:80).eq.material(1:69)) exit
+             endif
+          enddo
+       endif

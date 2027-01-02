@@ -1551,6 +1551,7 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                             held.insert({n, way});
                 }
     };
+    QString movedFromStart;  // the supports' own movements, held still in the empty step ahead
     bool wasLarge = false;  // an earlier step's large displacements, which ccx keeps on until told NO
     std::map<QString, QString> spinning;  // each set's axis, as written
     std::set<QString> wasThrough;  // the groups whose force acts through a point
@@ -1639,6 +1640,11 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
         if (buckle && !largeName.isEmpty())
             fault(QString("step %1: buckling with %2, which %3, is not checked yet; ccx's buckling is linear")
                       .arg(step.name, largeName, largeWhy));
+        // ccx's *BUCKLE makes no contact elements (arpackbu.c; 2.23 and 2.24, checked): the
+        // parts come loose, and the factors are about 1 whatever the load.
+        if (buckle && !setup.contacts.empty())
+            fault(QString("step %1: buckling with contact cannot be: ccx leaves the contact out of it, and its factors then mean "
+                          "nothing. Mesh the solids as one where they touch, and take the contact off").arg(step.name));
         const bool frequency = step.kind == "frequency";
         if (frequency) {
             if (!largeName.isEmpty())
@@ -1790,6 +1796,23 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
                     deck += QString("%1, %1\n").arg(inpNumber(hot->overTime->duration));
             }
         } else {
+            if (&step == &steps.front() && startsEmpty(setup)) {
+                // What the supports move by is this step's, not the empty one's.
+                QString still;
+                for (const gf::core::Support &s : setup.supports) {
+                    const std::optional<double> by[3] = {s.displacement.x, s.displacement.y, s.displacement.z};
+                    if (s.elastic || std::none_of(by, by + 3, [](const auto &d) { return d.value_or(0) != 0; }))
+                        continue;
+                    for (int d = 0; d < 3; ++d)
+                        if (by[d])
+                            still += QString("%1, %2, %2, 0\n").arg(inpName(s.group)).arg(d + 1);
+                    movedFromStart += boundary(mesh, s.group, false, false, s.displacement, "supports");
+                }
+                const QString brief = inpNumber(1e-9 * period);
+                deck += QString("** an empty step ahead of it, as in a deck's first step ccx loses friction from increment to increment\n"
+                                "%1\n*STATIC\n%2, %2\n").arg(nlgeom ? "*STEP, NLGEOM" : "*STEP", brief)
+                        + (still.isEmpty() ? QString() : "*BOUNDARY\n" + still) + "*END STEP\n";
+            }
             deck += stepLine + "\n" + staticLines;
             if (shrinking && &step == &steps.front())
                 deck += "*TEMPERATURE\nNALL, 1\n";
@@ -1807,7 +1830,8 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
             if (l.kind == gf::core::Load::Kind::Displacement)
                 hold(l.group, false, false, l.displacement);
         byHand = byHand || !step.raw.isEmpty();
-        QString moves;
+        QString moves = step.replace ? QString() : movedFromStart;
+        movedFromStart.clear();
         // ccx's OP=NEW (boundarys.f) drops the start's supports with the
         // rest, so a replacing step holds them again.
         if (step.replace)
@@ -2503,6 +2527,13 @@ QString write(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,
 }
 
 } // namespace
+
+bool startsEmpty(const gf::core::Setup &setup)
+{
+    return !setup.steps.empty() && setup.steps.front().kind == "static"
+           && std::any_of(setup.contacts.begin(), setup.contacts.end(),
+                          [](const gf::core::Contact &c) { return c.friction.value_or(0) > 0 && !c.tied && !c.mortar; });
+}
 
 QString needsRepairs(const gf::core::Setup &setup)
 {

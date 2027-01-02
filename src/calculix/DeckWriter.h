@@ -76,6 +76,12 @@ namespace gf::calculix {
 // parts in contact or bolted come out wrong of the released ccx, 2.24 too; with parts that
 // tear it writes past its memory. A ccx says that it carries them when asked its version (kRepaired).
 QString needsRepairs(const gf::core::Setup &setup);
+// Whether the deck starts with an empty step of its own, 1e-9 of the first one's
+// length: where parts rub and the first step is static. In a deck's first step ccx
+// (2.23 and 2.24) measures anew, each increment, how far the sides of a contact are
+// into each other, and fades that out: with it goes the friction, 3.8 N of 12 left
+// over 50 increments, and no word. ccx's own steps are then one ahead of the study's.
+bool startsEmpty(const gf::core::Setup &setup);
 inline constexpr const char *kRepaired = "with GridForge's repairs";
 
 QString analysisInp(const gf::core::Setup &setup, const gf::core::ResultsSeries &mesh,

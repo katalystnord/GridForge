@@ -222,6 +222,21 @@ QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup)
                      gone.join(", ") + (gone.size() == 1 ? " has" : " have"))};
 }
 
+QStringList factorNotes(const gf::core::ResultsSeries &results, const gf::core::Setup &setup, bool repaired)
+{
+    if (setup.steps.empty() || setup.steps.back().kind != "buckle")
+        return {};
+    QStringList notes;
+    if (std::any_of(results.points.begin(), results.points.end(),
+                    [](const gf::core::TimePoint &t) { return t.name.startsWith("buckling mode") && t.time < 0; }))
+        notes << QString("step %1: no buckling load was found for these loads as they act. A factor below zero is no answer, and not "
+                         "the load turned round either: to know that one, turn the load round and solve again").arg(setup.steps.back().name);
+    if (!repaired)
+        notes << QString("step %1: this ccx does not carry GridForge's repairs, and misses a buckling load that is less than the load "
+                         "given: trust the factor only if a load 1000 times smaller buckles at the same load").arg(setup.steps.back().name);
+    return notes;
+}
+
 void keepWhatFollowsTheModes(FrdFile &frd)
 {
     const auto last = std::find_if(frd.datasets.rbegin(), frd.datasets.rend(), [](const FrdDataset &d) { return d.analysisType == 2; });

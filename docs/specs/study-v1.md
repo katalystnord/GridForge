@@ -892,12 +892,16 @@ not what "what a step changes stays" would say, so a buckling step is
 the last step. It needs a load (refused when the deck is written, so the
 step can be added first and loaded after); it takes no increments, no large
 displacements and no `replace`; its materials are elastic (a plastic
-material or a hyperfoam is refused: not checked yet). Its results are
+material or a hyperfoam is refused: not checked yet), and nothing is in
+contact (refused: ccx leaves contact out of it, and the factors mean
+nothing). Its results are
 the static solution under its load, then each mode, its time the
 buckling factor (the .frd's ICTYPE 4). With `"preload": true` the loads
 before it stand in it as a preload, and its factors are what its own
 load may be multiplied by on top of them
 (`fixtures/calculix/column-preload`: 5000 N first, the factors 5000 less).
+A factor below zero is no answer, and is told as none: not for these loads,
+nor for them turned round.
 
 A **frequency** step (`"kind": "frequency"`, ccx's `*FREQUENCY`) finds the
 lowest frequencies the part rings at by itself, in Hz, and the shape of

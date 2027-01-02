@@ -99,6 +99,7 @@ bool makeJob(const QString &folder, const QString &fixture = "box-setup",
     fillFromCards(setup, fixtures, &error);
     gf::mesh::Recipe recipe{5, 2};
     recipe.throughWall = throughWall;
+    recipe.apart = !setup.contacts.empty();
     ResultsSeries mesh = gf::mesh::meshStep(fixtures + "/step/" + geometry, recipe, &error);
     gf::mesh::addGroupSets(mesh, setup, &error);
     return writeSolveJob(folder, "structural.static", setup, json, fixtures, mesh, &error);
@@ -531,6 +532,61 @@ CASE(heat_at_an_edge_two_held_faces_share_is_counted_once)
           == QString::fromUtf8("Right, held at 20 \u00b0C: 4 W out of the part (1 of its nodes counted with a face before it)"));
     setup.steps.front().kind = "static";
     CHECK(gf::calculix::heatThroughHeld(s, setup, s).empty());
+}
+
+CASE(the_equations_are_solved_in_one_thread_unless_more_are_asked_for)
+{
+    // Debian's ccx has SPOOLES in threads, which is wrong now and then (its bug 1155316).
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path()));
+    const QString told = dir.filePath("threads");
+    auto threads = [&] {
+        CHECK(run(dir.path(), fake).exitCode == 0);
+        QFile f(told);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("no file");
+    };
+    qunsetenv("CCX_NPROC_EQUATION_SOLVER");
+    qputenv("FAKE_CCX_THREADS", told.toUtf8());
+    CHECK(threads() == "1");
+    qputenv("CCX_NPROC_EQUATION_SOLVER", "4");
+    CHECK(threads() == "4");
+    qunsetenv("CCX_NPROC_EQUATION_SOLVER");
+    qunsetenv("FAKE_CCX_THREADS");
+}
+
+CASE(a_step_of_the_decks_own_is_not_counted_among_the_studys)
+{
+    // Two blocks that rub: the deck has an empty step ahead. ccx's second step
+    // (box-twosteps' rows) is then the study's only one.
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "box-contact", [](QJsonObject &o) {
+        QJsonArray pairs = o["contact"].toArray();
+        QJsonObject pair = pairs[0].toObject();
+        pair["friction"] = 0.3;
+        pairs[0] = pair;
+        o["contact"] = pairs;
+    }, "push", "twoboxes.step"));
+    QStringList progress;
+    for (const QJsonObject &o : run(dir.path(), fake, {}, "box-twosteps").lines) {
+        if (o["type"].toString() == "progress")
+            progress << QString("%1 %2").arg(o["fraction"].toDouble()).arg(o["text"].toString());
+        if (o["type"].toString() == "metric")
+            CHECK(o["text"].toString().startsWith("step 1, "));
+    }
+    CHECK(progress == QStringList({"1 step 1, increment 1"}));
+    if (progress != QStringList({"1 step 1, increment 1"}))
+        std::printf("  (said: %s)\n", qPrintable(progress.join(" | ")));
+}
+
+CASE(a_ccx_without_the_repairs_is_said_to_miss_buckling_loads)
+{
+    QTemporaryDir dir;
+    CHECK(makeJob(dir.path(), "column-buckle", {}, "buckle", "column.step", 0));
+    run(dir.path(), fake, {}, "column-buckle", "buckle");
+    QFile f(QDir(dir.path()).filePath("results/results.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonArray beware = QJsonDocument::fromJson(f.readAll()).object()["warnings"].toArray();
+    CHECK(beware.size() == 1 && beware[0].toString().startsWith("step Buckle: this ccx does not carry GridForge's repairs, and misses"));
 }
 
 CASE(a_buckling_run_names_its_modes_in_its_report)

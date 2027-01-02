@@ -1243,6 +1243,61 @@ CASE(a_contact_pair_is_written_face_to_face_between_the_groups_surfaces)
           && !pb.contains("*FRICTION"));
 }
 
+CASE(parts_that_rub_have_an_empty_step_ahead_of_the_first)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    CHECK(touching.size() == 2);
+    if (touching.size() != 2)
+        return;
+    QString error;
+    auto deck = [&](const char *pair, bool moved) {
+        QJsonObject o = twoBoxesInContact(touching, pair);
+        if (moved) {
+            QJsonArray supports = o["supports"].toArray();
+            QJsonObject by = supports[0].toObject();
+            o["supports"] = QJsonArray{QJsonObject{{"group", by["group"]}, {"displacement", QJsonObject{{"x", 0.01}, {"y", 0}}}}};
+        }
+        const Setup s = setup(o);
+        ResultsSeries own = m;
+        CHECK(gf::mesh::addGroupSets(own, s, &error));
+        return body(analysisInp(s, own, "mesh.inp", &error));
+    };
+    const char *rubs = R"({"between": ["Left face", "Right face"], "stiffness": 1e6, "friction": 0.2, "stick slope": 1000})";
+    const QStringList b = deck(rubs, false);
+    CHECK(error.isEmpty() && b.count("*STEP") == 2 && b.count("*END STEP") == 2);
+    const int at = b.indexOf("*STEP");
+    CHECK(b.value(at + 1) == "*STATIC" && b.value(at + 2) == "1e-09, 1e-09" && b.value(at + 3) == "*END STEP");
+    // A support that moves its part does so in the study's step, not at once in the empty one.
+    const QStringList by = deck(rubs, true);
+    const int from = by.indexOf("*STEP");
+    const QString group = by.value(from + 4).section(',', 0, 0);
+    CHECK(by.value(from + 3) == "*BOUNDARY" && by.value(from + 4) == group + ", 1, 1, 0" && by.value(from + 5) == group + ", 2, 2, 0"
+          && by.value(from + 6) == "*END STEP");
+    CHECK(by.mid(from + 7).contains(group + ", 1, 1, 0.01") && by.mid(from + 7).contains(group + ", 2, 2, 0"));
+    // None where nothing rubs: smooth, or tied.
+    CHECK(deck(R"({"between": ["Left face", "Right face"], "stiffness": 1e6})", false).count("*STEP") == 1);
+    CHECK(deck(R"({"between": ["Left face", "Right face"], "stiffness": 1e6, "stick slope": 1000, "tied": true})", false).count("*STEP") == 1);
+    CHECK(error.isEmpty());
+}
+
+CASE(buckling_of_parts_in_contact_is_refused)
+{
+    std::vector<int> touching;
+    ResultsSeries m = twoBoxes(true, &touching);
+    QJsonObject o = twoBoxesInContact(touching, R"({"between": ["Left face", "Right face"], "stiffness": 1e6})");
+    QJsonArray steps = o["steps"].toArray();
+    QJsonObject step = steps[0].toObject();
+    step["kind"] = "buckle";
+    step["loads"] = QJsonArray{QJsonObject{{"group", o["supports"].toArray()[0].toObject()["group"]}, {"force", QJsonObject{{"x", -1}}}}};
+    o["steps"] = QJsonArray{step};
+    const Setup s = setup(o);
+    QString error;
+    CHECK(gf::mesh::addGroupSets(m, s, &error));
+    analysisInp(s, m, "mesh.inp", &error);
+    CHECK(error.contains("buckling with contact cannot be: ccx leaves the contact out of it") && error.contains("Mesh the solids as one"));
+}
+
 CASE(contact_results_are_asked_for_as_ccxs_contact_file)
 {
     // Output "contact": the gap and the pressure at the dependent side's

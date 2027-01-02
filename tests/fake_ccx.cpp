@@ -31,6 +31,7 @@
 //                        before an exponent made 7
 //   FAKE_CCX_PIDFILE     its process id written there as it starts: a test
 //                        that kills the adapter looks for it afterwards
+//   FAKE_CCX_THREADS     a file to write CCX_NPROC_EQUATION_SOLVER to, as it came
 //   FAKE_CCX_TERM_PARENT a Stop pressed just as ccx ends: SIGTERM to the
 //                        adapter (this program's parent), then exit 0
 //                        (Linux and macOS: Windows has no SIGTERM)
@@ -157,6 +158,8 @@ int main(int argc, char *argv[])
         std::fprintf(stderr, "fake ccx: no %s.inp\n", job.c_str());
         return 2;
     }
+    if (set("FAKE_CCX_THREADS"))
+        writeAll(env("FAKE_CCX_THREADS"), env("CCX_NPROC_EQUATION_SOLVER", "not said"));
     if (!set("FAKE_CCX_FROM")) {
         std::fputs("fake ccx: FAKE_CCX_FROM must name a fixture folder\n", stderr);
         return 2;

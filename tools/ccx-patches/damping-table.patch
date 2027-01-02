@@ -1,0 +1,14 @@
+--- a/allocation.f
++++ b/allocation.f
+@@ -1653,7 +1653,10 @@
+      &       ipoinp,inp,ipoinpc)
+       elseif(textpart(1)(1:13).eq.'*MODALDAMPING') then
+         if(textpart(2)(1:8).ne.'RAYLEIGH') then
+-          nevdamp_=0
++!
++!         GridForge, 2027-01-02: room for the card with the most
++!         modes, not for the last
++!
+           do
+             call getnewline(inpc,textpart,istat,n,key,iline,ipol,
+      &           inl,ipoinp,inp,ipoinpc)

@@ -57,6 +57,11 @@ QString modesTogether(const std::vector<std::array<double, 3>> &modes);
 // part in its .dat. Empty where none has, or the step has no preload.
 QStringList buckledNotes(const QString &dat, const gf::core::Setup &setup);
 
+// What to say of a buckling step's factors: one below zero is no answer (ccx 2.24 looks
+// for the largest, and gives some huge one that changes with the load), and a ccx
+// without GridForge's repairs misses those below 1.
+QStringList factorNotes(const gf::core::ResultsSeries &results, const gf::core::Setup &setup, bool repaired);
+
 // A loaded part shaken: ccx's file holds the loads' own step and the modes first, and
 // its time runs on from the loads'. Only what follows the modes is the swing, its times
 // counted from the shaking's start.

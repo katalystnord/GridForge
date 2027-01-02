@@ -779,6 +779,23 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx)
         COMMAND test_impact --pulled $<TARGET_FILE:gf-study> ${CMAKE_SOURCE_DIR}/examples ${CMAKE_CURRENT_BINARY_DIR}/pulled-bars)
     add_test(NAME ccx_presses_a_foam_past_its_test_and_it_is_told
         COMMAND test_foam_fit --pressed $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures ${CMAKE_CURRENT_BINARY_DIR}/pressed-foam)
+    # What GridForge's repairs to ccx mend, and what its decks go round (docs/upstream/ccx-faults.md).
+    # NEGATIVE CHECKS, 2027-01-02: with the ccx from before these repairs, 8 of the first test's 11 red
+    # (three loads, both refusals, the preload, the modes after buckling, the names). Planted and seen red: no
+    # empty step ahead (the second test, 4292 N in 50 increments; test_deck_writer); buckling with contact let
+    # through (test_deck_writer); CCX_NPROC_EQUATION_SOLVER not set, the deck's own step counted, a ccx without
+    # repairs not said (test_calculix_adapter); a factor below zero not said (test_preloaded_frequencies).
+    if(GF_TEST_PYTHON)
+        add_test(NAME ccx_is_right_where_its_repairs_mend_it
+            COMMAND ${GF_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_ccx_repairs.py
+                    ${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx ${CMAKE_CURRENT_BINARY_DIR}/ccx-repairs)
+        set_tests_properties(ccx_is_right_where_its_repairs_mend_it PROPERTIES PROCESSORS 4 TIMEOUT 600)
+        add_test(NAME friction_is_the_same_in_one_increment_and_in_fifty
+            COMMAND ${GF_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_ccx_repairs.py --rubbing $<TARGET_FILE:gf-study>
+                    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures ${CMAKE_CURRENT_BINARY_DIR}/rubbing)
+        set_tests_properties(friction_is_the_same_in_one_increment_and_in_fifty PROPERTIES
+            ENVIRONMENT "GF_CCX=${CMAKE_SOURCE_DIR}/build-ccx/install/bin/ccx;OMP_NUM_THREADS=2" PROCESSORS 6 TIMEOUT 900)
+    endif()
     # A film pressed, one with a skin that shrinks (flat, turned, and rolled up): plate and laminate theory.
     add_test(NAME ccx_presses_and_curls_films_as_by_hand
         COMMAND test_thin_film --solved $<TARGET_FILE:gf-study> ${CMAKE_CURRENT_BINARY_DIR}/films)

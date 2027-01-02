@@ -154,6 +154,11 @@ int main(int argc, char *argv[])
         if (!says.contains(gf::calculix::kRepaired))
             return refuse(QString("%1. %2 says \"%3\"").arg(why, ccx, says), 2);
     }
+    // One thread for the equations, unless asked for more: a ccx of somebody else's may have
+    // SPOOLES in threads, which gives wrong answers now and then, and no word (Debian's
+    // bug 1155316). Ours has one. The rest of ccx goes by OMP_NUM_THREADS as before.
+    if (!qEnvironmentVariableIsSet("CCX_NPROC_EQUATION_SOLVER"))
+        qputenv("CCX_NPROC_EQUATION_SOLVER", "1");
     for (const char *old : {"job.sta", "job.cvg", "job.frd", "job.dat"})
         QFile::remove(work.filePath(old));
     // What the faces of cavities see of each other, first: ccx writes it, it is
@@ -237,6 +242,8 @@ int main(int argc, char *argv[])
     // Progress, from what ccx appends as it goes.
     // Each step by its own period (review 2026-11-28: all were taken as 1).
     std::vector<double> periods;
+    // The deck's own empty step is none of the study's: not told.
+    const int ahead = gf::calculix::startsEmpty(setup) ? 1 : 0;
     const std::optional<gf::core::OverTime> &over = setup.steps.back().overTime;
     if (over && over->fromSteady)
         periods.push_back(over->duration);  // the steady state it starts from
@@ -270,8 +277,9 @@ int main(int argc, char *argv[])
         const gf::calculix::StaFile sta = gf::calculix::parseSta(readAll(work.filePath("job.sta")));
         unread("job.sta", sta.error, &staSaid);
         for (; staSeen < sta.rows.size(); ++staSeen) {
-            const auto &row = sta.rows[staSeen];
-            if (!row.converged)
+            auto row = sta.rows[staSeen];
+            row.step -= ahead;
+            if (!row.converged || row.step < 1)
                 continue;
             increments = row.increment;
             reached = QString("step %1, increment %2").arg(row.step).arg(row.increment);
@@ -280,12 +288,13 @@ int main(int argc, char *argv[])
         const gf::calculix::CvgFile cvg = gf::calculix::parseCvg(readAll(work.filePath("job.cvg")));
         unread("job.cvg", cvg.error, &cvgSaid);
         for (; cvgSeen < cvg.rows.size(); ++cvgSeen)
-            say({{"type", "metric"},
+            if (cvg.rows[cvgSeen].step > ahead)
+                say({{"type", "metric"},
                  // Temperatures alone balance heat, not force.
                  {"name", heatAlone ? "heat residual" : "force residual"},
                  {"value", heatAlone ? cvg.rows[cvgSeen].fluxResidual : cvg.rows[cvgSeen].forceResidual},
                  {"text", QString("step %1, increment %2, iteration %3")
-                              .arg(cvg.rows[cvgSeen].step)
+                              .arg(cvg.rows[cvgSeen].step - ahead)
                               .arg(cvg.rows[cvgSeen].increment)
                               .arg(cvg.rows[cvgSeen].iteration)}});
     };
@@ -428,6 +437,7 @@ int main(int argc, char *argv[])
     if (impact)
         if (const QString loose = gf::calculix::looseNodes(readAll(work.filePath("ccx.log"))); !loose.isEmpty())
             notes << loose;
+    notes << gf::calculix::factorNotes(results, setup, !version.captured(1).isEmpty());
     notes << gf::calculix::buckledNotes(QString::fromLatin1(readAll(work.filePath("job.dat"))), setup);
     QJsonArray bolted;
     if (!bolts.empty()) {

@@ -244,7 +244,7 @@ ResultsSeries toSeries(const FrdFile &frd, const QString &source, QString *error
             // the buckling factor.
             if (d.analysisType == 4)
                 t.name = d.value == 0 ? QString("static, under the buckling load")
-                                      : QString("buckling mode %1, factor %2").arg(++modes).arg(d.value, 0, 'g', 7);
+                                      : QString(d.value < 0 ? "buckling mode %1, no buckling found (factor %2)" : "buckling mode %1, factor %2").arg(++modes).arg(d.value, 0, 'g', 7);
             // ccx's natural frequencies (ICTYPE 2): each mode, its value the
             // frequency in cycles per time, the time a second in both of the
             // study's unit systems.
