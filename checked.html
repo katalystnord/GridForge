@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Checked: how close GridForge comes</title><meta name="description" content="Seven examples held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers.">
-<meta property="og:title" content="Checked: how close GridForge comes"><meta property="og:description" content="Seven examples held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers."><meta property="og:type" content="website">
+<title>Checked: how close GridForge comes</title><meta name="description" content="Fourteen answers held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers.">
+<meta property="og:title" content="Checked: how close GridForge comes"><meta property="og:description" content="Fourteen answers held against formulas and a real tensile test, a mesh refined until the answer settles, and one plate solved by two solvers."><meta property="og:type" content="website">
 <meta property="og:url" content="https://katalystnord.github.io/GridForge/checked.html"><meta property="og:image" content="https://katalystnord.github.io/GridForge/assets/card.png">
 <link rel="preload" href="assets/b612.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="assets/favicon-48.png" sizes="48x48" type="image/png"><link rel="icon" href="assets/gridforge.svg" sizes="any" type="image/svg+xml"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><style>
   @font-face { font-family: B612; src: url(assets/b612.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
@@ -211,7 +211,7 @@
 <div class="top plain"><header class="wrap"><a class="brand" href="index.html"><img src="assets/gridforge.svg" width="34" height="34" alt="">GridForge</a>
 <nav><a href="index.html#mesh">Mesh</a><a href="index.html#physics">Physics</a><a href="index.html#material">Material</a><a href="checked.html">Checked</a><a href="index.html#learn">Learn</a><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge">GitHub</a></nav></header></div>
 <main class="wrap read">
-<h1>Checked</h1><p class="say">How far can you trust it? These are the examples in GridForge 1.0, each held against a formula or a measurement. How every one was set up <a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.0.0.md#checked-against-known-answers">is written down</a>.</p>
+<h1>Checked</h1><p class="say">How far can you trust it? Each of these was solved by GridForge, and held against a formula or a measurement. How the first seven were set up <a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.0.0.md#checked-against-known-answers">is written down here</a>; the rest are new in 1.1, and each links to its own page.</p>
 <div class="scroll"><table>
     <thead><tr><th>Example</th><th>GridForge</th><th>Known answer</th><th>Apart</th></tr></thead>
     <tbody>
@@ -222,7 +222,7 @@
       <tr><td>Pressure lost in a pipe, turbulent</td><td class="n">88.4 kPa per meter</td><td>90.7 kPa per meter, Prandtl</td><td class="off">2.6%</td></tr>
       <tr><td>Drag on a sphere</td><td class="n">1.093</td><td>1.092, Schiller and Naumann</td><td class="off">0.1%</td></tr>
       <tr><td>A real tensile test, force against strain</td><td class="n">A whole curve</td><td>The measured curve</td><td class="off">1.2% at most</td></tr>
-    </tbody>
+    <tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/spinning-disk">The rim of a spinning disk, how far it grows</a></td><td class="n">0.00852 mm</td><td>0.00853 mm, by hand</td><td class="off">0.1%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/shaken-beam">A shaken beam, its swing at its worst</a></td><td class="n">2.302 mm</td><td>2.311 mm, by hand</td><td class="off">0.4%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/piezo-bar">A bar of piezo ceramic, its note</a></td><td class="n">82286 Hz</td><td>82311 Hz, by hand</td><td class="off">0.03%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/wire-in-iron-tube">Energy in the field around a wire in an iron tube</a></td><td class="n">4.0669 mJ</td><td>4.0670 mJ, by hand</td><td class="off">0.002%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/organ-pipe">The lowest tone in a pipe</a></td><td class="n">85.75 Hz</td><td>85.75 Hz, by hand</td><td class="off">under 0.001%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/tree/main/examples/swelling-gel">A gel swelling in salt water, along its 30 mm</a></td><td class="n">2.9436 mm</td><td>2.9436 mm, by hand</td><td class="off">under 0.001%</td></tr><tr><td><a href="https://github.com/katalystnord/GridForge/blob/main/docs/films.md">A film whose skin shrinks, how far it curls</a></td><td class="n">7.284 mm</td><td>7.310 mm, laminate theory</td><td class="off">0.4%</td></tr></tbody>
   </table></div><p class="fine">The sphere is a little lucky: on finer meshes it ends 0.6 to 1.1% over.</p>
 <h2>A colored picture is not an answer</h2><p class="say">Every solver gives you a number, and it always looks convincing. So ask GridForge to refine the mesh until the answer settles. A steel plate with a hole, pulled at one end:</p><div class="scroll"><table>
     <thead><tr><th>Mesh</th><th>Highest stress at the hole</th><th>Off the formula</th></tr></thead>
@@ -241,7 +241,7 @@
 (() => { const h=document.querySelector("header.wrap"), f=()=>h.classList.toggle("stuck", scrollY>12); addEventListener("scroll", f, {passive:true}); f(); })();
 </script>
 <footer><div class="wrap"><div class="cols">
-<div><b>GridForge</b><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.0.0.md">What is in 1.0</a><a href="checked.html">Checked</a><a href="index.html#cite">How to cite</a></div>
+<div><b>GridForge</b><a href="index.html#download">Download</a><a href="https://github.com/katalystnord/GridForge/blob/main/docs/releases/1.1.0.md">What is new in 1.1</a><a href="checked.html">Checked</a><a href="index.html#cite">How to cite</a></div>
 <div><b>Learn</b><a href="https://github.com/katalystnord/GridForge/blob/main/docs/first-study.md">Your first study</a><a href="https://github.com/katalystnord/GridForge/tree/main/examples">Examples</a><a href="multiphysics.html">What is multiphysics?</a></div>
 <div><b>Our other tools</b><a href="https://katalystnord.github.io/MatterSense/">MatterSense</a><a href="https://katalystnord.github.io/SurView/">SurView DIC</a></div>
 <div><b>Project</b><a href="https://github.com/katalystnord/GridForge">Source code</a><a href="https://github.com/katalystnord/GridForge/issues">Report a problem</a><a href="https://github.com/katalystnord/GridForge/blob/main/LICENSE">License</a></div></div>
