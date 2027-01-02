@@ -50,6 +50,14 @@ for tool in git curl cmake make g++ gfortran; do
     command -v "$tool" >/dev/null || { echo "build-febio.sh: $tool is needed" >&2; exit 1; }
 done
 
+# Before anything is cleared: an old build stays if the new one cannot be made.
+at="$root/usr/lib/x86_64-linux-gnu"
+blas="$at/openblas-openmp"
+[ -f "$root/usr/include/metis.h" ] && [ -f "$blas/libopenblas.so.0" ] || {
+    echo "build-febio.sh: METIS and OpenBLAS with OpenMP are needed: sudo apt install libmetis-dev libopenblas0-openmp, or GF_FEBIO_ROOT" >&2
+    exit 1
+}
+
 fetch() {  # folder, address, commit
     mkdir -p "$1"
     [ "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" = "$1" ] || git -C "$1" init -q
@@ -91,12 +99,6 @@ quietly "$build/mmg.log" cmake -S "$build/mmg" -B "$build/mmg-obj" -DCMAKE_BUILD
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_FLAGS="$neutral" -DCMAKE_INSTALL_PREFIX="$build/parts" -DCMAKE_INSTALL_LIBDIR=lib
 quietly "$build/mmg.log" cmake --build "$build/mmg-obj" -j "$jobs" --target install
 
-at="$root/usr/lib/x86_64-linux-gnu"
-blas="$at/openblas-openmp"
-[ -f "$root/usr/include/metis.h" ] && [ -f "$blas/libopenblas.so.0" ] || {
-    echo "build-febio.sh: METIS and OpenBLAS with OpenMP are needed: sudo apt install libmetis-dev libopenblas0-openmp, or GF_FEBIO_ROOT" >&2
-    exit 1
-}
 metis="$at/libmetis.so"
 [ -e "$metis" ] || metis=/usr/lib/x86_64-linux-gnu/libmetis.so.5  # unpacked: its link leads to the package beside it
 # MUMPS's own makefile, its double precision alone, without MPI, to be linked into FEBio's library.

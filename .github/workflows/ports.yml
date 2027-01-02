@@ -308,6 +308,15 @@ jobs:
           & $python tools/ccx-check-fixtures.py build-ccx/install/bin/ccx.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # No fixture is loaded past its buckling load, or has what else the repairs mend.
+      - name: ccx is right where its repairs mend it
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;" + (Split-Path $python)
+          & $python tests/test_ccx_repairs.py build-ccx/install/bin/ccx.exe ccx-repairs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
