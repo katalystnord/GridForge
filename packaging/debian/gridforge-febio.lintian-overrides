@@ -1,0 +1,5 @@
+# On purpose: MUMPS with OpenMP needs the OpenBLAS that uses OpenMP too. Beside
+# the one with threads of its own, which the system may prefer where both are
+# installed, it is several times slower. The package depends on
+# libopenblas0-openmp, whose folder this is.
+gridforge-febio: custom-library-search-path RPATH /usr/lib/x86_64-linux-gnu/openblas-openmp *
