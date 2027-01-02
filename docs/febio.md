@@ -2,8 +2,8 @@
 
 David made FEBio a core toolkit on 2027-01-01: biological materials are what GridForge is for, and FEBio is made for
 them. It is MIT, and runs as a separate program behind the toolkit door (`gf-febio`). FEBio's fast solver is Intel's closed
-library; ours is built with MUMPS instead, from our public copy of it, and gives the same answers in 541 of the 550 tests of
-FEBio's own that were compared, the other nine explained there
+library; ours is built with MUMPS instead, from our public copy of it, and gives the same answers in 545 of the 550 tests of
+FEBio's own that were compared, the other five listed there
 ([what was compared](https://github.com/katalystnord/FEBio/tree/gridforge-dev/gridforge)).
 
 ## What it solves here
@@ -52,6 +52,24 @@ Against CalculiX 2.24 on the same meshes of a dry block (2027-01-01):
 - torn sideways at an edge where two supports disagree, by a tenth of its thickness: up to 1 % of the movement apart. The
   tetrahedra are then bent so hard that it matters how many points they are looked at in, 8 in FEBio and 4 in CalculiX:
   FEBio with 4 moved by as much. At a hundredth of that movement the two are within 0.01 %.
+
+## How fast
+
+Whole runs, in seconds, the best of three (two for the second): 8 threads on an AMD Ryzen 9 5900X that was also busy with other work, 2027-01-02. Intel's
+is its MKL 2025.3 in an FEBio built for this timing alone; nothing of it is in GridForge or in our copy of FEBio.
+
+| model | equations | Intel's PARDISO | MUMPS as Ubuntu builds it | ours: MUMPS with OpenMP and METIS |
+|---|---|---|---|---|
+| a block, pulled | 45,000 | 0.89 | 2.23 | 0.96 |
+| a larger one | 201,720 | 7.24 | 13.25 | 7.84 |
+| FEBio's test bi13 | 76,430 | 7.17 | 8.61 | 6.59 |
+| sh66 | 272,262 | 4.42 | 6.13 | 4.46 |
+| fl37 | 76,430 | 4.83 | 6.00 | 3.97 |
+| ri08 | 15,876 | 2.90 | 4.47 | 1.98 |
+
+So nothing is lost without Intel's library, on this processor; on one of Intel's own it has not been tried. Ubuntu's build has no
+threads of its own, only those of the matrix library under it. Ours needs the OpenBLAS that uses OpenMP
+(`libopenblas0-openmp`, which the package asks for): beside Ubuntu's usual one the first block took 5.5 s.
 
 ## Worth knowing
 

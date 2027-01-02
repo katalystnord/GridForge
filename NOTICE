@@ -186,17 +186,6 @@ The Microsoft Visual C++ runtime, from Visual Studio, redistributed under
   Microsoft's terms (licenses/Microsoft-Visual-Cpp-Runtime.txt).
   Windows: vcruntime140*.dll msvcp140*.dll concrt140.dll vcomp140.dll
 
-Libraries in the Linux AppImage, from Ubuntu
-
-Besides those above it carries the libraries they need there, among them
-Open MPI, UCX, GnuTLS, GLib, systemd's libraries, Kerberos and JBIG-KIT
-(GPL-2.0-or-later, through LibTIFF). Each one's copyright and license is
-in the AppImage, as Ubuntu gives it: usr/share/doc/<package>/copyright.
-The source of those under the GPL or LGPL, in the versions carried, is
-beside the AppImage on its release page
-(GridForge-<version>-linux-library-sources.tar). The .deb packages carry
-none of them: they use the system's.
-
 CalculiX, carried beside the CalculiX toolkit's adapter and run as a
 separate program (never linked into GridForge)
 
@@ -208,11 +197,12 @@ CalculiX CrunchiX (ccx) 2.24, http://www.calculix.de/
   small repairs in share/doc/ccx/repairs (tools/ccx-patches), each
   saying what it changes and why, under the same license. Both are
   offered on each release page beside the packages
-  (tools/appimage/README.md).
+  (tools/deb/README.md).
   Windows: ccx.exe
 Built into that ccx or carried with it:
 SPOOLES 2.2, Cleve Ashcraft, Roger Grimes, Jim Pierce and others; public
-  domain. https://www.netlib.org/linalg/spooles/
+  domain. https://www.netlib.org/linalg/spooles/ With one repair
+  (tools/ccx-patches/spooles).
 ARPACK (arpack-ng): Copyright (c) 1996-2008 Rice University; Copyright
   (c) 2001-2011 Scilab Enterprises; BSD-3-Clause.
   https://github.com/opencollab/arpack-ng
@@ -270,9 +260,14 @@ FEBio 4.13, https://febio.org/
 Built into that FEBio:
 MMG 5.8: Copyright (c) Bx INP/Inria/UBordeaux/UPMC, 2004- ; LGPL-3.0-or-later
   (licenses/LGPL-3.0-only.txt). https://www.mmgtools.org/
+MUMPS 5.8.2: Copyright 1991-2026 CERFACS, CNRS, ENS Lyon, INP Toulouse, Inria,
+  Mumps Technologies, University of Bordeaux; CeCILL-C
+  (licenses/CeCILL-C.txt). https://mumps-solver.org/
+  Its ordering PORD: Juergen Schulze; public domain.
 Used by it from the system, not carried:
-MUMPS 5.8: CERFACS, CNRS, ENS Lyon, INP Toulouse, Inria, Mumps Technologies,
-  University of Bordeaux; CeCILL-C. https://mumps-solver.org/
+METIS 5.1: Copyright 1995-2013 Regents of the University of Minnesota;
+  Apache-2.0. https://github.com/KarypisLab/METIS
+OpenBLAS: BSD-3-Clause. https://www.openblas.net/
 
 The Windows installer (GridForge-*-Windows-x86_64.exe), in it but not
 installed by it
@@ -361,7 +356,7 @@ Programs run, not included
 --------------------------
 
 CalculiX's ccx (GPL-2.0-only) is run by the CalculiX toolkit's adapter,
-gf-calculix, as a separate program, never linked; the AppImage carries
+gf-calculix, as a separate program, never linked; the Linux packages carry
 one (above). Gmsh (GPL-2.0-or-later, https://gmsh.info/) is run by the
 Gmsh toolkit's adapter, gf-gmsh, as a separate program, never linked; it
 is not carried: the toolkit uses the gmsh installed on the system

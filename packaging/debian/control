@@ -18,7 +18,8 @@ Build-Depends: debhelper-compat (= 13),
                libyaml-cpp-dev,
                zlib1g-dev,
                libarpack2-dev,
-               libmumps-seq-dev,
+               libmetis-dev,
+               libopenblas0-openmp,
                liblapack-dev,
                libblas-dev,
                m4,
@@ -110,12 +111,13 @@ Package: gridforge-febio
 Architecture: amd64
 Depends: ${shlibs:Depends},
          ${misc:Depends},
-         gridforge (= ${binary:Version})
+         gridforge (= ${binary:Version}),
+         libopenblas0-openmp
 Description: FEBio toolkit for the GridForge workbench
  Lets GridForge solve soft and biological materials with FEBio: large
  deformations, and gels and tissues that swell as they take up water. It
  holds the toolkit's manifest, its adapter, and FEBio 4.13, built from its
- source with MUMPS as its solver and run as a separate program.
+ source with MUMPS 5.8 as its solver and run as a separate program.
  .
  FEBio is a registered trademark of its owners; this package is not part of
  that project, nor approved by it.

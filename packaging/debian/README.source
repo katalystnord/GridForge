@@ -17,8 +17,9 @@ Component tarballs (dpkg-source 3.0 (quilt), several upstream tarballs):
                                       tools/build-opencfs.sh, without its
                                       own tests (1.2 GB), and the
                                       sources of its parts, unchanged
-  gridforge_<v>.orig-febio.tar.xz     FEBio and MMG at the commits pinned
-                                      in tools/build-febio.sh
+  gridforge_<v>.orig-febio.tar.xz     FEBio and MMG at the commits, and
+                                      MUMPS at the version, pinned in
+                                      tools/build-febio.sh
 
 The ccx and SPOOLES tarballs are pinned by SHA-256 in tools/build-ccx.sh.
 Carrying them here makes this source package hold the source of the ccx

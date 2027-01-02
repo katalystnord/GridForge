@@ -7,7 +7,7 @@
 #   netgen/   our Netgen fork at the pinned commit (tools/build-netgen.sh's
 #             options), installed privately into /usr/lib/gridforge
 #   opencfs/  openCFS and its parts' sources (tools/build-opencfs.sh)
-#   febio/    FEBio and MMG (tools/build-febio.sh)
+#   febio/    FEBio, MMG and MUMPS (tools/build-febio.sh)
 #   ccx/, spooles/   ccx 2.24 and SPOOLES 2.2 (tools/ccx-make.sh)
 
 # Hardened as Debian wants; no link-time optimisation, so Netgen and GridForge
@@ -36,12 +36,12 @@ override_dh_auto_configure:
 	cp -a ccx $(CCX)/CalculiX
 	tools/ccx-make.sh $(CCX)/SPOOLES.2.2 $(CCX)/CalculiX/ccx_2.24/src $(CCX)/install/bin/ccx
 	mkdir -p $(CCX)/install/share/doc/ccx
-	mkdir -p $(CCX)/install/share/doc/ccx/repairs && cp tools/ccx-patches/* $(CCX)/install/share/doc/ccx/repairs/
+	mkdir -p $(CCX)/install/share/doc/ccx/repairs && cp -r tools/ccx-patches/* $(CCX)/install/share/doc/ccx/repairs/
 	cp $(CCX)/CalculiX/ccx_2.24/src/gpl-2.0.txt $(CCX)/CalculiX/ccx_2.24/src/LOGBOOK $(CCX)/install/share/doc/ccx/
 	rm -rf build-opencfs && mkdir build-opencfs && cp -a opencfs/src opencfs/fetched build-opencfs/
 	env -u CFLAGS -u CXXFLAGS -u FFLAGS -u FCFLAGS -u CPPFLAGS -u LDFLAGS GF_OPENCFS_AS_IS=1 tools/build-opencfs.sh
-	rm -rf build-febio && mkdir build-febio && cp -a febio/src febio/mmg build-febio/
-	env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS GF_FEBIO_AS_IS=1 tools/build-febio.sh
+	rm -rf build-febio && mkdir build-febio && cp -a febio/src febio/mmg febio/mumps build-febio/
+	env -u CFLAGS -u CXXFLAGS -u FFLAGS -u FCFLAGS -u CPPFLAGS -u LDFLAGS GF_FEBIO_AS_IS=1 tools/build-febio.sh
 	dh_auto_configure -- \
 	    -DCMAKE_BUILD_TYPE=Release \
 	    -DGF_NETGEN_PREFIX=$(NG)/install \

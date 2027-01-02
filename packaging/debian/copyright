@@ -81,7 +81,8 @@ Copyright: Cleve Ashcraft, Roger Grimes, Jim Pierce and others
 License: public-domain
  SPOOLES 2.2's own words (spooles.2.2.html): "This release of the package
  is totally within the public domain".
-Comment: spooles.2.2.tgz from https://www.netlib.org/linalg/spooles/, unchanged.
+Comment: spooles.2.2.tgz from https://www.netlib.org/linalg/spooles/, unchanged here;
+ tools/ccx-patches/spooles is put in as it is built.
 
 Files: opencfs/*
 Copyright: 2020 Verein zur Förderung der Software openCFS
@@ -103,6 +104,12 @@ Files: febio/mmg/*
 Copyright: 2004-2024 Bx INP, Inria, UBordeaux, UPMC
 License: LGPL-3+
 Comment: MMG, https://github.com/MmgTools/mmg, unchanged; built into FEBio.
+
+Files: febio/mumps/*
+Copyright: 1991-2026 CERFACS, CNRS, ENS Lyon, INP Toulouse, Inria, Mumps Technologies, University of Bordeaux
+License: CeCILL-C
+Comment: MUMPS 5.8.2, https://mumps-solver.org/, unchanged; built into FEBio. Its
+ ordering PORD has words of its own, in febio/mumps/PORD/README.
 
 Files: debian/*
 Copyright: 2026 Katalyst Nord
@@ -206,3 +213,12 @@ License: LGPL-3+
  .
  On Debian systems, the complete text of the GNU Lesser General Public
  License version 3 can be found in "/usr/share/common-licenses/LGPL-3".
+
+License: CeCILL-C
+ This software is governed by the CeCILL-C license under French law and
+ abiding by the rules of distribution of free software. You can use, modify
+ and/or redistribute the software under the terms of the CeCILL-C license as
+ circulated by CEA, CNRS and INRIA at https://cecill.info.
+ .
+ Its complete text is in
+ "/usr/share/doc/gridforge-febio/CeCILL-C_V1-en.txt".

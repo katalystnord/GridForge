@@ -8,36 +8,45 @@
 # MUMPS (CeCILL-C); MMG (LGPL) remeshes. Nothing of Intel's and nothing under the GPL:
 # levmar, for fitting a material's values to a curve, is left out.
 #
-# MUMPS is the system's (Ubuntu and Debian: libmumps-seq-dev), or the one in the
-# folder GF_FEBIO_MUMPS, unpacked from that package and those it needs: usr/include,
-# usr/lib/x86_64-linux-gnu.
+# MUMPS is built here too, with OpenMP and METIS's ordering, and linked in: Ubuntu's
+# own build has no OpenMP and took up to twice as long on 8 threads; this one is level
+# with Intel's (docs/febio.md, "How fast"). It needs an OpenBLAS that uses OpenMP
+# as well: beside the one with threads of its own it is slower than Ubuntu's MUMPS.
+# Both are the system's (Ubuntu and Debian: libmetis-dev, libopenblas0-openmp), or
+# unpacked from those packages in the folder GF_FEBIO_ROOT (usr/include,
+# usr/lib/x86_64-linux-gnu).
 #
-# Needs git, cmake, make, g++. About three minutes.
+# Needs git, curl, cmake, make, g++, gfortran. About four minutes.
 #
 # Usage: tools/build-febio.sh [-f]   (-f: build even if the stamp matches)
 # GF_FEBIO_JOBS: how many at once (default 8).
-# GF_FEBIO_AS_IS=1: build-febio/src and build-febio/mmg are there already
+# GF_FEBIO_BUILD: where to build, in place of build-febio.
+# GF_FEBIO_AS_IS=1: its src, mmg and mumps are there already
 # (the .deb's source package carries them), and nothing is fetched.
 
 set -eu
 
-commit=ed2f1cacaf18cb9fa62161f314d57c1f7450e822
+commit=d34e2ca35350eea4710bb2441af6c04e31fe2710
 url=https://github.com/katalystnord/FEBio.git
 mmg_commit=4d8232c8aebfed877935d75d4d4a67e850962422  # 5.8.0
 mmg_url=https://github.com/MmgTools/mmg.git
+mumps_version=5.8.2
+mumps_sha=eb515aa688e6dbab414bb6e889ff4c8b23f1691a843c68da5230a33ac4db7039
+mumps_url=https://mumps-solver.org/MUMPS_$mumps_version.tar.gz
+mumps_also=https://deb.debian.org/debian/pool/main/m/mumps/mumps_$mumps_version.orig.tar.gz
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-build="$here/build-febio"
+build=${GF_FEBIO_BUILD:-$here/build-febio}
 prefix="$build/install"
 stamp="$prefix/.gridforge-febio"
-mumps=${GF_FEBIO_MUMPS:-}
-want="FEBio $commit, MMG $mmg_commit, MUMPS from ${mumps:-the system}"
+root=${GF_FEBIO_ROOT:-}
+want="FEBio $commit, MMG $mmg_commit, MUMPS $mumps_version with OpenMP, METIS and OpenBLAS from ${root:-the system}"
 jobs=${GF_FEBIO_JOBS:-8}
 
 if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then
     exit 0
 fi
-for tool in git cmake make g++; do
+for tool in git curl cmake make g++ gfortran; do
     command -v "$tool" >/dev/null || { echo "build-febio.sh: $tool is needed" >&2; exit 1; }
 done
 
@@ -52,6 +61,15 @@ fetch() {  # folder, address, commit
 if [ -z "${GF_FEBIO_AS_IS:-}" ]; then
     fetch "$build/src" "$url" "$commit"
     fetch "$build/mmg" "$mmg_url" "$mmg_commit"
+    tarball="$build/MUMPS_$mumps_version.tar.gz"
+    for from in "$mumps_url" "$mumps_also"; do
+        echo "$mumps_sha  $tarball" | sha256sum -c --quiet - 2>/dev/null && break
+        curl -fsSL --max-time 300 -o "$tarball" "$from" || true
+    done
+    echo "$mumps_sha  $tarball" | sha256sum -c --quiet - || { echo "build-febio.sh: no MUMPS $mumps_version as pinned" >&2; exit 1; }
+    rm -rf "$build/mumps"
+    mkdir -p "$build/mumps"
+    tar xzf "$tarball" -C "$build/mumps" --strip-components=1
 fi
 
 echo "=== Building FEBio for GridForge ==="
@@ -73,20 +91,59 @@ quietly "$build/mmg.log" cmake -S "$build/mmg" -B "$build/mmg-obj" -DCMAKE_BUILD
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_FLAGS="$neutral" -DCMAKE_INSTALL_PREFIX="$build/parts" -DCMAKE_INSTALL_LIBDIR=lib
 quietly "$build/mmg.log" cmake --build "$build/mmg-obj" -j "$jobs" --target install
 
-if [ -n "$mumps" ]; then
-    at="$mumps/usr/lib/x86_64-linux-gnu"
-    set -- -DMUMPS_INC="$mumps/usr/include" -DMUMPS_LIB="$at/libdmumps_seq.so"
-    other=":$at:$at/openblas-pthread"
-else
-    [ -f /usr/include/dmumps_c.h ] || [ -f /usr/include/mumps_seq/dmumps_c.h ] || {
-        echo "build-febio.sh: MUMPS is needed: sudo apt install libmumps-seq-dev, or GF_FEBIO_MUMPS" >&2
-        exit 1
-    }
-    set --
-    other=""
-fi
-# An unpacked MUMPS finds its own parts through febio4's path only if that is the older, inherited kind.
-link="${other:+-Wl,--disable-new-dtags,-rpath-link,${other#:}}"
+at="$root/usr/lib/x86_64-linux-gnu"
+blas="$at/openblas-openmp"
+[ -f "$root/usr/include/metis.h" ] && [ -f "$blas/libopenblas.so.0" ] || {
+    echo "build-febio.sh: METIS and OpenBLAS with OpenMP are needed: sudo apt install libmetis-dev libopenblas0-openmp, or GF_FEBIO_ROOT" >&2
+    exit 1
+}
+metis="$at/libmetis.so"
+[ -e "$metis" ] || metis=/usr/lib/x86_64-linux-gnu/libmetis.so.5  # unpacked: its link leads to the package beside it
+# MUMPS's own makefile, its double precision alone, without MPI, to be linked into FEBio's library.
+rm -rf "$build/mumps-obj"
+cp -a "$build/mumps" "$build/mumps-obj"
+rm -rf "$build/mumps-obj/debian"
+cat >"$build/mumps-obj/Makefile.inc" <<END
+LPORDDIR = \$(topdir)/PORD/lib/
+IPORD = -I\$(topdir)/PORD/include/
+LPORD = -L\$(LPORDDIR) -lpord
+IMETIS = -I$root/usr/include
+LMETIS = $metis
+ORDERINGSF = -Dpord -Dmetis
+ORDERINGSC = \$(ORDERINGSF)
+LORDERINGS = \$(LMETIS) \$(LPORD)
+IORDERINGSC = \$(IMETIS) \$(IPORD)
+LIBEXT = .a
+LIBEXT_SHARED = .so
+OUTC = -o
+OUTF = -o
+RM = rm -f
+CC = gcc
+FC = gfortran
+FL = gfortran
+AR = ar vr 
+RANLIB = ranlib
+INCSEQ = -I\$(topdir)/libseq
+LIBSEQ = -L\$(topdir)/libseq -lmpiseq
+LIBBLAS = $blas/libopenblas.so.0
+LIBOTHERS = -lpthread
+CDEFS = -DAdd_
+OPTF = -O3 -fopenmp -fPIC -fallow-argument-mismatch $neutral
+OPTC = -O3 -fopenmp -fPIC $neutral
+OPTL = -O3 -fopenmp
+INCS = \$(INCSEQ)
+LIBS = \$(LIBSEQ)
+LIBSEQNEEDED = libseqneeded
+END
+quietly "$build/mumps.log" make -C "$build/mumps-obj" -j "$jobs" prerequisites
+quietly "$build/mumps.log" make -C "$build/mumps-obj/src" -j "$jobs" d
+of="$build/mumps-obj"
+extra="$of/lib/libmumps_common.a;$of/lib/libpord.a;$of/libseq/libmpiseq.a;$metis;$blas/libopenblas.so.0;gfortran;gomp"
+# OpenBLAS with OpenMP is found by its folder, whichever one the computer uses otherwise; an unpacked one
+# through febio4's path only if that is the older, inherited kind.
+link="-Wl,--disable-new-dtags"
+other=":$blas${root:+:$at}"
+set -- -DMUMPS_INC="$of/include" -DMUMPS_LIB="$of/lib/libdmumps.a" "-DMUMPS_EXTRA_LIBS=$extra"
 # Its libraries are in ../lib here, and in lib beside it where GridForge is installed.
 quietly "$build/cmake.log" cmake -S "$build/src" -B "$build/obj" -DCMAKE_BUILD_TYPE=Release \
     -DUSE_MKL=OFF -DUSE_MUMPS=ON -DUSE_LEVMAR=OFF -DUSE_HYPRE=OFF -DUSE_FFTW=OFF -DUSE_SUPERLU_MT=OFF -DUSE_PDL=OFF \
@@ -102,14 +159,16 @@ for library in "$build"/obj/lib/*.so; do
 done
 cp "$build/src/LICENSE" "$prefix/share/doc/febio/"
 cp "$build/mmg/LICENSE" "$prefix/share/doc/febio/MMG-LICENSE"
+cp "$build/mumps/LICENSE" "$prefix/share/doc/febio/MUMPS-LICENSE"
+cp "$build/mumps/doc/CeCILL-C_V1-en.txt" "$prefix/share/doc/febio/"
 "$prefix/bin/febio4" -info </dev/null >"$build/version.txt" 2>&1 || true
 grep -q "FEBio version" "$build/version.txt" || {
     echo "build-febio.sh: the FEBio built does not start:" >&2
     head -5 "$build/version.txt" >&2
     exit 1
 }
-# Nothing of this computer in it, unless its MUMPS lies here.
-if [ -z "$mumps" ] && strings "$prefix/bin/febio4" "$prefix"/lib/*.so | grep -nF -e "$here" -e "${HOME:-/nonexistent}/" >"$build/names.txt"; then
+# Nothing of this computer in it, unless what it needs lies here.
+if [ -z "$root" ] && strings "$prefix/bin/febio4" "$prefix"/lib/*.so | grep -nF -e "$here" -e "${HOME:-/nonexistent}/" >"$build/names.txt"; then
     echo "build-febio.sh: this build names the computer it was made on:" >&2
     head -5 "$build/names.txt" >&2
     exit 1
@@ -118,5 +177,9 @@ if ldd "$prefix/bin/febio4" | grep -iE 'mkl|iomp|levmar|not found' >&2; then
     echo "build-febio.sh: this build needs what it may not" >&2
     exit 1
 fi
+ldd "$prefix/bin/febio4" | grep -q "$blas/libopenblas.so.0" || {
+    echo "build-febio.sh: this build would take another OpenBLAS, and be slow" >&2
+    exit 1
+}
 printf '%s\n' "$want" >"$stamp"
 echo "FEBio in $prefix/bin/febio4"

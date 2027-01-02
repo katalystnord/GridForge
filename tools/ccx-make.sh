@@ -50,6 +50,12 @@ if [ ! -f "$src/.gridforge-repairs" ]; then
     done
     : >"$src/.gridforge-repairs"
 fi
+if [ ! -f "$spooles/.gridforge-repairs" ]; then
+    for p in "$patches"/spooles/*.patch; do
+        patch -p1 -d "$spooles" <"$p" || { echo "ccx-make.sh: $p does not fit" >&2; exit 1; }
+    done
+    : >"$spooles/.gridforge-repairs"
+fi
 
 make -C "$spooles" lib CC=gcc OPTLEVEL="-O2 -std=gnu89 -fcommon -w" >"$spooles/build.log" 2>&1 || {
     tail -20 "$spooles/build.log" >&2

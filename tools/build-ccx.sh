@@ -3,10 +3,10 @@
 # 2.24), from its released source and GridForge's repairs to it
 # (tools/ccx-patches), into build-ccx/install/bin/ccx.
 #
-# David, 2026-11-18: the AppImage bundles ccx, so every user solves with the
+# David, 2026-11-18: GridForge comes with its ccx, so every user solves with the
 # version the tests and examples were solved with. ccx (GPL-2.0-only) stays
 # a separate program the CalculiX toolkit's adapter runs; its source goes on
-# the release page beside the AppImage (tools/appimage/README.md).
+# the release page beside the packages (tools/deb/README.md).
 #
 # Sources, pinned by SHA-256 as fetched from the official sites on
 # 2026-11-18, ccx 2.24 on 2026-12-25 (neither site publishes checksums):
@@ -41,7 +41,7 @@ ccx_sha=aacf7a861a3612f742171dfbe6e3dbecf4b1b59ddd1188f3a45fd51b25639005
 spooles_url=https://www.netlib.org/linalg/spooles/spooles.2.2.tgz
 spooles_also=https://deb.debian.org/debian/pool/main/s/spooles/spooles_2.2.orig.tar.gz
 spooles_sha=a84559a0e987a1e423055ef4fdf3035d55b65bbe4bf915efaa1a35bef7f8c5dd
-repairs=$(cat "$here"/tools/ccx-patches/*.patch | sha256sum | cut -d" " -f1)
+repairs=$(cat "$here"/tools/ccx-patches/*.patch "$here"/tools/ccx-patches/spooles/*.patch | sha256sum | cut -d" " -f1)
 want="ccx 2.24 $ccx_sha, repairs $repairs, SPOOLES 2.2 $spooles_sha"
 
 if [ "${1:-}" != "-f" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then
@@ -100,7 +100,8 @@ done
     echo "build-ccx.sh: the ccx built does not say Version 2.24" >&2
     exit 1
 }
-printf '%s\n' "$want" >"$stamp"
 mkdir -p "$prefix/share/doc/ccx/repairs"
-cp "$here"/tools/ccx-patches/* "$prefix/share/doc/ccx/repairs/"
+cp -r "$here"/tools/ccx-patches/* "$prefix/share/doc/ccx/repairs/"
+# Last: a build cut short is not taken for a whole one.
+printf '%s\n' "$want" >"$stamp"
 echo "ccx 2.24 in $prefix/bin/ccx"

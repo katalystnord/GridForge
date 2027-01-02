@@ -27,7 +27,7 @@ fi
 "$here/tools/build-ccx.sh"
 # openCFS's source (without its own tests) and that of its parts, as its own build fetched and checked them.
 "$here/tools/build-opencfs.sh"
-# FEBio's and MMG's.
+# FEBio's, MMG's and MUMPS's.
 "$here/tools/build-febio.sh"
 
 rm -rf "$build"
@@ -53,6 +53,7 @@ mkdir -p "$build/febio-tmp/febio/src" "$build/febio-tmp/febio/mmg"
 for part in src mmg; do
     git -C "$here/build-febio/$part" archive --format=tar HEAD | tar x -C "$build/febio-tmp/febio/$part"
 done
+cp -a "$here/build-febio/mumps" "$build/febio-tmp/febio/mumps"
 tar cJf "$build/gridforge_$version.orig-febio.tar.xz" -C "$build/febio-tmp" febio
 
 # The tree dpkg-buildpackage builds: GridForge, each component in the folder
