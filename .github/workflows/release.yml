@@ -79,6 +79,7 @@ jobs:
         run: |
           version=$(sed -n 's/^project(GridForge VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "the tag $GITHUB_REF_NAME is not v$version" >&2; exit 1; }
+          grep -qx "version: \"$version\"" CITATION.cff || { echo "CITATION.cff is not for $version" >&2; exit 1; }
 
       - name: .deb packages
         run: tools/deb/make-deb.sh dist/deb

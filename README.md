@@ -144,6 +144,19 @@ which has a build for Windows. Both solvers on one set-up:
 Worked examples: [examples/](examples/), as
 [examples/dogbone-plastic](examples/dogbone-plastic/README.md).
 
+## How to cite
+
+If you use GridForge in work you publish, please cite it with the version you
+used. GitHub's *Cite this repository* button gives the reference, from
+[CITATION.cff](CITATION.cff):
+
+> Sandquist, D. (2026). *GridForge* (version 1.0.0) [Computer software].
+> Katalyst Nord AB. https://github.com/katalystnord/GridForge
+
+The solving is done by other people's programs, so please cite the one you
+used as well, with its version: [CalculiX](https://www.calculix.de/) or
+OpenFOAM. Each run's record in the study says which one it was.
+
 ## License
 
 LGPL-2.1-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
