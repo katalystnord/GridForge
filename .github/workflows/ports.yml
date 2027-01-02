@@ -96,8 +96,9 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
+      # On past a file that does not compile, so that one run shows them all.
       - name: Build
-        run: cmake --build build
+        run: cmake --build build -- -k 0
 
       # The Windows runner has no GPU, and the OpenGL it offers is 3.0
       # ("GLSL 1.50 is not supported"), where VTK needs 3.2: every frame of

@@ -730,9 +730,9 @@ QString meshFilm(const TopoDS_Shape &whole, const netgen::OCCGeometry &numbers, 
         const gp_Pnt a = BRep_Tool::Pnt(TopExp::FirstVertex(edge)), b = BRep_Tool::Pnt(TopExp::LastVertex(edge));
         for (netgen::PointIndex p : ends) {
             const Column &column = columns.at(p);
-            const double near = 0.05 * film.thickness;
-            if ((column.from.Distance(a) < near && column.to.Distance(b) < near)
-                || (column.from.Distance(b) < near && column.to.Distance(a) < near))
+            const double close = 0.05 * film.thickness;  // not "near", a word of Windows' own headers
+            if ((column.from.Distance(a) < close && column.to.Distance(b) < close)
+                || (column.from.Distance(b) < close && column.to.Distance(a) < close))
                 for (int h = 0; h < 2 * layers; ++h)
                     add(numbers.emap.FindIndex(edge), column.node[size_t(h)], column.node[size_t(h + 1)]);
         }

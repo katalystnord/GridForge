@@ -175,5 +175,11 @@ private slots:
     }
 };
 
-QTEST_MAIN(GraphFiles)
+int main(int argc, char *argv[])
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");  // as where there is no screen
+    QApplication app(argc, argv);
+    GraphFiles test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_graph.moc"

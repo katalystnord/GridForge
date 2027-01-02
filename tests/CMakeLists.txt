@@ -2284,6 +2284,7 @@ add_test(NAME a_picture_is_kept_with_its_study COMMAND test_kept_picture)
 add_executable(test_graph test_graph.cpp)
 target_link_libraries(test_graph PRIVATE gf_gui Qt6::Test)
 add_test(NAME a_graph_is_saved_whole_on_white_paper COMMAND test_graph)
+# Red on GitHub, 2027-01-02, with no screen there and the offscreen platform not asked for.
 # NEGATIVE CHECKS, 2026-12-27, graphs saved, each seen red: the panel's shape or colors kept on
 # paper; an empty graph saved; a PNG no sharper than the screen; the quantity's name left off;
 # the time shown or the case's ring on paper; a logarithmic axis drawn straight; a menu that

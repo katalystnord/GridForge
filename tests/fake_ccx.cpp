@@ -136,6 +136,26 @@ void wait(double seconds) { std::this_thread::sleep_for(std::chrono::duration<do
 
 } // namespace
 
+// The bolts' nodes (GFBOLTS) come after the mesh's last, and another computer's mesh
+// may end at another: the fixture's numbers in its .dat are made those of the deck asked for.
+std::string boltsAs(const std::string &wrote, const std::string &asked, std::string dat)
+{
+    auto nodes = [](const std::string &deck) {
+        std::vector<std::string> out;
+        const std::string card = "*NODE, NSET=GFBOLTS\n";
+        size_t at = deck.find(card);
+        if (at == std::string::npos)
+            return out;
+        for (at += card.size(); at < deck.size() && deck[at] != '*'; at = deck.find('\n', at) + 1)
+            out.push_back(deck.substr(at, deck.find(',', at) - at));
+        return out;
+    };
+    const std::vector<std::string> from = nodes(wrote), to = nodes(asked);
+    for (size_t b = 0; b < from.size() && b < to.size(); ++b)
+        dat = std::regex_replace(dat, std::regex("(^|\n)( +)" + from[b] + " "), "$1$02" + to[b] + " ");
+    return dat;
+}
+
 int main(int argc, char *argv[])
 {
 #ifdef _WIN32
@@ -216,7 +236,7 @@ int main(int argc, char *argv[])
     writeAll(job + ".sta", sta);
     writeAll(job + ".cvg", readAll(from / (fixture + ".cvg")));
     if (std::filesystem::exists(from / (fixture + ".dat")))
-        writeAll(job + ".dat", readAll(from / (fixture + ".dat")));
+        writeAll(job + ".dat", boltsAs(readAll(from / (fixture + ".inp")), readAll(job + ".inp"), readAll(from / (fixture + ".dat"))));
     const std::string frd = readAll(from / (fixture + ".frd"));
     writeAll(job + ".frd", set("FAKE_CCX_DIFFER") ? differ(frd) : frd);
 #ifndef _WIN32
